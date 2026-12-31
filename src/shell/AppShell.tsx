@@ -12,7 +12,7 @@ import {
 import { Button, FloatingChrome, ReadingCanvas, SpringReveal } from "@/ui";
 
 /**
- * Quiet, uncluttered Wave 0 placeholder shell demonstrating surface gating,
+ * Quiet, low-text Wave 0 placeholder shell demonstrating surface gating,
  * single-frame theme hot-switching, and frozen store contracts.
  * Shard A will replace this file with the full adaptive AppShell.
  */
@@ -25,7 +25,7 @@ export function AppShell() {
         chromeRole="header"
         class="flex-row items-center justify-between px-5 py-2.5"
       >
-        <View class="flex-row items-center gap-2.5">
+        <View class="flex-row items-center gap-3">
           <Text class="text-sm font-medium text-foreground">Ait</Text>
           <Text class="text-xs text-muted-foreground">{SURFACE_TIER}</Text>
         </View>
@@ -54,18 +54,13 @@ export function AppShell() {
         </View>
       </FloatingChrome>
 
-      <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 28, paddingVertical: 32 }}>
+      <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 32, paddingVertical: 36 }}>
         <SpringReveal from="up" distance={6} class="w-full max-w-[760px] self-center gap-6">
-          <View class="gap-1.5">
-            <Text class="text-lg font-medium text-foreground">
-              {store.activeWorkspace()?.title ?? "Workspace"}
-            </Text>
-            <Text class="text-sm text-muted-foreground">
-              Quiet NSH 0.12 foundation · pick a palette to test atomic theme switching.
-            </Text>
-          </View>
+          <Text class="text-lg font-medium text-foreground">
+            {store.activeWorkspace()?.title ?? "Workspace"}
+          </Text>
 
-          <View class="flex-row flex-wrap gap-1.5">
+          <View class="flex-row flex-wrap gap-2">
             <Each of={allThemePresets()} key={(preset) => preset.id}>
               {(preset) => (
                 <Button
