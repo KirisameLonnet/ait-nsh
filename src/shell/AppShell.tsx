@@ -1,4 +1,4 @@
-import { platform, Scroll, Text, View } from "nsh";
+import { Scroll, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import {
@@ -9,11 +9,12 @@ import {
   setAppearance,
   SURFACE_TIER,
 } from "@/theme";
-import { Badge, Button, FloatingChrome, ReadingCanvas, SpringReveal } from "@/ui";
+import { Button, FloatingChrome, ReadingCanvas, SpringReveal } from "@/ui";
 
 /**
- * Minimal Wave 0 placeholder shell demonstrating the surface gate, live theme hot-switching,
- * and frozen store contracts. Shard A will replace this file with the full adaptive AppShell.
+ * Quiet, uncluttered Wave 0 placeholder shell demonstrating surface gating,
+ * single-frame theme hot-switching, and frozen store contracts.
+ * Shard A will replace this file with the full adaptive AppShell.
  */
 export function AppShell() {
   const store = AitStoreContext();
@@ -22,31 +23,30 @@ export function AppShell() {
     <ReadingCanvas class="flex-1 flex-col">
       <FloatingChrome
         chromeRole="header"
-        class="flex-row items-center justify-between px-4 py-3"
+        class="flex-row items-center justify-between px-5 py-2.5"
       >
-        <View class="flex-row items-center gap-2">
-          <Text class="text-sm font-semibold text-foreground">Ait NSH Foundation</Text>
-          <Badge variant="default">{SURFACE_TIER}</Badge>
-          <Badge variant="outline">{`${platform.os} ${platform.version}`}</Badge>
+        <View class="flex-row items-center gap-2.5">
+          <Text class="text-sm font-medium text-foreground">Ait</Text>
+          <Text class="text-xs text-muted-foreground">{SURFACE_TIER}</Text>
         </View>
-        <View class="flex-row items-center gap-1.5">
+        <View class="flex-row items-center gap-1">
           <Button
             size="sm"
-            variant={appearanceMode() === "system" ? "default" : "ghost"}
+            variant={appearanceMode() === "system" ? "secondary" : "ghost"}
             onPress={() => setAppearance("system")}
           >
             System
           </Button>
           <Button
             size="sm"
-            variant={appearanceMode() === "light" ? "default" : "ghost"}
+            variant={appearanceMode() === "light" ? "secondary" : "ghost"}
             onPress={() => setAppearance("light")}
           >
             Light
           </Button>
           <Button
             size="sm"
-            variant={appearanceMode() === "dark" ? "default" : "ghost"}
+            variant={appearanceMode() === "dark" ? "secondary" : "ghost"}
             onPress={() => setAppearance("dark")}
           >
             Dark
@@ -54,24 +54,23 @@ export function AppShell() {
         </View>
       </FloatingChrome>
 
-      <Scroll class="flex-1" contentStyle={{ padding: 20, gap: 16 }}>
-        <SpringReveal class="gap-3">
-          <View class="gap-1">
-            <Text class="text-lg font-semibold text-foreground">
-              {store.activeWorkspace()?.title ?? "No active workspace"}
+      <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 28, paddingVertical: 32 }}>
+        <SpringReveal from="up" distance={6} class="w-full max-w-[760px] self-center gap-6">
+          <View class="gap-1.5">
+            <Text class="text-lg font-medium text-foreground">
+              {store.activeWorkspace()?.title ?? "Workspace"}
             </Text>
             <Text class="text-sm text-muted-foreground">
-              Wave 0 UI Foundation is ready for parallel Shards A–F. Select any preset below to
-              verify single-frame theme hot-switching.
+              Quiet NSH 0.12 foundation · pick a palette to test atomic theme switching.
             </Text>
           </View>
 
-          <View class="flex-row flex-wrap gap-2">
+          <View class="flex-row flex-wrap gap-1.5">
             <Each of={allThemePresets()} key={(preset) => preset.id}>
               {(preset) => (
                 <Button
                   size="sm"
-                  variant={activeThemeId() === preset().id ? "default" : "outline"}
+                  variant={activeThemeId() === preset().id ? "default" : "ghost"}
                   onPress={() => applyThemePreset(preset())}
                 >
                   {preset().label}

@@ -549,6 +549,13 @@ export function initThemeBus(builtinPresets: readonly RegisteredThemePreset[] = 
 
 ## 4. 原版 Ait 1:1 UX 视图与六端自适应蓝图
 
+> **视觉北极星：比原版 Ait 更干净（Quiet, Airy, Zero-Clutter）**
+> 能力 1:1 保留，但视觉全面做减法：
+> - **去框化**：用留白与极轻微底色差替代层层边框，严禁卡片套卡片与双线重叠。
+> - **低噪侧栏与状态栏**：每行克制展示核心信息（默认精简元数据显示，低频操作藏于悬停/右键菜单），避免高饱和彩底 Badge 轰炸。
+> - **安静阅读流**：居中舒适列宽（`760–820pt`），工具调用默认 `overview` 单行安静折叠，不与正文争抢焦点。
+> - **收敛 Chrome**：顶栏与 Composer 仅保留主路径控件，次要开关收纳进二级 Popover / Sheet，彻底杜绝杂乱工具条与多余提示横幅。
+
 以下完整映射本仓库 `apps/mobile/src/` 与 `apps/desktop/src/` 审计出的全部核心用户流程，保证功能零遗漏，同时用 NSH 0.12 原生能力替代 Electron/Web/RN 桥接痛点。
 
 ### 4.1 六端响应式外壳（App Shell & Layout Modes）
