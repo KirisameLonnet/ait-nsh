@@ -1,0 +1,139 @@
+{
+ "cssVars": {
+  "theme": {
+   "radius": "10px",
+   "font-sans": "Geist",
+   "font-mono": "Geist Mono"
+  },
+  "light": {
+   "background": "#ffffff",
+   "foreground": "#09090b",
+   "card": "#ffffff",
+   "card-foreground": "#09090b",
+   "popover": "#ffffff",
+   "popover-foreground": "#09090b",
+   "primary": "#18181b",
+   "primary-foreground": "#fafafa",
+   "secondary": "#f4f4f5",
+   "secondary-foreground": "#18181b",
+   "muted": "#f4f4f5",
+   "muted-foreground": "#6f6f79",
+   "accent": "#f4f4f5",
+   "accent-foreground": "#18181b",
+   "destructive": "#e7000b",
+   "destructive-fill": "#e7000b",
+   "destructive-foreground": "#ffffff",
+   "success": "#15803d",
+   "warning": "#b45309",
+   "info": "#1d4ed8",
+   "border": "#e4e4e7",
+   "input": "#e4e4e7",
+   "field": "#ffffff00",
+   "ring": "#2a2a32",
+   "overlay": "#00000080",
+   "stage": "#0a0a0a",
+   "stage-foreground": "#ffffff",
+   "thumb": "#ffffff",
+   "chart-1": "#2563eb",
+   "chart-2": "#0d9488",
+   "chart-3": "#d97706",
+   "chart-4": "#7c3aed",
+   "chart-5": "#e11d48",
+   "syntax": {
+    "comment": {
+     "color": "#666666",
+     "font_style": "normal"
+    },
+    "keyword": {
+     "color": "#c41562",
+     "font_style": "normal"
+    },
+    "string": {
+     "color": "#107d32",
+     "font_style": "normal"
+    },
+    "number": {
+     "color": "#0059ec",
+     "font_style": "normal"
+    },
+    "title": {
+     "color": "#7d00cc",
+     "font_style": "normal"
+    },
+    "attribute": {
+     "color": "#aa4d00",
+     "font_style": "normal"
+    },
+    "type": {
+     "color": "#067a6e",
+     "font_style": "normal"
+    }
+   }
+  },
+  "dark": {
+   "background": "#09090b",
+   "foreground": "#fafafa",
+   "card": "#18181b",
+   "card-foreground": "#fafafa",
+   "popover": "#18181b",
+   "popover-foreground": "#fafafa",
+   "primary": "#e4e4e7",
+   "primary-foreground": "#18181b",
+   "secondary": "#27272a",
+   "secondary-foreground": "#fafafa",
+   "muted": "#27272a",
+   "muted-foreground": "#9f9fa9",
+   "accent": "#27272a",
+   "accent-foreground": "#fafafa",
+   "destructive": "#ff6467",
+   "destructive-fill": "#b3262b",
+   "destructive-foreground": "#ffffff",
+   "success": "#4ade80",
+   "warning": "#fbbf24",
+   "info": "#60a5fa",
+   "border": "#ffffff1a",
+   "input": "#ffffff26",
+   "field": "#ffffff0b",
+   "ring": "#b1b1bc",
+   "overlay": "#00000080",
+   "stage": "#0a0a0a",
+   "stage-foreground": "#ffffff",
+   "thumb": "#ffffff",
+   "chart-1": "#3b82f6",
+   "chart-2": "#12a594",
+   "chart-3": "#d4860a",
+   "chart-4": "#8b5cf6",
+   "chart-5": "#f43f5e",
+   "syntax": {
+    "comment": {
+     "color": "#a1a1a1",
+     "font_style": "normal"
+    },
+    "keyword": {
+     "color": "#f75f8f",
+     "font_style": "normal"
+    },
+    "string": {
+     "color": "#62c073",
+     "font_style": "normal"
+    },
+    "number": {
+     "color": "#52a8ff",
+     "font_style": "normal"
+    },
+    "title": {
+     "color": "#bf7af0",
+     "font_style": "normal"
+    },
+    "attribute": {
+     "color": "#f2a20d",
+     "font_style": "normal"
+    },
+    "type": {
+     "color": "#0ac7b4",
+     "font_style": "normal"
+    }
+   }
+  }
+ }
+}

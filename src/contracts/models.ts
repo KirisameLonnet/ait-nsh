@@ -1,0 +1,728 @@
+import type { QuestionItemSpec } from "@/ui/questionnaire";
+
+// ============================================================================
+// 1. Hosts & Connections
+// ============================================================================
+
+export type HostConnectionKind =
+  | "directTcp"
+  | "directSocket"
+  | "directPipe"
+  | "remoteSsh"
+  | "accountRelay"
+  | "shared";
+
+export type HostConnectionStatus = "idle" | "connecting" | "online" | "offline" | "error";
+
+export type HostShareScope = "node" | "project" | "workspace" | "agent";
+
+export interface HostEndpoint {
+  readonly id: string;
+  readonly kind: HostConnectionKind;
+  readonly label: string;
+  readonly uri?: string;
+  readonly host?: string;
+  readonly port?: number;
+  readonly tls?: boolean;
+  readonly latencyMs?: number;
+  readonly active?: boolean;
+}
+
+export interface HostShareGrant {
+  readonly shareId: string;
+  readonly center: string;
+  readonly scope: HostShareScope;
+  readonly readonly: boolean;
+  readonly grantedBy?: string;
+}
+
+export interface HostProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly isLocal: boolean;
+  readonly preferredKind: HostConnectionKind;
+  readonly endpoints: readonly HostEndpoint[];
+  readonly shareGrants?: readonly HostShareGrant[];
+  readonly daemonVersion?: string;
+  readonly platformOs?: string;
+}
+
+export interface HostSystemMetrics {
+  readonly cpuPercent: number;
+  readonly memoryUsedBytes: number;
+  readonly memoryTotalBytes: number;
+  readonly diskUsedBytes?: number;
+  readonly diskTotalBytes?: number;
+  readonly netRxBytesPerSec?: number;
+  readonly netTxBytesPerSec?: number;
+}
+
+export interface HostFeatureFlags {
+  readonly workspaceNotepad: boolean;
+  readonly hostQueue: boolean;
+  readonly browserAutomation: boolean;
+  readonly realtimeVoice: boolean;
+  readonly dictation: boolean;
+  readonly schedules: boolean;
+  readonly terminalProfiles: boolean;
+  readonly scripts: boolean;
+}
+
+export interface HostRuntimeSnapshot {
+  readonly serverId: string;
+  readonly status: HostConnectionStatus;
+  readonly activeEndpointId?: string;
+  readonly latencyMs?: number;
+  readonly errorMessage?: string;
+  readonly lastConnectedAt?: number;
+  readonly metrics?: HostSystemMetrics;
+  readonly features: HostFeatureFlags;
+}
+
+// ============================================================================
+// 2. Projects, Labels & Workspaces
+// ============================================================================
+
+export type WorkspaceIsolationMode =
+  | "local"
+  | "worktree"
+  | "sandboxed-worktree"
+  | "super-workspace"
+  | "readonly";
+
+/** Strict priority order: needs_input > failed > attention > running > done */
+export type WorkspaceStatus = "needs_input" | "failed" | "attention" | "running" | "done";
+
+export interface WorkspaceLabel {
+  readonly id: string;
+  readonly name: string;
+  readonly colorToken: "primary" | "info" | "success" | "warning" | "destructive" | "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5";
+}
+
+export interface WorkspacePrBadge {
+  readonly number: number;
+  readonly title: string;
+  readonly state: "open" | "draft" | "merged" | "closed";
+  readonly url: string;
+  readonly checksStatus?: "passing" | "pending" | "failing" | "none";
+  readonly checksSummary?: string;
+}
+
+export interface WorkspaceDiffStats {
+  readonly additions: number;
+  readonly deletions: number;
+  readonly filesChanged: number;
+  readonly isDirty: boolean;
+  readonly aheadOfOrigin: number;
+  readonly behindOrigin: number;
+}
+
+export type WorkspaceRecoveryStatus = "unarchive" | "restore" | "needsHostUpgrade" | "unavailable";
+
+export interface ProjectDescriptor {
+  readonly id: string;
+  readonly serverId: string;
+  readonly name: string;
+  readonly rootPath: string;
+  readonly pinned?: boolean;
+  readonly defaultBranch?: string;
+}
+
+export interface WorkspaceDescriptor {
+  readonly id: string;
+  readonly serverId: string;
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly title: string;
+  readonly branch?: string;
+  readonly baseBranch?: string;
+  readonly path: string;
+  readonly isolation: WorkspaceIsolationMode;
+  readonly status: WorkspaceStatus;
+  readonly unread: boolean;
+  readonly pinned: boolean;
+  readonly archived?: boolean;
+  readonly viewerOnly?: boolean;
+  readonly updatedAt: number;
+  readonly diffStats?: WorkspaceDiffStats;
+  readonly pr?: WorkspacePrBadge;
+  readonly runningServicesSummary?: string;
+  readonly labelIds: readonly string[];
+}
+
+export type SidebarGroupMode = "project" | "status";
+export type SidebarTitleSource = "title" | "branch";
+
+export interface SidebarDisplayPrefs {
+  readonly groupMode: SidebarGroupMode;
+  readonly titleSource: SidebarTitleSource;
+  readonly showBranch: boolean;
+  readonly showProject: boolean;
+  readonly showHost: boolean;
+  readonly showPr: boolean;
+  readonly showChecks: boolean;
+  readonly showServices: boolean;
+  readonly showLabels: boolean;
+  readonly hostFilterId: string | "all";
+  readonly projectFilterId: string | "all";
+  readonly labelFilterIds: readonly string[];
+  readonly includeUnlabelled: boolean;
+}
+
+// ============================================================================
+// 3. Providers, Models, Agents & Subagents
+// ============================================================================
+
+export type ProviderStatus = "available" | "error" | "not_installed" | "disabled";
+
+export interface ThinkingOption {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+}
+
+export interface ProviderModelOption {
+  readonly id: string;
+  readonly providerId: string;
+  readonly label: string;
+  readonly contextWindow?: number;
+  readonly supportsVision?: boolean;
+  readonly supportsSpeedToggle?: boolean;
+  readonly thinkingOptions?: readonly ThinkingOption[];
+  readonly curated?: boolean;
+}
+
+export interface AgentProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly providerId?: string;
+  readonly modelId?: string;
+  readonly modeId?: AgentModeId;
+}
+
+export interface ModelPreset {
+  readonly id: string;
+  readonly name: string;
+  readonly providerId: string;
+  readonly modelId: string;
+  readonly thinkingOptionId?: string;
+}
+
+export interface ProviderDescriptor {
+  readonly id: string;
+  readonly name: string;
+  readonly status: ProviderStatus;
+  readonly enabled: boolean;
+  readonly authState: "authenticated" | "unauthenticated" | "expired" | "unknown";
+  readonly errorMessage?: string;
+  readonly models: readonly ProviderModelOption[];
+}
+
+export type AgentStatus = "idle" | "running" | "waiting_permission" | "error" | "archived";
+
+export type AgentModeId = "review" | "read-only" | "plan" | "acceptEdits" | "yolo" | (string & {});
+
+export interface AgentModeOption {
+  readonly id: AgentModeId;
+  readonly label: string;
+  readonly description?: string;
+}
+
+export type SubagentKind = "ait" | "provider_native";
+
+export interface SubagentSummary {
+  readonly id: string;
+  readonly parentAgentId: string;
+  readonly kind: SubagentKind;
+  readonly title: string;
+  readonly role?: string;
+  readonly status: AgentStatus;
+  readonly remoteHostId?: string;
+  readonly children?: readonly SubagentSummary[];
+  readonly updatedAt: number;
+}
+
+export interface AgentContextUsage {
+  readonly usedTokens: number;
+  readonly maxTokens: number;
+  readonly percent: number;
+}
+
+export interface Agent {
+  readonly id: string;
+  readonly serverId: string;
+  readonly workspaceId: string;
+  readonly parentAgentId?: string;
+  readonly title: string;
+  readonly status: AgentStatus;
+  readonly providerId: string;
+  readonly modelId: string;
+  readonly thinkingOptionId?: string;
+  readonly modeId: AgentModeId;
+  readonly fastMode?: boolean;
+  readonly unread: boolean;
+  readonly contextUsage?: AgentContextUsage;
+  readonly subagents: readonly SubagentSummary[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly resumeCommand?: string;
+}
+
+// ============================================================================
+// 4. Stream Items (All 9 kinds) & ToolCallDetail (All 10 kinds)
+// ============================================================================
+
+export type ToolCallStatus = "pending" | "running" | "done" | "error";
+
+export type ToolCallDetail =
+  | {
+      readonly kind: "shell";
+      readonly command: string;
+      readonly cwd?: string;
+      readonly exitCode?: number;
+      readonly output?: string;
+    }
+  | {
+      readonly kind: "edit";
+      readonly path: string;
+      readonly oldText?: string;
+      readonly newText?: string;
+      readonly patch?: string;
+      readonly additions?: number;
+      readonly deletions?: number;
+    }
+  | {
+      readonly kind: "write";
+      readonly path: string;
+      readonly content: string;
+      readonly language?: string;
+    }
+  | {
+      readonly kind: "read";
+      readonly path: string;
+      readonly content: string;
+      readonly lineStart?: number;
+      readonly lineEnd?: number;
+      readonly language?: string;
+    }
+  | {
+      readonly kind: "search";
+      readonly mode: "grep" | "glob" | "web";
+      readonly query: string;
+      readonly matches: readonly {
+        readonly path?: string;
+        readonly url?: string;
+        readonly line?: number;
+        readonly title?: string;
+        readonly snippet?: string;
+      }[];
+    }
+  | {
+      readonly kind: "fetch";
+      readonly url: string;
+      readonly statusCode?: number;
+      readonly contentType?: string;
+      readonly excerpt?: string;
+    }
+  | {
+      readonly kind: "sub_agent";
+      readonly subagentId?: string;
+      readonly title: string;
+      readonly activities: readonly {
+        readonly tool: string;
+        readonly summary: string;
+        readonly status?: ToolCallStatus;
+      }[];
+    }
+  | {
+      readonly kind: "worktree_setup";
+      readonly step: string;
+      readonly branch?: string;
+      readonly output?: string;
+    }
+  | {
+      readonly kind: "plain_text";
+      readonly label?: string;
+      readonly text: string;
+    }
+  | {
+      readonly kind: "unknown";
+      readonly rawName: string;
+      readonly fields: Record<string, unknown>;
+      readonly images?: readonly string[];
+    };
+
+export interface TurnChangesSummary {
+  readonly turnId: string;
+  readonly files: readonly DiffFileSummary[];
+  readonly totalAdditions: number;
+  readonly totalDeletions: number;
+  readonly checkpointAvailable?: boolean;
+}
+
+export type RewindScope = "conversation" | "files" | "both";
+
+export interface StreamItemBase {
+  readonly id: string;
+  readonly turnId: string;
+  readonly createdAt: number;
+}
+
+export type StreamItem =
+  | (StreamItemBase & {
+      readonly kind: "user_message";
+      readonly clientMessageId?: string;
+      readonly optimistic?: boolean;
+      readonly text: string;
+      readonly attachments?: readonly ComposerAttachment[];
+      readonly transcript?: string;
+      readonly sourceLabel?: string;
+      readonly rewindScopes?: readonly RewindScope[];
+    })
+  | (StreamItemBase & {
+      readonly kind: "assistant_message";
+      readonly markdown: string;
+      readonly streaming: boolean;
+      readonly elapsedMs?: number;
+      readonly completedAt?: number;
+      readonly changes?: TurnChangesSummary;
+    })
+  | (StreamItemBase & {
+      readonly kind: "thought";
+      readonly text: string;
+      readonly streaming: boolean;
+      readonly elapsedMs?: number;
+    })
+  | (StreamItemBase & {
+      readonly kind: "tool_call";
+      readonly source: "agent" | "orchestrator";
+      readonly toolName: string;
+      readonly summary?: string;
+      readonly status: ToolCallStatus;
+      readonly durationMs?: number;
+      readonly pendingPlanPermissionId?: string;
+      readonly detail: ToolCallDetail;
+    })
+  | (StreamItemBase & {
+      readonly kind: "todo_list";
+      readonly items: readonly {
+        readonly id: string;
+        readonly text: string;
+        readonly status: "pending" | "in_progress" | "completed";
+      }[];
+    })
+  | (StreamItemBase & {
+      readonly kind: "notification";
+      readonly level: "info" | "warning" | "error" | "success";
+      readonly title: string;
+      readonly body?: string;
+      readonly handoffGroupId?: string;
+    })
+  | (StreamItemBase & {
+      readonly kind: "compaction";
+      readonly tokensBefore?: number;
+      readonly tokensAfter?: number;
+      readonly summary?: string;
+    })
+  | (StreamItemBase & {
+      readonly kind: "voice";
+      readonly direction: "user" | "assistant";
+      readonly durationMs: number;
+      readonly transcript?: string;
+      readonly status: "recording" | "transcribing" | "playing" | "done" | "error";
+    })
+  | (StreamItemBase & {
+      readonly kind: "plugin";
+      readonly pluginId: string;
+      readonly title: string;
+      readonly subtitle?: string;
+      readonly payload: Record<string, unknown>;
+    });
+
+// ============================================================================
+// 5. Permissions, Questionnaire, Plan & /btw
+// ============================================================================
+
+export type PermissionRequestKind = "tool" | "commandExecution" | "plan" | "question";
+
+export type PermissionResolutionState =
+  | "pending"
+  | "submitting"
+  | "waiting_host"
+  | "uncertain"
+  | "resolved";
+
+export interface PermissionActionOption {
+  readonly id: string;
+  readonly label: string;
+  readonly emphasis: "primary" | "outline" | "ghost" | "destructive";
+  readonly payload: Record<string, unknown>;
+}
+
+export interface PermissionRequest {
+  readonly id: string;
+  readonly agentId: string;
+  readonly kind: PermissionRequestKind;
+  readonly title: string;
+  readonly reason?: string;
+  readonly createdAt: number;
+  readonly cwd?: string;
+  readonly bypassSafetyCheck?: boolean;
+  readonly toolDetail?: ToolCallDetail;
+  readonly planMarkdown?: string;
+  readonly planStatus?: "pending" | "approved" | "rejected" | "canceled";
+  readonly questions?: readonly QuestionItemSpec[];
+  readonly options: readonly PermissionActionOption[];
+}
+
+export interface BtwSession {
+  readonly id: string;
+  readonly agentId: string;
+  readonly prompt: string;
+  readonly markdown: string;
+  readonly streaming: boolean;
+  readonly error?: string;
+}
+
+// ============================================================================
+// 6. Composer, Queue, Attachments & Voice
+// ============================================================================
+
+export type ComposerSendBehavior = "queue" | "steer" | "interrupt";
+
+export type ComposerAttachment =
+  | {
+      readonly id: string;
+      readonly kind: "image";
+      readonly name: string;
+      readonly uri: string;
+      readonly mimeType?: string;
+      readonly byteSize?: number;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "file";
+      readonly path: string;
+      readonly name: string;
+      readonly byteSize?: number;
+      readonly lineStart?: number;
+      readonly lineEnd?: number;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "forge_ref";
+      readonly refType: "issue" | "pr";
+      readonly number: number;
+      readonly title: string;
+      readonly url: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "quote";
+      readonly sourceLabel: string;
+      readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "review";
+      readonly comments: readonly ReviewCommentDraft[];
+    }
+  | {
+      readonly id: string;
+      readonly kind: "browser_element";
+      readonly annotation: BrowserElementAnnotation;
+    };
+
+export interface QueuedMessageItem {
+  readonly id: string;
+  readonly agentId: string;
+  readonly text: string;
+  readonly attachments: readonly ComposerAttachment[];
+  readonly source: "host" | "client";
+  readonly createdAt: number;
+  readonly retryError?: string;
+}
+
+export interface SlashCommandItem {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly argumentHint?: string;
+  readonly source: "builtin" | "host" | "provider";
+}
+
+export interface VoiceDictationState {
+  readonly active: boolean;
+  readonly elapsedMs: number;
+  readonly level: number;
+  readonly transcript: string;
+  readonly error?: string;
+}
+
+export interface RealtimeVoiceState {
+  readonly active: boolean;
+  readonly muted: boolean;
+  readonly speaking: "idle" | "user" | "assistant";
+  readonly level: number;
+  readonly error?: string;
+}
+
+// ============================================================================
+// 7. Diff, Review Comments, Files, Terminal, Scripts & Browser
+// ============================================================================
+
+export type DiffMode = "uncommitted" | "base" | "all";
+
+export interface DiffFileSummary {
+  readonly path: string;
+  readonly status: "added" | "modified" | "deleted" | "renamed" | "untracked";
+  readonly additions: number;
+  readonly deletions: number;
+  readonly oldPath?: string;
+  readonly binary?: boolean;
+}
+
+export interface ReviewCommentDraft {
+  readonly id: string;
+  readonly path: string;
+  readonly line: number;
+  readonly side: "old" | "new";
+  readonly body: string;
+  readonly contextLines: readonly string[];
+  readonly createdAt: number;
+}
+
+export interface FileNodeEntry {
+  readonly path: string;
+  readonly name: string;
+  readonly isDir: boolean;
+  readonly size?: number;
+  readonly modifiedAt?: number;
+}
+
+export type FileConflictState = "none" | "external_modified" | "deleted" | "save_error";
+
+export interface TerminalProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly shell?: string;
+  readonly args?: readonly string[];
+  readonly cwd?: string;
+  readonly env?: Record<string, string>;
+}
+
+export interface WorkspaceScriptDescriptor {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "script" | "service";
+  readonly command: string;
+  readonly status: "idle" | "running" | "healthy" | "error" | "stopped";
+  readonly exitCode?: number;
+  readonly url?: string;
+  readonly terminalId?: string;
+}
+
+export interface BrowserViewportPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly category: "responsive" | "phone" | "tablet" | "desktop";
+  readonly width?: number;
+  readonly height?: number;
+}
+
+export interface BrowserElementAnnotation {
+  readonly selector: string;
+  readonly tagName: string;
+  readonly textExcerpt?: string;
+  readonly note?: string;
+  readonly screenshotUri?: string;
+  readonly boundingBox?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+}
+
+// ============================================================================
+// 8. Schedules, Usage & Settings (Explicitly NO Vim settings!)
+// ============================================================================
+
+export type ScheduleStatus = "upcoming" | "paused" | "completed";
+
+export type ScheduleTemplateId =
+  | "nightly-test-heal"
+  | "pr-gatekeeper"
+  | "domain-radar"
+  | "weekly-work-draft"
+  | "docs-freshness";
+
+export type ScheduleCadence =
+  | { readonly kind: "every"; readonly intervalMinutes: number }
+  | { readonly kind: "cron"; readonly expression: string; readonly timezone: string };
+
+export interface ScheduleEntry {
+  readonly id: string;
+  readonly serverId: string;
+  readonly workspaceId?: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly status: ScheduleStatus;
+  readonly cadence: ScheduleCadence;
+  readonly nextRunAt?: number;
+  readonly lastRunAt?: number;
+  readonly providerId?: string;
+  readonly modelId?: string;
+  readonly templateId?: ScheduleTemplateId;
+}
+
+export interface UsageWindow {
+  readonly id: string;
+  readonly label: string;
+  readonly used: number;
+  readonly limit: number;
+  readonly unit: "tokens" | "requests" | "percent" | "credits";
+  readonly resetsAt?: number;
+  readonly runsOutAt?: number;
+  readonly pinned: boolean;
+}
+
+export interface UsageBalance {
+  readonly currency: string;
+  readonly remaining: number;
+  readonly total?: number;
+}
+
+export interface UsageHistoryPoint {
+  readonly date: string;
+  readonly providerId: string;
+  readonly modelId: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly costUsd?: number;
+}
+
+export interface UsageReport {
+  readonly serverId: string;
+  readonly providerId: string;
+  readonly providerName: string;
+  readonly accountLabel?: string;
+  readonly planBadge?: string;
+  readonly updatedAt: number;
+  readonly windows: readonly UsageWindow[];
+  readonly balance?: UsageBalance;
+  readonly history: readonly UsageHistoryPoint[];
+}
+
+export type ToolDetailDensity = "overview" | "detailed";
+
+export interface AppSettings {
+  readonly defaultSendBehavior: ComposerSendBehavior;
+  readonly language: string;
+  readonly toolDetailDensity: ToolDetailDensity;
+  readonly autoExpandReasoning: boolean;
+  readonly uiFontSize: number;
+  readonly bodyFontSize: number;
+  readonly codeFontSize: number;
+  readonly readingMaxWidth: number;
+  readonly terminalScrollback: number;
+  readonly experimentalFeatures: boolean;
+  readonly updateChannel: "stable" | "beta";
+  readonly focusMode: boolean;
+}

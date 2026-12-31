@@ -1,0 +1,56 @@
+{
+  "name": "Ait",
+  "id": "dev.ait.client",
+  "version": "0.1.0",
+  "build": 1,
+  "nsh": ">=0.12",
+  "entry": "App.tsx",
+  "theme": "src/theme/default-theme.json",
+  "appearance": "system",
+  "window": {
+    "title": "Ait",
+    "defaultSize": { "width": 1360, "height": 860 },
+    "minSize": { "width": 380, "height": 560 },
+    "titleBar": { "style": "hidden" }
+  },
+  "application": {
+    "quitMode": "platform"
+  },
+  "statusBar": {
+    "foreground": "auto",
+    "hidden": false
+  },
+  "singleInstance": true,
+  "capabilities": {
+    "network": { "hosts": ["*"] },
+    "webview": {
+      "hosts": ["*"],
+      "input": true,
+      "runtimeOrigin": true
+    },
+    "statusBar": true,
+    "clipboard": true,
+    "picker": true,
+    "share": true,
+    "speech": true,
+    "notifications": true,
+    "audio": true,
+    "mediaLibrary": true,
+    "application": true,
+    "homeDir": true,
+    "openUrl": true,
+    "windows": {}
+  },
+  "dependencies": {
+    "shadcn-nsh": { "github": "aningdev/shadcn-nsh" },
+    "nsh-shadcn": { "github": "caoxing9/nsh-shadcn" },
+    "tyray-nsh-ui": { "github": "TyrayLabs/tyray-nsh-ui" }
+  },
+  "macos": {
+    "activationPolicy": "regular"
+  },
+  "android": {
+    "minSdk": 26,
+    "targetSdk": 36
+  }
+}

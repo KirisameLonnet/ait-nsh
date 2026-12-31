@@ -1,0 +1,3 @@
+[submodule "vendor/ait"]
+	path = vendor/ait
+	url = https://github.com/ait-app/ait.git
