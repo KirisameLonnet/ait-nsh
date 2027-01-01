@@ -294,7 +294,7 @@ describe("Item 10 & 11: Share entries in the shell", () => {
     (app.menu() ?? []).some((entry) => JSON.stringify(entry).includes("Share…")) ||
     app.shows("text:Share…");
 
-  test("an owner can share a project and a session", async () => {
+  test("an owner can share a project, a workspace and a session", async () => {
     const app = await shell();
     await app.press("label:Project actions for ait-nsh");
     expect(offered(app)).toBe(true);
@@ -306,9 +306,14 @@ describe("Item 10 & 11: Share entries in the shell", () => {
     await tabs.rightClick("text:UI Foundation Bootstrap >> nth=0");
     expect(offered(tabs)).toBe(true);
     tabs.dispose();
+
+    const rows = await shell();
+    await rows.rightClick("text:NSH UI Foundation");
+    expect(offered(rows)).toBe(true);
+    rows.dispose();
   });
 
-  test("a guest is offered neither", async () => {
+  test("a guest is offered none of them", async () => {
     const app = await shell();
     await app.press("text:become guest");
     await app.press("label:Project actions for ait-nsh");
@@ -321,5 +326,11 @@ describe("Item 10 & 11: Share entries in the shell", () => {
     await tabs.rightClick("text:UI Foundation Bootstrap >> nth=0");
     expect(offered(tabs)).toBe(false);
     tabs.dispose();
+
+    const rows = await shell();
+    await rows.press("text:become guest");
+    await rows.rightClick("text:NSH UI Foundation");
+    expect(offered(rows)).toBe(false);
+    rows.dispose();
   });
 });
