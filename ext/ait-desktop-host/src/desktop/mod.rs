@@ -5,6 +5,7 @@ pub mod environment;
 pub mod listen;
 pub mod log;
 pub mod manager;
+pub mod opener;
 pub mod paths;
 pub mod probe;
 pub mod process;
@@ -32,7 +33,8 @@ use self::paths::DataDir;
 use self::settings::SettingsStore;
 use self::ssh::SshConnector;
 use crate::{
-    DaemonBinary, DaemonPhase, DaemonSettings, DaemonStatus, ShellEnvReport, StopConfirmation,
+    DaemonBinary, DaemonPhase, DaemonSettings, DaemonStatus, EditorTargetInfo, OpenEditorRequest,
+    ShellEnvReport, StopConfirmation,
 };
 
 /// Whether this desktop OS supports running the bundled local `aitd` daemon.
@@ -356,6 +358,52 @@ impl HostRuntime {
         }
         self.sync_core_bridge(None);
     }
+
+    /// Lists available external editors and the platform file manager.
+    pub fn list_editor_targets(&self) -> Vec<EditorTargetInfo> {
+        let env = self.environment().current();
+        let home = home_dir_from_env(&env);
+        opener::list_editor_targets(&env, &home)
+    }
+
+    /// Opens a local workspace or file in the requested editor target.
+    pub fn open_editor_target(&self, request: OpenEditorRequest) -> Result<(), JsError> {
+        let env = self.environment().current();
+        let home = home_dir_from_env(&env);
+        opener::open_editor_target(&request, &env, &home).map_err(opener_error_to_js)
+    }
+
+    /// Reveals a local file or folder in the platform file manager.
+    pub fn reveal_in_file_manager(&self, path: String) -> Result<(), JsError> {
+        let env = self.environment().current();
+        opener::reveal_in_file_manager(&path, &env).map_err(opener_error_to_js)
+    }
+
+    /// Opens a local file or folder with the default system application.
+    pub fn open_with_default(&self, path: String) -> Result<(), JsError> {
+        let env = self.environment().current();
+        opener::open_with_default(&path, &env).map_err(opener_error_to_js)
+    }
+
+    /// Returns whether `path` is an existing absolute directory.
+    pub fn check_directory(&self, path: String) -> bool {
+        let _ = self;
+        opener::check_directory(&path)
+    }
+}
+
+fn home_dir_from_env(env: &environment::Environment) -> PathBuf {
+    if let Some(home) = env.get("HOME").or_else(|| env.get("USERPROFILE")) {
+        return PathBuf::from(home);
+    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn opener_error_to_js(error: opener::OpenerError) -> JsError {
+    let code = error.code();
+    JsError::Error(error.to_string())
+        .with_code(code)
+        .with("retryable", false)
 }
 
 fn home_dir(sys: &System, env: &environment::Environment) -> PathBuf {

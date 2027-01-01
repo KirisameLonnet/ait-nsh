@@ -20,6 +20,7 @@ import {
   type PanelDestination,
   type ServiceUrlMode,
 } from "@/contracts";
+import { hasConfiguredUpdater } from "@/desktop/updates";
 import { clearAllBrowserSessions } from "@/panels/browser";
 
 // ============================================================================
@@ -505,6 +506,7 @@ export function isHostVersionAligned(
 export type UpdateCheckResult =
   | { readonly status: "available"; readonly version: string; readonly message: string; readonly update: AppUpdate }
   | { readonly status: "up-to-date"; readonly message: string }
+  | { readonly status: "unconfigured"; readonly message: string }
   | { readonly status: "unavailable"; readonly message: string }
   | { readonly status: "error"; readonly message: string };
 
@@ -512,9 +514,21 @@ export async function checkClientUpdate(
   channel: "stable" | "beta",
   deps?: {
     readonly checkForUpdate?: (options: { channel: "stable" | "beta" }) => Promise<AppUpdate | null>;
+    readonly shellInfo?: () => { readonly version?: string | null };
     readonly development?: boolean;
   },
 ): Promise<UpdateCheckResult> {
+  // When using the real updater (or an explicit shellInfo reader), report unconfigured honestly
+  // rather than claiming the client is on the latest version.
+  if (!deps?.checkForUpdate || deps.shellInfo) {
+    const readInfo = deps?.shellInfo ?? shellInfo;
+    if (!deps?.development && !hasConfiguredUpdater(readInfo)) {
+      return {
+        status: "unconfigured",
+        message: "No update source is configured for this build.",
+      };
+    }
+  }
   const checker = deps?.checkForUpdate ?? checkForUpdate;
   try {
     const update = await checker({ channel });

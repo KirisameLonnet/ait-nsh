@@ -19,6 +19,13 @@ import {
   type PanelRegistryPort,
 } from "@/contracts";
 import { type BotPort, BotPortContext } from "@/panels/bots";
+import {
+  DesktopOpenerContext,
+  type DesktopOpenerPort,
+  type FileDownloadPort,
+  FileDownloadPortContext,
+  unsupportedDesktopOpener,
+} from "@/desktop";
 import { type HostSettingsPort, HostSettingsPortContext } from "@/contracts/host-settings";
 import { BrowserResidency } from "@/panels/browser/automation";
 import { type AgentProfilesPort, AgentProfilesPortContext } from "@/settings/agent-profiles-port";
@@ -63,6 +70,8 @@ export interface AitAppPorts {
   readonly importPreview?: ImportSessionPreviewPort;
   readonly fileWatch?: FileWatchPort;
   readonly terminalRename?: TerminalRenamePort;
+  readonly downloads?: FileDownloadPort;
+  readonly opener?: DesktopOpenerPort;
   readonly interaction?: InteractionPort;
   readonly commandRegistry?: CommandRegistryPort;
   readonly panelRegistry?: PanelRegistryPort;
@@ -120,14 +129,18 @@ export function createAitAppRoot(ports: AitAppPorts) {
                                         <ImportSessionPreviewPortContext.Provider value={ports.importPreview}>
                                           <FileWatchPortContext.Provider value={ports.fileWatch}>
                                             <TerminalRenamePortContext.Provider value={ports.terminalRename}>
-                                              <InteractionContext.Provider value={interaction ?? null}>
-                                                <VoiceControlsContext.Provider value={ports.voiceControls}>
-                                                  <View class="flex-1 bg-background selection:bg-primary/25">
-                                                    <AppShell />
-                                                    <BrowserResidency />
-                                                  </View>
-                                                </VoiceControlsContext.Provider>
-                                              </InteractionContext.Provider>
+                                              <FileDownloadPortContext.Provider value={ports.downloads}>
+                                                <DesktopOpenerContext.Provider value={ports.opener ?? unsupportedDesktopOpener}>
+                                                  <InteractionContext.Provider value={interaction ?? null}>
+                                                    <VoiceControlsContext.Provider value={ports.voiceControls}>
+                                                      <View class="flex-1 bg-background selection:bg-primary/25">
+                                                        <AppShell />
+                                                        <BrowserResidency />
+                                                      </View>
+                                                    </VoiceControlsContext.Provider>
+                                                  </InteractionContext.Provider>
+                                                </DesktopOpenerContext.Provider>
+                                              </FileDownloadPortContext.Provider>
                                             </TerminalRenamePortContext.Provider>
                                           </FileWatchPortContext.Provider>
                                         </ImportSessionPreviewPortContext.Provider>
@@ -172,6 +185,8 @@ const DefaultRoot = createAitAppRoot({
   importPreview: runtime.importPreview,
   fileWatch: runtime.fileWatch,
   terminalRename: runtime.terminalRename,
+  downloads: runtime.downloads,
+  opener: runtime.opener,
   interaction: runtime.interaction,
 });
 
