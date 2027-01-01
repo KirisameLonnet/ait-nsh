@@ -396,7 +396,9 @@ impl CoreRuntime {
             if !listed
                 && host.connections().is_empty()
                 && self.host(host.server_id()).is_ok()
-                && !desired.iter().any(|relay| relay.server_id == host.server_id())
+                && !desired
+                    .iter()
+                    .any(|relay| relay.server_id == host.server_id())
             {
                 self.drop_host(host.server_id());
             }
