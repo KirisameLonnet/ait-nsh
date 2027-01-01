@@ -151,18 +151,22 @@ export function computeFloatingChromeSurface(
   // tint of the theme's own so the wallpaper only leaves a trace of its hue. It stays "active"
   // so an unfocused window does not turn it into a flat light gray.
   if (role === "sidebar") {
+    // 26+ draws Liquid Glass; older systems the frosted material behind the window.
+    const liquid = tier === "apple-liquid-glass";
     return {
       tier,
-      class: "glass-none",
+      class: liquid ? "glass" : "glass-none",
       style: {
-        glassEffect: "none",
+        glassEffect: liquid ? "regular" : "none",
         borderCurve: "continuous",
         backgroundColor: dark ? PANE_TINT.dark : PANE_TINT.light,
       },
       platformProps:
         ctx.os === "ios"
           ? { ios: { backdropMaterial: IOS_MATERIAL_BY_ROLE[role] } }
-          : { macos: { backdrop: MACOS_MATERIAL_BY_ROLE[role] } },
+          : liquid
+            ? {}
+            : { macos: { backdrop: MACOS_MATERIAL_BY_ROLE[role] } },
       enablesScrollRefraction: true,
     };
   }

@@ -31,6 +31,30 @@ export interface ScrollEdgeFadeProps {
   readonly bare?: boolean;
 }
 
+/** How far past floating chrome its content is back at full strength (points). */
+const MASK_RUN = { top: 32, bottom: 40 } as const;
+/** What is left of the content where the chrome begins. */
+const MASK_AT_CHROME = "rgba(0, 0, 0, 0.12)";
+
+/**
+ * A mask for a scroll view under floating chrome on a translucent material: its content dissolves
+ * into the material itself toward the window's edge. A veil of one color cannot do that there, as
+ * what the material looks like depends on what is behind the window. `top` and `bottom` are the
+ * chrome's heights, 0 on a side that is scrolled to its end.
+ */
+export function scrollEdgeMask(height: number, top: number, bottom: number): string | undefined {
+  if (height <= 0 || (top <= 0 && bottom <= 0)) return undefined;
+  const from =
+    top > 0
+      ? `transparent 0px, ${MASK_AT_CHROME} ${top}px, black ${top + MASK_RUN.top}px`
+      : "black 0px";
+  const to =
+    bottom > 0
+      ? `black ${height - bottom - MASK_RUN.bottom}px, ${MASK_AT_CHROME} ${height - bottom}px, transparent ${height}px`
+      : `black ${height}px`;
+  return `linear-gradient(to bottom, ${from}, ${to})`;
+}
+
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
   const overlaid = () => mobile() || props.floating === true;

@@ -4,7 +4,7 @@ import { cleanup, computed, type JSX, List, platform, type ScrollEvent, signal, 
 
 import { AitStoreContext } from "@/contracts";
 import { isMobileLayout, PANE_ROW, SURFACE_TIER } from "@/theme";
-import { ActionCluster, AnimatedChevron, Button, IconButton, ItemGroup, ScrollEdgeFade } from "@/ui";
+import { ActionCluster, AnimatedChevron, Button, IconButton, ItemGroup, ScrollEdgeFade, scrollEdgeMask } from "@/ui";
 
 import { DisplayPrefsMenu } from "./DisplayPrefsMenu";
 import { IconChevronRight, IconPlus } from "./icons";
@@ -57,6 +57,7 @@ export function LeftSidebar(props: LeftSidebarProps) {
   restoreSidebarState();
   const floating = untracked(() => props.titleBar !== undefined);
   const footerHeight = signal(48);
+  const listHeight = signal(0);
   // A side that is scrolled to its end has nothing passing under its chrome.
   const atTop = signal(true);
   const atBottom = signal(false);
@@ -132,16 +133,36 @@ export function LeftSidebar(props: LeftSidebarProps) {
   return (
     <View class={`relative min-h-0 flex-1 ${props.class ?? ""}`}>
       <If when={!floating}>{intro()}</If>
-      <View class="relative min-h-0 flex-1">
+      <View
+        class="relative min-h-0 flex-1"
+        onLayout={(event) => listHeight.set(Math.round(event.bounds.size.height))}
+      >
+        <View
+          class="min-h-0 flex-1"
+          style={
+            floating
+              ? {
+                  maskImage: scrollEdgeMask(
+                    listHeight(),
+                    atTop() ? 0 : TITLE_BAR_HEIGHT,
+                    atBottom() ? 0 : footerHeight(),
+                  ),
+                }
+              : undefined
+          }
+        >
         <List
           class="flex-1"
           each={rows()}
           keyExtractor={(row: SidebarRow) => row.key}
           header={floating ? intro() : undefined}
           onScroll={onScroll}
+          // The system's own thin indicator, kept out from under the floating chrome.
+          scrollbar
+          scrollbarInset={floating ? { top: TITLE_BAR_HEIGHT, bottom: footerHeight() } : undefined}
           contentStyle={
             floating
-              ? { paddingTop: TITLE_BAR_HEIGHT, paddingBottom: footerHeight() }
+              ? { paddingTop: TITLE_BAR_HEIGHT, paddingBottom: footerHeight() + 8 }
               : isMobileLayout()
                 ? { paddingTop: 4, paddingBottom: 20 }
                 : undefined
@@ -316,6 +337,7 @@ export function LeftSidebar(props: LeftSidebarProps) {
           );
         }}
       </List>
+        </View>
         <If when={isMobileLayout()}>
           <ScrollEdgeFade edge="top" surfaceToken={SURFACE_TIER === "flat-crisp" ? "ait-sidebar" : "background"} />
           <ScrollEdgeFade edge="bottom" surfaceToken={SURFACE_TIER === "flat-crisp" ? "ait-sidebar" : "background"} />

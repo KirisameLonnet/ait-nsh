@@ -133,8 +133,8 @@ export function SidebarFooter() {
   );
 
   return (
-    <View class="gap-1 px-2 py-2">
-      <View class="px-1">
+    <View class={isMobileLayout() ? "gap-2 px-3 py-2" : "gap-2.5 pt-2 pr-3 pb-1 pl-2"}>
+      <View class={isMobileLayout() ? "" : "px-1"}>
         <UsageSidebarItem />
       </View>
       <View class="flex-row items-center gap-1">
@@ -146,7 +146,7 @@ export function SidebarFooter() {
                 compact
                 accessibilityLabel="Settings"
                 onPress={() => store.openSettings()}
-                class={`min-h-[32px] flex-row items-center gap-2 rounded-lg px-2 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                class={`min-h-[32px] flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
               >
                 <Icon icon={IconSettings} size={16} tint={token("muted-foreground")} />
                 <Text class="text-sm text-foreground">Settings</Text>
@@ -157,10 +157,9 @@ export function SidebarFooter() {
               <MenuTrigger
                 variant="ghost"
                 size={size()}
-                class="px-3"
                 accessibilityLabel={`Account ${view().userName ?? ""}`}
               >
-                <View class="flex-row items-center gap-2">
+                <View class="flex-row items-center gap-2.5 px-2.5">
                   <Icon icon={IconUser} size={16} tint={token("muted-foreground")} />
                   <Text class="line-clamp-1 max-w-[140px] text-sm font-medium text-foreground">
                     {view().userName ?? "Account"}
