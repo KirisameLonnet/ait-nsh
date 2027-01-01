@@ -913,6 +913,9 @@ export async function exerciseTerminalRename(port: TerminalRenamePort): Promise<
   const used = new Set<string>();
   await port.rename("s1", "s1/term-1", "Dev shell");
   used.add("rename");
+  return used;
+}
+
 /** Calls every Host RPC member of the sharing port once, for the protocol check. */
 export async function exerciseSharing(port: SharingPort): Promise<Set<string>> {
   const used = new Set<string>();

@@ -5,6 +5,7 @@ import { cleanup, effect, lifecycle, signal, Storage, UrlScheme } from "nsh";
 
 import type { DaemonClientPort } from "../contracts/transport";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
+import { setActiveSharedAccount } from "../hosts/shared-prefs";
 import { APP_REDIRECT } from "../settings/account";
 import { startNotificationWatcher } from "../settings/app-prefs";
 import { syncBuiltIn } from "../settings/host-sync";
@@ -55,7 +56,7 @@ export function createRuntime() {
   const importPreview = createImportSessionPreviewPort(Core);
   const fileWatch = createFileWatchPort(Core);
   const terminalRename = createTerminalRenamePort(Core);
-  const sharing = createSharingPort(Core, Account);
+  const sharing = createSharingPort(Core, Account, { onAccountKey: setActiveSharedAccount });
 
   /** Schedules and usage are lists the Host does not push: load them again after a change. */
   const after = <T>(action: Promise<T>, serverId: string, name: string): Promise<T> =>

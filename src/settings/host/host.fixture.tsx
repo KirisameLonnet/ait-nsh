@@ -196,7 +196,7 @@ function Fixture() {
 
 const sharingPort: SharingPort = {
   host: () => ({ online: world.online, isGuest: false, supportsSharing: world.online }),
-  account: () => ({ signedIn: false, centerUrl: null, userName: null }),
+  account: () => ({ signedIn: false, centerUrl: null, userName: null, accountId: null }),
   listShares: () => read(() => ({ shares: [], groups: [] })),
   listGroups: () => read(() => []),
   setShare: async (_serverId, input) => ({

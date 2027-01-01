@@ -1,21 +1,34 @@
-// Test harness for `ShareResourceSheet`, `SharedWithMePage`, and `AppearanceCard`.
+// Reactive test harness for sharing views, HostSharingSheet, TaskInbox, DeviceLimit,
+// AppearanceCard, HostBadgeChip, HostColorDot, and guest entry-point hiding.
 
-import { mount, signal, Text, View } from "nsh";
+import { computed, mount, signal, Text, View } from "nsh";
 
 import { AitStoreContext, createMockAitStore, type HostProfile } from "@/contracts";
+import { HostBadgeChip, HostColorDot, setActiveSharedAccount, visibleHosts } from "@/hosts";
 import {
   createHostAppearanceStore,
   type HostAppearanceStorage,
   setHostAppearanceStore,
 } from "@/settings/host/appearance";
 import { AppearanceCard } from "@/settings/host/AppearanceCard";
+import { HostAccessRulesSettingsPage } from "@/settings/host/AccessRulesPage";
+import { HostConnectionsSettingsPage } from "@/settings/host/ConnectionsPage";
+import { HostOverviewSettingsPage } from "@/settings/host/OverviewPage";
+import { type HostSettingsPort, HostSettingsPortContext } from "@/contracts/host-settings";
 import { BUILTIN_THEME_PRESETS } from "@/theme/presets";
 import { initThemeBus } from "@/theme/theme-bus";
 import { Button } from "@/ui";
 
-import type { ShareGroup, ShareResourceTarget, ShareSetting, SharingPort } from "./port";
+import type {
+  ShareGroup,
+  ShareRecentDevice,
+  ShareResourceTarget,
+  ShareSetting,
+  ShareTask,
+  SharingPort,
+} from "./port";
 import { SharedWithMePage } from "./SharedWithMePage";
-import { ShareResourceSheet } from "./ShareResourceSheet";
+import { HostSharingSheet, ShareResourceSheet } from "./ShareResourceSheet";
 import { createSharedHostPrefsStore, setSharedHostPrefsStore } from "./state";
 import { SharingPortContext } from "./port";
 
@@ -23,30 +36,37 @@ initThemeBus(BUILTIN_THEME_PRESETS);
 
 const GROUP_ID = "22222222-2222-4222-8222-222222222222";
 const SHARE_ID = "00000000-0000-4000-8000-000000000001";
+const SHARE_ID_NODE = "00000000-0000-4000-8000-000000000002";
+const RECIPIENT_ID = "11111111-1111-4111-8111-111111111111";
+const DEVICE_ID = "33333333-3333-4333-8333-333333333333";
 const TOKEN = "b".repeat(64);
 const CENTER = "https://hub.ait-app.com/api";
 
 const logSig = signal<readonly string[]>([]);
 const record = (line: string) => logSig.update((lines) => [...lines, line]);
 
-const world = {
-  online: true,
-  isGuest: false,
-  signedIn: true,
-  failLoad: null as string | null,
-  failWrite: null as string | null,
-  failStorage: false,
-  shares: [] as ShareSetting[],
-  groups: [
-    { groupId: GROUP_ID, name: "Core Team", status: "active", myRole: "admin" },
-  ] as ShareGroup[],
-};
+const onlineSig = signal(true);
+const isGuestSig = signal(false);
+const signedInSig = signal(true);
+const accountIdSig = signal<string | null>("acct-1");
+const latencySig = signal(12);
+const failLoadSig = signal<string | null>(null);
+const failWriteSig = signal<string | null>(null);
+const failInviteSig = signal<string | null>(null);
+const failStorageSig = signal(false);
+const sharesSig = signal<ShareSetting[]>([]);
+const tasksSig = signal<ShareTask[]>([]);
+const devicesSig = signal<ShareRecentDevice[]>([]);
+const soleRecipientSig = signal<string | null>(null);
+const groups: ShareGroup[] = [
+  { groupId: GROUP_ID, name: "Core Team", status: "active", myRole: "admin" },
+];
 
 const memStorage = new Map<string, string>();
 const storageAdapter: HostAppearanceStorage = {
   getItem: async (key) => memStorage.get(key) ?? null,
   setItem: async (key, value) => {
-    if (world.failStorage) throw new Error("storage full");
+    if (failStorageSig()) throw new Error("storage full");
     memStorage.set(key, value);
     record(`storage ${key}=${value}`);
   },
@@ -54,38 +74,108 @@ const storageAdapter: HostAppearanceStorage = {
 
 setHostAppearanceStore(createHostAppearanceStore(storageAdapter));
 setSharedHostPrefsStore(createSharedHostPrefsStore(storageAdapter));
+setActiveSharedAccount({ centerUrl: CENTER, accountId: "acct-1" });
+
+const baseHosts = (latency: number, ownerIsGuest: boolean): HostProfile[] => [
+  {
+    id: "s1",
+    name: "Owner Mac",
+    isLocal: false,
+    preferredKind: ownerIsGuest ? "shared" : "directTcp",
+    sharePermission: ownerIsGuest ? "view" : undefined,
+    endpoints: [{ id: "e1", kind: "directTcp", label: "Direct", active: true, latencyMs: latency }],
+  },
+  {
+    id: "shared:s2",
+    name: "Bob's Studio",
+    isLocal: false,
+    preferredKind: "shared",
+    sharePermission: "view",
+    endpoints: [{ id: "e2", kind: "shared", label: "Shared", active: true }],
+  },
+  {
+    id: "shared:s3",
+    name: "Carol's Lab",
+    isLocal: false,
+    preferredKind: "shared",
+    sharePermission: "edit",
+    endpoints: [{ id: "e3", kind: "shared", label: "Shared", active: true }],
+  },
+  {
+    id: "shared:s4",
+    name: "Unknown Host",
+    isLocal: false,
+    preferredKind: "shared",
+    endpoints: [{ id: "e4", kind: "shared", label: "Shared", active: true }],
+  },
+];
+
+const hostsSig = signal<HostProfile[]>(baseHosts(12, false));
 
 const port: SharingPort = {
-  host: () => ({
-    online: world.online,
-    isGuest: world.isGuest,
-    supportsSharing: world.online,
-  }),
+  host: (serverId) => {
+    if (serverId.startsWith("shared:")) {
+      const h = hostsSig().find((one) => one.id === serverId);
+      return {
+        online: onlineSig(),
+        isGuest: true,
+        sharePermission: h?.sharePermission ?? null,
+        supportsSharing: false,
+        supportsTasks: onlineSig(),
+      };
+    }
+    // The real port reads the host list, which every heartbeat replaces.
+    hostsSig();
+    return {
+      online: onlineSig(),
+      isGuest: isGuestSig(),
+      sharePermission: isGuestSig() ? "view" : null,
+      supportsSharing: onlineSig(),
+      supportsTasks: onlineSig(),
+    };
+  },
   account: () => ({
-    signedIn: world.signedIn,
-    centerUrl: world.signedIn ? CENTER : null,
-    userName: world.signedIn ? "alice" : null,
+    signedIn: signedInSig(),
+    centerUrl: signedInSig() ? CENTER : null,
+    userName: signedInSig() ? "alice" : null,
+    accountId: signedInSig() ? accountIdSig() : null,
   }),
   listShares: async () => {
     record("listShares");
-    if (world.failLoad) {
-      throw Object.assign(new Error(`load failed: ${world.failLoad}`), { code: world.failLoad });
+    const err = failLoadSig();
+    if (err) {
+      throw Object.assign(new Error(`load failed: ${err}`), { code: err });
     }
-    return { shares: world.shares, groups: world.groups, verifiedClients: true };
+    return {
+      shares: sharesSig(),
+      groups,
+      verifiedClients: true,
+      recentDevices: devicesSig(),
+    };
   },
-  listGroups: async () => world.groups,
+  listGroups: async () => groups,
   setShare: async (_serverId, input) => {
-    record(`setShare ${input.audience} ${typeof input.permission === "string" ? input.permission : "custom"}`);
-    if (world.failWrite) {
-      throw Object.assign(new Error("write failed"), { code: world.failWrite });
+    // Reject wrong resourceKey for node shares just like aitd (`share.rs:196`).
+    if (input.resourceKind === "node" && input.resourceKey !== "") {
+      throw new Error("Node shares must use an empty resourceKey.");
+    }
+    record(
+      `setShare ${input.resourceKind}:${input.resourceKey} ${input.audience} ${
+        typeof input.permission === "string" ? input.permission : "custom"
+      }${input.requiredDeviceId !== undefined ? ` device=${input.requiredDeviceId ?? "null"}` : ""}`,
+    );
+    const err = failWriteSig();
+    if (err) {
+      throw Object.assign(new Error("write failed"), { code: err });
     }
     const next: ShareSetting = {
-      settingId: input.groupId ?? SHARE_ID,
-      shareId: SHARE_ID,
+      settingId: input.groupId ?? (input.resourceKind === "node" ? SHARE_ID_NODE : SHARE_ID),
+      shareId: input.resourceKind === "node" ? SHARE_ID_NODE : SHARE_ID,
       resourceKind: input.resourceKind,
       resourceKey: input.resourceKey,
       groupId: input.groupId ?? null,
       permission: input.permission,
+      requiredDeviceId: input.requiredDeviceId ?? null,
       audience: input.audience,
       recipients: input.recipients ?? [],
       displayName: input.displayName ?? null,
@@ -93,58 +183,74 @@ const port: SharingPort = {
       state: "accepted",
       missingRecipients: [],
     };
-    world.shares = [
-      ...world.shares.filter((one) => (one.groupId ?? undefined) !== input.groupId),
+    sharesSig.update((cur) => [
+      ...cur.filter(
+        (one) =>
+          !(
+            one.resourceKind === input.resourceKind &&
+            one.resourceKey === input.resourceKey &&
+            (one.groupId ?? undefined) === input.groupId
+          ),
+      ),
       next,
-    ];
+    ]);
     return next;
   },
   removeShare: async (_serverId, input) => {
-    record(`removeShare ${input.groupId ?? "people"}`);
-    if (world.failWrite) {
-      throw Object.assign(new Error("remove failed"), { code: world.failWrite });
+    if (input.resourceKind === "node" && input.resourceKey !== "") {
+      throw new Error("Node shares must use an empty resourceKey.");
     }
-    world.shares = world.shares.filter((one) => (one.groupId ?? undefined) !== input.groupId);
+    record(`removeShare ${input.resourceKind}:${input.resourceKey} ${input.groupId ?? "people"}`);
+    const err = failWriteSig();
+    if (err) {
+      throw Object.assign(new Error("remove failed"), { code: err });
+    }
+    sharesSig.update((cur) =>
+      cur.filter(
+        (one) =>
+          !(
+            one.resourceKind === input.resourceKind &&
+            one.resourceKey === input.resourceKey &&
+            (one.groupId ?? undefined) === input.groupId
+          ),
+      ),
+    );
     return { removed: true };
   },
-  listTasks: async () => [],
-  submitTask: async () => ({ id: "t1" }),
+  listTasks: async () => {
+    record("listTasks");
+    return tasksSig();
+  },
+  submitTask: async (_serverId, input) => {
+    record(`submitTask ${input.provider} ${input.prompt}`);
+    const err = failWriteSig();
+    if (err) {
+      throw Object.assign(new Error("task failed"), { code: err });
+    }
+    return { id: "task-new" };
+  },
   createInvitation: async (center, shareId, recipient) => {
     record(`createInvitation ${shareId} ${recipient}`);
-    if (world.failWrite) {
-      throw Object.assign(new Error("invite failed"), { code: world.failWrite });
+    const err = failInviteSig() ?? failWriteSig();
+    if (err) {
+      throw Object.assign(new Error("invite failed"), { code: err });
     }
     return `${center.replace(/\/+$/, "").replace(/\/api$/, "")}/dash/share-invite#${TOKEN}`;
   },
-  soleRecipient: async () => null,
+  soleRecipient: async () => {
+    record("soleRecipient");
+    return soleRecipientSig();
+  },
 };
 
 const mock = createMockAitStore();
-const baseHosts: HostProfile[] = [
-  {
-    id: "s1",
-    name: "Owner Mac",
-    isLocal: false,
-    preferredKind: "directTcp",
-    endpoints: [{ id: "e1", kind: "directTcp", label: "Direct", active: true }],
-  },
-  {
-    id: "shared:s2",
-    name: "Bob's Studio",
-    isLocal: false,
-    preferredKind: "shared",
-    endpoints: [{ id: "e2", kind: "shared", label: "Shared", active: true }],
-    shareGrants: [
-      { shareId: SHARE_ID, center: CENTER, scope: "workspace", readonly: true },
-    ],
-  },
-];
 const store = {
   ...mock,
-  hosts: () => baseHosts,
+  hosts: () => hostsSig(),
   hostSnapshot: (id: string) => ({
     serverId: id,
-    status: "online" as const,
+    status: onlineSig() ? ("online" as const) : ("offline" as const),
+    latencyMs: latencySig(),
     features: mock.hostSnapshot(id)?.features ?? {
       workspaceNotepad: false,
       hostQueue: false,
@@ -158,19 +264,55 @@ const store = {
   }),
 };
 
+const hostSettingsPort = {
+  host: () => ({ online: onlineSig(), wholeHost: !isGuestSig() }),
+  supports: () => true,
+  onConfigChanged: () => () => {},
+  config: async () => ({}),
+  patchConfig: async () => ({}),
+  accessRules: async () => ({ rules: [], recentDenials: [] }),
+  setAccessRules: async () => ({ rules: [], recentDenials: [] }),
+  shares: async () => ({ shares: [], groups: [], verifiedClients: true, recentDevices: [] }),
+  storage: async () => ({ totalBytes: 0, workspaces: [] }),
+  scanStorage: async () => ({ totalBytes: 0, workspaces: [] }),
+  compactStorage: async () => ({ outcomes: [] }),
+  doctorStorage: async () => ({ outcomes: [] }),
+  workspaces: () => [],
+  archiveWorkspace: async () => {},
+  restartDaemon: async () => {},
+} as unknown as HostSettingsPort; // The pages under test only read these.
+
 const SCENARIOS: Record<string, () => void> = {
   ready: () => {
-    world.online = true;
-    world.isGuest = false;
-    world.signedIn = true;
-    world.failLoad = null;
-    world.failWrite = null;
-    world.failStorage = false;
-    world.shares = [];
+    onlineSig.set(true);
+    isGuestSig.set(false);
+    signedInSig.set(true);
+    accountIdSig.set("acct-1");
+    setActiveSharedAccount({ centerUrl: CENTER, accountId: "acct-1" });
+    failLoadSig.set(null);
+    failWriteSig.set(null);
+    failInviteSig.set(null);
+    failStorageSig.set(false);
+    sharesSig.set([]);
+    tasksSig.set([{ id: "t-1", title: "Existing task", status: "done", createdAt: "2027-01-01T00:00:00Z" }]);
+    devicesSig.set([]);
+    soleRecipientSig.set(null);
+    hostsSig.set(baseHosts(12, false));
   },
   seeded: () => {
     SCENARIOS.ready!();
-    world.shares = [
+    soleRecipientSig.set(RECIPIENT_ID);
+    devicesSig.set([
+      {
+        shareId: SHARE_ID,
+        userId: RECIPIENT_ID,
+        deviceId: DEVICE_ID,
+        displayName: "Alice",
+        deviceName: "Work Laptop",
+        lastSeenAt: "2027-01-01T00:00:00Z",
+      },
+    ]);
+    sharesSig.set([
       {
         settingId: SHARE_ID,
         shareId: SHARE_ID,
@@ -185,27 +327,50 @@ const SCENARIOS: Record<string, () => void> = {
         state: "accepted",
         missingRecipients: [],
       },
-    ];
+    ]);
+  },
+  seededNode: () => {
+    SCENARIOS.ready!();
+    sharesSig.set([
+      {
+        settingId: SHARE_ID_NODE,
+        shareId: SHARE_ID_NODE,
+        resourceKind: "node",
+        resourceKey: "",
+        groupId: null,
+        permission: "viewer",
+        audience: "people",
+        recipients: [],
+        displayName: "Owner Mac",
+        state: "accepted",
+        missingRecipients: [],
+      },
+    ]);
   },
   offline: () => {
     SCENARIOS.ready!();
-    world.online = false;
+    onlineSig.set(false);
   },
   guest: () => {
     SCENARIOS.ready!();
-    world.isGuest = true;
+    isGuestSig.set(true);
+    hostsSig.set(baseHosts(12, true));
   },
   unsupported: () => {
     SCENARIOS.ready!();
-    world.failLoad = "not_implemented";
+    failLoadSig.set("not_implemented");
   },
   lost: () => {
     SCENARIOS.ready!();
-    world.failWrite = "core_connection_lost";
+    failWriteSig.set("core_connection_lost");
+  },
+  inviteOffline: () => {
+    SCENARIOS.ready!();
+    failInviteSig.set("core_offline");
   },
   storageFail: () => {
     SCENARIOS.ready!();
-    world.failStorage = true;
+    failStorageSig.set(true);
   },
 };
 
@@ -218,7 +383,14 @@ const WORKSPACE_TARGET: ShareResourceTarget = {
 };
 
 function Fixture() {
-  const view = signal<"sheet" | "page" | "appearance" | null>(null);
+  const view = signal<
+    "sheet" | "hostSheet" | "page" | "appearance" | "hostOverview" | "hostConnections" | "hostAccessRules" | null
+  >(null);
+  const visibleHostNames = computed(() =>
+    visibleHosts(hostsSig(), { centerUrl: CENTER, accountId: accountIdSig() })
+      .map((h) => h.name)
+      .join(", "),
+  );
   return (
     <View class="gap-2 p-2">
       <View class="flex-row flex-wrap gap-1">
@@ -230,20 +402,91 @@ function Fixture() {
           )}
         </Each>
         <Button size="sm" onPress={() => view.set("sheet")}>view sheet</Button>
+        <Button size="sm" onPress={() => view.set("hostSheet")}>view hostSheet</Button>
         <Button size="sm" onPress={() => view.set("page")}>view page</Button>
         <Button size="sm" onPress={() => view.set("appearance")}>view appearance</Button>
+        <Button size="sm" onPress={() => view.set("hostOverview")}>view hostOverview</Button>
+        <Button size="sm" onPress={() => view.set("hostConnections")}>view hostConnections</Button>
+        <Button size="sm" onPress={() => view.set("hostAccessRules")}>view hostAccessRules</Button>
+        <Button
+          size="sm"
+          onPress={() => {
+            latencySig.update((n) => n + 5);
+            hostsSig.set(baseHosts(latencySig(), isGuestSig()));
+          }}
+        >
+          action heartbeat
+        </Button>
+        <Button
+          size="sm"
+          onPress={() => {
+            sharesSig.set([]);
+          }}
+        >
+          action clearShares
+        </Button>
+        <Button
+          size="sm"
+          onPress={() => {
+            failWriteSig.set(null);
+            failLoadSig.set(null);
+            onlineSig.set(true);
+          }}
+        >
+          action recover
+        </Button>
+        <Button
+          size="sm"
+          onPress={() => {
+            failLoadSig.set("core_connection_lost");
+          }}
+        >
+          action failLoad
+        </Button>
+        <Button
+          size="sm"
+          onPress={() => {
+            accountIdSig.set("acct-2");
+            setActiveSharedAccount({ centerUrl: CENTER, accountId: "acct-2" });
+          }}
+        >
+          action switchAccount
+        </Button>
+        <Button size="sm" onPress={() => onlineSig.set(false)}>action goOffline</Button>
       </View>
+      <Text accessibilityLabel="visible-hosts">{visibleHostNames()}</Text>
       <Text accessibilityLabel="log">{logSig().join("\n")}</Text>
       <ShareResourceSheet
         open={view() === "sheet"}
         target={WORKSPACE_TARGET}
         onClose={() => view.set(null)}
       />
+      <HostSharingSheet
+        open={view() === "hostSheet"}
+        serverId="s1"
+        hostName="Owner Mac"
+        onClose={() => view.set(null)}
+      />
       <If when={view() === "page"}>
         <SharedWithMePage />
       </If>
       <If when={view() === "appearance"}>
-        <AppearanceCard serverId="s1" />
+        <View class="gap-2">
+          <AppearanceCard serverId="s1" />
+          <View class="flex-row items-center gap-2" accessibilityLabel="external-badge">
+            <HostColorDot serverId="s1" />
+            <HostBadgeChip serverId="s1" label="Owner Mac" isLocal={false} />
+          </View>
+        </View>
+      </If>
+      <If when={view() === "hostOverview"}>
+        <HostOverviewSettingsPage serverId="s1" />
+      </If>
+      <If when={view() === "hostConnections"}>
+        <HostConnectionsSettingsPage serverId="s1" />
+      </If>
+      <If when={view() === "hostAccessRules"}>
+        <HostAccessRulesSettingsPage serverId="s1" />
       </If>
     </View>
   );
@@ -251,8 +494,10 @@ function Fixture() {
 
 mount(() => (
   <AitStoreContext.Provider value={store}>
-    <SharingPortContext.Provider value={port}>
-      <Fixture />
-    </SharingPortContext.Provider>
+    <HostSettingsPortContext.Provider value={hostSettingsPort}>
+      <SharingPortContext.Provider value={port}>
+        <Fixture />
+      </SharingPortContext.Provider>
+    </HostSettingsPortContext.Provider>
   </AitStoreContext.Provider>
 ));

@@ -1,10 +1,11 @@
-// Shared resources page: incoming shared hosts (viewer-only aware, with hide/leave confirmation),
-// invitation link preview/open (ADR-316: accepted on the web), outgoing shares across connected
-// hosts (role edit, stop with confirmation, Refresh, unknown-outcome Check status), and links to
-// each host's Access Rules page. Uses `SettingsCard` / `SettingsRow` / `SettingsAction` so narrow
-// viewports never render boxes inside boxes.
+// Shared resources page: incoming shared hosts (real `sharePermission` / `shareGrants`, never
+// guessing Viewer, hide confirmation keyed by `[center, accountId, hostId]`, and Task Inbox entry),
+// plus outgoing shares across connected hosts (role edit, device limit, stop confirmation,
+// explicit "Status unknown" rows for offline/failed hosts, and unknown-outcome write locks).
+// Mirrors upstream `vendor/ait/apps/mobile/src/screens/shared-resources-screen.tsx` (no arbitrary
+// invite-link input box).
 
-import { computed, effect, openUrl, signal, Text, token, View } from "nsh";
+import { computed, effect, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext, type HostProfile } from "@/contracts";
 import { isNarrow, SettingsAction, SettingsCard, SettingsRow } from "@/settings/settings-ui";
@@ -20,31 +21,43 @@ import {
   Badge,
   Button,
   Icon,
-  Input,
   Separator,
   Spinner,
   Switch,
 } from "@/ui";
 
+import { DeviceLimitButton, deviceRestrictionLabel } from "./DeviceLimit";
 import { ChevronRightIcon, RefreshCwIcon, ShieldIcon } from "./icons";
-import type { ShareGrant, ShareSetting } from "./port";
+import type { ShareGrant, ShareRecentDevice, ShareSetting } from "./port";
 import { changeRolePayload, ShareRoleSelect } from "./role";
 import {
   createShareWriter,
+  isGuestHost,
   notifyOutgoingSharesChanged,
   outgoingSharesVersion,
-  parseInvitationInput,
+  setActiveSharedAccount,
+  type SharedHostAccountKey,
   sharedHostPrefsStore,
   shareErrorCode,
   shareErrorMessage,
   useSharingPort,
 } from "./state";
+import { TaskInbox } from "./TaskInbox";
 
 interface OutgoingEntry {
   readonly serverId: string;
   readonly hostName: string;
   readonly groupName: string | null;
   readonly setting: ShareSetting;
+  readonly verifiedClients: boolean;
+  readonly devices: readonly ShareRecentDevice[];
+}
+
+interface UnknownHostEntry {
+  readonly serverId: string;
+  readonly hostName: string;
+  readonly reason: "offline" | "error";
+  readonly message: string;
 }
 
 const SCOPE_LABELS: Readonly<Record<ShareSetting["resourceKind"], string>> = {
@@ -71,6 +84,17 @@ function settingStatus(setting: ShareSetting): string {
   return `Not shared · ${setting.code ?? setting.state}`;
 }
 
+/** Real incoming role label from protocol fields; returns `null` when unknown (never guesses Viewer). */
+function incomingRoleLabel(host: HostProfile): string | null {
+  const grants = host.shareGrants ?? [];
+  if (grants.length > 0) {
+    return grants.every((g) => g.readonly) ? "Viewer" : "Collaborator";
+  }
+  if (host.sharePermission === "view") return "Viewer";
+  if (host.sharePermission === "edit") return "Edit access";
+  return null;
+}
+
 export function SharedWithMePage() {
   const store = AitStoreContext();
   const port = useSharingPort();
@@ -78,45 +102,66 @@ export function SharedWithMePage() {
   const writer = createShareWriter();
 
   const outgoing = signal<readonly OutgoingEntry[]>([]);
+  const unknownHosts = signal<readonly UnknownHostEntry[]>([]);
   const loading = signal(false);
+  const loadedOnce = signal(false);
   const listError = signal<string | null>(null);
   const pendingStop = signal<OutgoingEntry | null>(null);
   const pendingLeaveHost = signal<HostProfile | null>(null);
-  const inviteDraft = signal("");
-  const inviteError = signal<string | null>(null);
-  const openingInvite = signal(false);
+  const openTasksFor = signal<{
+    readonly serverId: string;
+    readonly hostName: string;
+    readonly canSubmit: boolean;
+  } | null>(null);
 
   effect(() => {
     void prefs.load();
   });
 
   const account = computed(() => port.account());
+  const accountKey = computed<SharedHostAccountKey>(() => ({
+    centerUrl: account().centerUrl,
+    accountId: account().accountId,
+  }));
+
+  effect(() => {
+    setActiveSharedAccount(accountKey());
+  });
+
   const isIncomingHost = (host: HostProfile) =>
-    host.preferredKind === "shared" || port.host(host.id).isGuest;
+    isGuestHost(host) || port.host(host.id).isGuest;
   const incomingHosts = computed(() => store.hosts().filter(isIncomingHost));
   const ownerHosts = computed(() => store.hosts().filter((host) => !isIncomingHost(host)));
 
-  const parsedInvite = computed(() =>
-    parseInvitationInput(inviteDraft(), account().centerUrl),
-  );
-
   let loadSeq = 0;
-  const loadOutgoing = async () => {
+  const loadOutgoing = async (options?: { readonly clearUnknownOnSuccess?: boolean }) => {
     const seq = ++loadSeq;
     loading.set(true);
     listError.set(null);
 
     const hosts = ownerHosts();
     const entries: OutgoingEntry[] = [];
+    const unknown: UnknownHostEntry[] = [];
     let firstError: string | null = null;
 
     await Promise.all(
       hosts.map(async (host) => {
         const info = port.host(host.id);
-        if (!info.online || info.isGuest) return;
+        if (info.isGuest) return;
+        if (!info.online) {
+          unknown.push({
+            serverId: host.id,
+            hostName: host.name,
+            reason: "offline",
+            message: "Offline — status unknown.",
+          });
+          return;
+        }
         try {
           const result = await port.listShares(host.id);
           const groupNames = new Map(result.groups.map((g) => [g.groupId, g.name]));
+          const devices = result.recentDevices ?? [];
+          const verifiedClients = result.verifiedClients === true;
           for (const setting of result.shares) {
             if (setting.state === "revoked") continue;
             entries.push({
@@ -124,24 +169,54 @@ export function SharedWithMePage() {
               hostName: host.name,
               groupName: setting.groupId ? (groupNames.get(setting.groupId) ?? null) : null,
               setting,
+              verifiedClients,
+              devices,
             });
           }
         } catch (cause) {
           if (shareErrorCode(cause) === "not_implemented") return;
-          firstError ??= shareErrorMessage(cause) || "Could not load shared resources.";
+          const message = shareErrorMessage(cause) || "Could not load shared resources.";
+          firstError ??= message;
+          unknown.push({
+            serverId: host.id,
+            hostName: host.name,
+            reason: "error",
+            message: `Status unknown: ${message}`,
+          });
         }
       }),
     );
 
     if (seq !== loadSeq) return;
     outgoing.set(entries);
+    unknownHosts.set(unknown);
     listError.set(firstError);
+    loadedOnce.set(true);
     loading.set(false);
+
+    // Only unlock an unknown write outcome once every owner host was read successfully.
+    if (options?.clearUnknownOnSuccess && unknown.length === 0) {
+      writer.clear();
+    }
   };
 
+  // Depend strictly on version + owner host id/online/guest transitions (ignore latency heartbeats).
+  const loadKey = computed(() => {
+    const version = outgoingSharesVersion();
+    const parts = ownerHosts()
+      .map((host) => {
+        const info = port.host(host.id);
+        return `${host.id}:${info.online ? "1" : "0"}:${info.isGuest ? "g" : "o"}`;
+      })
+      .sort()
+      .join(",");
+    return `${version}|${parts}`;
+  });
+  let lastLoadKey: string | null = null;
   effect(() => {
-    outgoingSharesVersion();
-    ownerHosts();
+    const key = loadKey();
+    if (key === lastLoadKey) return;
+    lastLoadKey = key;
     void loadOutgoing();
   });
 
@@ -160,6 +235,32 @@ export function SharedWithMePage() {
     });
   };
 
+  const updateDeviceLimit = async (
+    entry: OutgoingEntry,
+    deviceId: string | null,
+    recipient?: string,
+  ) => {
+    const center = account().centerUrl;
+    await writer.run("Could not update sharing", async () => {
+      if (deviceId) {
+        if (
+          !center ||
+          !recipient ||
+          !entry.setting.shareId ||
+          (await port.soleRecipient(center, entry.setting.shareId)) !== recipient
+        ) {
+          notifyOutgoingSharesChanged();
+          throw new Error("Recipients changed. Refresh and try again.");
+        }
+      }
+      await port.setShare(entry.serverId, {
+        ...changeRolePayload(entry.setting, entry.setting.permission),
+        requiredDeviceId: deviceId,
+      });
+      notifyOutgoingSharesChanged();
+    });
+  };
+
   const stopSharing = async (entry: OutgoingEntry) => {
     await writer.run("Could not stop sharing", async () => {
       await port.removeShare(entry.serverId, {
@@ -174,338 +275,362 @@ export function SharedWithMePage() {
     });
   };
 
-  const openInvitation = async () => {
-    const parsed = parsedInvite();
-    if (!parsed) return;
-    openingInvite.set(true);
-    inviteError.set(null);
-    try {
-      const result = await openUrl(parsed.url);
-      if (result && typeof result === "object" && "opened" in result && !result.opened) {
-        throw new Error("Could not open browser.");
-      }
-    } catch {
-      inviteError.set("Could not open the sharing page.");
-    } finally {
-      openingInvite.set(false);
-    }
-  };
-
   const leaveHost = async (host: HostProfile) => {
     await writer.run("Could not update shared host visibility", async () => {
-      await prefs.setEnabled(account().centerUrl, host.id, false);
+      await prefs.setEnabled(accountKey(), host.id, false);
     });
   };
 
-  return (
-    <View class="gap-7">
-      <Text class="text-xs text-muted-foreground">
-        Share hosts, projects or single workspaces with teammates, or see what others shared with you.
-      </Text>
+  const controlsLocked = computed(() => writer.locked());
 
-      {/* Incoming shared hosts */}
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">
-          {`Shared with me (${incomingHosts().length})`}
-        </Text>
-        <SettingsCard class="px-5 py-1">
-          <If
-            when={incomingHosts().length > 0}
-            else={
-              <View class="gap-0.5 py-4">
-                <Text class="text-sm font-medium text-foreground">Nothing shared with you yet</Text>
-                <Text class="text-xs text-muted-foreground">
-                  Resources shared with you directly or through a group will appear here.
-                </Text>
-              </View>
-            }
-          >
-            <Each of={incomingHosts()} key={(host) => host.id}>
-              {(host, index) => {
-                const enabled = computed(() => prefs.isEnabled(account().centerUrl, host().id));
-                const grants = computed(() => host().shareGrants ?? []);
-                const viewerOnly = computed(() =>
-                  grants().length === 0 ? true : grants().every((g) => g.readonly),
-                );
-                const status = computed(() => store.hostSnapshot(host().id)?.status);
-                return (
+  return (
+    <If
+      when={openTasksFor()}
+      else={
+        <View class="gap-7">
+          <Text class="text-xs text-muted-foreground">
+            Share hosts, projects or single workspaces with teammates, or see what others shared with you.
+          </Text>
+
+          {/* Incoming shared hosts */}
+          <View class="gap-2">
+            <Text class="text-sm font-semibold text-foreground">
+              {`Shared with me (${incomingHosts().length})`}
+            </Text>
+            <SettingsCard class="px-5 py-1">
+              <If
+                when={incomingHosts().length > 0}
+                else={
+                  <View class="gap-0.5 py-4">
+                    <Text class="text-sm font-medium text-foreground">Nothing shared with you yet</Text>
+                    <Text class="text-xs text-muted-foreground">
+                      Resources shared with you directly or through a group will appear here.
+                    </Text>
+                  </View>
+                }
+              >
+                <Each of={incomingHosts()} key={(host) => host.id}>
+                  {(host, index) => {
+                    const enabled = computed(() => prefs.isEnabled(accountKey(), host().id));
+                    const grants = computed(() => host().shareGrants ?? []);
+                    const roleLabel = computed(() => incomingRoleLabel(host()));
+                    const info = computed(() => port.host(host().id));
+                    const status = computed(() => store.hostSnapshot(host().id)?.status);
+                    const canOpenTasks = computed(() => info().online);
+                    const canSubmitTasks = computed(
+                      () =>
+                        host().sharePermission === "edit" ||
+                        grants().some((g) => !g.readonly),
+                    );
+                    return (
+                      <View>
+                        <If when={index() > 0}>
+                          <Separator />
+                        </If>
+                        <SettingsRow
+                          title={host().name}
+                          description={
+                            grants().length > 0
+                              ? grants()
+                                  .map((g) => g.scope)
+                                  .join(" · ")
+                              : status() === "online"
+                                ? "Shared host · Online"
+                                : "Shared host"
+                          }
+                          trailing={
+                            <View class="flex-row items-center gap-2.5">
+                              <If when={roleLabel()}>
+                                {(label) => (
+                                  <Badge size="sm" variant="outline">
+                                    {label()}
+                                  </Badge>
+                                )}
+                              </If>
+                              <If when={canOpenTasks()}>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  accessibilityLabel={`Tasks for ${host().name}`}
+                                  onPress={() =>
+                                    openTasksFor.set({
+                                      serverId: host().id,
+                                      hostName: host().name,
+                                      canSubmit: canSubmitTasks(),
+                                    })
+                                  }
+                                >
+                                  Tasks
+                                </Button>
+                              </If>
+                              <Switch
+                                accessibilityLabel={`Show ${host().name} in Hosts`}
+                                checked={enabled()}
+                                disabled={!prefs.loaded() || controlsLocked()}
+                                onCheckedChange={(next) => {
+                                  if (!next) {
+                                    pendingLeaveHost.set(host());
+                                  } else {
+                                    void writer.run("Could not update shared host visibility", async () => {
+                                      await prefs.setEnabled(accountKey(), host().id, true);
+                                    });
+                                  }
+                                }}
+                              />
+                            </View>
+                          }
+                        />
+                      </View>
+                    );
+                  }}
+                </Each>
+              </If>
+            </SettingsCard>
+          </View>
+
+          {/* Outgoing shares */}
+          <View class="gap-2">
+            <View class="flex-row items-center justify-between gap-2">
+              <Text class="text-sm font-semibold text-foreground">
+                {`Shared by me (${outgoing().length})`}
+              </Text>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={loading()}
+                accessibilityLabel="Refresh"
+                onPress={() => void loadOutgoing()}
+              >
+                <View class="flex-row items-center gap-1.5">
+                  <Icon icon={RefreshCwIcon} size={13} tint={token("muted-foreground")} />
+                  <Text class="text-xs text-foreground">Refresh</Text>
+                </View>
+              </Button>
+            </View>
+
+            <If when={writer.problem()}>
+              {(problem) => (
+                <View class="items-start gap-2">
+                  <Text class="text-xs text-destructive">
+                    {`${problem().title}: ${problem().message}`}
+                  </Text>
+                  <If when={problem().unknown}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => void loadOutgoing({ clearUnknownOnSuccess: true })}
+                    >
+                      Check status
+                    </Button>
+                  </If>
+                </View>
+              )}
+            </If>
+
+            <If when={listError()}>
+              {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
+            </If>
+
+            <SettingsCard class="px-5 py-1">
+              <If when={loading() && !loadedOnce() && outgoing().length === 0}>
+                <View class="min-h-[68px] items-center justify-center">
+                  <Spinner tint={token("muted-foreground")} />
+                </View>
+              </If>
+              <If
+                when={
+                  loadedOnce() &&
+                  !loading() &&
+                  outgoing().length === 0 &&
+                  unknownHosts().length === 0
+                }
+              >
+                <View class="gap-0.5 py-4">
+                  <Text class="text-sm font-medium text-foreground">You are not sharing anything</Text>
+                  <Text class="text-xs text-muted-foreground">
+                    Use the menu on a workspace or project, or open Host settings to share a whole node.
+                  </Text>
+                </View>
+              </If>
+              <If when={unknownHosts().length > 0}>
+                <Each of={unknownHosts()} key={(item) => item.serverId}>
+                  {(item, index) => (
+                    <View>
+                      <If when={index() > 0}>
+                        <Separator />
+                      </If>
+                      <SettingsRow
+                        title={item().hostName}
+                        description={item().message}
+                        trailing={
+                          <Badge size="sm" variant="outline">
+                            Status unknown
+                          </Badge>
+                        }
+                      />
+                    </View>
+                  )}
+                </Each>
+              </If>
+              <If when={outgoing().length > 0}>
+                <Each of={outgoing()} key={(entry) => entry.setting.settingId}>
+                  {(entry, index) => {
+                    const limitedDevice = computed(() =>
+                      entry().setting.requiredDeviceId
+                        ? entry().devices.find(
+                            (d) => d.deviceId === entry().setting.requiredDeviceId,
+                          )
+                        : undefined,
+                    );
+                    return (
+                      <View>
+                        <If when={index() > 0 || unknownHosts().length > 0}>
+                          <Separator />
+                        </If>
+                        <SettingsRow
+                          title={settingTitle(entry())}
+                          description={`${SCOPE_LABELS[entry().setting.resourceKind]} · ${
+                            entry().groupName ?? (entry().setting.groupId ? "Group" : "Share with people")
+                          } · ${entry().hostName} · ${settingStatus(entry().setting)}${
+                            entry().setting.requiredDeviceId
+                              ? ` · ${deviceRestrictionLabel(limitedDevice())}`
+                              : ""
+                          }`}
+                          trailing={
+                            <View class="flex-row flex-wrap items-center gap-2">
+                              <ShareRoleSelect
+                                resourceKind={entry().setting.resourceKind}
+                                permission={entry().setting.permission}
+                                label={`Permission for ${settingTitle(entry())}`}
+                                disabled={controlsLocked()}
+                                frameless={isNarrow()}
+                                onChange={(grant) => void updateRole(entry(), grant)}
+                              />
+                              <DeviceLimitButton
+                                serverId={entry().serverId}
+                                setting={entry().setting}
+                                devices={entry().devices}
+                                verifiedClients={entry().verifiedClients}
+                                disabled={controlsLocked()}
+                                onChange={(deviceId, recipient) =>
+                                  void updateDeviceLimit(entry(), deviceId, recipient)
+                                }
+                              />
+                              <SettingsAction
+                                label="Stop sharing"
+                                destructive
+                                disabled={controlsLocked()}
+                                onPress={() => pendingStop.set(entry())}
+                              />
+                            </View>
+                          }
+                        />
+                      </View>
+                    );
+                  }}
+                </Each>
+              </If>
+            </SettingsCard>
+          </View>
+
+          {/* Access rules links */}
+          <If when={ruleHosts().length > 0}>
+            <SettingsCard class="px-5 py-1">
+              <Each of={ruleHosts()} key={(item) => item.serverId}>
+                {(item, index) => (
                   <View>
                     <If when={index() > 0}>
                       <Separator />
                     </If>
                     <SettingsRow
-                      title={host().name}
-                      description={
-                        grants().length > 0
-                          ? grants()
-                              .map((g) => g.scope)
-                              .join(" · ")
-                          : status() === "online"
-                            ? "Shared host · Online"
-                            : "Shared host"
-                      }
+                      title="Access rules"
+                      description={`Adjust guest access · ${item().hostName}`}
                       trailing={
-                        <View class="flex-row items-center gap-2.5">
-                          <If when={viewerOnly()}>
-                            <Badge size="sm" variant="outline">
-                              Viewer
-                            </Badge>
-                          </If>
-                          <Switch
-                            accessibilityLabel={`Show ${host().name} in Hosts`}
-                            checked={enabled()}
-                            disabled={!prefs.loaded() || writer.busy()}
-                            onCheckedChange={(next) => {
-                              if (!next) {
-                                pendingLeaveHost.set(host());
-                              } else {
-                                void writer.run("Could not update shared host visibility", async () => {
-                                  await prefs.setEnabled(account().centerUrl, host().id, true);
-                                });
-                              }
-                            }}
-                          />
-                        </View>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          accessibilityLabel={`Access rules · ${item().hostName}`}
+                          onPress={() => store.openSettings("access-rules", item().serverId)}
+                        >
+                          <View class="flex-row items-center gap-1.5">
+                            <Icon icon={ShieldIcon} size={14} tint={token("muted-foreground")} />
+                            <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
+                          </View>
+                        </Button>
                       }
                     />
                   </View>
-                );
-              }}
-            </Each>
+                )}
+              </Each>
+            </SettingsCard>
           </If>
-        </SettingsCard>
-      </View>
 
-      {/* Accept invitation link (ADR-316: validated preview, opened in browser) */}
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">Open invitation link</Text>
-        <SettingsCard class="gap-3 p-5">
-          <View class="flex-row flex-wrap items-center gap-2">
-            <View class="min-w-[180px] flex-1">
-              <Input
-                size="sm"
-                accessibilityLabel="Invitation link or code"
-                placeholder="https://…/dash/share-invite#…"
-                value={inviteDraft()}
-                disabled={openingInvite()}
-                onValueChange={(next) => {
-                  inviteDraft.set(next);
-                  inviteError.set(null);
-                }}
-              />
-            </View>
-            <Button
-              size="sm"
-              disabled={!parsedInvite() || openingInvite()}
-              pending={openingInvite()}
-              onPress={() => void openInvitation()}
-            >
-              Open in browser
-            </Button>
-          </View>
-          <If when={parsedInvite()}>
-            {(parsed) => (
-              <Text class="text-xs text-muted-foreground">
-                {`${parsed().host} · Token ${parsed().tokenPrefix}… · Sign in on the web to accept.`}
-              </Text>
-            )}
-          </If>
-          <If when={inviteDraft().trim().length > 0 && !parsedInvite()}>
-            <Text class="text-xs text-destructive">
-              Enter a valid share invitation URL or 64-character token.
-            </Text>
-          </If>
-          <If when={inviteError()}>
-            {(message) => <Text class="text-xs text-destructive">{message()}</Text>}
-          </If>
-        </SettingsCard>
-      </View>
-
-      {/* Outgoing shares */}
-      <View class="gap-2">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-sm font-semibold text-foreground">
-            {`Shared by me (${outgoing().length})`}
-          </Text>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={loading()}
-            accessibilityLabel="Refresh"
-            onPress={() => void loadOutgoing()}
+          {/* Confirm stopping an outgoing share */}
+          <AlertDialog
+            open={pendingStop() != null}
+            onOpenChange={(open) => {
+              if (!open) pendingStop.set(null);
+            }}
+            onAction={(id) => {
+              const entry = pendingStop();
+              pendingStop.set(null);
+              if (id === "confirm-stop" && entry) void stopSharing(entry);
+            }}
           >
-            <View class="flex-row items-center gap-1.5">
-              <Icon icon={RefreshCwIcon} size={13} tint={token("muted-foreground")} />
-              <Text class="text-xs text-foreground">Refresh</Text>
-            </View>
-          </Button>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Stop sharing?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {`This stops sharing ${pendingStop() ? settingTitle(pendingStop()!) : "this resource"} and disconnects active guests.`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction id="confirm-stop" role="destructive">
+                  Stop sharing
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+
+          {/* Confirm hiding / leaving a shared host */}
+          <AlertDialog
+            open={pendingLeaveHost() != null}
+            onOpenChange={(open) => {
+              if (!open) pendingLeaveHost.set(null);
+            }}
+            onAction={(id) => {
+              const host = pendingLeaveHost();
+              pendingLeaveHost.set(null);
+              if (id === "confirm-leave" && host) void leaveHost(host);
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Hide shared host?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {`Hide ${pendingLeaveHost()?.name ?? "this host"} from your Hosts list on this device. You can show it again anytime here.`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction id="confirm-leave" role="destructive">
+                  Hide host
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </View>
-
-        <If when={writer.problem()}>
-          {(problem) => (
-            <View class="items-start gap-2">
-              <Text class="text-xs text-destructive">
-                {`${problem().title}: ${problem().message}`}
-              </Text>
-              <If when={problem().unknown}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onPress={() => {
-                    writer.clear();
-                    void loadOutgoing();
-                  }}
-                >
-                  Check status
-                </Button>
-              </If>
-            </View>
-          )}
-        </If>
-
-        <If when={listError()}>
-          {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
-        </If>
-
-        <SettingsCard class="px-5 py-1">
-          <If when={loading() && outgoing().length === 0}>
-            <View class="min-h-[68px] items-center justify-center">
-              <Spinner tint={token("muted-foreground")} />
-            </View>
-          </If>
-          <If when={!loading() && outgoing().length === 0}>
-            <View class="gap-0.5 py-4">
-              <Text class="text-sm font-medium text-foreground">You are not sharing anything</Text>
-              <Text class="text-xs text-muted-foreground">
-                Use the menu on a workspace or project, or open Host settings to share a whole node.
-              </Text>
-            </View>
-          </If>
-          <If when={outgoing().length > 0}>
-            <Each of={outgoing()} key={(entry) => entry.setting.settingId}>
-              {(entry, index) => (
-                <View>
-                  <If when={index() > 0}>
-                    <Separator />
-                  </If>
-                  <SettingsRow
-                    title={settingTitle(entry())}
-                    description={`${SCOPE_LABELS[entry().setting.resourceKind]} · ${
-                      entry().groupName ?? (entry().setting.groupId ? "Group" : "Share with people")
-                    } · ${entry().hostName} · ${settingStatus(entry().setting)}`}
-                    trailing={
-                      <View class="flex-row flex-wrap items-center gap-2">
-                        <ShareRoleSelect
-                          resourceKind={entry().setting.resourceKind}
-                          permission={entry().setting.permission}
-                          label={`Permission for ${settingTitle(entry())}`}
-                          disabled={writer.busy()}
-                          frameless={isNarrow()}
-                          onChange={(grant) => void updateRole(entry(), grant)}
-                        />
-                        <SettingsAction
-                          label="Stop sharing"
-                          destructive
-                          disabled={writer.busy()}
-                          onPress={() => pendingStop.set(entry())}
-                        />
-                      </View>
-                    }
-                  />
-                </View>
-              )}
-            </Each>
-          </If>
-        </SettingsCard>
-      </View>
-
-      {/* Access rules links */}
-      <If when={ruleHosts().length > 0}>
-        <SettingsCard class="px-5 py-1">
-          <Each of={ruleHosts()} key={(item) => item.serverId}>
-            {(item, index) => (
-              <View>
-                <If when={index() > 0}>
-                  <Separator />
-                </If>
-                <SettingsRow
-                  title="Access rules"
-                  description={`Adjust guest access · ${item().hostName}`}
-                  trailing={
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      accessibilityLabel={`Access rules · ${item().hostName}`}
-                      onPress={() => store.openSettings("access-rules", item().serverId)}
-                    >
-                      <View class="flex-row items-center gap-1.5">
-                        <Icon icon={ShieldIcon} size={14} tint={token("muted-foreground")} />
-                        <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
-                      </View>
-                    </Button>
-                  }
-                />
-              </View>
-            )}
-          </Each>
-        </SettingsCard>
-      </If>
-
-      {/* Confirm stopping an outgoing share */}
-      <AlertDialog
-        open={pendingStop() != null}
-        onOpenChange={(open) => {
-          if (!open) pendingStop.set(null);
-        }}
-        onAction={(id) => {
-          const entry = pendingStop();
-          pendingStop.set(null);
-          if (id === "confirm-stop" && entry) void stopSharing(entry);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Stop sharing?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {`This stops sharing ${pendingStop() ? settingTitle(pendingStop()!) : "this resource"} and disconnects active guests.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction id="confirm-stop" role="destructive">
-              Stop sharing
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Confirm hiding / leaving a shared host */}
-      <AlertDialog
-        open={pendingLeaveHost() != null}
-        onOpenChange={(open) => {
-          if (!open) pendingLeaveHost.set(null);
-        }}
-        onAction={(id) => {
-          const host = pendingLeaveHost();
-          pendingLeaveHost.set(null);
-          if (id === "confirm-leave" && host) void leaveHost(host);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Hide shared host?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {`Hide ${pendingLeaveHost()?.name ?? "this host"} from your Hosts list on this device. You can show it again anytime here.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction id="confirm-leave" role="destructive">
-              Hide host
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </View>
+      }
+    >
+      {(target) => (
+        <TaskInbox
+          serverId={target().serverId}
+          hostName={target().hostName}
+          canSubmit={target().canSubmit}
+          onBack={() => openTasksFor.set(null)}
+        />
+      )}
+    </If>
   );
 }

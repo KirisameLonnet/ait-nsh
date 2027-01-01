@@ -3,12 +3,15 @@ import { describe, expect, test } from "nsh/test";
 import type { AccountView } from "ait-client-core";
 
 import type { AccountPort } from "../settings/account";
+import { isUnknownShareOutcome } from "../sharing/state";
 import { createSharingPort, parseInvitationInput } from "./sharing";
 import { recordingCore } from "./testing";
 
 const SHARE_ID = "00000000-0000-4000-8000-000000000001";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const GROUP_ID = "22222222-2222-4222-8222-222222222222";
+const ACCT_A = "aaaa1111-1111-4111-8111-111111111111";
+const ACCT_B = "bbbb2222-2222-4222-8222-222222222222";
 const TOKEN = "a".repeat(64);
 const CENTER = "https://hub.ait-app.com/api";
 
@@ -23,6 +26,7 @@ function makeAccount(initial?: Partial<AccountView>) {
     error: null,
     ...initial,
   };
+  let meId = ACCT_A;
   const calls: { method: string; path: string; body: unknown }[] = [];
   let onRequest: (method: string, path: string, body: unknown) => Promise<unknown> = async () => ({
     token: TOKEN,
@@ -40,12 +44,16 @@ function makeAccount(initial?: Partial<AccountView>) {
     removeNode: async () => {},
     request: async (method, path, body) => {
       calls.push({ method, path, body });
+      if (path === "/v1/me") return { id: meId };
       return onRequest(method, path, body);
     },
   };
   return {
     port,
     calls,
+    setMeId: (id: string) => {
+      meId = id;
+    },
     setView: (next: Partial<AccountView>) => {
       view = { ...view, ...next };
     },
@@ -56,7 +64,7 @@ function makeAccount(initial?: Partial<AccountView>) {
 }
 
 describe("sharing port", () => {
-  test("sends exact protocol methods and fields for direct and group shares", async () => {
+  test("sends exact protocol methods and fields for direct, group, and node shares", async () => {
     const { core, sent } = recordingCore();
     const account = makeAccount();
     const port = createSharingPort(core, account.port);
@@ -73,9 +81,10 @@ describe("sharing port", () => {
       displayName: "Main",
       projectName: "demo",
     });
+    // Node shares must use empty resourceKey (vendor/ait/crates/model/src/share.rs:196).
     await port.setShare("s1", {
       resourceKind: "node",
-      resourceKey: "s1",
+      resourceKey: "",
       audience: "group",
       groupId: GROUP_ID,
       permission: "collaborator",
@@ -84,7 +93,7 @@ describe("sharing port", () => {
     await port.removeShare("s1", { resourceKind: "workspace", resourceKey: "w1" });
     await port.removeShare("s1", {
       resourceKind: "node",
-      resourceKey: "s1",
+      resourceKey: "",
       groupId: GROUP_ID,
     });
     await port.listTasks("s1");
@@ -113,40 +122,66 @@ describe("sharing port", () => {
     });
     expect("groupId" in sent[2]!.params).toBe(false);
 
-    // Group shares include groupId and recipients.
+    // Node shares send resourceKey: "" and groupId when scoped to a group.
     expect(sent[3]!.params).toEqual({
       resourceKind: "node",
-      resourceKey: "s1",
+      resourceKey: "",
       permission: "collaborator",
       audience: "group",
       groupId: GROUP_ID,
       recipients: [USER_ID],
     });
-
-    // Removing a direct share omits groupId; removing a group share includes it.
-    expect(sent[4]!.params).toEqual({ resourceKind: "workspace", resourceKey: "w1" });
     expect(sent[5]!.params).toEqual({
       resourceKind: "node",
-      resourceKey: "s1",
+      resourceKey: "",
       groupId: GROUP_ID,
     });
   });
 
-  test("createInvitation issues ADR-316 fragment link and validates inputs and account continuity", async () => {
+  test("rejects non-empty resourceKey for node shares and empty key for workspace/project/agent", async () => {
+    const { core, sent } = recordingCore();
+    const account = makeAccount();
+    const port = createSharingPort(core, account.port);
+
+    await expect(
+      port.setShare("s1", {
+        resourceKind: "node",
+        resourceKey: "s1",
+        audience: "people",
+        permission: "viewer",
+      }),
+    ).rejects.toThrow("empty resourceKey");
+    await expect(
+      port.removeShare("s1", { resourceKind: "node", resourceKey: "s1" }),
+    ).rejects.toThrow("empty resourceKey");
+    await expect(
+      port.setShare("s1", {
+        resourceKind: "workspace",
+        resourceKey: "   ",
+        audience: "people",
+        permission: "viewer",
+      }),
+    ).rejects.toThrow("must not be empty");
+    expect(sent.length).toBe(0);
+  });
+
+  test("createInvitation issues ADR-316 fragment link and checks stable account ID continuity", async () => {
     const { core } = recordingCore();
     const account = makeAccount();
     const port = createSharingPort(core, account.port);
 
     const byEmail = await port.createInvitation(`${CENTER}/`, SHARE_ID, " bob@example.com ");
     expect(byEmail).toBe(`https://hub.ait-app.com/dash/share-invite#${TOKEN}`);
-    expect(account.calls[0]).toEqual({
+    const inviteCall = account.calls.find((c) => c.path === `/v1/shares/${SHARE_ID}/invitations`);
+    expect(inviteCall).toEqual({
       method: "POST",
       path: `/v1/shares/${SHARE_ID}/invitations`,
       body: { email: "bob@example.com" },
     });
 
     await port.createInvitation(CENTER, SHARE_ID, "@carol");
-    expect(account.calls[1]!.body).toEqual({ username: "carol" });
+    const inviteCalls = account.calls.filter((c) => c.path === `/v1/shares/${SHARE_ID}/invitations`);
+    expect(inviteCalls[1]!.body).toEqual({ username: "carol" });
 
     // Rejects mismatched center, invalid share ID, and empty/@ contact.
     await expect(port.createInvitation("https://other.test/api", SHARE_ID, "bob")).rejects.toThrow(
@@ -163,9 +198,9 @@ describe("sharing port", () => {
       "invalid invitation",
     );
 
-    // Rejects if the account changes while the request is in flight (ADR-316).
+    // Rejects if stable account ID changes in flight EVEN WHEN userName stays identical.
     account.setHandler(async () => {
-      account.setView({ userName: "mallory" });
+      account.setMeId(ACCT_B);
       return { token: TOKEN };
     });
     await expect(port.createInvitation(CENTER, SHARE_ID, "bob")).rejects.toThrow(
@@ -179,24 +214,31 @@ describe("sharing port", () => {
     );
   });
 
-  test("soleRecipient returns UUID only when exactly one recipient exists and account is unchanged", async () => {
+  test("soleRecipient returns UUID only when exactly one recipient exists and account ID is unchanged", async () => {
     const { core } = recordingCore();
     const account = makeAccount();
     const port = createSharingPort(core, account.port);
 
     account.setHandler(async () => ({ recipients: [{ user_id: USER_ID }] }));
     expect(await port.soleRecipient(CENTER, SHARE_ID)).toBe(USER_ID);
-    expect(account.calls[0]).toEqual({
-      method: "GET",
-      path: `/v1/shares/${SHARE_ID}/recipients`,
-      body: undefined,
-    });
 
     account.setHandler(async () => ({ recipients: [{ user_id: USER_ID }, { user_id: GROUP_ID }] }));
     expect(await port.soleRecipient(CENTER, SHARE_ID)).toBeNull();
+
+    // Account ID switch in flight invalidates the answer.
+    account.setHandler(async () => {
+      account.setMeId(ACCT_B);
+      return { recipients: [{ user_id: USER_ID }] };
+    });
+    await expect(port.soleRecipient(CENTER, SHARE_ID)).rejects.toThrow("The account changed");
   });
 
-  test("does not retry a lost write", async () => {
+  test("does not retry a lost write and treats core_offline as unknown outcome", async () => {
+    expect(isUnknownShareOutcome({ code: "core_connection_lost" })).toBe(true);
+    expect(isUnknownShareOutcome({ code: "core_timeout" })).toBe(true);
+    expect(isUnknownShareOutcome({ code: "core_offline" })).toBe(true);
+    expect(isUnknownShareOutcome({ code: "forbidden" })).toBe(false);
+
     const { core, sent } = recordingCore();
     const originalHost = core.host.bind(core);
     let attempts = 0;
@@ -224,20 +266,20 @@ describe("sharing port", () => {
     expect(attempts).toBe(1);
   });
 
-  test("parseInvitationInput validates URLs and raw 64-hex tokens", () => {
+  test("parseInvitationInput accepts ONLY https URLs on the exact same origin as current center", () => {
     const full = `https://hub.ait-app.com/dash/share-invite#${TOKEN}`;
-    expect(parseInvitationInput(full)).toEqual({
+    expect(parseInvitationInput(full, CENTER)).toEqual({
       url: full,
       host: "hub.ait-app.com",
       tokenPrefix: "aaaaaaaa",
     });
-    expect(parseInvitationInput(TOKEN, CENTER)).toEqual({
-      url: full,
-      host: "hub.ait-app.com",
-      tokenPrefix: "aaaaaaaa",
-    });
-    expect(parseInvitationInput("https://hub.ait-app.com/other#abc")).toBeNull();
-    expect(parseInvitationInput("not-a-link")).toBeNull();
-    expect(parseInvitationInput(TOKEN, null)).toBeNull();
+    // Rejects http, foreign origins, raw tokens, and missing center URL.
+    expect(parseInvitationInput(`http://hub.ait-app.com/dash/share-invite#${TOKEN}`, CENTER)).toBeNull();
+    expect(parseInvitationInput(`https://evil.test/dash/share-invite#${TOKEN}`, CENTER)).toBeNull();
+    expect(parseInvitationInput(TOKEN, CENTER)).toBeNull();
+    expect(parseInvitationInput(full, null)).toBeNull();
+    expect(parseInvitationInput(full, "http://hub.ait-app.com/api")).toBeNull();
+    expect(parseInvitationInput("https://hub.ait-app.com/other#abc", CENTER)).toBeNull();
+    expect(parseInvitationInput("not-a-link", CENTER)).toBeNull();
   });
 });

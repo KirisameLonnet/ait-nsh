@@ -1,8 +1,12 @@
 // Unified share management sheet for workspaces, projects, sessions, and whole hosts.
 // Mirrors upstream `vendor/ait/apps/mobile/src/components/sharing/share-manager-sheet.tsx`.
-// - All writes go once through `SharingPort`; unknown outcomes never auto-retry and offer Check status.
-// - Stopping an active share requires explicit confirmation via `AlertDialog`.
-// - Risk warnings for elevated roles are shown in full (ADR-006).
+// - Node shares use `resourceKey: ""` (`vendor/ait/crates/model/src/share.rs:196`).
+// - Automatic reloads trigger ONLY on resource/connection state transitions, never on heartbeats,
+//   and keep drafts / issued links / unknown-outcome errors intact.
+// - Writes go once through `SharingPort`; unknown outcomes lock all write controls until
+//   "Check status" successfully reloads from the Host.
+// - Stopping an active share captures its exact `settingId` snapshot and refuses to create a new
+//   share if settings changed while the confirmation dialog was open.
 
 import { computed, effect, openUrl, signal, Text, token, View } from "nsh";
 
@@ -29,7 +33,13 @@ import {
 
 import { AlertTriangleIcon, UserIcon, UsersIcon } from "./icons";
 import { ShareInvitationForm } from "./invitation-form";
-import type { ShareGrant, ShareGroup, ShareResourceTarget, ShareSetting } from "./port";
+import type {
+  ShareGrant,
+  ShareGroup,
+  ShareResourceKind,
+  ShareResourceTarget,
+  ShareSetting,
+} from "./port";
 import { changeRolePayload, isElevatedGrant, ShareRoleSelect } from "./role";
 import {
   createShareWriter,
@@ -107,7 +117,7 @@ export function ShareResourceSheet(props: {
   );
 }
 
-/** Thin wrapper for sharing an entire Host (`resourceKind: "node"`). */
+/** Thin wrapper for sharing an entire Host (`resourceKind: "node"`, `resourceKey: ""`). */
 export function HostSharingSheet(props: {
   readonly open: boolean;
   readonly serverId: string;
@@ -117,7 +127,8 @@ export function HostSharingSheet(props: {
   const target = computed<ShareResourceTarget>(() => ({
     serverId: props.serverId,
     resourceKind: "node",
-    resourceKey: props.serverId,
+    // Required by `vendor/ait/crates/model/src/share.rs:196` and upstream `host-page.tsx:408`.
+    resourceKey: "",
     displayName: props.hostName,
   }));
   return <ShareResourceSheet open={props.open} target={target()} onClose={props.onClose} />;
@@ -126,6 +137,9 @@ export function HostSharingSheet(props: {
 interface RevokeConfirm {
   readonly label: string;
   readonly groupId?: string;
+  readonly settingId: string;
+  readonly resourceKind: ShareResourceKind;
+  readonly resourceKey: string;
 }
 
 function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
@@ -133,6 +147,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
   const writer = createShareWriter();
 
   const loadState = signal<"loading" | "loaded" | "failed">("loading");
+  const refreshing = signal(false);
   const loadError = signal<string | null>(null);
   const groups = signal<readonly ShareGroup[]>([]);
   const settings = signal<readonly ShareSetting[]>([]);
@@ -143,6 +158,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
 
   const hostInfo = computed(() => port.host(props.target.serverId));
   const accountInfo = computed(() => port.account());
+  const controlsLocked = computed(() => pendingAudience() != null || writer.locked());
 
   const direct = computed(
     () =>
@@ -168,24 +184,30 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
   });
 
   let requestSeq = 0;
-  const load = async () => {
+  const load = async (options?: { readonly clearUnknownOnSuccess?: boolean }) => {
     const seq = ++requestSeq;
-    loadState.set("loading");
+    const isInitial = loadState() !== "loaded";
+    if (isInitial) {
+      loadState.set("loading");
+    } else {
+      refreshing.set(true);
+    }
     loadError.set(null);
     openPageError.set(null);
-    writer.clear();
 
     const info = port.host(props.target.serverId);
     if (info.isGuest) {
       loadError.set(
         "Only the node owner can manage sharing. Resources shared with you cannot be shared again.",
       );
-      loadState.set("failed");
+      if (isInitial) loadState.set("failed");
+      refreshing.set(false);
       return;
     }
     if (!info.online) {
       loadError.set("This Host is unavailable. Connect to it to manage sharing.");
-      loadState.set("failed");
+      if (isInitial) loadState.set("failed");
+      refreshing.set(false);
       return;
     }
     try {
@@ -194,6 +216,8 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
       groups.set(result.groups);
       settings.set(result.shares.filter((setting) => sameResource(setting, props.target)));
       loadState.set("loaded");
+      // Only clear unknown-outcome lock when the user explicitly checked status and succeeded.
+      if (options?.clearUnknownOnSuccess) writer.clear();
     } catch (cause) {
       if (seq !== requestSeq) return;
       const code = shareErrorCode(cause);
@@ -204,17 +228,30 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
             ? "This node does not support sharing management. Update the node and try again."
             : `Could not load sharing settings. ${shareErrorMessage(cause)}`,
       );
-      loadState.set("failed");
+      if (isInitial) loadState.set("failed");
+    } finally {
+      if (seq === requestSeq) refreshing.set(false);
     }
   };
 
+  // Depend strictly on target identity + online/guest state transitions (never host heartbeats).
+  const loadKey = computed(() => {
+    const info = hostInfo();
+    return `${props.target.serverId}:${props.target.resourceKind}:${props.target.resourceKey}:${
+      info.online ? "1" : "0"
+    }:${info.isGuest ? "g" : "o"}`;
+  });
+  let lastLoadKey: string | null = null;
   effect(() => {
+    const key = loadKey();
+    if (key === lastLoadKey) return;
+    lastLoadKey = key;
     void load();
   });
 
-  const applyShare = async (groupId?: string, permission?: ShareGrant) => {
+  const applyShare = async (groupId: string | undefined, permission: ShareGrant) => {
     const info = port.host(props.target.serverId);
-    if (!info.online || info.isGuest || pendingAudience() != null) return;
+    if (!info.online || info.isGuest || controlsLocked()) return;
     const key = groupId ?? "people";
     const matches = (setting: ShareSetting) => (setting.groupId ?? undefined) === groupId;
     const existing = settings().find((setting) => matches(setting) && setting.state !== "revoked");
@@ -222,40 +259,66 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
     openPageError.set(null);
 
     await writer.run("Could not update sharing", async () => {
-      if (existing && !permission) {
-        await port.removeShare(props.target.serverId, {
-          resourceKind: props.target.resourceKind,
-          resourceKey: props.target.resourceKey,
-          ...(groupId ? { groupId } : {}),
-        });
-        settings.update((current) => current.filter((setting) => !matches(setting)));
-      } else {
-        const payload =
-          existing && permission
-            ? changeRolePayload(existing, permission)
-            : {
-                resourceKind: props.target.resourceKind,
-                resourceKey: props.target.resourceKey,
-                ...(groupId
-                  ? { groupId, audience: "group" as const }
-                  : { audience: "people" as const }),
-                permission: permission ?? "viewer",
-                recipients: [] as const,
-                displayName: props.target.displayName,
-                projectName: props.target.projectName,
-              };
-        const updated = await port.setShare(props.target.serverId, payload);
-        initialRoles.update((roles) => {
-          if (!(key in roles)) return roles;
-          const next = { ...roles };
-          delete next[key];
-          return next;
-        });
-        settings.update((current) => [
-          ...current.filter((setting) => !matches(setting)),
-          updated,
-        ]);
-      }
+      const payload = existing
+        ? changeRolePayload(existing, permission)
+        : {
+            resourceKind: props.target.resourceKind,
+            resourceKey: props.target.resourceKey,
+            ...(groupId
+              ? { groupId, audience: "group" as const }
+              : { audience: "people" as const }),
+            permission,
+            recipients: [] as const,
+            displayName: props.target.displayName,
+            projectName: props.target.projectName,
+          };
+      const updated = await port.setShare(props.target.serverId, payload);
+      initialRoles.update((roles) => {
+        if (!(key in roles)) return roles;
+        const next = { ...roles };
+        delete next[key];
+        return next;
+      });
+      settings.update((current) => [
+        ...current.filter((setting) => !matches(setting)),
+        updated,
+      ]);
+      notifyOutgoingSharesChanged();
+    });
+    pendingAudience.set(null);
+  };
+
+  // Dedicated stop path: bound to the exact `settingId` captured when the confirm dialog opened.
+  // Never falls back to creating a share if settings changed during confirmation.
+  const stopConfirmedShare = async (pending: RevokeConfirm) => {
+    const info = port.host(props.target.serverId);
+    if (!info.online || info.isGuest || controlsLocked()) return;
+    const current = settings().find(
+      (setting) => setting.settingId === pending.settingId && setting.state !== "revoked",
+    );
+    if (!current) {
+      writer.setError(
+        "Could not stop sharing",
+        Object.assign(
+          new Error("Sharing settings changed. Check status and try again."),
+          { code: "core_connection_lost" },
+        ),
+      );
+      return;
+    }
+    const key = pending.groupId ?? "people";
+    pendingAudience.set(key);
+    openPageError.set(null);
+
+    await writer.run("Could not stop sharing", async () => {
+      await port.removeShare(props.target.serverId, {
+        resourceKind: pending.resourceKind,
+        resourceKey: pending.resourceKey,
+        ...(pending.groupId ? { groupId: pending.groupId } : {}),
+      });
+      settings.update((list) =>
+        list.filter((setting) => setting.settingId !== pending.settingId),
+      );
       notifyOutgoingSharesChanged();
     });
     pendingAudience.set(null);
@@ -281,6 +344,16 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
     initialRoles.update((roles) => ({ ...roles, [key]: permission }));
   };
 
+  const requestStop = (setting: ShareSetting, label: string) => {
+    confirmRevoke.set({
+      label,
+      groupId: setting.groupId ?? undefined,
+      settingId: setting.settingId,
+      resourceKind: setting.resourceKind,
+      resourceKey: setting.resourceKey,
+    });
+  };
+
   return (
     <View class="gap-4">
       <Text class="text-xs text-muted-foreground">
@@ -297,7 +370,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
         <View class="items-start gap-2">
           <Text class="text-sm text-destructive">{loadError() ?? "Could not load sharing settings."}</Text>
           <If when={hostInfo().online && !hostInfo().isGuest}>
-            <Button size="sm" variant="outline" onPress={() => void load()}>
+            <Button size="sm" variant="outline" onPress={() => void load({ clearUnknownOnSuccess: true })}>
               Retry
             </Button>
           </If>
@@ -306,6 +379,14 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
 
       <If when={loadState() === "loaded"}>
         <View class="gap-0">
+          <If when={loadError()}>
+            {(msg) => (
+              <View class="items-start gap-2 pb-2">
+                <Text class="text-xs text-destructive">{msg()}</Text>
+              </View>
+            )}
+          </If>
+
           {/* Direct share ("Share with people") */}
           <View class="min-h-[56px] flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5">
             <View class="min-w-[140px] flex-1 flex-row items-center gap-3">
@@ -320,22 +401,23 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
                 resourceKind={props.target.resourceKind}
                 permission={direct()?.permission ?? initialRoles().people ?? "viewer"}
                 label="Direct share permission"
-                disabled={pendingAudience() != null}
+                disabled={controlsLocked()}
                 onChange={(permission) => {
                   if (direct()) void applyShare(undefined, permission);
                   else setDraftRole("people", permission);
                 }}
               />
-              <If when={pendingAudience() === "people"}>
+              <If when={pendingAudience() === "people" || refreshing()}>
                 <Spinner size="sm" tint={token("muted-foreground")} />
               </If>
               <Switch
                 accessibilityLabel="Share with people"
                 checked={direct() != null}
-                disabled={pendingAudience() != null}
+                disabled={controlsLocked()}
                 onCheckedChange={() => {
-                  if (direct()) {
-                    confirmRevoke.set({ label: "Share with people" });
+                  const current = direct();
+                  if (current) {
+                    requestStop(current, "Share with people");
                   } else {
                     void applyShare(undefined, initialRoles().people ?? "viewer");
                   }
@@ -346,7 +428,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
 
           <If when={direct()?.state === "pending"}>
             <View class="flex-row items-center justify-end pb-2">
-              <Button size="sm" variant="ghost" onPress={() => void load()}>
+              <Button size="sm" variant="ghost" onPress={() => void load({ clearUnknownOnSuccess: true })}>
                 Check status
               </Button>
             </View>
@@ -366,7 +448,8 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
                   <ShareInvitationForm
                     center={accountInfo().centerUrl!}
                     shareId={shareId()}
-                    onCheckStatus={() => void load()}
+                    disabled={writer.locked()}
+                    onCheckStatus={() => void load({ clearUnknownOnSuccess: true })}
                   />
                 </If>
                 <If when={accountInfo().centerUrl}>
@@ -415,7 +498,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
                           setting()?.permission ?? initialRoles()[group().groupId] ?? "viewer"
                         }
                         label={`Permission for ${group().name}`}
-                        disabled={pendingAudience() != null}
+                        disabled={controlsLocked()}
                         onChange={(permission) => {
                           if (setting()) void applyShare(group().groupId, permission);
                           else setDraftRole(group().groupId, permission);
@@ -427,10 +510,11 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
                       <Switch
                         accessibilityLabel={group().name}
                         checked={setting() != null}
-                        disabled={pendingAudience() != null}
+                        disabled={controlsLocked()}
                         onCheckedChange={() => {
-                          if (setting()) {
-                            confirmRevoke.set({ label: group().name, groupId: group().groupId });
+                          const current = setting();
+                          if (current) {
+                            requestStop(current, group().name);
                           } else {
                             void applyShare(
                               group().groupId,
@@ -481,10 +565,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
               <Button
                 size="sm"
                 variant="outline"
-                onPress={() => {
-                  writer.clear();
-                  void load();
-                }}
+                onPress={() => void load({ clearUnknownOnSuccess: true })}
               >
                 Check status
               </Button>
@@ -502,7 +583,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
           const pending = confirmRevoke();
           confirmRevoke.set(null);
           if (id === "confirm-revoke" && pending) {
-            void applyShare(pending.groupId);
+            void stopConfirmedShare(pending);
           }
         }}
       >

@@ -26,24 +26,34 @@ export {
   SharingPortContext,
 } from "./port";
 export {
+  activeSharedAccount,
   closeShareSheet,
   createSharedHostPrefsStore,
   createShareWriter,
+  isGuestHost,
+  isSharedHostVisible,
   isUnknownShareOutcome,
+  isValidShareResourceKey,
   normalizeCenterUrl,
   notifyOutgoingSharesChanged,
   openShareSheet,
   outgoingSharesVersion,
   parseInvitationInput,
+  setActiveSharedAccount,
   setSharedHostPrefsStore,
+  SHARE_INVITE_UNKNOWN_RESULT,
   SHARE_UNKNOWN_RESULT,
+  sharedHostPrefKey,
   sharedHostPrefsStore,
   shareSheetTarget,
   useSharingPort,
+  visibleHosts,
 } from "./state";
 export { HostSharingSheet, ShareResourceSheet } from "./ShareResourceSheet";
 export { SharedWithMePage } from "./SharedWithMePage";
 export { ShareInvitationForm } from "./invitation-form";
+export { DeviceLimitButton, deviceRestrictionLabel } from "./DeviceLimit";
+export { TaskInbox } from "./TaskInbox";
 export {
   changeRolePayload,
   CustomPermissionsDialog,
