@@ -114,7 +114,7 @@ pub(crate) struct GlyphAtlas {
     dirty: bool,
     resized: bool,
     font_family: Option<String>,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+    #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
     swash_state: SwashFontState,
 }
 
@@ -142,7 +142,7 @@ impl GlyphAtlas {
             dirty: true,
             resized: true,
             font_family: font_family.map(str::to_owned),
-            #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+            #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
             swash_state: SwashFontState::load(font_family),
         }
     }
@@ -154,7 +154,7 @@ impl GlyphAtlas {
             return;
         }
         self.font_family = font_family.map(str::to_owned);
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+        #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
         {
             self.swash_state = SwashFontState::load(font_family);
         }
@@ -164,11 +164,11 @@ impl GlyphAtlas {
     /// Computes physical pixel cell metrics for `font_size_px` and `line_height`.
     #[must_use]
     #[cfg_attr(
-        not(feature = "ghostty"),
+        not(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty")),
         expect(clippy::unused_self, reason = "the font is loaded only with ghostty")
     )]
     pub(crate) fn cell_metrics(&self, font_size_px: f32, line_height: f32) -> CellMetrics {
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+        #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
         {
             if let Some(metrics) = self.swash_state.cell_metrics(font_size_px, line_height) {
                 return metrics;
@@ -257,7 +257,11 @@ impl GlyphAtlas {
     }
 
     /// Whether a real `swash` system font is loaded.
-    #[cfg(all(test, not(target_arch = "wasm32"), feature = "ghostty"))]
+    #[cfg(all(
+        test,
+        not(any(target_arch = "wasm32", target_os = "ios")),
+        feature = "ghostty"
+    ))]
     pub(crate) fn has_swash_font(&self) -> bool {
         self.swash_state.has_font()
     }
@@ -366,7 +370,7 @@ impl GlyphAtlas {
     }
 
     #[cfg_attr(
-        not(feature = "ghostty"),
+        not(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty")),
         expect(clippy::unused_self, reason = "the font is loaded only with ghostty")
     )]
     #[expect(
@@ -374,7 +378,7 @@ impl GlyphAtlas {
         reason = "both builds share the optional glyph signature"
     )]
     fn rasterize(&mut self, key: GlyphKey, font_size_px: f32) -> Option<RasterizedGlyph> {
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+        #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
         {
             if let Some(glyph) = self.swash_state.rasterize(key, font_size_px) {
                 return Some(glyph);
@@ -384,13 +388,13 @@ impl GlyphAtlas {
     }
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+#[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
 struct SwashFontState {
     font_data: Option<Vec<u8>>,
     scale_cx: swash::scale::ScaleContext,
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+#[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
 impl SwashFontState {
     fn load(preferred_family: Option<&str>) -> Self {
         let font_data = discover_system_mono_font(preferred_family);
@@ -525,7 +529,7 @@ impl SwashFontState {
     }
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+#[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
 fn discover_system_mono_font(preferred_family: Option<&str>) -> Option<Vec<u8>> {
     // 1. Try common OS monospace font files directly (fast, zero subprocess overhead).
     const CANDIDATES: &[&str] = &[
@@ -576,7 +580,7 @@ fn discover_system_mono_font(preferred_family: Option<&str>) -> Option<Vec<u8>> 
 }
 
 /// Crisp 5x7 procedural bitmap rasterizer scaled cleanly to `font_size_px`, used when `swash` is
-/// unavailable (default non-ghostty builds, `wasm32`) or when a glyph is missing from the font.
+/// unavailable (non-ghostty builds, iOS, `wasm32`) or when a glyph is missing from the font.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

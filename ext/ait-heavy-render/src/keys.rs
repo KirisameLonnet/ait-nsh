@@ -32,7 +32,7 @@ pub(crate) fn encode_key_name(key: &str, modes: EmulatorModes) -> Option<Vec<u8>
 /// and neutralizing embedded bracketed-paste end sequences (`ESC [ 201~`).
 #[must_use]
 pub(crate) fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
-    #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+    #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
     {
         if let Some(encoded) = encode_paste_ghostty(text, bracketed) {
             return encoded;
@@ -42,7 +42,7 @@ pub(crate) fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
     encode_paste_pure(text, bracketed)
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+#[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
 fn encode_paste_ghostty(text: &str, bracketed: bool) -> Option<Vec<u8>> {
     let mut input = text.as_bytes().to_vec();
     let mut out = vec![0u8; input.len().saturating_add(32)];
@@ -65,7 +65,7 @@ fn encode_paste_ghostty(text: &str, bracketed: bool) -> Option<Vec<u8>> {
     }
 }
 
-/// Pure-Rust paste encoder used on non-ghostty builds and `wasm32`.
+/// Pure-Rust paste encoder used on non-ghostty builds, iOS, and `wasm32`.
 #[must_use]
 pub(crate) fn encode_paste_pure(text: &str, bracketed: bool) -> Vec<u8> {
     let sanitized = text.replace("\x1b[201~", "");

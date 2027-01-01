@@ -34,7 +34,10 @@ pub(crate) const REASON_UNSUPPORTED_PLATFORM: &str = "gpu_unsupported_platform";
 /// Reports the native rendering capabilities of this build and platform.
 #[must_use]
 pub(crate) fn capabilities() -> RenderCapabilities {
-    let ghostty = cfg!(all(not(target_arch = "wasm32"), feature = "ghostty"));
+    let ghostty = cfg!(all(
+        not(any(target_arch = "wasm32", target_os = "ios")),
+        feature = "ghostty"
+    ));
     let platform_gpu = !cfg!(target_arch = "wasm32") && try_os() != Some(Os::Web);
     RenderCapabilities {
         ghostty,
@@ -479,24 +482,7 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             handle_for_up.session.borrow_mut().pointer_up();
         })
         .on_wheel(move |e: &WheelEvent| {
-            let delta_lines = match e.delta {
-                WheelDelta::Lines(pt) => {
-                    #[allow(
-                        clippy::cast_possible_truncation,
-                        reason = "scroll delta lines fit in isize"
-                    )]
-                    let d = -(pt.y.round() as isize);
-                    d
-                }
-                WheelDelta::Points(pt) => {
-                    #[allow(
-                        clippy::cast_possible_truncation,
-                        reason = "scroll delta points converted to line steps"
-                    )]
-                    let d = -((pt.y.0 / 18.0).round() as isize);
-                    d
-                }
-            };
+            let delta_lines = wheel_delta_lines(e.delta);
             if delta_lines != 0 {
                 handle_for_wheel
                     .session
@@ -698,6 +684,31 @@ fn resize_from_bounds(handle: &TerminalHandle, bounds: Bounds<Points>, cell_w: f
     }
 }
 
+/// Converts an NSH `WheelDelta` into signed viewport rows (`negative` scrolls up into
+/// scrollback, `positive` scrolls down toward the live bottom), matching both `WheelDelta`
+/// and `TerminalEmulator::scroll_viewport` sign conventions.
+#[must_use]
+pub(crate) fn wheel_delta_lines(delta: WheelDelta) -> isize {
+    match delta {
+        WheelDelta::Lines(pt) => {
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "scroll delta lines fit in isize"
+            )]
+            let lines = pt.y.round() as isize;
+            lines
+        }
+        WheelDelta::Points(pt) => {
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "scroll delta points converted to line steps"
+            )]
+            let lines = (pt.y.0 / 18.0).round() as isize;
+            lines
+        }
+    }
+}
+
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -712,3 +723,6 @@ fn point_to_cell(pos: Point<Points>, cell_w: f32, cell_h: f32) -> (u16, u16) {
         .min(f32::from(u16::MAX)) as u16;
     (col, row)
 }
+
+#[cfg(test)]
+mod tests;

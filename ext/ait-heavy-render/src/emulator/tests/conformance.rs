@@ -12,7 +12,10 @@ const SCROLLBACK: usize = 100;
 fn engines(cols: u16, rows: u16) -> Vec<Box<dyn TerminalEmulator>> {
     vec![
         Box::new(PureVtEmulator::new(cols, rows, SCROLLBACK)),
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+        #[cfg(all(
+            not(any(target_arch = "wasm32", target_os = "ios")),
+            feature = "ghostty"
+        ))]
         Box::new(
             crate::emulator::ghostty::GhosttyEmulator::new(cols, rows, SCROLLBACK)
                 .expect("ghostty starts"),

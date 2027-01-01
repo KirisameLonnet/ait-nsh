@@ -45,7 +45,10 @@ fn computes_positive_cell_metrics_and_handles_whitespace() {
     assert_eq!(space.height, 0);
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+#[cfg(all(
+    not(any(target_arch = "wasm32", target_os = "ios")),
+    feature = "ghostty"
+))]
 #[test]
 fn swash_rasterizes_glyphs_when_ghostty_feature_enabled() {
     let mut atlas = GlyphAtlas::new(Some("DejaVuSansMono"));

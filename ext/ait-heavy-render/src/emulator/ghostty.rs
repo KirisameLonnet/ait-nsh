@@ -38,6 +38,7 @@ pub(crate) struct GhosttyEmulator {
     last_palette_bg: Option<[u8; 4]>,
     last_palette_fg: Option<[u8; 4]>,
     last_palette_cursor: Option<[u8; 4]>,
+    last_palette_ansi: Option<[[u8; 4]; 16]>,
     selection: Option<SelectionRange>,
     search: SearchState,
 }
@@ -93,15 +94,18 @@ impl GhosttyEmulator {
             last_palette_bg: None,
             last_palette_fg: None,
             last_palette_cursor: None,
+            last_palette_ansi: None,
             selection: None,
             search: SearchState::default(),
         })
     }
 
     fn sync_palette(&mut self, palette: &ResolvedTerminalPalette) {
+        let ansi_16: [[u8; 4]; 16] = std::array::from_fn(|i| palette.palette_256[i]);
         if self.last_palette_bg == Some(palette.background)
             && self.last_palette_fg == Some(palette.foreground)
             && self.last_palette_cursor == Some(palette.cursor)
+            && self.last_palette_ansi == Some(ansi_16)
         {
             return;
         }
@@ -141,6 +145,7 @@ impl GhosttyEmulator {
         self.last_palette_bg = Some(palette.background);
         self.last_palette_fg = Some(palette.foreground);
         self.last_palette_cursor = Some(palette.cursor);
+        self.last_palette_ansi = Some(ansi_16);
     }
 
     fn viewport_top_row(&self) -> usize {

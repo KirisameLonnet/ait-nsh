@@ -13,7 +13,7 @@
   对 TSX 导出视图快照和命令，不导出协议帧。
 - `ait-desktop-host`：查找、启动、保活和停止本机 `aitd`，以及到远端 Host 的 SSH 通道。移动端和 Web 报告不支持。
 - `ait-browser-bridge`、`ait-voice-pcm`：见[浏览器与语音](browser-and-voice.md)。
-- `ait-heavy-render`：GPU 终端与 Mermaid 渲染。Ghostty 引擎是可选 feature，需要 Zig，默认构建不启用。
+- `ait-heavy-render`：GPU 终端与 Mermaid 渲染。在 Linux、macOS、Windows 和 Android 上默认启用 `ghostty` feature（`libghostty-vt` + `swash`，构建需要 Zig 0.15.2；可通过 `--no-default-features` 关闭）；iOS（当前 `libghostty-vt-sys` 0.2.2 未列出 iOS target）与 Web（`wasm32`）自动回落到内置纯 Rust VT 模拟器。
 
 原生专用依赖放在非 wasm 目标下。平台不支持的能力返回“不支持”，让视图隐藏入口，不返回空结果冒充成功。
 

@@ -59,12 +59,18 @@ fn block_on<F: Future>(future: F) -> F::Output {
 fn capabilities_reflect_build_features() {
     let caps = HeavyRender::capabilities();
     assert!(caps.mermaid);
-    #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+    #[cfg(all(
+        not(any(target_arch = "wasm32", target_os = "ios")),
+        feature = "ghostty"
+    ))]
     {
         assert!(caps.ghostty);
         assert!(caps.gpu_terminal);
     }
-    #[cfg(not(all(not(target_arch = "wasm32"), feature = "ghostty")))]
+    #[cfg(not(all(
+        not(any(target_arch = "wasm32", target_os = "ios")),
+        feature = "ghostty"
+    )))]
     {
         assert!(!caps.ghostty);
         assert!(!caps.gpu_terminal);
