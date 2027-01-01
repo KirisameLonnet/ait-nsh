@@ -44,8 +44,8 @@ test(
       await app.waitFor("Local space", slow);
       await app.press("Local space");
       await app.press("label:Settings");
-      await app.waitFor("Host", slow);
-      await app.press("Host");
+      await app.waitFor("Overview", slow);
+      await app.press("Overview");
       first = await running();
       await see("Launched by this app");
       ask(`daemon-running ${first}`);

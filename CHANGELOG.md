@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On desktop and tablet, Settings is a full page as in the original client: its directory takes the sidebar's
+  place, Back or Escape returns to the same tab, and saved settings tabs are dropped. Phones are unchanged.
 - Icons are lucide's own drawings, the ones the original Ait client shows in the same places: Settings is a
   gear, and each tab shows the icon of its panel.
 - The desktop sidebar is one sheet of material from the window's top to its bottom, with no divider lines;

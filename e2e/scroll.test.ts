@@ -119,12 +119,12 @@ describe("scrolling and what survives a restart", () => {
       await app.press("label:Settings");
       await app.waitFor("role:combobox >> nth=0", slow);
       await app.press("role:combobox >> nth=0");
-      await app.press("+ Add host");
+      await app.press("Add host");
       await addHost();
       await app.waitUntil(() => !shown().includes("HTTP 401"), slow);
       // The dialog says it is connected before it leaves.
       await app.waitUntil(() => !shown().includes("Probe & Connect"), slow);
-      await app.press("label:Close Settings");
+      await app.press("label:Back");
       await app.waitFor("text:hello agent", slow);
       await app.press("text:hello agent");
       await see("Claude: after reconnect");

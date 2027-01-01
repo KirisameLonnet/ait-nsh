@@ -183,9 +183,9 @@ describe("a conversation against a real daemon", () => {
       app = await open("../App.tsx", { ...OPEN, storage: unselected });
       await see("HTTP 401");
       await app.press("label:Settings");
-      await app.waitFor("label:Close Settings", slow);
+      await app.waitFor("label:Back", slow);
       await app.press("role:combobox >> nth=0");
-      await app.press("+ Add host");
+      await app.press("Add host");
       await app.waitFor("id:add-host-password", slow);
       app.dispose();
       app = await open("../App.tsx", { ...OPEN, storage });
@@ -194,7 +194,7 @@ describe("a conversation against a real daemon", () => {
       await see("HTTP 401");
       await app.press("label:Settings");
       await app.press("role:combobox >> nth=0");
-      await app.press("+ Add host");
+      await app.press("Add host");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);
@@ -202,7 +202,7 @@ describe("a conversation against a real daemon", () => {
       await gone("HTTP 401");
       // The dialog says it is connected before it leaves.
       await gone("Probe & Connect");
-      await app.press("label:Close Settings");
+      await app.press("label:Back");
       // The tabs are kept: the conversation is read again in the one it had.
       await app.waitFor("text:hello agent", slow);
       await app.press("text:hello agent >> nth=0");

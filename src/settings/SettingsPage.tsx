@@ -138,6 +138,7 @@ function NavRow(props: { icon: IconNode; label: string; selected?: boolean; onPr
   return (
     <SpringPress
       compact
+      accessibilityLabel={props.label}
       accessibilityState={{ selected: props.selected === true }}
       onPress={() => props.onPress()}
       class={`min-h-[32px] flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${

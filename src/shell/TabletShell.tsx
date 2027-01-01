@@ -71,7 +71,7 @@ export function TabletShell() {
                   if (width >= 240 && width <= 400) setSidebarWidth(width);
                 }}
               >
-                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
+                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
                   <LeftSidebar />
                 </View>
                 <If when={settingsOpen()}>
@@ -88,7 +88,7 @@ export function TabletShell() {
             <SplitViewDetail
               title={settingsOpen() ? settingsSection(store).label : (store.activeWorkspace()?.title ?? "Ait")}
               trailing={
-                <View class="flex-row items-center gap-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
+                <View class="flex-row items-center gap-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "row" }}>
                   <If when={focus()}>
                     <IconButton
                       icon={IconFocus}
@@ -114,7 +114,7 @@ export function TabletShell() {
               <If when={settingsOpen()}>
                 <SettingsPage />
               </If>
-              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
+              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
               <If when={appPanel(store)} else={
                 <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
                   <View class="min-h-0 flex-1 flex-row">
