@@ -10,7 +10,7 @@
 //   screen edge (no opaque solid segment).
 // - Desktop: no top fade, no blur; only a narrow veil directly above the composer.
 
-import { computed, token, View } from "nsh";
+import { computed, platform, shadersAvailable, ShaderEffect, token, View } from "nsh";
 import { ProgressiveBlur } from "shadcn-nsh";
 
 import { isMobileLayout } from "@/theme/design-tokens";
@@ -37,6 +37,32 @@ export interface ScrollEdgeFadeProps {
 const MASK_RUN = { top: 32, bottom: 40 } as const;
 /** What is left of the content where the chrome begins. */
 const MASK_AT_CHROME = "rgba(0, 0, 0, 0.12)";
+
+// Two separable 33-tap passes, bounded to the edge band. At the inner edge the radius is zero,
+// so return the original backdrop sample exactly and avoid the convolution entirely.
+const EDGE_BLUR_SHADER = `
+struct Uniforms { vertical: f32, reverse: f32, backdrop: f32, radius: f32 }
+fn shade(uv: vec2f) -> vec4f {
+  let progress = select(1.0 - uv.y, uv.y, uniforms.reverse > 0.5);
+  let k = clamp(progress, 0.0, 1.0);
+  let eased = k * k * (3.0 - 2.0 * k);
+  let radius = uniforms.radius * eased * 2.0;
+  let center = select(sample_content(uv), sample_backdrop(uv), uniforms.backdrop > 0.5);
+  if (radius <= 0.0001) { return center; }
+  var color = vec3f(0.0);
+  var alpha = 0.0;
+  var total = 0.0;
+  for (var i = -16; i <= 16; i += 1) {
+    let x = f32(i) / 16.0;
+    let weight = exp(-4.5 * x * x);
+    let offset = select(vec2f(0.0, x * radius / nsh.size.y), vec2f(x * radius / nsh.size.x, 0.0), uniforms.vertical < 0.5);
+    let sample = select(sample_content(uv + offset), sample_backdrop(uv + offset), uniforms.backdrop > 0.5);
+    color += sample.rgb * sample.a * weight;
+    alpha += sample.a * weight;
+    total += weight;
+  }
+  return vec4f(color / max(alpha, 0.0001), alpha / total);
+}`;
 
 /**
  * A mask for a scroll view under floating chrome on a translucent material: its content dissolves
@@ -66,6 +92,7 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const band = () => inset() + spec().extension;
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
   const surface = () => String(token(props.surfaceToken ?? "background"));
+  const shaderBlur = () => platform.os === "macos" && shadersAvailable();
 
   const veilOptions = () => {
     if (!overlaid()) return { peakAlpha: 0.72, midAlpha: 0.25, midStop: 45 };
@@ -77,12 +104,47 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   return (
     <If when={active() && spec().kind !== "none"}>
       <If when={spec().kind === "progressive-blur"}>
-        <ProgressiveBlur
-          edge={props.edge}
-          blur={spec().blur}
-          fadeStop={1}
-          style={{ height: band(), zIndex: 12, ...placement() }}
-        />
+        <If when={shaderBlur()}>
+          <ShaderEffect
+            source={EDGE_BLUR_SHADER}
+            uniforms={{
+              vertical: 1,
+              reverse: props.edge === "bottom" ? 1 : 0,
+              backdrop: 0,
+              radius: spec().blur,
+            }}
+            maxSampleOffset={spec().blur * 2}
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              height: band(),
+              zIndex: 12,
+              pointerEvents: "none",
+              ...placement(),
+            }}
+          >
+            <ShaderEffect
+              source={EDGE_BLUR_SHADER}
+              uniforms={{
+                vertical: 0,
+                reverse: props.edge === "bottom" ? 1 : 0,
+                backdrop: 1,
+                radius: spec().blur,
+              }}
+              maxSampleOffset={spec().blur * 2}
+              style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, pointerEvents: "none" }}
+            />
+          </ShaderEffect>
+        </If>
+        <If when={!shaderBlur()}>
+          <ProgressiveBlur
+            edge={props.edge}
+            blur={spec().blur}
+            fadeStop={1}
+            style={{ height: band(), zIndex: 12, ...placement() }}
+          />
+        </If>
       </If>
       <If when={!props.bare}>
         <View

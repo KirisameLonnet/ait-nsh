@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- macOS scroll-edge blur now uses a continuous two-pass shader in the edge band, keeping the center pixels untouched.
 - The app no longer ships `aitd`. Without one it starts no daemon as it opens, reports no error, and
   takes over one that Ait Desktop or another program already runs.
 - Opening a workspace opens tabs for its agents and its terminals instead of showing "No open tabs."
