@@ -89,22 +89,17 @@ export async function openWorkspaceInFileManager(ws: WorkspaceDescriptor, isLoca
     toast.info("File manager is only available for local workspaces on desktop");
     return;
   }
+  // `openPath` needs the fs capability, which this app does not take: use the native opener.
   const opener = createDesktopOpenerPort();
   if (opener.isSupported()) {
     try {
       opener.openWithDefault(ws.path);
-      return;
-    } catch {
-      try {
-        opener.revealInFileManager(ws.path);
-        return;
-      } catch (error) {
-        toast.error("Could not open in file manager", {
-          description: error instanceof Error ? error.message : String(error),
-        });
-        return;
-      }
+    } catch (error) {
+      toast.error("Could not open in file manager", {
+        description: error instanceof Error ? error.message : String(error),
+      });
     }
+    return;
   }
   try {
     await openPath(ws.path);

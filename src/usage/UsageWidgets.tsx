@@ -1,6 +1,6 @@
 import type { ViewProps } from "nsh";
 import { cleanup, computed, effect, platform, signal, split, Text, token, View } from "nsh";
-import { isAvailable as desktopAvailable, Tray } from "nsh/desktop";
+import { isAvailable as desktopAvailable, Menu, Tray, Window } from "nsh/desktop";
 import { buildUsageTrayOptions } from "@/desktop/tray";
 
 import {
@@ -325,6 +325,9 @@ export interface UsageTrayPublisherProps {
   readonly serverId?: string | null;
 }
 
+// Every window renders the shell; the tray belongs to the app and stays until the last one goes.
+let trayOwners = 0;
+
 /**
  * Headless reactive bridge that publishes pinned usage into the macOS menu bar
  * via `nsh/desktop` `Tray.set` (single compact `%` readout; details inside tray menu).
@@ -332,6 +335,7 @@ export interface UsageTrayPublisherProps {
 export function UsageTrayPublisher(props: UsageTrayPublisherProps) {
   const store = AitStoreContext();
   const client = DaemonClientContext();
+  trayOwners += 1;
 
   effect(() => {
     const enabled = props.enabled !== false;
@@ -359,12 +363,15 @@ export function UsageTrayPublisher(props: UsageTrayPublisherProps) {
         onRefresh: () => {
           if (sid) void client.refreshUsage(sid);
         },
+        onOpenApp: () => Window.get("main")?.focus(),
+        onQuit: () => Menu.perform("quit"),
       }),
     );
   });
 
   cleanup(() => {
-    if (desktopAvailable && platform.os === "macos") {
+    trayOwners -= 1;
+    if (trayOwners === 0 && desktopAvailable && platform.os === "macos") {
       Tray.set(null);
     }
   });

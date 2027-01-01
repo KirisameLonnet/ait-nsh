@@ -73,9 +73,4 @@ export {
   type BuildUsageTrayInput,
   type TrayUsageItem,
 } from "./tray";
-export {
-  checkDesktopUpdate,
-  type DesktopUpdateCheckResult,
-  type DesktopUpdateDeps,
-  hasConfiguredUpdater,
-} from "./updates";
+export { hasConfiguredUpdater } from "./updates";
