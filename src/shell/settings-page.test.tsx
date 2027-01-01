@@ -27,9 +27,10 @@ describe("settings on a wide window", () => {
 
   test("tablet has the same page", async () => {
     const app = await open(ENTRY, { width: 1024, height: 768, platform: "ios" });
-    await app.press("label:Settings >> nth=1");
+    // The native split view takes presses itself and has none without a real platform: use keys.
+    await app.keyboard.press("mod+,");
     await app.waitFor("label:Back");
-    await app.press("label:Back");
+    await app.keyboard.press("escape");
     await app.waitFor("UI Foundation Bootstrap");
     app.dispose();
   });
