@@ -243,7 +243,10 @@ export const AIT_THEME_CONTROLS: ThemePatch["controls"] = {
   },
   switch: {
     size: { pointer: [36, 20] },
-    thumb: { size: { pointer: 16 } },
+    // The knob is white (the `thumb` token's value; the switch recipe takes no such color name) on
+    // and off. The Apple base paints it with `primary-foreground`,
+    // which is black on a dark palette's light primary.
+    thumb: { size: { pointer: 16 }, face: "#ffffff", checked: { face: "#ffffff" } },
   },
   // The system accent colors primary actions, on switches, focus rings and marks only. Rows in
   // menus, lists and pickers take a translucent wash (white in dark, black in light) and keep

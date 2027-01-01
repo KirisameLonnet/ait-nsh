@@ -250,6 +250,22 @@ describe("accent use", () => {
   });
 });
 
+describe("switch thumb", () => {
+  test("is white on and off, light and dark", () => {
+    initThemeBus(BUILTIN_THEME_PRESETS);
+    for (const id of [SYSTEM_THEME_ID, AIT_DEFAULT_PRESET.id]) {
+      expect(applyThemeById(id)).toBe(true);
+      for (const mode of ["light", "dark"] as const) {
+        setColorScheme(mode);
+        for (const on of [false, true]) {
+          expect(control("switch").thumbStyle(on).backgroundColor).toBe("#ffffff");
+        }
+      }
+    }
+    setColorScheme("light");
+  });
+});
+
 describe("upstream Ait presets, syntax themes, and sidebar nav model", () => {
   test("includes Midnight, Claude, Ghostty, and Pure black with upstream colors", () => {
     expect(AIT_BUILTIN_PRESETS.length).toBe(5);

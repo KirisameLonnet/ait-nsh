@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The switch knob is white on and off in light and dark.
 - The system accent colors primary buttons, on switches, focus rings and marks only, with white on it from 3:1
   contrast. Menu, list and picker rows highlight with a translucent wash, dark fields are no longer black
   boxes, and the Host picker's Add host row has an icon and the same height as the others.
