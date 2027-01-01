@@ -74,7 +74,6 @@ function navigateToAgent(
     });
   } else {
     store.selectHost(serverId);
-    store.openWorkspaceTarget({ kind: "agent", agentId }, "center", { serverId });
   }
   focusMainWindow();
 }

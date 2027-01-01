@@ -92,14 +92,12 @@ export function AppShell() {
     };
     setOpenNewWindowHandler(openWorkspaceWindow);
     cleanup(() => setOpenNewWindowHandler(null));
-    setupApplicationMenu({
-      appName: "Ait",
-      registry: commands,
+    setupApplicationMenu("Ait", {
+      canOpenWindow: () => store.activeWorkspace() != null,
       onNewWindow: () => {
         const current = store.activeWorkspace();
         if (current) openWorkspaceWindow(current);
       },
-      onOpenSettings: () => store.openSettings(),
     });
   }
 

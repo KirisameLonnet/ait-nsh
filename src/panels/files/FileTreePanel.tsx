@@ -15,6 +15,8 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
   Icon,
   Input,
@@ -316,7 +318,9 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
       opener.openEditor({
         editorId,
         workspacePath: ws.path,
-        filePath: isDir ? undefined : joinPath(ws.path, path),
+        filePath: isDir ? null : joinPath(ws.path, path),
+        line: null,
+        column: null,
       });
     } catch (error) {
       notice.set(errorMessage(error));
@@ -394,14 +398,17 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
                   Open with default app
                 </ContextMenuItem>
                 <If when={editorTargets().length > 0}>
-                  <ContextMenuSub label="Open in…">
-                    <Each of={editorTargets()} key={(t) => t.id}>
-                      {(target) => (
-                        <ContextMenuItem onSelect={() => openInEditor(target().id, id, folder())}>
-                          {target().label}
-                        </ContextMenuItem>
-                      )}
-                    </Each>
+                  <ContextMenuSub>
+                    <ContextMenuSubTrigger>Open in…</ContextMenuSubTrigger>
+                    <ContextMenuSubContent>
+                      <Each of={editorTargets()} key={(t) => t.id}>
+                        {(target) => (
+                          <ContextMenuItem onSelect={() => openInEditor(target().id, id, folder())}>
+                            {target().label}
+                          </ContextMenuItem>
+                        )}
+                      </Each>
+                    </ContextMenuSubContent>
                   </ContextMenuSub>
                 </If>
               </View>

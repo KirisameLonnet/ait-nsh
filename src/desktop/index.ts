@@ -32,9 +32,8 @@ export {
 } from "./downloads";
 export {
   type ApplicationMenuOptions,
+  type ApplicationMenuOwner,
   buildApplicationMenu,
-  buildDockMenu,
-  MAC_MENU_SHORTCUT_IDS,
   setupApplicationMenu,
 } from "./menu";
 export {

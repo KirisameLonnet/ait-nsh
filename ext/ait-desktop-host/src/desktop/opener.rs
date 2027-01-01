@@ -55,7 +55,7 @@ enum ArgStyle {
     Zed,
     /// Kiro: `["ide", workspace, ...]` with `--goto`.
     Kiro,
-    /// JetBrains & Android Studio: `[--line l, --column c, workspace, file]`.
+    /// `JetBrains` & Android Studio: `[--line l, --column c, workspace, file]`.
     JetBrains,
     /// Android Studio places `[workspace, --line l, --column c, file]`.
     AndroidStudio,
@@ -805,8 +805,10 @@ fn ensure_cmd_safe(command: &str, args: &[String], os: TargetOs) -> Result<(), O
     if os != TargetOs::Windows {
         return Ok(());
     }
-    let lower = command.to_ascii_lowercase();
-    if !(lower.ends_with(".cmd") || lower.ends_with(".bat")) {
+    let is_batch = Path::new(command)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    if !is_batch {
         return Ok(());
     }
     let is_unsafe = |value: &str| {

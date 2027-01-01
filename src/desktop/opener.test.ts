@@ -11,6 +11,9 @@ describe("desktop opener", () => {
       unsupportedDesktopOpener.openEditor({
         editorId: "vscode",
         workspacePath: "/tmp",
+        filePath: null,
+        line: null,
+        column: null,
       }),
     ).toThrow("not supported");
     expect(() => unsupportedDesktopOpener.revealInFileManager("/tmp")).toThrow("not supported");

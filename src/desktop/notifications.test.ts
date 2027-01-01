@@ -162,15 +162,15 @@ describe("desktop notifications", () => {
   });
 
   test("routes notification clicks and counts attention badge", async () => {
-    let listener: ((press: NotificationPress) => void) | null = null;
+    const listeners: ((press: NotificationPress) => void)[] = [];
     const navigated: string[] = [];
     const stop = attachNotificationPressHandler(
       (target) => navigated.push(`${target.serverId}/${target.workspaceId}/${target.agentId}`),
       {
         on: (_event, cb) => {
-          listener = cb;
+          listeners.push(cb);
           return () => {
-            listener = null;
+            listeners.length = 0;
           };
         },
       },
@@ -182,8 +182,8 @@ describe("desktop notifications", () => {
       workspaceId: "w1",
       agentId: "a9",
     });
-    listener?.({ id, action: null });
-    listener?.({ id: "ait:test", action: null });
+    listeners[0]?.({ id, action: null });
+    listeners[0]?.({ id: "ait:test", action: null });
     stop();
     expect(navigated).toEqual(["s1/w1/a9"]);
 
@@ -197,6 +197,7 @@ describe("desktop notifications", () => {
       status: "waiting_permission",
       providerId: "google",
       modelId: "gemini-2.5-pro",
+      modeId: "default",
       unread: true,
       subagents: [],
       createdAt: 1,

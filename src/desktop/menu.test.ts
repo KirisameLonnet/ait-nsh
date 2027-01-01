@@ -1,9 +1,8 @@
 import { describe, expect, test } from "nsh/test";
 import type { MenuItem } from "nsh/desktop";
 
-import { createCommandRegistry } from "@/contracts";
 import { SHORTCUTS } from "@/shell/shortcuts";
-import { buildApplicationMenu, buildDockMenu, MAC_MENU_SHORTCUT_IDS } from "./menu";
+import { buildApplicationMenu } from "./menu";
 
 function flatten(items: readonly (MenuItem | null | undefined | false)[]): MenuItem[] {
   const out: MenuItem[] = [];
@@ -15,73 +14,42 @@ function flatten(items: readonly (MenuItem | null | undefined | false)[]): MenuI
   return out;
 }
 
+const labels = (menu: readonly MenuItem[]) => menu.map((item) => ("label" in item ? item.label : ""));
+
 describe("desktop application menu", () => {
-  test("derives shortcuts from the shared CommandRegistry and SHORTCUTS table", () => {
-    const registry = createCommandRegistry();
-    for (const row of SHORTCUTS) {
-      registry.register({
-        id: row.id,
-        title: row.label,
-        category: "navigation",
-        defaultShortcut: row.mac,
-        run: () => {},
-      });
-    }
-    registry.setShortcut("shell.toggle-sidebar", "mod+alt+b");
-
-    const macMenu = buildApplicationMenu({
-      appName: "Ait",
-      registry,
-      isMac: true,
-      onNewWindow: () => {},
-      onOpenSettings: () => {},
-    });
-    expect(macMenu[0]).toMatchObject({ label: "Ait" });
-    const macFlat = flatten(macMenu);
-    const toggleSidebar = macFlat.find((item) => "label" in item && item.label === "Toggle left sidebar");
-    expect(toggleSidebar && "shortcut" in toggleSidebar ? toggleSidebar.shortcut : undefined).toBe(
-      "mod+alt+b",
-    );
-    const dock = buildDockMenu({ onNewWindow: () => {}, onOpenSettings: () => {} });
-    expect(dock).toHaveLength(2);
-
-    // Every MAC_MENU_SHORTCUT_IDS entry exists in SHORTCUTS (no drift).
-    for (const id of MAC_MENU_SHORTCUT_IDS) {
-      expect(SHORTCUTS.some((row) => row.id === id)).toBe(true);
-    }
-
-    // Non-macOS omits the macOS App menu and leaves custom item shortcuts to keymap.bind.
-    const linuxMenu = buildApplicationMenu({
-      appName: "Ait",
-      registry,
-      isMac: false,
-      onNewWindow: () => {},
-    });
-    expect(linuxMenu[0]).toMatchObject({ label: "File" });
-    const linuxFlat = flatten(linuxMenu);
-    const linuxSidebar = linuxFlat.find((item) => "label" in item && item.label === "Toggle left sidebar");
-    expect(linuxSidebar && "shortcut" in linuxSidebar ? linuxSidebar.shortcut : undefined).toBeUndefined();
+  test("has upstream's menus, and the app menu on macOS only", () => {
+    const options = { appName: "Ait", canOpenWindow: true, onNewWindow: () => {} };
+    expect(labels(buildApplicationMenu({ ...options, isMac: true }))).toEqual([
+      "Ait",
+      "File",
+      "Edit",
+      "View",
+      "Window",
+    ]);
+    expect(labels(buildApplicationMenu({ ...options, isMac: false }))).toEqual([
+      "File",
+      "Edit",
+      "View",
+      "Window",
+    ]);
   });
 
-  test("omits shortcut bindings while capturing a shortcut and disables unavailable commands", () => {
-    const registry = createCommandRegistry();
-    registry.register({
-      id: "shell.new-project",
-      title: "Open project",
-      category: "workspace",
-      defaultShortcut: "mod+o",
-      when: () => false,
-      run: () => {},
-    });
+  test("takes no keystroke of the shortcut table", () => {
+    const menu = flatten(
+      buildApplicationMenu({ appName: "Ait", isMac: false, canOpenWindow: true, onNewWindow: () => {} }),
+    );
+    const table = new Set(SHORTCUTS.flatMap((row) => [row.mac, row.other, ...(row.aliases ?? [])]));
+    for (const item of menu) {
+      if ("shortcut" in item && item.shortcut) expect(table.has(item.shortcut)).toBe(false);
+      expect("role" in item && item.role === "close").toBe(false);
+    }
+  });
 
-    const menu = buildApplicationMenu({
-      appName: "Ait",
-      registry,
-      isMac: true,
-      capturingShortcut: true,
-    });
-    const item = flatten(menu).find((entry) => "label" in entry && entry.label === "Open project");
+  test("disables New Window while there is nothing to open", () => {
+    const menu = flatten(
+      buildApplicationMenu({ appName: "Ait", isMac: false, canOpenWindow: false, onNewWindow: () => {} }),
+    );
+    const item = menu.find((entry) => "label" in entry && entry.label === "New Window");
     expect(item && "disabled" in item ? item.disabled : undefined).toBe(true);
-    expect(item && "shortcut" in item ? item.shortcut : undefined).toBeUndefined();
   });
 });

@@ -10,7 +10,6 @@ import {
   type CommandRegistryPort,
   type OpenWorkspacePanel,
 } from "@/contracts";
-import { MAC_MENU_SHORTCUT_IDS } from "@/desktop/menu";
 import { quickOpenOpen, toggleQuickOpen } from "@/panels/files";
 import {
   orderedWorkspaces,
@@ -359,8 +358,6 @@ export function useShellCommands(registry: CommandRegistryPort, shell: ShellActi
   const inCommandCenter = computed(() => quickOpenOpen());
 
   for (const command of commands) {
-    // On macOS, shortcuts in `MAC_MENU_SHORTCUT_IDS` are bound by the native application menu.
-    if (platform.os === "macos" && MAC_MENU_SHORTCUT_IDS.has(command.id)) continue;
     const row = SHORTCUTS.find((one) => one.id === command.id);
     effect(() => {
       const shortcut = registry.shortcutFor(command.id);
