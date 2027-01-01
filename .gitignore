@@ -7,3 +7,4 @@ node_modules/
 .DS_Store
 e2e/env-*.generated.ts
 resources/bin/
+.direnv/
