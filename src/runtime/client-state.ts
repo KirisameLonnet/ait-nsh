@@ -344,7 +344,9 @@ export function createClientState(
       const next = `panel-${workspaceTabTargetKey(target)}`;
       batch(() => {
         panels.update(workspaceId, (list) =>
-          list.map((one) => (one.panelId === panelId ? { ...one, panelId: next, target } : one)),
+          list
+            .filter((one) => one.panelId === panelId || one.panelId !== next)
+            .map((one) => (one.panelId === panelId ? { ...one, panelId: next, target } : one)),
         );
         if (active()[workspaceId] === panelId) active.update((map) => ({ ...map, [workspaceId]: next }));
       });

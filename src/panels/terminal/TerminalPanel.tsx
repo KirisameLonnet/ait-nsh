@@ -50,6 +50,15 @@ import { TerminalScreen } from "./TerminalScreen";
 
 /** The terminal each "New terminal" target became, so that showing its panel again adds none. */
 const created = new Map<string, string>();
+const creating = signal(0);
+const createdHere = new Set<string>();
+
+/** The terminals this client's panels make: they already show where they were asked for. */
+export const ownTerminals = {
+  /** One is being made, and may be listed before its id is known. */
+  pending: () => creating() > 0,
+  has: (terminalId: string) => createdHere.has(terminalId),
+};
 
 export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   const store = AitStoreContext();
@@ -75,13 +84,17 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
 
   const create = async (profile?: TerminalProfile) => {
     failure.set("");
+    creating.update((count) => count + 1);
     try {
       const id = await terminals.create(profile);
+      createdHere.add(id);
       selected.set(id);
       return id;
     } catch (error) {
       failure.set(errorMessage(error));
       return undefined;
+    } finally {
+      creating.update((count) => count - 1);
     }
   };
 

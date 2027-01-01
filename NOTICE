@@ -1,0 +1,27 @@
+Ait NSH
+Copyright 2026-present KirisameLonnet and the Ait NSH contributors
+
+Licensed under the Apache License, Version 2.0; see LICENSE.
+
+This product is a rewrite of the Ait client and includes material derived from:
+
+  Ait (https://github.com/ait-app/ait)
+  Copyright (c) 2026-present Necokeine
+  Licensed under the Apache License, Version 2.0.
+
+  Derived material: interface text, behavior, settings and protocol definitions
+  translated from the TypeScript client to NSH TSX and Rust, colour palettes, and
+  the Ait logo in resources/brand. Modifications: reimplemented on longbridge/nsh
+  with a new layout, platform materials and client core.
+
+  Paseo (https://github.com/getpaseo/paseo), from which the Ait client derives
+  Copyright (c) 2025-present Mohamed Boudra
+  Licensed under the Apache License, Version 2.0.
+  See vendor/ait/third-party/paseo/NOTICE for the origin and scope.
+
+Third-party source kept in this repository carries its own license:
+
+  ext/vendor/mermaid-rs-renderer - see the LICENSE file in that directory.
+
+The Ait name and logo belong to their owners. The Apache License does not grant
+rights to use them as trademarks, and this project is not an official Ait release.

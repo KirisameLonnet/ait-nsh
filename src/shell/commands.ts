@@ -2,6 +2,7 @@
 // `shortcuts.ts`.
 
 import { batch, cleanup, computed, effect, keymap, type KeyBindingOptions, platform } from "nsh";
+import { isAvailable as desktopAvailable, Menu as SystemMenu } from "nsh/desktop";
 
 import {
   APP_SCOPE,
@@ -338,12 +339,50 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
   ];
 }
 
+/** macOS's menu bar: the system's own items, and "Settings…" where a Mac app keeps it. */
+function setAppMenu(openSettings: () => void) {
+  SystemMenu.setApplicationMenu([
+    {
+      label: "Ait",
+      submenu: [
+        { role: "about" },
+        { type: "separator" },
+        { label: "Settings…", shortcut: "mod+,", onSelect: openSettings },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "showAll" },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      // No "Close": ⌘W closes a tab here.
+      label: "Window",
+      submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "toggleFullScreen" }],
+    },
+  ]);
+}
+
 /** Call from a component body: unregisters and unbinds with it. */
 export function useShellCommands(registry: CommandRegistryPort, shell: ShellActions) {
   const commands = shellCommands(shell);
   const unregister = commands.map((command) => registry.register(command));
   cleanup(() => unregister.forEach((remove) => remove()));
   const mac = isMac();
+  if (platform.os === "macos" && desktopAvailable) setAppMenu(() => shell.store.openSettings());
 
   const bind = (keystroke: string, run: () => void, options: KeyBindingOptions = {}) => {
     try {

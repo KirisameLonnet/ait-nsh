@@ -1,6 +1,7 @@
 {
   "name": "ait-nsh",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "verify": "node scripts/verify.mjs",

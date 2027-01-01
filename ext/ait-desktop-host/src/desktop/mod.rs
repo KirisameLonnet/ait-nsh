@@ -196,7 +196,7 @@ impl HostRuntime {
         set_local_daemon(bridged);
     }
 
-    /// Registers the SSH connector and starts/adopts the local daemon when supported and enabled.
+    /// Registers the SSH connector and boots the local daemon when supported and enabled.
     pub fn install(self: &Rc<Self>, cx: &CallCx<'_>) -> Later<()> {
         if !self.ssh_registered.replace(true) {
             let connector = Rc::new(SshConnector::new(self.environment()));
@@ -211,10 +211,7 @@ impl HostRuntime {
         let weak = Rc::downgrade(self);
         Later::new(async move {
             manager.start_maintenance().await;
-            if manager.settings().enabled {
-                // Initial boot failures are surfaced via `status()` so the UI still renders.
-                let _ = manager.start().await;
-            }
+            manager.boot().await;
             if let Some(runtime) = weak.upgrade() {
                 runtime.sync_core_bridge(manager.active_daemon());
             }

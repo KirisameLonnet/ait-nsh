@@ -24,16 +24,25 @@ export interface ScrollEdgeFadeProps {
   readonly surfaceToken?: "background" | "card" | "popover" | "ait-sidebar";
   /** Hide the fade when the scroll view is already at this edge. Defaults to `true`. */
   readonly active?: boolean;
+  /**
+   * The chrome at this edge floats over the scroll view, as on a phone: blur into the window's edge
+   * at any width. The desktop sidebar's title bar and footer are such chrome.
+   */
+  readonly floating?: boolean;
+  /** No color veil: over a translucent material a veil would paint a block of its own color. */
+  readonly bare?: boolean;
 }
 
-/** How far past floating chrome its content returns to full opacity (points). */
+/** How far past floating chrome its content is back at full strength (points). */
 const MASK_RUN = { top: 32, bottom: 40 } as const;
-/** Remaining opacity of scrolling content where floating chrome starts. */
+/** What is left of the content where the chrome begins. */
 const MASK_AT_CHROME = "rgba(0, 0, 0, 0.12)";
 
 /**
- * Alpha mask for a scroll container behind floating chrome (matches Mac sidebar v2 benchmark).
- * `top` and `bottom` are the overlapped chrome heights, or `0` when scrolled to that edge.
+ * A mask for a scroll view under floating chrome on a translucent material: its content dissolves
+ * into the material itself toward the window's edge. A veil of one color cannot do that there, as
+ * what the material looks like depends on what is behind the window. `top` and `bottom` are the
+ * chrome's heights, 0 on a side that is scrolled to its end.
  */
 export function scrollEdgeMask(height: number, top: number, bottom: number): string | undefined {
   if (height <= 0 || (top <= 0 && bottom <= 0)) return undefined;
@@ -50,15 +59,16 @@ export function scrollEdgeMask(height: number, top: number, bottom: number): str
 
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
-  const spec = computed(() => scrollEdgeFade(props.edge, mobile() ? "mobile" : "desktop"));
+  const overlaid = () => mobile() || props.floating === true;
+  const spec = computed(() => scrollEdgeFade(props.edge, overlaid() ? "mobile" : "desktop"));
   const active = () => props.active !== false;
-  const inset = () => (mobile() ? (props.inset ?? 0) : 0);
+  const inset = () => (overlaid() ? (props.inset ?? 0) : 0);
   const band = () => inset() + spec().extension;
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
   const surface = () => String(token(props.surfaceToken ?? "background"));
 
   const veilOptions = () => {
-    if (!mobile()) return { peakAlpha: 0.72, midAlpha: 0.25, midStop: 45 };
+    if (!overlaid()) return { peakAlpha: 0.72, midAlpha: 0.25, midStop: 45 };
     return props.edge === "bottom"
       ? { peakAlpha: 0.86, midAlpha: 0.44, midStop: 60 }
       : { peakAlpha: 0.85, midAlpha: 0.4, midStop: 50 };
@@ -74,18 +84,20 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
           style={{ height: band(), zIndex: 12, ...placement() }}
         />
       </If>
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          height: band(),
-          ...placement(),
-          zIndex: 12,
-          pointerEvents: "none",
-          backgroundImage: edgeVeilGradient(surface(), props.edge, veilOptions()),
-        }}
-      />
+      <If when={!props.bare}>
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            height: band(),
+            ...placement(),
+            zIndex: 12,
+            pointerEvents: "none",
+            backgroundImage: edgeVeilGradient(surface(), props.edge, veilOptions()),
+          }}
+        />
+      </If>
     </If>
   );
 }

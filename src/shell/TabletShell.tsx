@@ -59,7 +59,7 @@ export function TabletShell() {
           {() => (
             <SplitViewSidebar
               title="Ait"
-              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
+              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar" : undefined}
             >
               <View
                 class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}
@@ -111,7 +111,7 @@ export function TabletShell() {
                       <TabDeck />
                     </View>
                     <If when={explorerOpen() && !focus()}>
-                      <View class="w-[320px] border-l border-ait-divider">
+                      <View class="w-[320px] bg-ait-sidebar">
                         <Explorer />
                       </View>
                     </If>
