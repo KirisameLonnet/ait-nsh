@@ -160,19 +160,19 @@ fn pure_vt_handles_cursor_movement_dsr_and_split_utf8() {
 fn factory_selects_expected_backend_for_build_features() {
     let emu = create_emulator(80, 24, 1000);
     #[cfg(all(
-        not(any(target_arch = "wasm32", target_os = "ios")),
+        all(target_pointer_width = "64", not(target_os = "ios")),
         feature = "ghostty"
     ))]
     assert_eq!(emu.backend(), EmulatorBackend::Ghostty);
     #[cfg(not(all(
-        not(any(target_arch = "wasm32", target_os = "ios")),
+        all(target_pointer_width = "64", not(target_os = "ios")),
         feature = "ghostty"
     )))]
     assert_eq!(emu.backend(), EmulatorBackend::PureRust);
 }
 
 #[cfg(all(
-    not(any(target_arch = "wasm32", target_os = "ios")),
+    all(target_pointer_width = "64", not(target_os = "ios")),
     feature = "ghostty"
 ))]
 #[test]
@@ -184,7 +184,7 @@ fn ghostty_vt_handles_sgr_osc_links_selection_and_reset() {
 }
 
 #[cfg(all(
-    not(any(target_arch = "wasm32", target_os = "ios")),
+    all(target_pointer_width = "64", not(target_os = "ios")),
     feature = "ghostty"
 ))]
 #[test]
@@ -209,7 +209,7 @@ fn ghostty_vt_handles_scrollback_search_and_pty_reply() {
 }
 
 #[cfg(all(
-    not(any(target_arch = "wasm32", target_os = "ios")),
+    all(target_pointer_width = "64", not(target_os = "ios")),
     feature = "ghostty"
 ))]
 #[test]
@@ -250,7 +250,7 @@ fn ghostty_vt_handles_truecolor_palette_sync_and_alt_screen() {
 }
 
 #[cfg(all(
-    not(any(target_arch = "wasm32", target_os = "ios")),
+    all(target_pointer_width = "64", not(target_os = "ios")),
     feature = "ghostty"
 ))]
 #[test]
@@ -266,7 +266,12 @@ fn ghostty_vt_handles_cjk_wide_chars_mouse_tracking_and_paste_encoding() {
     emu.feed(&bytes[2..]);
     let snap = emu.snapshot(&palette, 1);
     assert_eq!(snap.cell(0, 0).expect("cell 0").ch, '你');
-    assert!(snap.cell(0, 0).expect("cell 0").flags.contains(CellFlags::WIDE));
+    assert!(
+        snap.cell(0, 0)
+            .expect("cell 0")
+            .flags
+            .contains(CellFlags::WIDE)
+    );
     assert!(
         snap.cell(1, 0)
             .expect("cell 1")
@@ -274,7 +279,12 @@ fn ghostty_vt_handles_cjk_wide_chars_mouse_tracking_and_paste_encoding() {
             .contains(CellFlags::WIDE_TAIL)
     );
     assert_eq!(snap.cell(2, 0).expect("cell 2").ch, '好');
-    assert!(snap.cell(2, 0).expect("cell 2").flags.contains(CellFlags::WIDE));
+    assert!(
+        snap.cell(2, 0)
+            .expect("cell 2")
+            .flags
+            .contains(CellFlags::WIDE)
+    );
     assert_eq!(snap.cell(4, 0).expect("cell 4").ch, '!');
     assert_eq!(emu.line_text(0), "你好!");
 

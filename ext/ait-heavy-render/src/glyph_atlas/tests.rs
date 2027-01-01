@@ -46,7 +46,7 @@ fn computes_positive_cell_metrics_and_handles_whitespace() {
 }
 
 #[cfg(all(
-    not(any(target_arch = "wasm32", target_os = "ios")),
+    all(target_pointer_width = "64", not(target_os = "ios")),
     feature = "ghostty"
 ))]
 #[test]

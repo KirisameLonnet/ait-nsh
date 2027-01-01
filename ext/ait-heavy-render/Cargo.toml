@@ -12,7 +12,7 @@ workspace = true
 [features]
 default = ["ghostty"]
 # The libghostty terminal. Its build script invokes Zig 0.15.2 on supported native
-# targets (Linux, macOS, Windows, Android); iOS and wasm32 fall back to the pure-Rust grid.
+# 64-bit targets except iOS; iOS, wasm32 and 32-bit Android fall back to the pure-Rust grid.
 ghostty = ["dep:libghostty-vt", "dep:swash"]
 
 [dependencies]
@@ -26,6 +26,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 unicode-width.workspace = true
 
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
+[target.'cfg(all(target_pointer_width = "64", not(target_os = "ios")))'.dependencies]
 libghostty-vt = { workspace = true, optional = true }
 swash = { workspace = true, optional = true }

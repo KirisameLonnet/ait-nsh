@@ -1,6 +1,9 @@
 //! Unified terminal emulator abstraction supporting both `libghostty-vt` and a pure-Rust VT grid.
 
-#[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
 pub(crate) mod ghostty;
 pub(crate) mod pure;
 
@@ -13,7 +16,10 @@ use crate::color::ResolvedTerminalPalette;
 #[cfg_attr(not(test), expect(dead_code, reason = "read by the tests"))]
 pub(crate) enum EmulatorBackend {
     /// Native `libghostty-vt` C/Zig VT engine.
-    #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
     Ghostty,
     /// Built-in pure-Rust ANSI/VT grid emulator.
     PureRust,
@@ -560,7 +566,10 @@ pub(crate) fn create_emulator(
     rows: u16,
     max_scrollback: usize,
 ) -> Box<dyn TerminalEmulator> {
-    #[cfg(all(not(any(target_arch = "wasm32", target_os = "ios")), feature = "ghostty"))]
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
     {
         if let Ok(emu) = ghostty::GhosttyEmulator::new(cols, rows, max_scrollback) {
             return Box::new(emu);

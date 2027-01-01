@@ -5,7 +5,6 @@
 debug-assertions = false
 opt-level = 3
 
-# libghostty-vt follows cargo's debuginfo into a Zig debug build, which checks the integrity of whole
-# pages after each change: 2000 lines with links then take minutes, and dev builds freeze on them.
-[env]
-LIBGHOSTTY_VT_SYS_OPTIMIZE = "ReleaseFast"
+# The copy picks a suitable Zig and always builds the terminal engine optimized (its Cargo.toml).
+[patch.crates-io]
+libghostty-vt-sys = { path = "ext/vendor/libghostty-vt-sys" }

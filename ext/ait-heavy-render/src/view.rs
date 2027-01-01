@@ -35,7 +35,8 @@ pub(crate) const REASON_UNSUPPORTED_PLATFORM: &str = "gpu_unsupported_platform";
 #[must_use]
 pub(crate) fn capabilities() -> RenderCapabilities {
     let ghostty = cfg!(all(
-        not(any(target_arch = "wasm32", target_os = "ios")),
+        target_pointer_width = "64",
+        not(target_os = "ios"),
         feature = "ghostty"
     ));
     let platform_gpu = !cfg!(target_arch = "wasm32") && try_os() != Some(Os::Web);

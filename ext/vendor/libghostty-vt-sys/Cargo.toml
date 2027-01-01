@@ -1,0 +1,33 @@
+# libghostty-vt-sys 0.2.2 from crates.io (MIT OR Apache-2.0), with changes to `build.rs` only:
+# - Picks a Zig it can build with (`ZIG`, `zig`, `zig-0.15`, Homebrew's `zig@0.15`) instead of
+#   whatever `zig` is, and says what to install when none fits.
+# - Builds the engine optimized in cargo's debug builds too. Zig's debug mode checks whole pages
+#   after each change, so 2000 lines with links took minutes and froze the terminal.
+# - `rerun-if-changed` names a file that exists, so a build with nothing new does not run Zig again.
+# The binding generator is left out. `.cargo/config.toml` patches it in: a `[patch]` in
+# ext/Cargo.toml would not reach the workspace nsh builds the app in.
+
+[package]
+edition = "2024"
+rust-version = "1.90"
+name = "libghostty-vt-sys"
+version = "0.2.2"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/uzaaft/libghostty-rs"
+build = "build.rs"
+links = "ghostty-vt"
+publish = false
+
+[features]
+default = ["vendored"]
+kitty-graphics = []
+link-dynamic = []
+pkg-config = ["dep:pkg-config"]
+vendored = []
+
+[lib]
+doctest = false
+
+[build-dependencies.pkg-config]
+version = "0.3"
+optional = true

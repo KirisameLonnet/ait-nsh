@@ -1,4 +1,5 @@
-//! Pure-Rust ANSI/VT terminal grid emulator used by default builds and `wasm32`.
+//! Pure-Rust ANSI/VT terminal grid emulator used where libghostty is
+//! not built (web, iOS, 32-bit Android).
 
 use std::collections::VecDeque;
 

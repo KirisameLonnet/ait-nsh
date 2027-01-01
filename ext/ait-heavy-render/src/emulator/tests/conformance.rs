@@ -13,7 +13,7 @@ fn engines(cols: u16, rows: u16) -> Vec<Box<dyn TerminalEmulator>> {
     vec![
         Box::new(PureVtEmulator::new(cols, rows, SCROLLBACK)),
         #[cfg(all(
-            not(any(target_arch = "wasm32", target_os = "ios")),
+            all(target_pointer_width = "64", not(target_os = "ios")),
             feature = "ghostty"
         ))]
         Box::new(

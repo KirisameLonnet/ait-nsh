@@ -60,7 +60,7 @@ fn capabilities_reflect_build_features() {
     let caps = HeavyRender::capabilities();
     assert!(caps.mermaid);
     #[cfg(all(
-        not(any(target_arch = "wasm32", target_os = "ios")),
+        all(target_pointer_width = "64", not(target_os = "ios")),
         feature = "ghostty"
     ))]
     {
@@ -68,7 +68,7 @@ fn capabilities_reflect_build_features() {
         assert!(caps.gpu_terminal);
     }
     #[cfg(not(all(
-        not(any(target_arch = "wasm32", target_os = "ios")),
+        all(target_pointer_width = "64", not(target_os = "ios")),
         feature = "ghostty"
     )))]
     {
