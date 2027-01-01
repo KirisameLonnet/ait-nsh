@@ -37,7 +37,11 @@ fn builds_argv_without_shell_for_editors_and_locations() {
     let exists = |p: &str| {
         matches!(
             p,
-            "/usr/bin/code" | "/usr/bin/zed" | "/usr/bin/kiro" | "/usr/bin/idea" | "/usr/bin/studio"
+            "/usr/bin/code"
+                | "/usr/bin/zed"
+                | "/usr/bin/kiro"
+                | "/usr/bin/idea"
+                | "/usr/bin/studio"
         )
     };
 
@@ -180,16 +184,31 @@ fn falls_back_to_open_a_for_macos_bundles() {
 
 #[test]
 fn reveal_default_and_bundle_detection_match_platform() {
-    assert!(is_launchable_bundle("/Applications/Demo.app/", TargetOs::Macos));
-    assert!(!is_launchable_bundle("/Applications/Demo.app", TargetOs::Linux));
+    assert!(is_launchable_bundle(
+        "/Applications/Demo.app/",
+        TargetOs::Macos
+    ));
+    assert!(!is_launchable_bundle(
+        "/Applications/Demo.app",
+        TargetOs::Linux
+    ));
 
-    assert_eq!(build_reveal_spec("/a/b/c.txt", TargetOs::Macos).args, vec!["-R", "/a/b/c.txt"]);
+    assert_eq!(
+        build_reveal_spec("/a/b/c.txt", TargetOs::Macos).args,
+        vec!["-R", "/a/b/c.txt"]
+    );
     assert_eq!(
         build_reveal_spec("C:\\a\\b.txt", TargetOs::Windows).args,
         vec!["/select,C:\\a\\b.txt"]
     );
-    assert_eq!(build_reveal_spec("/a/b/c.txt", TargetOs::Linux).args, vec!["/a/b"]);
-    assert_eq!(build_open_default_spec("/a/b", TargetOs::Linux).command, "xdg-open");
+    assert_eq!(
+        build_reveal_spec("/a/b/c.txt", TargetOs::Linux).args,
+        vec!["/a/b"]
+    );
+    assert_eq!(
+        build_open_default_spec("/a/b", TargetOs::Linux).command,
+        "xdg-open"
+    );
 }
 
 #[test]

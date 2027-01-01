@@ -471,10 +471,7 @@ impl DesktopHost {
     }
 
     /// Opens a local workspace or file in the requested editor target using an argv array.
-    pub fn open_editor_target(
-        request: OpenEditorRequest,
-        sys: System,
-    ) -> Result<(), JsError> {
+    pub fn open_editor_target(request: OpenEditorRequest, sys: System) -> Result<(), JsError> {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         {
             desktop::HostRuntime::from_system(&sys).open_editor_target(request)

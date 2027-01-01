@@ -85,7 +85,10 @@ const TARGETS: &[TargetSpec] = &[
         mac_apps: &["Cursor"],
         mac_bundle_bins: &["Cursor.app/Contents/Resources/app/bin/cursor"],
         win_candidates: &[
-            ("LOCALAPPDATA", "Programs/cursor/resources/app/bin/cursor.cmd"),
+            (
+                "LOCALAPPDATA",
+                "Programs/cursor/resources/app/bin/cursor.cmd",
+            ),
             ("LOCALAPPDATA", "Programs/cursor/Cursor.exe"),
             ("ProgramFiles", "Cursor/resources/app/bin/cursor.cmd"),
             ("ProgramFiles", "Cursor/Cursor.exe"),
@@ -137,8 +140,14 @@ const TARGETS: &[TargetSpec] = &[
         mac_apps: &["Visual Studio Code - Insiders"],
         mac_bundle_bins: &["Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code"],
         win_candidates: &[
-            ("LOCALAPPDATA", "Programs/Microsoft VS Code Insiders/bin/code-insiders.cmd"),
-            ("ProgramFiles", "Microsoft VS Code Insiders/bin/code-insiders.cmd"),
+            (
+                "LOCALAPPDATA",
+                "Programs/Microsoft VS Code Insiders/bin/code-insiders.cmd",
+            ),
+            (
+                "ProgramFiles",
+                "Microsoft VS Code Insiders/bin/code-insiders.cmd",
+            ),
         ],
         style: ArgStyle::Goto,
         os_filter: None,
@@ -563,7 +572,11 @@ pub(crate) fn build_editor_launch(
     if os == TargetOs::Macos
         && let Some(app_name) = find_mac_app(spec, home, path_exists)
     {
-        let mut args = vec!["-a".to_owned(), app_name.to_owned(), request.workspace_path.clone()];
+        let mut args = vec![
+            "-a".to_owned(),
+            app_name.to_owned(),
+            request.workspace_path.clone(),
+        ];
         if let Some(file_path) = &request.file_path {
             args.push(file_path.clone());
         }
@@ -841,9 +854,9 @@ fn spawn_detached(spec: &LaunchSpec, env: &Environment) -> Result<(), OpenerErro
             cmd.env(key, value);
         }
     }
-    cmd.spawn()
-        .map(|_child| ())
-        .map_err(|error| OpenerError::SpawnFailed(format!("Failed to launch {}: {error}", spec.command)))
+    cmd.spawn().map(|_child| ()).map_err(|error| {
+        OpenerError::SpawnFailed(format!("Failed to launch {}: {error}", spec.command))
+    })
 }
 
 #[cfg(test)]
