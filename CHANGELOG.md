@@ -7,5 +7,5 @@
 - The context ring in the composer opens the context window details. Models of a started CodexCloud agent are
   locked, and the Host picker in Settings says how each Host is connected.
 - First native client foundation on NSH 0.12 for macOS, iOS, Windows, Linux, Android and Web. It
-  uses sample data and does not connect to a Host yet.
+  connects to the unchanged `aitd` daemon, directly or through the Hub.
 - System glass on recent macOS and iOS, and flat bordered surfaces on other platforms.
