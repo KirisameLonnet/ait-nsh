@@ -33,6 +33,8 @@ export interface AgentStreamState {
   readonly head: readonly StreamItem[];
   readonly hasOlder: boolean;
   readonly loadingOlder?: boolean;
+  /** The newest rows are not loaded (after a jump to an old message). */
+  readonly hasNewer?: boolean;
   /** Absent in mocks: ready. Tells "not loaded yet" and "failed" from an empty conversation. */
   readonly phase?: "loading" | "ready" | "catchingUp" | "failed";
   readonly error?: string;

@@ -552,9 +552,13 @@ impl CoreRuntime {
             self.visible_since_ms.set(now_ms());
         }
         *self.presence.borrow_mut() = Some(presence.clone());
+        let visible = presence.visible;
         self.account.set_presence(presence);
         for host in self.all_hosts() {
             self.send_presence_to(&host);
+            if visible {
+                host.reload_failed();
+            }
         }
     }
 

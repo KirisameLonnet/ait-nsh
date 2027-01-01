@@ -146,10 +146,6 @@ export function TimelineExport(props: TimelineExportProps) {
   return (
     <View class="gap-2.5 border-t border-border pt-3">
       <Text class="text-sm font-medium text-foreground">Export session</Text>
-      <Text class="text-xs text-muted-foreground">
-        Saved history only. Conversation includes user, assistant and voice transcripts. Timeline
-        also includes saved cards. Maximum 16 MiB.
-      </Text>
       <If
         when={available()}
         else={
@@ -158,6 +154,7 @@ export function TimelineExport(props: TimelineExportProps) {
           </Text>
         }
       >
+        <Text class="text-xs text-muted-foreground">Saved history only, up to 16 MiB.</Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={scopes} key={(item) => item.value}>
             {(item) => (
@@ -277,7 +274,7 @@ export function ContextWindowDetails(props: ContextWindowDetailsProps) {
 
   return (
     <View
-      class="gap-3 p-1"
+      class={props.titled === false ? "gap-3" : "gap-3 p-1"}
       style={props.titled === false ? undefined : { minWidth: 260, maxWidth: 340 }}
     >
       <View class="gap-1">

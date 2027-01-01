@@ -9,9 +9,20 @@ import {
   Button,
   Capsule,
   CapsuleDot,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
   IconButton,
   Input,
+  MenuItem,
+  MenuSeparator,
   SpringReveal,
+  SwipeAction,
+  SwipeActions,
+  SwipeActionsLeading,
+  SwipeActionsTrailing,
+  SwipeGroupProvider,
+  createSwipeGroup,
   tooltipBubble,
 } from "@/ui";
 
@@ -74,6 +85,9 @@ export function createQueueDock(props: QueueDockProps): {
   // The core puts the withdrawn text and attachments back into the composer.
   const withdraw = (item: QueuedMessageItem) =>
     void run(item.id, () => daemon.removeQueuedMessage(agentKey(), item.id));
+  const steer = (item: QueuedMessageItem) =>
+    void run(item.id, () => daemon.steerQueuedMessage(agentKey(), item.id));
+  const swipeGroup = createSwipeGroup();
 
   const capsule = () => (
     <If when={many()}>
@@ -94,78 +108,139 @@ export function createQueueDock(props: QueueDockProps): {
     <If when={items().length > 0}>
       <View class="gap-2">
         <If when={shown()}>
+          <SwipeGroupProvider group={swipeGroup}>
           <SpringReveal from="up" distance={6} spring={AIT_SPRING_SNAPPY} class="gap-1.5">
             <Each of={items()} key={(item) => item.id}>
-              {(item) => (
-                <View
-                  class={
-                    isMobileLayout()
-                      ? "gap-1.5 rounded-2xl bg-ait-card-header px-4 py-3"
-                      : "gap-1 rounded-xl bg-ait-card-header px-3 py-2"
-                  }
-                >
-                <If
-                  when={editing()?.id === item().id}
-                  else={
-                    <View class="flex-row items-center gap-2">
-                      <View class="min-w-0 flex-1">
-                        <Text class="line-clamp-2 text-sm text-foreground">{item().text}</Text>
-                        <If when={item().attachments.length > 0}>
-                          <Text class="text-xs text-muted-foreground">
-                            {`${item().attachments.length} attached`}
-                          </Text>
+              {(item) => {
+                const body = () => (
+                  <View
+                    class={
+                      isMobileLayout()
+                        ? "gap-1.5 rounded-2xl bg-ait-card-header px-4 py-3"
+                        : "gap-1 rounded-xl bg-ait-card-header px-3 py-2"
+                    }
+                  >
+                    <If
+                      when={editing()?.id === item().id}
+                      else={
+                        <If
+                          when={isMobileLayout()}
+                          else={
+                            <View class="flex-row items-center gap-2">
+                              <View class="min-w-0 flex-1">
+                                <Text class="line-clamp-2 text-sm text-foreground">{item().text}</Text>
+                                <If when={item().attachments.length > 0}>
+                                  <Text class="text-xs text-muted-foreground">
+                                    {`${item().attachments.length} attached`}
+                                  </Text>
+                                </If>
+                              </View>
+                              <IconButton
+                                size="sm"
+                                icon={PencilIcon}
+                                accessibilityLabel="Edit queued message"
+                                tooltip={tooltipBubble("Edit")}
+                                onPress={() => editing.set({ id: item().id, text: item().text })}
+                              />
+                              <IconButton
+                                size="sm"
+                                icon={SteerIcon}
+                                accessibilityLabel="Send now"
+                                tooltip={tooltipBubble("Send now")}
+                                disabled={!running() || pendingId() !== null}
+                                onPress={() => steer(item())}
+                              />
+                              <IconButton
+                                size="sm"
+                                icon={UndoIcon}
+                                accessibilityLabel="Withdraw to draft"
+                                tooltip={tooltipBubble("Withdraw")}
+                                disabled={pendingId() !== null}
+                                onPress={() => withdraw(item())}
+                              />
+                            </View>
+                          }
+                        >
+                          <ContextMenu>
+                            <ContextMenuTrigger
+                              class="min-h-[44px] justify-center"
+                              accessibilityLabel={`Queued message: ${item().text}`}
+                              onPress={() => editing.set({ id: item().id, text: item().text })}
+                            >
+                              <Text class="line-clamp-2 text-sm text-foreground">{item().text}</Text>
+                              <If when={item().attachments.length > 0}>
+                                <Text class="text-xs text-muted-foreground">
+                                  {`${item().attachments.length} attached`}
+                                </Text>
+                              </If>
+                            </ContextMenuTrigger>
+                            <ContextMenuContent>
+                              <MenuItem onSelect={() => editing.set({ id: item().id, text: item().text })}>
+                                Edit
+                              </MenuItem>
+                              <MenuItem
+                                disabled={!running() || pendingId() !== null}
+                                onSelect={() => steer(item())}
+                              >
+                                Send now
+                              </MenuItem>
+                              <MenuSeparator />
+                              <MenuItem
+                                disabled={pendingId() !== null}
+                                onSelect={() => withdraw(item())}
+                              >
+                                Withdraw to draft
+                              </MenuItem>
+                            </ContextMenuContent>
+                          </ContextMenu>
                         </If>
+                      }
+                    >
+                      <View class="gap-1">
+                        <Input
+                          multiline
+                          grow
+                          autoFocus
+                          accessibilityLabel="Queued message"
+                          value={editing()?.text ?? ""}
+                          onValueChange={(text) => editing.set({ id: item().id, text })}
+                        />
+                        <View class="flex-row justify-end gap-1">
+                          <Button size="sm" variant="ghost" onPress={() => editing.set(null)}>Cancel</Button>
+                          <Button size="sm" disabled={!editing()?.text.trim()} onPress={save}>Save</Button>
+                        </View>
                       </View>
-                      <IconButton
-                        size="sm"
-                        icon={PencilIcon}
-                        accessibilityLabel="Edit queued message"
-                        tooltip={tooltipBubble("Edit")}
-                        onPress={() => editing.set({ id: item().id, text: item().text })}
-                      />
-                      <IconButton
-                        size="sm"
-                        icon={SteerIcon}
-                        accessibilityLabel="Send now"
-                        tooltip={tooltipBubble("Send now")}
-                        disabled={!running() || pendingId() !== null}
-                        onPress={() =>
-                          void run(item().id, () => daemon.steerQueuedMessage(agentKey(), item().id))
-                        }
-                      />
-                      <IconButton
-                        size="sm"
-                        icon={UndoIcon}
-                        accessibilityLabel="Withdraw to draft"
-                        tooltip={tooltipBubble("Withdraw")}
-                        disabled={pendingId() !== null}
-                        onPress={() => withdraw(item())}
-                      />
-                    </View>
-                  }
-                >
-                  <View class="gap-1">
-                    <Input
-                      multiline
-                      grow
-                      autoFocus
-                      accessibilityLabel="Queued message"
-                      value={editing()?.text ?? ""}
-                      onValueChange={(text) => editing.set({ id: item().id, text })}
-                    />
-                    <View class="flex-row justify-end gap-1">
-                      <Button size="sm" variant="ghost" onPress={() => editing.set(null)}>Cancel</Button>
-                      <Button size="sm" disabled={!editing()?.text.trim()} onPress={save}>Save</Button>
-                    </View>
+                    </If>
+                    <If when={item().retryError}>
+                      <Text class="text-xs text-destructive">{`Not delivered: ${item().retryError}`}</Text>
+                    </If>
                   </View>
-                </If>
-                <If when={item().retryError}>
-                  <Text class="text-xs text-destructive">{`Not delivered: ${item().retryError}`}</Text>
-                </If>
-              </View>
-            )}
-          </Each>
+                );
+
+                // Phone: swipe right sends now, swipe left withdraws to draft; long-press exposes all actions.
+                return (
+                  <If when={isMobileLayout() && editing()?.id !== item().id} else={body()}>
+                    <SwipeActions disabled={pendingId() !== null}>
+                      <If when={running()}>
+                        <SwipeActionsLeading>
+                          <SwipeAction tone="primary" icon={SteerIcon} onPress={() => steer(item())}>
+                            Send now
+                          </SwipeAction>
+                        </SwipeActionsLeading>
+                      </If>
+                      <SwipeActionsTrailing>
+                        <SwipeAction tone="neutral" icon={UndoIcon} onPress={() => withdraw(item())}>
+                          Withdraw
+                        </SwipeAction>
+                      </SwipeActionsTrailing>
+                      {body()}
+                    </SwipeActions>
+                  </If>
+                );
+              }}
+            </Each>
           </SpringReveal>
+          </SwipeGroupProvider>
         </If>
         <If when={error()}>
           <Text class="text-xs text-destructive">{error()}</Text>

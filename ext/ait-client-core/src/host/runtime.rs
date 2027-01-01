@@ -1161,9 +1161,47 @@ impl HostRuntime {
                 for change in changes {
                     self.apply(directory, change);
                 }
+                let listed = [Directory::Workspaces, Directory::Agents]
+                    .into_iter()
+                    .all(|one| self.directories.borrow()[directory_index(one)].loaded());
+                if listed && let Some(core) = self.core.upgrade() {
+                    core.edit_tree(|tree| tree.set_listed(&self.server_id));
+                }
             }
-            Err(_) => self.directories.borrow_mut()[index].abandon(),
+            Err(_) => self.directories.borrow_mut()[index].fail(),
         }
+    }
+
+    /// Reads again the directories whose list failed. As in the original there is no timer:
+    /// a new demand (what the user looks at, the app coming back, `retry`) asks again, and a
+    /// new connection lists everything anyway.
+    pub(crate) fn reload_failed(self: &Rc<Self>) {
+        let Some(epoch) = self
+            .state
+            .borrow()
+            .active
+            .as_ref()
+            .map(|active| active.epoch)
+        else {
+            return;
+        };
+        let lists: Vec<(Directory, Value)> = Directory::ALL
+            .into_iter()
+            .filter(|directory| self.directories.borrow()[directory_index(*directory)].failed())
+            .map(|directory| (directory, self.begin_list(directory)))
+            .collect();
+        if lists.is_empty() {
+            return;
+        }
+        let host = self.clone();
+        time::spawn_local(async move {
+            for (directory, params) in lists {
+                host.list(epoch, directory, params).await;
+                if !host.is_current(epoch) {
+                    return;
+                }
+            }
+        });
     }
 
     // -----------------------------------------------------------------------

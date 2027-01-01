@@ -1,7 +1,7 @@
 // The adaptive frame: desktop (dock), tablet (split) or phone (drawer), plus the dialogs, toasts and
 // shortcuts every frame shares.
 
-import { cleanup, computed, horizontalSizeClass, platform, View } from "nsh";
+import { cleanup, computed, effect, horizontalSizeClass, platform, View } from "nsh";
 import { isAvailable as desktopAvailable, Window } from "nsh/desktop";
 
 import {
@@ -44,6 +44,11 @@ export function AppShell() {
   const mode = computed(shellMode);
   const shell = createShellActions(store, daemon, panels, () => mode());
   useShellCommands(commands, shell);
+  // An action nobody awaits says why it failed.
+  effect(() => {
+    const message = store.actionError?.();
+    if (message) toast.error(message);
+  });
 
   if (desktopAvailable) {
     const openWorkspaceWindow = (ws: { id: string; serverId: string; title: string }) => {

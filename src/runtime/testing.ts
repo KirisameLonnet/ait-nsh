@@ -78,6 +78,7 @@ export const sampleTree: TreeSnapshot = {
   projects: [{ key: "s1/p1", serverId: "s1", projectId: "p1", name: "demo", rootPath: "/repo", wire: {} }],
   workspaces: [workspaceView],
   agents: [agentView],
+  listed: [],
 };
 
 const ANSWERS: Record<string, unknown> = {

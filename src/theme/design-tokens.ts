@@ -5,7 +5,7 @@
 // - Motion: self-defined iOS-standard spring physics; honors `reduceMotion()`.
 // Mobile and desktop specs are completely decoupled: changing one never alters the other.
 
-import { horizontalSizeClass } from "nsh";
+import { horizontalSizeClass, safeArea } from "nsh";
 import type { ThemePatch } from "shadcn-nsh/theme";
 
 export type FormFactor = "mobile" | "desktop";
@@ -292,3 +292,27 @@ export const AIT_THEME_MOTION: ThemePatch["motion"] = {
     press: { spring: "snappy" },
   },
 };
+
+/** Phone top bubble row: each bubble is 44pt, 16pt from the edge, 8pt apart, 8pt below the safe area. */
+export const COMPACT_BUBBLE = Object.freeze({
+  size: 44,
+  edge: 16,
+  gap: 8,
+  top: 8,
+});
+
+/**
+ * Height the phone's floating bubble row covers from the screen top (safe area + 8 + 44 + 8).
+ * Scrolling content reserves it as top padding so its first row starts below the bubbles.
+ */
+export function compactHeaderInset(): number {
+  return safeArea().top + COMPACT_BUBBLE.top + COMPACT_BUBBLE.size + 8;
+}
+
+/**
+ * A hairline class that only exists on desktop: the phone keeps single columns free of 1px lines
+ * and separates by spacing and tone (`docs/policy/ui-design-spec.md`, chapter 6).
+ */
+export function desktopLine(classes: string): string {
+  return isMobileLayout() ? "" : classes;
+}

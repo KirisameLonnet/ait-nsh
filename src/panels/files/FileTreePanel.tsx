@@ -1,6 +1,7 @@
 import { Clipboard, computed, effect, signal, Storage, Text, token, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
+import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -346,7 +347,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
 
   return (
     <View class="min-h-0 flex-1 flex-col bg-background">
-      <View class="min-h-11 flex-row items-center gap-1 border-b border-border px-2.5 py-1.5">
+      <View class={`min-h-11 flex-row items-center gap-1 ${desktopLine("border-b border-border")} px-2.5 py-1.5`}>
         <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{workspace()?.title ?? "Files"}</Text>
         <If when={!readOnly()}>
           <View class="flex-row items-center gap-1">

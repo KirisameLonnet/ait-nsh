@@ -10,7 +10,7 @@ import { computed, platform, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import {
-  moveSidebarNavItem,
+  reorderSidebarNavItem,
   resolveSidebarNavItems,
   setSidebarNavItemVisible,
   sidebarNavLabel,
@@ -24,12 +24,7 @@ import {
   syntaxThemeId,
   type SyntaxThemeId,
 } from "@/theme";
-import {
-  Button,
-  Input,
-  Separator,
-  Switch,
-} from "@/ui";
+import { impactHaptic, Input, Item, ItemGroup, Switch } from "@/ui";
 
 import { isNarrow, SettingsCard, SettingsChoiceRow } from "./settings-ui";
 
@@ -52,71 +47,44 @@ export function SidebarNavSettingsSection() {
         </Text>
       </View>
 
-      <View class={isNarrow() ? "" : "rounded-md border border-border bg-background"}>
+      {/* Every row is its own drag handle: press, hold and drag (insertion line, haptics, Alt+Up/Down and the move accessibility actions come with ItemGroup); no grip icon, no Up/Down buttons. */}
+      <ItemGroup
+        class={isNarrow() ? "gap-0.5" : "gap-0.5 rounded-md border border-border bg-background p-1"}
+        onReorder={(event) => {
+          impactHaptic("light");
+          store.updateSettings({
+            sidebarNavItems: reorderSidebarNavItem({
+              items: items(),
+              from: event.from,
+              to: event.to,
+              previous: prefs(),
+            }),
+          });
+        }}
+      >
         <Each of={items()} key={(item) => item.key}>
-          {(item, index) => (
-            <View>
-              <If when={index() > 0}>
-                <Separator />
-              </If>
-              <View class={`flex-row items-center justify-between gap-2 py-2.5 ${isNarrow() ? "" : "px-3"}`}>
-                <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                  {sidebarNavLabel(item().id)}
-                </Text>
-                <View class="flex-row items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={index() === 0}
-                    accessibilityLabel={`Move ${sidebarNavLabel(item().id)} up`}
-                    onPress={() => {
-                      const next = moveSidebarNavItem({
-                        items: items(),
-                        key: item().key,
-                        direction: "up",
-                        previous: prefs(),
-                      });
-                      store.updateSettings({ sidebarNavItems: next });
-                    }}
-                  >
-                    Up
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={index() === items().length - 1}
-                    accessibilityLabel={`Move ${sidebarNavLabel(item().id)} down`}
-                    onPress={() => {
-                      const next = moveSidebarNavItem({
-                        items: items(),
-                        key: item().key,
-                        direction: "down",
-                        previous: prefs(),
-                      });
-                      store.updateSettings({ sidebarNavItems: next });
-                    }}
-                  >
-                    Down
-                  </Button>
-                  <Switch
-                    checked={item().visible}
-                    accessibilityLabel={sidebarNavLabel(item().id)}
-                    onCheckedChange={(visible) => {
-                      const next = setSidebarNavItemVisible({
-                        items: items(),
-                        key: item().key,
-                        visible,
-                        previous: prefs(),
-                      });
-                      store.updateSettings({ sidebarNavItems: next });
-                    }}
-                  />
-                </View>
-              </View>
-            </View>
+          {(item) => (
+            <Item size="sm" selectable={false} class="min-h-[44px] items-center justify-between gap-2 px-3">
+              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                {sidebarNavLabel(item().id)}
+              </Text>
+              <Switch
+                checked={item().visible}
+                accessibilityLabel={sidebarNavLabel(item().id)}
+                onCheckedChange={(visible) => {
+                  const next = setSidebarNavItemVisible({
+                    items: items(),
+                    key: item().key,
+                    visible,
+                    previous: prefs(),
+                  });
+                  store.updateSettings({ sidebarNavItems: next });
+                }}
+              />
+            </Item>
           )}
         </Each>
-      </View>
+      </ItemGroup>
     </SettingsCard>
   );
 }

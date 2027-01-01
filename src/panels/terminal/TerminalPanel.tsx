@@ -17,6 +17,7 @@ import {
 } from "nsh";
 import { AlertDialog } from "nsh/base";
 
+import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -186,8 +187,8 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
 
   return (
     <View class="min-h-0 flex-1 flex-col bg-background">
-      <View class="min-h-10 flex-row items-center gap-2 border-b border-border px-2.5">
-        <Scroll horizontal scrollbar={false} class="min-w-0 flex-1" contentClass="flex-row items-center gap-1">
+      <View class={`min-h-10 flex-row items-center gap-2 ${desktopLine("border-b border-border")} px-2.5`}>
+        <Scroll horizontal scrollbar={false} fadingEdgeLength={{ start: 10, end: 18 }} class="min-w-0 flex-1" contentClass="flex-row items-center gap-1">
           <Each of={list() ?? []} key={(one) => one.id}>
             {(one) => (
               <ContextMenu>

@@ -74,7 +74,34 @@ export type SidebarRow =
       readonly type: "workspace";
       readonly key: string;
       readonly workspace: WorkspaceDescriptor;
+    }
+  | {
+      /** Touch only: the pinned rows as one reorderable group (rows drag themselves). */
+      readonly type: "pinned-group";
+      readonly key: string;
+      /** The rows shown now. */
+      readonly workspaces: readonly WorkspaceDescriptor[];
+      /** Every pinned workspace in order; a drag's indices address this list. */
+      readonly all: readonly WorkspaceDescriptor[];
     };
+
+/** The key a workspace has in a saved order: unique across hosts. */
+export function workspaceOrderKey(ws: Pick<WorkspaceDescriptor, "serverId" | "id">): string {
+  return `${ws.serverId}:${ws.id}`;
+}
+
+/** `list` in the saved `order`; workspaces without a place keep their relative order after. */
+export function applyPinnedOrder(
+  list: readonly WorkspaceDescriptor[],
+  order: readonly string[],
+): WorkspaceDescriptor[] {
+  if (order.length === 0) return [...list];
+  const rank = new Map(order.map((key, index) => [key, index]));
+  const placed = list.filter((ws) => rank.has(workspaceOrderKey(ws)));
+  const rest = list.filter((ws) => !rank.has(workspaceOrderKey(ws)));
+  placed.sort((a, b) => (rank.get(workspaceOrderKey(a)) ?? 0) - (rank.get(workspaceOrderKey(b)) ?? 0));
+  return [...placed, ...rest];
+}
 
 export function matchesFilters(ws: WorkspaceDescriptor, prefs: SidebarDisplayPrefs): boolean {
   if (ws.archived) return false;
@@ -101,11 +128,15 @@ export function buildSections(
   projects: readonly ProjectDescriptor[],
   prefs: SidebarDisplayPrefs,
   pinnedProjects: ReadonlySet<string> = new Set(),
+  pinnedOrder: readonly string[] = [],
 ): SidebarSection[] {
   const visible = workspaces.filter((ws) => matchesFilters(ws, prefs)).sort(byRecency);
   const sections: SidebarSection[] = [];
 
-  const pinned = visible.filter((ws) => ws.pinned);
+  const pinned = applyPinnedOrder(
+    visible.filter((ws) => ws.pinned),
+    pinnedOrder,
+  );
   if (pinned.length > 0) {
     sections.push({ key: "pinned", title: "Pinned", kind: "pinned", workspaces: pinned });
   }
@@ -187,6 +218,7 @@ export function flattenSections(
   sections: readonly SidebarSection[],
   collapsed: ReadonlySet<string>,
   limits: ReadonlyMap<string, number> = new Map(),
+  options: { readonly groupPinned?: boolean } = {},
 ): SidebarRow[] {
   const rows: SidebarRow[] = [];
   for (const section of sections) {
@@ -201,8 +233,18 @@ export function flattenSections(
     if (isCollapsed) continue;
     const initial = section.kind === "project" ? PROJECT_PAGE.initial : GROUP_INITIAL;
     const limit = limits.get(section.key) ?? initial;
-    for (const workspace of section.workspaces.slice(0, limit)) {
-      rows.push({ type: "workspace", key: `workspace:${workspace.id}`, workspace });
+    const shown = section.workspaces.slice(0, limit);
+    if (options.groupPinned && section.kind === "pinned") {
+      rows.push({
+        type: "pinned-group",
+        key: "pinned-group",
+        workspaces: shown,
+        all: section.workspaces,
+      });
+    } else {
+      for (const workspace of shown) {
+        rows.push({ type: "workspace", key: `workspace:${workspace.id}`, workspace });
+      }
     }
     const hidden = section.workspaces.length > limit;
     const expanded = section.kind !== "project" && !hidden && section.workspaces.length > initial;

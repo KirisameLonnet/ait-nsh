@@ -2,8 +2,12 @@ use nsh_core::prelude::*;
 
 /// Default distance from the bottom edge (in points) that counts as "near the end".
 const DEFAULT_NEAR_POINTS: f64 = 64.0;
-/// Default upward movement (in points) required for a user scroll to detach from following.
-const DEFAULT_DETACH_POINTS: f64 = 1.0;
+/// Default upward movement (in points), added up, by which the user leaves the end.
+const DEFAULT_DETACH_POINTS: f64 = 24.0;
+/// Default distance from the end at which scrolling down follows again.
+const DEFAULT_RESUME_POINTS: f64 = 1.0;
+/// Rounding of layout positions: closer than this is at the end.
+const SLACK_POINTS: f64 = 0.5;
 /// How near the top asks for older history.
 const OLDER_POINTS: f64 = 96.0;
 
@@ -42,18 +46,21 @@ pub struct ScrollSample {
     pub viewport: f64,
     /// The height of the content.
     pub content: f64,
-    /// What moved it.
-    pub cause: ScrollCause,
+    /// What moved it; without it, told apart by what changed since the last sample.
+    #[prop(nullable)]
+    pub cause: Option<ScrollCause>,
 }
 
 /// How the list follows.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 #[prop(exact)]
 pub struct FollowOptions {
-    /// Points from the end that count as near (64 with a pointer, 32 with touch).
+    /// Points from the end that count as near (64).
     pub near: Option<f64>,
-    /// Points a drag must move up to detach (1 with a pointer, 24 with touch).
+    /// Points the user must move up, added up, to detach (24).
     pub detach: Option<f64>,
+    /// Points from the end at which scrolling down follows again (1).
+    pub resume: Option<f64>,
 }
 
 /// What the list shows and does.
@@ -88,6 +95,11 @@ pub struct FollowScroll {
 pub struct FollowController {
     near: f64,
     detach: f64,
+    resume: f64,
+    /// How far the user moved up since last moving down.
+    away: f64,
+    /// Height of the viewport and of the content in the last sample.
+    last_size: (f64, f64),
     following: bool,
     serial: u32,
     scroll: Option<FollowScroll>,
@@ -129,17 +141,17 @@ impl FollowController {
     /// Starts following.
     pub fn new(options: Option<FollowOptions>) -> Self {
         let opts = options.unwrap_or_default();
-        let near = opts
-            .near
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .unwrap_or(DEFAULT_NEAR_POINTS);
-        let detach = opts
-            .detach
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .unwrap_or(DEFAULT_DETACH_POINTS);
+        let points = |value: Option<f64>, fallback: f64| {
+            value
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .unwrap_or(fallback)
+        };
         Self {
-            near,
-            detach,
+            near: points(opts.near, DEFAULT_NEAR_POINTS),
+            detach: points(opts.detach, DEFAULT_DETACH_POINTS),
+            resume: points(opts.resume, DEFAULT_RESUME_POINTS),
+            away: 0.0,
+            last_size: (0.0, 0.0),
             following: true,
             serial: 0,
             scroll: None,
@@ -182,57 +194,104 @@ impl FollowController {
         };
 
         self.distance = (content - (offset + viewport)).max(0.0);
-        let at_bottom = self.distance <= self.near;
-        self.near_top = offset <= OLDER_POINTS;
-        self.asked_older &= self.near_top;
+        let at_bottom = self.distance <= SLACK_POINTS;
 
-        match sample.cause {
-            ScrollCause::User => {
-                let delta = offset - self.last_offset.unwrap_or(offset);
-                if self.following {
-                    let detaches =
-                        -delta >= self.detach || self.last_offset.is_none() && !at_bottom;
-                    if detaches {
+        let delta = offset - self.last_offset.unwrap_or(offset);
+        let cause = sample.cause.unwrap_or_else(|| {
+            let (old_viewport, old_content) = self.last_size;
+            let grew = content - old_content;
+            // Content moves the list up only by shrinking under its end, which leaves it there;
+            // rows measured while the user scrolls change the content both ways.
+            let user = self.last_offset.is_some()
+                && (viewport - old_viewport).abs() <= SLACK_POINTS
+                && if delta < 0.0 {
+                    grew >= -SLACK_POINTS || !at_bottom
+                } else {
+                    delta > 0.0 && grew.abs() <= SLACK_POINTS
+                };
+            if user {
+                ScrollCause::User
+            } else {
+                ScrollCause::Layout
+            }
+        });
+
+        // Moving down to the end follows again, also while a reply makes the content grow.
+        if !self.following
+            && !self.has_newer
+            && delta > 0.0
+            && self.distance <= self.resume
+            && cause != ScrollCause::Command
+        {
+            self.following = true;
+            self.away = 0.0;
+            self.scroll = None;
+        }
+
+        match cause {
+            ScrollCause::User if self.following => {
+                if delta < 0.0 {
+                    self.away -= delta;
+                    // A few points up are taken back by the next change of the content.
+                    if self.away >= self.detach && !at_bottom {
                         self.following = false;
                         self.scroll = None;
-                    } else if at_bottom {
-                        self.scroll = None;
                     }
-                } else {
-                    // A pointer must reach the end; a finger may stop near it.
-                    let reach = if self.detach <= DEFAULT_DETACH_POINTS {
-                        self.detach
-                    } else {
-                        self.near
-                    };
-                    if delta > 0.0 && self.distance <= reach && !self.has_newer {
-                        self.following = true;
-                        self.scroll = None;
-                    }
+                } else if self.scroll.is_none() {
+                    // A move down that no command of ours made starts the count again.
+                    self.away = 0.0;
                 }
             }
             ScrollCause::Layout => {
                 if self.following && !self.has_newer && !at_bottom {
                     self.issue_scroll(false);
-                } else if at_bottom {
-                    self.scroll = None;
                 }
             }
-            ScrollCause::Command => {
-                if at_bottom {
-                    self.scroll = None;
-                }
-            }
+            ScrollCause::User | ScrollCause::Command => {}
+        }
+        if at_bottom {
+            self.scroll = None;
         }
 
+        // A list that follows its end and overflows is not at its start, whatever its first
+        // samples say while it opens.
+        self.near_top =
+            offset <= OLDER_POINTS && (!self.following || content <= viewport + SLACK_POINTS);
+        self.asked_older &= self.near_top;
+
         self.last_offset = Some(offset);
+        self.last_size = (viewport, content);
         self.build_view()
     }
 
     /// Goes to the end and follows again.
     pub fn request(&mut self, reason: FollowReason) -> FollowView {
         self.following = true;
+        self.away = 0.0;
         self.issue_scroll(reason == FollowReason::JumpToBottom);
+        self.build_view()
+    }
+
+    /// The list goes elsewhere on purpose (a search hit, a turn of the outline): stop following.
+    pub fn release(&mut self) -> FollowView {
+        self.following = false;
+        self.scroll = None;
+        self.build_view()
+    }
+
+    /// The content or the viewport changed height, which no scroll reports. A list that
+    /// follows is held at its end by its platform, so the next move counts from there.
+    pub fn resized(&mut self, viewport: f64, content: f64) -> FollowView {
+        if viewport.is_finite() && content.is_finite() {
+            let end = (content - viewport).max(0.0);
+            if self.following && !self.has_newer {
+                self.last_size = (viewport.max(0.0), content.max(0.0));
+                self.last_offset = Some(end);
+                self.distance = 0.0;
+            } else {
+                self.distance = (end - self.last_offset.unwrap_or(end)).max(0.0);
+            }
+        }
         self.build_view()
     }
 

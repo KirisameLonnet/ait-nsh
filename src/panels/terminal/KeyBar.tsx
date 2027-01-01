@@ -1,6 +1,7 @@
 // Compact/mobile on-screen key bar for sending special keys and escape sequences to the PTY.
 import { Scroll, View } from "nsh";
 
+import { desktopLine } from "@/theme";
 import { Button } from "@/ui";
 
 import { resolveTerminalKeyCommand, TERMINAL_KEY_BAR_ITEMS } from "./logic";
@@ -15,9 +16,14 @@ export function KeyBar(props: KeyBarProps) {
   return (
     <View
       testID="terminal-key-bar"
-      class="border-t border-border bg-background pb-[env(keyboard-inset-height)]"
+      class={`${desktopLine("border-t border-border")} bg-background pb-[env(keyboard-inset-height)]`}
     >
-      <Scroll horizontal scrollbar={false} contentClass="flex-row items-center gap-1 px-2 py-1.5">
+      <Scroll
+        horizontal
+        scrollbar={false}
+        fadingEdgeLength={{ start: 10, end: 18 }}
+        contentClass="flex-row items-center gap-1 px-2 py-1.5"
+      >
         <Button
           size="sm"
           variant={props.ctrl ? "default" : "ghost"}

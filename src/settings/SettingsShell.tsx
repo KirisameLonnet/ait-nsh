@@ -1,13 +1,19 @@
-import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
+import type { JSX } from "nsh";
+import { computed, horizontalSizeClass, safeArea, Scroll, signal, Text, View } from "nsh";
 
 import { AitStoreContext, type PanelRegistration } from "@/contracts";
 import { AddHostMethodModal, HostPicker } from "@/hosts";
-import { SURFACE_TIER } from "@/theme";
+import { COMPACT_BUBBLE, compactHeaderInset, SURFACE_TIER } from "@/theme";
 import {
+  ChevronLeftIcon,
   createNavStack,
+  FloatingChrome,
+  IconButton,
   NavPage,
   NavStack,
+  OverflowText,
   ReadingCanvas,
+  ScrollEdgeFade,
   Separator,
   SplitView,
   SplitViewDetail,
@@ -124,9 +130,86 @@ export function SettingsShell(props: SettingsShellProps) {
     }
   };
 
+  const compactHeaderTop = () => safeArea().top + COMPACT_BUBBLE.top;
+  const compactHeaderHeight = () => compactHeaderInset();
+
+  const renderCompactFloatingHeader = (title: string, canGoBack: boolean) => (
+    <View
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 20,
+        paddingTop: compactHeaderTop(),
+        paddingHorizontal: COMPACT_BUBBLE.edge,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: COMPACT_BUBBLE.gap,
+        pointerEvents: "box-none",
+      }}
+    >
+      <If when={canGoBack}>
+        <FloatingChrome
+          chromeRole="header-bubble"
+          interactive
+          class="items-center justify-center rounded-full"
+          style={{
+            width: COMPACT_BUBBLE.size,
+            height: COMPACT_BUBBLE.size,
+            padding: 3,
+            overflow: "hidden",
+          }}
+        >
+          <IconButton
+            round
+            icon={ChevronLeftIcon}
+            accessibilityLabel="Back"
+            style={{ width: 38, height: 38, minWidth: 38, minHeight: 38, borderRadius: 19 }}
+            onPress={() => compactStack.pop()}
+          />
+        </FloatingChrome>
+      </If>
+      <FloatingChrome
+        chromeRole="header-bubble"
+        class="min-w-0 max-w-full flex-row items-center rounded-full"
+        style={{
+          height: COMPACT_BUBBLE.size,
+          paddingHorizontal: 16,
+          overflow: "hidden",
+          flexShrink: 1,
+        }}
+      >
+        <OverflowText
+          text={title}
+          align="start"
+          class="text-sm font-semibold text-foreground"
+          fadeWidth={18}
+          surfaceToken="card"
+        />
+      </FloatingChrome>
+    </View>
+  );
+
+  const renderCompactPage = (title: string, canGoBack: boolean, body: () => JSX.Element) => (
+    <ReadingCanvas class="relative flex-1 bg-background">
+      <Scroll
+        class="flex-1"
+        contentStyle={{
+          paddingTop: compactHeaderHeight() + 8,
+          paddingBottom: safeArea().bottom + 28,
+        }}
+      >
+        {body()}
+      </Scroll>
+      <ScrollEdgeFade edge="top" inset={compactHeaderHeight()} />
+      <ScrollEdgeFade edge="bottom" inset={safeArea().bottom} />
+      {renderCompactFloatingHeader(title, canGoBack)}
+    </ReadingCanvas>
+  );
+
   const renderSidebarNavContent = () => (
-    <Scroll class="flex-1">
-      <View class="gap-6 p-4">
+    <View class="gap-6 p-4">
         {/* App Section (10 Items) */}
         <View class="gap-0.5">
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">App</Text>
@@ -216,29 +299,30 @@ export function SettingsShell(props: SettingsShellProps) {
           </View>
         </View>
       </View>
-    </Scroll>
+  );
+
+  const renderDetailContent = (sel: SettingsSelection) => (
+    <View
+      class={isCompact() ? "mx-auto w-full max-w-3xl px-4 pb-4" : "mx-auto w-full max-w-3xl px-8 py-6"}
+      onLayout={(event) => setSettingsPaneWidth(Math.round(event.bounds.size.width))}
+    >
+      <If when={sel.scope === "app"}>
+        <AppSettingsPageRouter
+          section={(sel as { scope: "app"; section: AppSettingsSectionId }).section}
+        />
+      </If>
+      <If when={sel.scope === "host"}>
+        <HostSettingsPageRouter
+          serverId={effectiveServerId()}
+          section={(sel as { scope: "host"; section: HostSettingsSectionId }).section}
+        />
+      </If>
+    </View>
   );
 
   const renderDetailPage = (sel: SettingsSelection) => (
     <ReadingCanvas class="flex-1">
-      <Scroll class="flex-1">
-        <View
-          class={isCompact() ? "mx-auto w-full max-w-3xl p-4" : "mx-auto w-full max-w-3xl px-8 py-6"}
-          onLayout={(event) => setSettingsPaneWidth(Math.round(event.bounds.size.width))}
-        >
-          <If when={sel.scope === "app"}>
-            <AppSettingsPageRouter
-              section={(sel as { scope: "app"; section: AppSettingsSectionId }).section}
-            />
-          </If>
-          <If when={sel.scope === "host"}>
-            <HostSettingsPageRouter
-              serverId={effectiveServerId()}
-              section={(sel as { scope: "host"; section: HostSettingsSectionId }).section}
-            />
-          </If>
-        </View>
-      </Scroll>
+      <Scroll class="flex-1">{renderDetailContent(sel)}</Scroll>
     </ReadingCanvas>
   );
 
@@ -258,7 +342,7 @@ export function SettingsShell(props: SettingsShellProps) {
                     class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
                   >
                     <View class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}>
-                      {renderSidebarNavContent()}
+                      <Scroll class="flex-1">{renderSidebarNavContent()}</Scroll>
                     </View>
                   </SplitViewSidebar>
                 )}
@@ -279,18 +363,28 @@ export function SettingsShell(props: SettingsShellProps) {
         <NavStack state={compactStack} class="flex-1">
           {(route) => {
             if (route.kind === "index") {
-              return <NavPage title="Settings">{renderSidebarNavContent()}</NavPage>;
-            }
-            if (route.kind === "app") {
               return (
-                <NavPage title={sectionTitleFor({ scope: "app", section: route.section })}>
-                  {renderDetailPage({ scope: "app", section: route.section })}
+                <NavPage title="Settings" header={<View style={{ height: 0 }} />}>
+                  {renderCompactPage("Settings", false, renderSidebarNavContent)}
                 </NavPage>
               );
             }
+            if (route.kind === "app") {
+              const title = sectionTitleFor({ scope: "app", section: route.section });
+              return (
+                <NavPage title={title} header={<View style={{ height: 0 }} />}>
+                  {renderCompactPage(title, true, () =>
+                    renderDetailContent({ scope: "app", section: route.section }),
+                  )}
+                </NavPage>
+              );
+            }
+            const title = sectionTitleFor({ scope: "host", section: route.section });
             return (
-              <NavPage title={sectionTitleFor({ scope: "host", section: route.section })}>
-                {renderDetailPage({ scope: "host", section: route.section })}
+              <NavPage title={title} header={<View style={{ height: 0 }} />}>
+                {renderCompactPage(title, true, () =>
+                  renderDetailContent({ scope: "host", section: route.section }),
+                )}
               </NavPage>
             );
           }}

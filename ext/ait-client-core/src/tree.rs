@@ -188,6 +188,8 @@ pub struct TreeSnapshot {
     pub workspaces: Vec<WorkspaceView>,
     /// The agents of every host.
     pub agents: Vec<AgentView>,
+    /// Hosts whose workspaces and agents were read: what they lack does not exist.
+    pub listed: Vec<String>,
 }
 
 /// A frame's changes: apply when `baseRevision` is the revision you have, else read `Core.tree()`.
@@ -209,6 +211,8 @@ pub struct TreePatch {
     pub removed_workspaces: Vec<String>,
     /// Keys of agents that went.
     pub removed_agents: Vec<String>,
+    /// `TreeSnapshot.listed` as it is now.
+    pub listed: Vec<String>,
 }
 
 /// Aggregated multi-host directory tree with incremental revisioned patch coalescing.
@@ -225,6 +229,8 @@ pub(crate) struct TreeState {
     removed_projects: BTreeSet<String>,
     removed_workspaces: BTreeSet<String>,
     removed_agents: BTreeSet<String>,
+    listed: BTreeSet<String>,
+    listed_changed: bool,
 }
 
 impl TreeState {
@@ -241,6 +247,7 @@ impl TreeState {
             projects: self.projects.values().cloned().collect(),
             workspaces: self.workspaces.values().cloned().collect(),
             agents: self.agents.values().cloned().collect(),
+            listed: self.listed.iter().cloned().collect(),
         }
     }
 
@@ -385,11 +392,23 @@ impl TreeState {
         true
     }
 
+    /// Records that the workspaces and agents of `server_id` were read.
+    pub(crate) fn set_listed(&mut self, server_id: &str) {
+        if self.listed.insert(server_id.to_owned()) {
+            self.mark_pending_base();
+            self.listed_changed = true;
+        }
+    }
+
     /// Removes all projects, workspaces, and agents belonging to `server_id`.
     pub(crate) fn remove_host(&mut self, server_id: &str) -> bool {
         let p = self.replace_host_projects(server_id, Vec::new());
         let w = self.replace_host_workspaces(server_id, Vec::new());
         let a = self.replace_host_agents(server_id, Vec::new());
+        if self.listed.remove(server_id) {
+            self.mark_pending_base();
+            self.listed_changed = true;
+        }
         p || w || a
     }
 
@@ -402,9 +421,11 @@ impl TreeState {
             && self.removed_projects.is_empty()
             && self.removed_workspaces.is_empty()
             && self.removed_agents.is_empty()
+            && !std::mem::take(&mut self.listed_changed)
         {
             return None;
         }
+        self.listed_changed = false;
         self.revision = self.revision.saturating_add(1);
         let projects = std::mem::take(&mut self.dirty_projects)
             .into_iter()
@@ -441,6 +462,7 @@ impl TreeState {
             removed_projects,
             removed_workspaces,
             removed_agents,
+            listed: self.listed.iter().cloned().collect(),
         })
     }
 

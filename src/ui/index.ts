@@ -18,6 +18,12 @@ export {
   Input,
   ListRow,
   type ListRowProps,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuSubTrigger,
+  MenuToggleItem,
   MenuTrigger,
   type MenuTriggerProps,
   PasswordInput,
@@ -59,3 +65,6 @@ export * from "./lib/press-stretch";
 export * from "./provider-icon";
 export * from "./capsule";
 export * from "./icon-action";
+export * from "./scroll-edge-fade";
+export * from "./lib/move-item";
+export * from "./overflow-text";

@@ -47,7 +47,6 @@ export const STATUS_BAR_ITEM_IDS = [
   "sync",
   "diff",
   "pr",
-  "context",
   "tasks",
   "usage",
   "appVersion",
@@ -67,7 +66,6 @@ export const DEFAULT_STATUS_BAR_ITEMS: StatusBarItemsMap = {
   sync: true,
   diff: true,
   pr: true,
-  context: true,
   tasks: true,
   usage: true,
   appVersion: false,
@@ -95,10 +93,6 @@ const STATUS_BAR_ITEM_GROUPS: readonly {
       { id: "diff", label: "Changed lines" },
       { id: "pr", label: "Pull request" },
     ],
-  },
-  {
-    group: "Current session",
-    items: [{ id: "context", label: "Context window" }],
   },
   {
     group: "Global",
@@ -300,10 +294,6 @@ export function StatusBar() {
   const shows = (id: StatusBarItemKey) => id === "host" || statusItemsMapSig()[id];
 
   const workspace = computed(() => store.activeWorkspace());
-  const agent = computed(() => {
-    const panel = shell.currentPanel();
-    return panel?.target.kind === "agent" ? store.agentById(panel.target.agentId) : undefined;
-  });
 
   // Count root tasks across all workspaces for the status bar task summary.
   const taskCounts = computed(() => {
@@ -531,7 +521,7 @@ export function StatusBar() {
         <If when={shows("branch") && workspace()?.branch}>
           <View class="flex-row items-center gap-1">
             <Icon icon={BranchIcon} size={12} tint={token("muted-foreground")} />
-            <Text class="line-clamp-1 max-w-[180px] text-xs text-muted-foreground">
+            <Text class="line-clamp-1 max-w-[180px] text-xs text-muted-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
               {workspace()?.branch ?? ""}
             </Text>
           </View>
@@ -583,13 +573,6 @@ export function StatusBar() {
         </If>
 
         <View class="flex-1" />
-
-        {/* Session group: context */}
-        <If when={shows("context") && agent()?.contextUsage}>
-          <Text class="text-xs text-muted-foreground">
-            {Math.round(agent()?.contextUsage?.percent ?? 0)}%
-          </Text>
-        </If>
 
         {/* Global group: tasks, usage, appVersion */}
         <If when={shows("tasks")}>
