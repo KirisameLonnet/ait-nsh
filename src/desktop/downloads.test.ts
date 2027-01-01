@@ -3,6 +3,7 @@ import { describe, expect, test } from "nsh/test";
 import {
   createFileDownloadPortFromDeps,
   isSafeRelativeFilePath,
+  isUnknownOutcomeError,
   MAX_DOWNLOAD_BYTES,
   sanitizeDownloadError,
   sanitizeDownloadFileName,
@@ -129,5 +130,12 @@ describe("download limits", () => {
     expect(entry.status).toBe("error");
     expect(entry.message).toContain("16 MB");
     expect(fetched).toBe(0);
+  });
+});
+
+describe("lost connection", () => {
+  test("is an unknown outcome under the core's code", () => {
+    expect(isUnknownOutcomeError({ code: "core_connection_lost" })).toBe(true);
+    expect(isUnknownOutcomeError({ code: "core_io" })).toBe(false);
   });
 });

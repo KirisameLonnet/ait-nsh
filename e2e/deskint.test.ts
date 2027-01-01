@@ -5,7 +5,7 @@ import { describe, expect, open, test } from "nsh/test";
 import env from "./env-deskint.generated";
 
 describe("desktop integrations against a real daemon", () => {
-  test("downloads a file via fs.file.download_token.request and reports unconfigured updater honestly", async () => {
+  test("downloads a file via fs.file.download_token.request", async () => {
     const { port, token } = env as { port: number; token: string };
     const app = await open("../App.tsx", { width: 1360, height: 860, platform: "linux" });
     const slow = { timeout: 30_000 };
@@ -36,7 +36,8 @@ describe("desktop integrations against a real daemon", () => {
       await app.waitFor("Files", slow);
       await app.press("Files");
       await app.waitFor("hello.txt", slow);
-      await app.rightClick("hello.txt");
+      // The row's own label reads the same as its text: name the content, which holds the menu.
+      await app.rightClick("id:file:hello.txt");
       await app.waitFor("Download", slow);
       await app.press("Download");
       await app.waitFor("Download complete", slow);

@@ -316,7 +316,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     };
     const folder = () => row.entry.folder;
     const Content = () => (
-      <View class="flex-row items-center gap-2 px-2.5 py-1.5" style={{ paddingLeft: 10 + row.entry.depth * 16 }}>
+      <View testID={`file:${id}`} class="flex-row items-center gap-2 px-2.5 py-1.5" style={{ paddingLeft: 10 + row.entry.depth * 16 }}>
         <View class={`size-3.5 group-aria-expanded:rotate-90 ${folder() ? "" : "opacity-0"}`}>
           <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
         </View>

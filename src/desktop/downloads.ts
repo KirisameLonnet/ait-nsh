@@ -114,6 +114,7 @@ export function isUnknownOutcomeError(error: unknown): boolean {
   if (typeof code === "string") {
     if (
       code === "core_offline" ||
+      code === "core_connection_lost" ||
       code === "core_timeout" ||
       code === "offline" ||
       code === "timeout" ||
