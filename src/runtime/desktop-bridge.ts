@@ -1,11 +1,15 @@
 // Runtime lifecycle bridges for desktop notifications (with foreground suppression, click
 // routing, and badge sync), `ait://` deep links, and CLI / file-manager open-project routing.
 
-import { cleanup, effect, lifecycle, Notifications, UrlScheme } from "nsh";
+import { cleanup, effect, lifecycle, Notifications, signal, untracked, UrlScheme } from "nsh";
 import { Application, isAvailable as desktopAvailable, Window, windowState } from "nsh/desktop";
 
 import type { AitStorePort } from "@/contracts";
+import { attentionEvents, type AgentAttentionSnap } from "../desktop/attention";
 import { resolveNotificationPrefs } from "@/settings/app-prefs";
+import { toast } from "@/ui";
+
+import { navigate, type NavigationTarget } from "./desktop-navigation";
 
 import {
   DeepLinkInbox,
@@ -14,7 +18,7 @@ import {
   parseDeepLinkFromArgv,
   type DeepLinkRoute,
   type ShareInvitationHandler,
-} from "./deep-links";
+} from "../desktop/deep-links";
 import {
   attachNotificationPressHandler,
   countAttentionBadge,
@@ -23,13 +27,13 @@ import {
   syncAppBadge,
   type DesktopNotificationClient,
   type ForegroundContext,
-} from "./notifications";
+} from "../desktop/notifications";
 import {
   parseOpenProjectPathFromArgs,
   parseOpenProjectPathFromFiles,
   PendingOpenProjectStore,
-} from "./open-project";
-import type { DesktopOpenerPort } from "./opener";
+} from "../desktop/open-project";
+import type { DesktopOpenerPort } from "../desktop/opener";
 
 function readForegroundContext(store: AitStorePort): ForegroundContext {
   const visible = lifecycle() !== "background";
@@ -58,30 +62,22 @@ function focusMainWindow(): void {
   }
 }
 
-function navigateToAgent(
-  store: AitStorePort,
-  serverId: string,
-  agentId: string,
-  workspaceIdHint?: string,
-): void {
-  const agent = store.agentById(agentId, serverId);
-  const workspaceId = agent?.workspaceId ?? workspaceIdHint;
-  if (workspaceId) {
-    store.selectWorkspace(serverId, workspaceId);
-    store.openWorkspaceTarget({ kind: "agent", agentId }, "center", {
-      serverId,
-      workspaceId,
-    });
-  } else {
-    store.selectHost(serverId);
-  }
-  focusMainWindow();
-}
-
-interface AgentSnap {
-  readonly status: string;
-  readonly title: string;
-  readonly pendingIds: ReadonlySet<string>;
+/**
+ * Navigates now, or once the store has loaded the target. The newest request wins. Call from a
+ * component body or a root.
+ */
+function createNavigator(store: AitStorePort): (target: NavigationTarget) => void {
+  const pending = signal<NavigationTarget | null>(null);
+  effect(() => {
+    const target = pending();
+    if (!target || store.hostsReady?.() === false) return;
+    const outcome = navigate(store, target);
+    if (outcome === "loading") return;
+    untracked(() => pending.set(null));
+    if (outcome === "unknown_host") toast.info("That link is for a Host that is not added here.");
+    else focusMainWindow();
+  });
+  return (target) => pending.set(target);
 }
 
 interface ScheduleSnap {
@@ -101,12 +97,13 @@ export function startDesktopNotifications(
 ): void {
   const deduper = new NotificationDeduper();
   let initialized = false;
-  const prevAgents = new Map<string, AgentSnap>();
+  const prevAgents = new Map<string, AgentAttentionSnap>();
   const prevSchedules = new Map<string, ScheduleSnap>();
 
+  const go = createNavigator(store);
   cleanup(
     attachNotificationPressHandler((target) => {
-      navigateToAgent(store, target.serverId, target.agentId, target.workspaceId);
+      go({ kind: "agent", serverId: target.serverId, id: target.agentId });
     }, client),
   );
 
@@ -120,73 +117,26 @@ export function startDesktopNotifications(
   effect(() => {
     const prefs = resolveNotificationPrefs(store.settings());
     const foreground = readForegroundContext(store);
-    const nextAgents = new Map<string, AgentSnap>();
+    const nextAgents = new Map<string, AgentAttentionSnap>();
 
     for (const workspace of store.workspaces()) {
       for (const agent of store.agentsForWorkspace(workspace.id, workspace.serverId)) {
-        const permissions = store.pendingPermissions(agent.id, agent.serverId);
-        const pendingIds = new Set(permissions.map((p) => p.id));
         const key = `${agent.serverId}:${agent.id}`;
-        const current: AgentSnap = {
+        const current: AgentAttentionSnap = {
           status: agent.status,
-          title: agent.title || "Agent",
-          pendingIds,
+          updatedAt: agent.updatedAt,
+          permissions: store.pendingPermissions(agent.id, agent.serverId),
         };
         nextAgents.set(key, current);
         if (!initialized) continue;
-
-        const prev = prevAgents.get(key);
-        const newPermissions = permissions.filter((p) => !prev?.pendingIds.has(p.id));
-        if (newPermissions.length > 0) {
-          for (const req of newPermissions) {
-            void dispatchAgentNotification(
-              {
-                reason: req.kind === "question" ? "question" : "permission",
-                serverId: agent.serverId,
-                workspaceId: agent.workspaceId,
-                agentId: agent.id,
-                title: current.title,
-                permissionId: req.id,
-                permissionTitle: req.title,
-                permissionDescription: req.reason,
-              },
-              { prefs, foreground, deduper, client },
-            );
-          }
-          continue;
-        }
-        if (!prev) continue;
-
-        if (agent.status === "waiting_permission" && prev.status !== "waiting_permission") {
+        for (const event of attentionEvents(key, prevAgents.get(key), current)) {
           void dispatchAgentNotification(
             {
-              reason: "permission",
+              ...event,
               serverId: agent.serverId,
               workspaceId: agent.workspaceId,
               agentId: agent.id,
-              title: current.title,
-            },
-            { prefs, foreground, deduper, client },
-          );
-        } else if (agent.status === "error" && prev.status !== "error") {
-          void dispatchAgentNotification(
-            {
-              reason: "error",
-              serverId: agent.serverId,
-              workspaceId: agent.workspaceId,
-              agentId: agent.id,
-              title: current.title,
-            },
-            { prefs, foreground, deduper, client },
-          );
-        } else if (prev.status === "running" && agent.status === "idle") {
-          void dispatchAgentNotification(
-            {
-              reason: "finished",
-              serverId: agent.serverId,
-              workspaceId: agent.workspaceId,
-              agentId: agent.id,
-              title: current.title,
+              title: agent.title || "Agent",
             },
             { prefs, foreground, deduper, client },
           );
@@ -261,14 +211,14 @@ export function startDeepLinkAndOpenProjectRouting(
   const pendingProjects = new PendingOpenProjectStore();
   let uiReady = false;
 
+  const go = createNavigator(options.store);
   const routeHandlers = {
     onAuthCallback: options.onAuthCallback,
     onAgent: (serverId: string, agentId: string) => {
-      navigateToAgent(options.store, serverId, agentId);
+      go({ kind: "agent", serverId, id: agentId });
     },
     onWorkspace: (serverId: string, workspaceId: string) => {
-      options.store.selectWorkspace(serverId, workspaceId);
-      focusMainWindow();
+      go({ kind: "workspace", serverId, id: workspaceId });
     },
     onUsage: () => {
       options.store.openSettings("usage", options.store.activeServerId() ?? undefined);

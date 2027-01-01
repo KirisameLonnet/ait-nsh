@@ -67,7 +67,8 @@ function normalizeIdSegment(raw: string | undefined): string | null {
     return null;
   }
   if (!decoded || decoded === "." || decoded === "..") return null;
-  if (decoded.includes("/") || decoded.includes("\\") || hasUnsafeControlChars(decoded)) {
+  // A slash is part of an id as in upstream: ids are only looked up, never used as paths.
+  if (hasUnsafeControlChars(decoded)) {
     return null;
   }
   return decoded;
@@ -148,7 +149,7 @@ function parseShareInvitationUrl(url: URL): ShareInvitationLink | null {
 export function parseDeepLink(input: string): DeepLinkRoute | null {
   if (typeof input !== "string") return null;
   const trimmed = input.trim();
-  if (!trimmed || trimmed.length > MAX_DEEP_LINK_LENGTH || hasUnsafeControlChars(trimmed)) {
+  if (!trimmed || trimmed.length > MAX_DEEP_LINK_LENGTH || hasUnsafeControlChars(input)) {
     return null;
   }
 

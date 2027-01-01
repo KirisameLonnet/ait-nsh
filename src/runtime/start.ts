@@ -7,10 +7,9 @@ import type { DaemonClientPort } from "../contracts/transport";
 import {
   startDeepLinkAndOpenProjectRouting,
   startDesktopNotifications,
-} from "../desktop/bridge";
+} from "./desktop-bridge";
 import { createDesktopOpenerPort } from "../desktop/opener";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
-import { setNewProjectOpen } from "../sidebar/state";
 import { syncBuiltIn } from "../settings/host-sync";
 import { createAgentProfilesPort } from "./agent-profiles";
 import { createAgentSkillsPort } from "./agent-skills";
@@ -20,6 +19,7 @@ import { createBotPort } from "./bots";
 import { createFileDownloadPort } from "./downloads";
 import { createFileWatchPort } from "./file-watch";
 import { createHostSettingsPort } from "./host-settings";
+import { localProjectOpener } from "./open-local-project";
 import { createDaemonClient } from "./daemon";
 import { createImportSessionPreviewPort } from "./import-preview";
 import { createProvidersPort } from "./providers";
@@ -132,32 +132,16 @@ export function createRuntime() {
       onAuthCallback: (url) => {
         void Account.completeLogin(url).catch(() => {});
       },
-      onOpenProjectPath: (projectPath) => {
-        const localHost = state.store.hosts().find((h) => h.isLocal);
-        const existing = localHost
-          ? state.store
-              .projects(localHost.id)
-              .find((p) => p.rootPath === projectPath)
-          : undefined;
-        if (existing) {
-          const ws = state.store
-            .workspaces()
-            .find((w) => w.serverId === existing.serverId && w.projectId === existing.id);
-          if (ws) state.store.selectWorkspace(ws.serverId, ws.id);
-          else state.store.selectHost(existing.serverId);
-          return;
-        }
-        setNewProjectOpen(true);
-      },
+      onOpenProjectPath: localProjectOpener(state.store, daemon),
     });
     if (!daemonPort().isSupported()) return;
     // The built-in daemon is published to the account by default.
-    const daemon = useLocalDaemon();
+    const builtIn = useLocalDaemon();
     const account = signal(Account.view());
     cleanup(Account.onChange((view) => account.set(view)));
     let publishing = false;
     effect(() => {
-      const serverId = daemon.status()?.serverId;
+      const serverId = builtIn.status()?.serverId;
       if (account().phase !== "online" || !serverId || publishing) return;
       if (state.store.hostSnapshot(serverId)?.status !== "online") return;
       const name = state.store.hosts().find((host) => host.id === serverId)?.name ?? serverId;
