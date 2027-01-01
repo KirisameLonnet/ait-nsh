@@ -68,6 +68,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: clippy,rustfmt
+      # libghostty-vt, the terminal engine, builds with this Zig only.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ext
@@ -93,6 +97,10 @@ jobs:
           node-version: 26
       # nsh-shadcn is a Rust module, which `nsh` builds for its declarations and the test runner.
       - uses: dtolnay/rust-toolchain@1.98.1
+      # libghostty-vt, the terminal engine, builds with this Zig only.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
       - uses: actions/cache@v5
         with:
           path: |

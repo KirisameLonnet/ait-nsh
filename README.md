@@ -28,7 +28,6 @@ Ait NSH 用 [nsh](https://github.com/longbridge/nsh) 0.12 重写了 [Ait](https:
 仍在进行中：
 
 - 分享与协作
-- 默认启用 libghostty 终端（目前是可选特性，默认使用 nsh 自带终端）
 - 桌面集成：系统通知、`ait://` 深链接、托盘
 - 远程桌面（未开始）
 - 九种界面语言（未开始，目前只有英文）
@@ -64,13 +63,14 @@ cd ait-nsh
 
 ### 2. 准备工具链
 
-**Nix**（macOS / Linux）：运行 `nix develop`，或安装 direnv 后执行一次 `direnv allow`。环境提供 nsh 0.12.0 和 Rust。
+**Nix**（macOS / Linux）：运行 `nix develop`，或安装 direnv 后执行一次 `direnv allow`。环境提供 nsh 0.12.0、Rust 和 Zig 0.15。
 
 **手动安装**：
 
 - Git 和 Node.js 24 以上
 - Rust，版本见 `vendor/ait/rust-toolchain.toml`（构建 `aitd` 需要 rustup 或同版本工具链）
 - [nsh](https://github.com/longbridge/nsh/releases) 0.12
+- [Zig](https://ziglang.org/download/) 0.15.2（终端引擎用，见[各平台要求](docs/operations/development.md#终端引擎与-zig)）
 - Linux 另需 ALSA 开发包（如 `libasound2-dev`）；内置浏览器需要 WebKitGTK
 
 仓库脚本只用 Node 内置模块，运行应用不需要 `npm install`。
