@@ -22,12 +22,20 @@ export interface ScrollEdgeFadeProps {
   readonly inset?: number;
   /** Surface token used for the translucent veil. Defaults to `"background"`. */
   readonly surfaceToken?: "background" | "card" | "popover" | "ait-sidebar";
+  /**
+   * The chrome at this edge floats over the scroll view, as on a phone: blur into the window's edge
+   * at any width. The desktop sidebar's title bar and footer are such chrome.
+   */
+  readonly floating?: boolean;
+  /** No color veil: over a translucent material a veil would paint a block of its own color. */
+  readonly bare?: boolean;
 }
 
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
-  const spec = computed(() => scrollEdgeFade(props.edge, mobile() ? "mobile" : "desktop"));
-  const inset = () => (mobile() ? (props.inset ?? 0) : 0);
+  const overlaid = () => mobile() || props.floating === true;
+  const spec = computed(() => scrollEdgeFade(props.edge, overlaid() ? "mobile" : "desktop"));
+  const inset = () => (overlaid() ? (props.inset ?? 0) : 0);
   const band = () => inset() + spec().extension;
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
   const surface = () => String(token(props.surfaceToken ?? "background"));
@@ -42,22 +50,24 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
           style={{ height: band(), zIndex: 12, ...placement() }}
         />
       </If>
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          height: band(),
-          ...placement(),
-          zIndex: 12,
-          pointerEvents: "none",
-          backgroundImage: edgeVeilGradient(
-            surface(),
-            props.edge,
-            mobile() ? undefined : { peakAlpha: 0.72, midAlpha: 0.25, midStop: 45 },
-          ),
-        }}
-      />
+      <If when={!props.bare}>
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            height: band(),
+            ...placement(),
+            zIndex: 12,
+            pointerEvents: "none",
+            backgroundImage: edgeVeilGradient(
+              surface(),
+              props.edge,
+              mobile() ? undefined : { peakAlpha: 0.72, midAlpha: 0.25, midStop: 45 },
+            ),
+          }}
+        />
+      </If>
     </If>
   );
 }

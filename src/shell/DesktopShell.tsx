@@ -4,6 +4,7 @@ import type { JSX } from "nsh";
 import { batch, computed, effect, signal, Text, token, untracked, View } from "nsh";
 import {
   createNavStack,
+  NavPage,
   TitleBar,
   type DockAreaLayout,
   type DockAreaRef,
@@ -12,7 +13,7 @@ import {
 import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
-import { SURFACE_TIER, transparentOf } from "@/theme";
+import { transparentOf } from "@/theme";
 import {
   IconPanelLeft,
   IconPanelRight,
@@ -28,11 +29,11 @@ import {
   ContextMenuTrigger,
   DockArea,
   DockDragPreview,
+  FloatingChrome,
   IconButton,
   NavStack,
   SplitView,
   SplitViewDetail,
-  SplitViewSidebar,
   tooltipBubble,
 } from "@/ui";
 
@@ -115,27 +116,24 @@ export function DesktopShell() {
       sidebar={
         <NavStack state={sidebarStack}>
           {() => (
-            <SplitViewSidebar
-              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
-              header={
-                <TitleBarChrome
-                  column="sidebar"
-                  title="Ait"
-                  leading={sidebarToggle()}
-                  class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar" : undefined}
-                />
-              }
-            >
-              <View
-                class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}
+            // One sheet of material from the window's top to its bottom, so not the library's
+            // column page, whose header and body are surfaces of their own.
+            <NavPage contentBackground={false} class="flex-1">
+              <FloatingChrome
+                chromeRole="sidebar"
+                class="min-h-0 flex-1"
                 onLayout={(event) => {
                   const width = Math.round(event.bounds.size.width);
                   if (width >= 200 && width <= 600) setSidebarWidth(width);
                 }}
               >
-                <LeftSidebar />
-              </View>
-            </SplitViewSidebar>
+                <LeftSidebar
+                  titleBar={() => (
+                    <TitleBarChrome column="sidebar" title="Ait" leading={sidebarToggle()} />
+                  )}
+                />
+              </FloatingChrome>
+            </NavPage>
           )}
         </NavStack>
       }

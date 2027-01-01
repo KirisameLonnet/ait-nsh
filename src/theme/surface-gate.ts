@@ -73,11 +73,7 @@ export const SUPPORTS_INTERACTIVE_GLASS = supportsInteractiveGlassFor(
 const MACOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, MacOsBackdrop> = {
   header: { material: "headerView", blending: "withinWindow", state: "active" },
   composer: { material: "hudWindow", blending: "withinWindow", state: "active" },
-  sidebar: {
-    material: "sidebar",
-    blending: "withinWindow",
-    state: "followsWindowActiveState",
-  },
+  sidebar: { material: "sidebar", blending: "behindWindow", state: "active" },
   "dock-pill": { material: "hudWindow", blending: "withinWindow", state: "active" },
   "header-bubble": { material: "hudWindow", blending: "withinWindow", state: "active" },
   popover: { material: "popover", blending: "behindWindow", state: "active" },
@@ -93,6 +89,22 @@ const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
   popover: "regular",
   sheet: "thick",
 };
+
+/** Laid over a pane's material: near black in the dark, white in the light. */
+export const PANE_TINT = {
+  dark: "rgba(12, 12, 14, 0.72)",
+  light: "rgba(255, 255, 255, 0.66)",
+} as const;
+
+/**
+ * Row states on a pane: translucent layers of the foreground, so they lift off any material (light
+ * on dark, dark on light) instead of painting a theme color that may be darker than what is under it.
+ */
+export const PANE_ROW = {
+  hover: "hover:bg-foreground/6",
+  selected: "bg-foreground/12",
+  pressed: "active:bg-foreground/16",
+} as const;
 
 function refractsScroll(role: FloatingChromeRole): boolean {
   return role === "header" || role === "composer" || role === "dock-pill" || role === "header-bubble";
@@ -117,15 +129,16 @@ export function computeFloatingChromeSurface(
         : role === "sidebar"
           ? "bg-ait-sidebar"
           : "bg-card";
+    // A pane is told apart by its fill alone: no rule between it and what is beside it.
     const borderClass =
       role === "header"
         ? "border-b border-ait-divider"
         : role === "sidebar"
-          ? "border-r border-ait-divider"
+          ? ""
           : "border border-ait-divider";
     return {
       tier,
-      class: `glass-none ${bgClass} ${borderClass}`,
+      class: `glass-none ${bgClass} ${borderClass}`.trim(),
       style: { glassEffect: "none" },
       platformProps: {},
       enablesScrollRefraction: false,
@@ -133,6 +146,26 @@ export function computeFloatingChromeSurface(
   }
 
   const dark = ctx.dark ?? colorScheme() === "dark";
+
+  // A sidebar is one sheet of material from the window's top to its bottom: no edge, and a
+  // tint of the theme's own so the wallpaper only leaves a trace of its hue. It stays "active"
+  // so an unfocused window does not turn it into a flat light gray.
+  if (role === "sidebar") {
+    return {
+      tier,
+      class: "glass-none",
+      style: {
+        glassEffect: "none",
+        borderCurve: "continuous",
+        backgroundColor: dark ? PANE_TINT.dark : PANE_TINT.light,
+      },
+      platformProps:
+        ctx.os === "ios"
+          ? { ios: { backdropMaterial: IOS_MATERIAL_BY_ROLE[role] } }
+          : { macos: { backdrop: MACOS_MATERIAL_BY_ROLE[role] } },
+      enablesScrollRefraction: true,
+    };
+  }
 
   // 2. Apple 26+ (macOS 26+ / iOS 26+): native Liquid Glass + continuous corners + scroll refraction.
   if (tier === "apple-liquid-glass") {

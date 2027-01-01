@@ -115,7 +115,10 @@ describe("surface-gate six-platform hard material split", () => {
     expect(macSidebar.style.glassEffect).toBe("none");
     expect(macSidebar.style.borderCurve).toBe("continuous");
     expect(macSidebar.platformProps.macos?.backdrop.material).toBe("sidebar");
-    expect(macSidebar.enablesScrollRefraction).toBe(false);
+    // One sheet behind the window; the list scrolls under the chrome that floats on it.
+    expect(macSidebar.platformProps.macos?.backdrop.blending).toBe("behindWindow");
+    expect(macSidebar.style.borderWidth).toBeUndefined();
+    expect(macSidebar.enablesScrollRefraction).toBe(true);
 
     const iosHeader = computeFloatingChromeSurface(
       { os: "ios", version: "18.1", dark: false },
