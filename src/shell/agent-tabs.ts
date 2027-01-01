@@ -79,6 +79,17 @@ export function openTerminalTabs(
   }
 }
 
+/**
+ * The selected workspace whose terminals can be watched, as `serverId\nworkspaceId`. A restored
+ * selection comes before its Host's tree: until the workspace is listed there is nothing to watch.
+ */
+export function terminalScope(store: AitStorePort): string {
+  const workspaceId = store.activeWorkspaceId();
+  const serverId = store.activeServerId();
+  const listed = store.workspaces().some((one) => one.id === workspaceId);
+  return serverId && listed ? `${serverId}\n${workspaceId}` : "";
+}
+
 /** Call from a component body. */
 export function useWorkspaceTabs(store: AitStorePort, daemon: DaemonClientPort): void {
   const offered = new Set<string>();
@@ -94,11 +105,7 @@ export function useWorkspaceTabs(store: AitStorePort, daemon: DaemonClientPort):
     if (agents()) untracked(() => openAgentTabs(store, offered));
   });
 
-  const scope = computed(() => {
-    const workspaceId = store.activeWorkspaceId();
-    const serverId = store.activeServerId();
-    return workspaceId && serverId ? `${serverId}\n${workspaceId}` : "";
-  });
+  const scope = computed(() => terminalScope(store));
   const listed = signal<{ scope: string; ids: readonly string[] } | null>(null);
   effect(() => {
     const watched = scope();

@@ -931,8 +931,7 @@ impl HostRuntime {
             .get("agent")
             .and_then(|agent| parse_agent_view(&self.server_id, agent));
         if let Some(agent) = agent {
-            self.put_agent(agent.clone());
-            return Ok(agent);
+            return Ok(self.put_created(agent));
         }
         let message = answer
             .get("error")
@@ -974,8 +973,7 @@ impl HostRuntime {
                         .get("agent")
                         .and_then(|agent| parse_agent_view(&self.server_id, agent))
                     {
-                        self.put_agent(agent.clone());
-                        return Ok(agent);
+                        return Ok(self.put_created(agent));
                     }
                     let phase = snapshot.get("phase").and_then(Value::as_str);
                     if phase == Some("failed") {
@@ -1016,6 +1014,19 @@ impl HostRuntime {
     // -----------------------------------------------------------------------
     // The tree
     // -----------------------------------------------------------------------
+
+    /// Adds the agent a creation answered with. Updates can overtake that answer (a first turn
+    /// may already have ended), so a copy that is in the tree already is newer and stays.
+    fn put_created(&self, agent: AgentView) -> AgentView {
+        let known = self
+            .core
+            .upgrade()
+            .and_then(|core| core.tree_agent(&self.server_id, &agent.agent_id));
+        known.unwrap_or_else(|| {
+            self.put_agent(agent.clone());
+            agent
+        })
+    }
 
     fn put_agent(&self, agent: AgentView) {
         let runtime = self.sessions.borrow().agents.get(&agent.agent_id).cloned();

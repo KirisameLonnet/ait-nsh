@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A turn that ends at once no longer stays shown as running, reopening the app with a workspace selected
+  no longer lands on an error screen, and on Linux clicking a workspace's or tab's title works again.
 - macOS scroll-edge blur now uses a continuous two-pass shader in the edge band, keeping the center pixels untouched.
 - The app no longer ships `aitd`. Without one it starts no daemon as it opens, reports no error, and
   takes over one that Ait Desktop or another program already runs.

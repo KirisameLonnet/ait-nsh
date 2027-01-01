@@ -2,7 +2,7 @@ import { describe, expect, test } from "nsh/test";
 
 import { createMockAitStore } from "@/contracts";
 
-import { openAgentTabs, openTerminalTabs, rootAgentIds } from "./agent-tabs";
+import { openAgentTabs, openTerminalTabs, rootAgentIds, terminalScope } from "./agent-tabs";
 
 function emptied() {
   const store = createMockAitStore();
@@ -63,6 +63,12 @@ describe("terminal tabs of a workspace", () => {
     }
     openTerminalTabs(store, ["t1", "t2"], offered);
     expect(terminalsShown(opened)).toEqual([]);
+  });
+
+  test("a restored workspace is watched only once its Host lists it", () => {
+    const { store, workspaceId, serverId } = emptied();
+    expect(terminalScope(store)).toBe(`${serverId}\n${workspaceId}`);
+    expect(terminalScope({ ...store, workspaces: () => [] })).toBe("");
   });
 
   test("an open dock already shows them", () => {

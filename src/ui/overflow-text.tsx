@@ -1,6 +1,7 @@
 // Single-line text that stays centered when it fits, fades smoothly at overflowing edges when cut,
-// and optionally plays one gentle marquee pass on hover/focus/tap to reveal the full title before
-// returning to the start.
+// and optionally plays one gentle marquee pass on hover/focus to reveal the full title before
+// returning to the start. It takes no press of its own: it sits in rows and tabs, and on the real
+// Linux host a press handler here keeps the click from them. A parent replays it with `triggerCount`.
 //
 // Surface contract:
 // - Platforms with alpha `maskImage` (Apple, Android, Web): true alpha `maskImage` using pure
@@ -22,7 +23,7 @@ export interface OverflowTextProps {
   readonly marquee?: boolean;
   /**
    * When to start the single marquee pass:
-   * - `"hover"` (default): rests at the start and plays once on hover, focus, or press/tap before returning to the start.
+   * - `"hover"` (default): rests at the start and plays once on hover or focus before returning to the start.
    * - `"auto"`: starts after `holdMs` when mounted or text changes.
    */
   readonly trigger?: "auto" | "hover";
@@ -109,7 +110,6 @@ export function OverflowText(props: OverflowTextProps) {
   const atFarEnd = signal(false);
   const playing = signal(false);
   const engaged = signal(false);
-  const tapSeq = signal(0);
   const translateX = createAnimatedValue(0);
   const leftFadeOpacity = translateX.interpolate({
     inputRange: [-12, 0],
@@ -125,11 +125,6 @@ export function OverflowText(props: OverflowTextProps) {
   const triggerMode = () => props.trigger ?? "hover";
   const align = () => props.align ?? "center";
 
-  const triggerOnce = () => {
-    if (triggerMode() === "auto" || playing() || !overflows()) return;
-    tapSeq.update((n) => n + 1);
-  };
-
   let lastKey = "";
   effect(() => {
     const text = props.text;
@@ -138,10 +133,9 @@ export function OverflowText(props: OverflowTextProps) {
     const reduced = reduceMotion();
     const mode = triggerMode();
     const hovered = engaged();
-    const taps = tapSeq();
     const external = props.triggerCount ?? 0;
-    const activeTrigger = mode === "auto" ? true : hovered || taps > 0 || external > 0;
-    const key = `${text}::${dist}::${mode === "hover" ? `${hovered ? "h" : "i"}:${taps}:${external}` : "a"}`;
+    const activeTrigger = mode === "auto" ? true : hovered || external > 0;
+    const key = `${text}::${dist}::${mode === "hover" ? `${hovered ? "h" : "i"}:${external}` : "a"}`;
 
     if (dist <= 1 || !activeTrigger) {
       lastKey = key;
@@ -243,7 +237,6 @@ export function OverflowText(props: OverflowTextProps) {
       onMouseLeave={triggerMode() === "hover" ? () => engaged.set(false) : undefined}
       onFocus={triggerMode() === "hover" ? () => engaged.set(true) : undefined}
       onBlur={triggerMode() === "hover" ? () => engaged.set(false) : undefined}
-      onPressDown={triggerMode() === "hover" ? triggerOnce : undefined}
       onLayout={(e) => {
         const w = Math.round(e.bounds.size.width);
         if (w > 0 && w !== containerWidth()) containerWidth.set(w);
