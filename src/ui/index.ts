@@ -10,6 +10,7 @@ export {
   type ActionBarProps,
   ActionCluster,
   type ActionClusterProps,
+  Attachment,
   Button,
   type ButtonProps,
   DialogContent,
