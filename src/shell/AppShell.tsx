@@ -18,6 +18,7 @@ import { setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
 import { Toaster, toast } from "@/ui";
 import { VoiceControlsContext } from "@/voice";
 
+import { useAgentTabs } from "./agent-tabs";
 import { createShellActions, ShellContext, type ShellMode } from "./actions";
 import { useShellCommands } from "./commands";
 import { CompactShell } from "./CompactShell";
@@ -44,6 +45,7 @@ export function AppShell() {
   const mode = computed(shellMode);
   const shell = createShellActions(store, daemon, panels, () => mode());
   useShellCommands(commands, shell);
+  useAgentTabs(store);
   // An action nobody awaits says why it failed.
   effect(() => {
     const message = store.actionError?.();
