@@ -204,6 +204,7 @@ export function toStreamState(snapshot: {
   rows: readonly TimelineRow[];
   hasOlder: boolean;
   loadingOlder: boolean;
+  hasNewer?: boolean;
   phase: NonNullable<AgentStreamState["phase"]>;
   error: { message: string } | null;
 }): AgentStreamState {
@@ -228,6 +229,7 @@ export function toStreamState(snapshot: {
     head,
     hasOlder: snapshot.hasOlder,
     loadingOlder: snapshot.loadingOlder,
+    hasNewer: snapshot.hasNewer,
     phase: snapshot.phase,
     error: snapshot.error?.message,
   };

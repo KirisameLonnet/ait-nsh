@@ -61,12 +61,17 @@ pub(super) struct Checkpoint {
     head: u64,
     /// A list is on its way: updates wait for it.
     held: Option<Vec<Value>>,
+    /// The last list failed: the next demand asks again.
+    failed: bool,
+    /// A list was answered at least once.
+    loaded: bool,
 }
 
 impl Checkpoint {
     /// Begins a list: returns its parameters.
     pub(super) fn begin(&mut self, directory: Directory, options: ListOptions) -> Value {
         self.held = Some(Vec::new());
+        self.failed = false;
         let mut params = Map::new();
         if options.sync {
             let cursor = self.generation.as_ref().map_or_else(
@@ -114,6 +119,7 @@ impl Checkpoint {
         } else {
             vec![Change::Replace(rows.collect())]
         };
+        self.loaded = true;
         self.generation = text("generation").map(str::to_owned);
         self.head = sync
             .and_then(|sync| sync.get("headSeq"))
@@ -130,6 +136,22 @@ impl Checkpoint {
     /// Forgets a list that failed; the next one starts over from the same place.
     pub(super) fn abandon(&mut self) {
         self.held = None;
+    }
+
+    /// The daemon refused or lost a list.
+    pub(super) fn fail(&mut self) {
+        self.abandon();
+        self.failed = true;
+    }
+
+    /// Whether the directory was ever read.
+    pub(super) const fn loaded(&self) -> bool {
+        self.loaded
+    }
+
+    /// Whether the directory is still to be read.
+    pub(super) const fn failed(&self) -> bool {
+        self.failed
     }
 
     /// Takes an update event.

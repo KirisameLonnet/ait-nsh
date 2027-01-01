@@ -17,6 +17,8 @@ export type FloatingChromeRole =
   | "composer"
   | "sidebar"
   | "dock-pill"
+  /** Phone top floating bubbles (menu circle, tab capsule, action capsule): a full border, never `border-b`. */
+  | "header-bubble"
   | "popover"
   | "sheet";
 
@@ -77,6 +79,7 @@ const MACOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, MacOsBackdrop> = {
     state: "followsWindowActiveState",
   },
   "dock-pill": { material: "hudWindow", blending: "withinWindow", state: "active" },
+  "header-bubble": { material: "hudWindow", blending: "withinWindow", state: "active" },
   popover: { material: "popover", blending: "behindWindow", state: "active" },
   sheet: { material: "sheet", blending: "withinWindow", state: "active" },
 };
@@ -86,9 +89,14 @@ const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
   composer: "regular",
   sidebar: "regular",
   "dock-pill": "thin",
+  "header-bubble": "thin",
   popover: "regular",
   sheet: "thick",
 };
+
+function refractsScroll(role: FloatingChromeRole): boolean {
+  return role === "header" || role === "composer" || role === "dock-pill" || role === "header-bubble";
+}
 
 /**
  * Pure platform-parameterized surface computation (also used by cross-platform unit tests).
@@ -149,7 +157,7 @@ export function computeFloatingChromeSurface(
         ctx.os === "ios"
           ? { ios: { backdropMaterial: IOS_MATERIAL_BY_ROLE[role] } }
           : {},
-      enablesScrollRefraction: role === "header" || role === "composer" || role === "dock-pill",
+      enablesScrollRefraction: refractsScroll(role),
     };
   }
 
@@ -173,7 +181,7 @@ export function computeFloatingChromeSurface(
       ctx.os === "macos"
         ? { macos: { backdrop: MACOS_MATERIAL_BY_ROLE[role] } }
         : { ios: { backdropMaterial: IOS_MATERIAL_BY_ROLE[role] } },
-    enablesScrollRefraction: role === "header" || role === "composer" || role === "dock-pill",
+    enablesScrollRefraction: refractsScroll(role),
   };
 }
 
@@ -259,4 +267,92 @@ export function computeThemeSurfacesFor(
  */
 export function surfaceGateThemeSurfaces(): ThemePatch["surfaces"] {
   return computeThemeSurfacesFor(platform.os, platform.version);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scroll edge transition (mobile vs. desktop boundary, see docs/policy/ui-design-spec.md ch. 6)
+// ---------------------------------------------------------------------------------------------
+
+export type ScrollEdge = "top" | "bottom";
+
+/** `progressive-blur`: Apple backdrop blur band; `linear-fade`: background-to-transparent gradient. */
+export type ScrollEdgeFadeKind = "progressive-blur" | "linear-fade" | "none";
+
+export interface ScrollEdgeFadeSpec {
+  readonly kind: ScrollEdgeFadeKind;
+  /** Height of the soft transition in points, measured from the edge of the covered chrome. */
+  readonly height: number;
+  /** `true`: the band also covers the chrome's own height (phone); `false`: it sits beside it. */
+  readonly coversChrome: boolean;
+}
+
+export const MOBILE_EDGE_FADE_TOP = 32;
+export const MOBILE_EDGE_FADE_BOTTOM = 28;
+export const MOBILE_EDGE_FADE_TOP_FLAT = 28;
+export const MOBILE_EDGE_FADE_BOTTOM_FLAT = 24;
+/** The only desktop edge: a hair of fade right above the floating composer, never blur. */
+export const DESKTOP_EDGE_FADE_BOTTOM = 12;
+
+/**
+ * Edge transition of a scrolling column.
+ *
+ * - Phone (single column): Apple gets a progressive blur band, everyone else a flat linear fade.
+ * - Desktop (multi-pane workbench): never blur, never a top fade (panes, tabs, code and diff
+ *   boundaries stay crisp behind 1px `ait-divider`s); only a very narrow linear fade directly
+ *   above the floating composer.
+ */
+export function computeScrollEdgeFade(
+  ctx: SurfacePlatformContext,
+  edge: ScrollEdge,
+  formFactor: "mobile" | "desktop",
+): ScrollEdgeFadeSpec {
+  if (formFactor === "desktop") {
+    if (edge === "top") return { kind: "none", height: 0, coversChrome: false };
+    return { kind: "linear-fade", height: DESKTOP_EDGE_FADE_BOTTOM, coversChrome: false };
+  }
+  if (resolveSurfaceTier(ctx.os, ctx.version) === "flat-crisp") {
+    return {
+      kind: "linear-fade",
+      height: edge === "top" ? MOBILE_EDGE_FADE_TOP_FLAT : MOBILE_EDGE_FADE_BOTTOM_FLAT,
+      coversChrome: true,
+    };
+  }
+  return {
+    kind: "progressive-blur",
+    height: edge === "top" ? MOBILE_EDGE_FADE_TOP : MOBILE_EDGE_FADE_BOTTOM,
+    coversChrome: true,
+  };
+}
+
+export function scrollEdgeFade(
+  edge: ScrollEdge,
+  formFactor: "mobile" | "desktop",
+): ScrollEdgeFadeSpec {
+  return computeScrollEdgeFade({ os: platform.os, version: platform.version }, edge, formFactor);
+}
+
+/** `#rrggbb[aa]` with the alpha forced to 0, so a gradient fades to the same hue, not to gray. */
+export function transparentOf(color: string): string {
+  const hex = color.trim();
+  if (/^#[0-9a-fA-F]{8}$/.test(hex)) return `${hex.slice(0, 7)}00`;
+  if (/^#[0-9a-fA-F]{6}$/.test(hex)) return `${hex}00`;
+  return "transparent";
+}
+
+/**
+ * CSS gradient of a linear fade: `solid` points fully opaque at the edge, then `fade` points down
+ * to transparent. The pure part of `ScrollEdgeFade`.
+ */
+export function linearFadeGradient(
+  color: string,
+  edge: ScrollEdge,
+  solid: number,
+  fade: number,
+): string {
+  const direction = edge === "top" ? "to bottom" : "to top";
+  const clear = transparentOf(color);
+  const total = solid + fade;
+  return solid > 0
+    ? `linear-gradient(${direction}, ${color} 0px, ${color} ${solid}px, ${clear} ${total}px)`
+    : `linear-gradient(${direction}, ${color} 0px, ${clear} ${total}px)`;
 }

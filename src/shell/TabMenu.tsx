@@ -1,9 +1,10 @@
 // A tab's context menu, the "new tab" menu, and the dialogs they open.
 
-import { linkedSignal, View } from "nsh";
+import { linkedSignal, Text, token, View } from "nsh";
 
 import type { OpenWorkspacePanel } from "@/contracts";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
+import { isMobileLayout } from "@/theme";
 import { getAgentStreamController } from "@/stream";
 import {
   AlertDialog,
@@ -15,12 +16,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
+  CheckIcon,
   Dialog,
+  DownloadIcon,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Icon,
   Input,
+  MessageQuestionIcon,
+  OutlineIcon,
+  SearchIcon,
+  SlidersHorizontalIcon,
   Menu,
   MenuContent,
   MenuItem,
@@ -53,29 +61,56 @@ export function StreamOverflowItems(props: {
     <If when={props.agentId != null}>
       <>
         <MenuItem
+          icon={SearchIcon}
           disabled={!controller()}
-          shortcut="mod+f"
+          shortcut={isMobileLayout() ? undefined : "mod+f"}
           onSelect={() => controller()?.openFind()}
         >
           Find in conversation
         </MenuItem>
         <MenuItem
-          shortcut={detailed() ? "✓" : undefined}
+          accessibilityLabel="Detailed tool output"
+          accessibilityState={{ checked: detailed() }}
           onSelect={() =>
             store.updateSettings({ toolDetailDensity: detailed() ? "overview" : "detailed" })
           }
         >
-          Detailed tool output
+          <View class="min-w-0 flex-1 flex-row items-center gap-2">
+            <Icon icon={SlidersHorizontalIcon} size={15} tint={token("muted-foreground")} />
+            <Text
+              class="min-w-0 flex-1 truncate text-popover-foreground"
+              style={{ flexShrink: 1, minWidth: 0, numberOfLines: 1, fontSize: 14 }}
+            >
+              Detailed tool output
+            </Text>
+            <If when={detailed()}>
+              <View style={{ flexShrink: 0, marginLeft: 8 }}>
+                <Icon icon={CheckIcon} size={14} tint={token("primary")} />
+              </View>
+            </If>
+          </View>
         </MenuItem>
-        <MenuItem disabled={!controller()} onSelect={() => controller()?.toggleBtw()}>
+        <MenuItem
+          icon={MessageQuestionIcon}
+          disabled={!controller()}
+          onSelect={() => controller()?.toggleBtw()}
+        >
           Side question (/btw)
         </MenuItem>
         <If when={props.includeOutline}>
-          <MenuItem disabled={!controller()} onSelect={() => controller()?.toggleOutline()}>
+          <MenuItem
+            icon={OutlineIcon}
+            disabled={!controller()}
+            onSelect={() => controller()?.toggleOutline()}
+          >
             Turn outline
           </MenuItem>
         </If>
-        <MenuItem disabled={!controller()} onSelect={() => controller()?.openExport()}>
+        <MenuItem
+          icon={DownloadIcon}
+          disabled={!controller()}
+          onSelect={() => controller()?.openExport()}
+        >
           Export session…
         </MenuItem>
       </>
@@ -94,7 +129,7 @@ export function TabBarOverflowMenu(props: { readonly panel: OpenWorkspacePanel |
   return (
     <Menu>
       <MenuTrigger variant="ghost" size="md" icon={IconEllipsis} accessibilityLabel="More" />
-      <MenuContent align="end">
+      <MenuContent align="end" minWidth={232}>
         <If when={agentId()}>
           {(id) => (
             <>

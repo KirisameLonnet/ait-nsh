@@ -5,9 +5,9 @@ import { batch, Clipboard, signal, Storage } from "nsh";
 import { isAvailable as desktopAvailable, openPath, revealPath } from "nsh/desktop";
 
 import type { AitStorePort, ProjectDescriptor, WorkspaceDescriptor, WorkspaceLabel } from "@/contracts";
-import { toast } from "@/ui";
+import { impactHaptic, moveItem, toast } from "@/ui";
 
-import { buildSections, flattenSections } from "./model";
+import { buildSections, flattenSections, workspaceOrderKey } from "./model";
 
 export interface ImportSessionTarget {
   readonly serverId?: string;
@@ -106,6 +106,19 @@ const removeProjectSig = signal<ProjectDescriptor | null>(null);
 const limitsSig = signal<ReadonlyMap<string, number>>(new Map());
 const pinnedProjectsSig = signal<ReadonlySet<string>>(new Set());
 const PINNED_PROJECTS_KEY = "ait.sidebar.pinnedProjects.v1";
+const pinnedOrderSig = signal<readonly string[]>([]);
+const PINNED_ORDER_KEY = "ait.sidebar.pinnedOrder.v1";
+
+/** Keys (`workspaceOrderKey`) of the pinned workspaces in this device's order. */
+export const pinnedOrder = () => pinnedOrderSig();
+
+/** Writes a drag inside the pinned group: `from` / `to` index the full pinned list. */
+export function reorderPinned(all: readonly WorkspaceDescriptor[], from: number, to: number) {
+  const next = moveItem(all.map(workspaceOrderKey), from, to);
+  impactHaptic("light");
+  pinnedOrderSig.set(next);
+  void Storage.setItem(PINNED_ORDER_KEY, JSON.stringify(next));
+}
 
 /** The super workspace whose projects are being managed. */
 export const membersTarget = () => membersTargetSig();
@@ -162,6 +175,15 @@ export function restoreSidebarState() {
   void Storage.getItem(DENSITY_KEY).then((raw) => {
     if (raw === "1") detailedRowsSig.set(true);
   });
+  void Storage.getItem(PINNED_ORDER_KEY).then((raw) => {
+    if (!raw) return;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) pinnedOrderSig.set(parsed.map(String));
+    } catch {
+      // Keep the recency order.
+    }
+  });
   void Storage.getItem(PINNED_PROJECTS_KEY).then((raw) => {
     if (!raw) return;
     try {
@@ -207,6 +229,7 @@ export function sidebarSections(store: AitStorePort) {
     store.projects(),
     store.sidebarPrefs(),
     pinnedProjects(),
+    pinnedOrder(),
   );
 }
 

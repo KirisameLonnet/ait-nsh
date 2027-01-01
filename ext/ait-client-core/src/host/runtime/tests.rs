@@ -327,3 +327,59 @@ async fn attention_and_the_main_link_hear_their_events() {
     })
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_directory_is_read_again_on_the_next_demand() {
+    local(async {
+        let world = World::new();
+        let daemon = world.daemon("a:1", SERVER);
+        daemon.push_action(
+            "project.list.request",
+            ScriptedAction::Error {
+                code: "internal".to_owned(),
+                message: "not yet".to_owned(),
+                retryable: true,
+            },
+        );
+        let project = json!([{"projectId": "p", "projectDisplayName": "P",
+                              "projectRootPath": "/p", "projectKind": "git"}]);
+        daemon.push_action("project.list.request", listing(project, "gen_1"));
+        let core = world.start().await;
+        core.add_host(input("a", 1, None)).await.expect("added");
+        online(&core, SERVER).await;
+        // The other lists follow the failed one, so it has been answered by now.
+        until("agents listed", || {
+            daemon.request_count("agent.list.request") == 1
+        })
+        .await;
+        assert!(core.tree().projects.is_empty());
+        until("the host counts as read", || core.tree().listed == [SERVER]).await;
+
+        let looking = |visible| Presence {
+            visible,
+            server_id: Some(SERVER.to_owned()),
+            agent_id: None,
+            terminal_id: None,
+        };
+        // Leaving the app is no demand.
+        core.set_presence(looking(false));
+        core.set_presence(looking(true));
+        until("the project shows", || core.tree().projects.len() == 1).await;
+        assert_eq!(daemon.request_count("project.list.request"), 2);
+        // What was read is not read again.
+        core.set_presence(looking(true));
+        until("the heartbeats arrived", || {
+            daemon
+                .recorded_events()
+                .iter()
+                .filter(|(method, _)| method == "session.heartbeat")
+                .count()
+                >= 3
+        })
+        .await;
+        assert_eq!(daemon.request_count("project.list.request"), 2);
+        assert_eq!(daemon.request_count("agent.list.request"), 1);
+        core.shutdown();
+    })
+    .await;
+}

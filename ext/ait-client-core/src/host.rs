@@ -302,9 +302,11 @@ impl HostSession {
         self.live().implements_method(&method)
     }
 
-    /// Connects now instead of at the next retry.
+    /// Connects now instead of at the next retry, and reads again what failed to load.
     pub fn retry(&mut self) {
-        self.live().retry();
+        let host = self.live();
+        host.retry();
+        host.reload_failed();
     }
 
     /// Calls any method of the protocol. Writes are never sent twice: a lost connection

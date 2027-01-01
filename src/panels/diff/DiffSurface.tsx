@@ -3,6 +3,7 @@
 import { computed, effect, horizontalSizeClass, type JSX, type Resource, signal, Text, token, View } from "nsh";
 import { AlertDialog, type DiffAnnotation, type DiffViewRef } from "nsh/base";
 
+import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -243,7 +244,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
 
   return (
     <View class="relative min-h-0 flex-1 flex-col bg-background" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <View class="min-h-11 flex-row items-center gap-1 border-b border-border px-2.5 py-1.5">
+      <View class={`min-h-11 flex-row items-center gap-1 ${desktopLine("border-b border-border")} px-2.5 py-1.5`}>
         <If when={!narrow()}>
           <ToolAction
             icon={PanelLeftIcon}

@@ -27,6 +27,7 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
   DockArea,
+  DockDragPreview,
   IconButton,
   NavStack,
   SplitView,
@@ -45,13 +46,12 @@ import {
   pickedPanel,
   reconcileLayout,
 } from "./dock-layout";
-import { PanelHost } from "./PanelHost";
+import { PanelHost, panelTitle } from "./PanelHost";
 import {
   anchorPanelId,
   getDockLayout,
   getRememberedActivePanel,
   rememberActivePanel,
-  restoreActivePanel,
   restoreDockLayout,
   setDockLayout,
   setSidebarVisible,
@@ -225,12 +225,6 @@ function DockWorkspace(props: {
   let lastActive: string | null = null;
 
   restoreDockLayout(workspaceId, serverId);
-  restoreActivePanel(workspaceId, serverId, (restoredPanelId) => {
-    if (panels().some((p) => p.panelId === restoredPanelId)) {
-      store.selectWorkspacePanel(workspaceId, restoredPanelId, serverId);
-    }
-  });
-
   // Re-apply an out-of-tree remembered panel when switching back from compact mode.
   const remembered = untracked(() => getRememberedActivePanel(workspaceId, serverId));
   if (
@@ -256,6 +250,7 @@ function DockWorkspace(props: {
     const saved = getDockLayout(workspaceId, serverId);
     const next = reconciled(saved, activeId !== lastActive);
     lastActive = activeId;
+    if (activeId) untracked(() => rememberActivePanel(workspaceId, activeId, serverId));
     if (next !== saved) untracked(() => setDockLayout(workspaceId, next, serverId));
   });
 
@@ -386,6 +381,10 @@ function DockWorkspace(props: {
           <PanelHost panel={byId(panel.id)} />
         </View>
       )}
+      renderDragPreview={(tab) => {
+        const entry = byId(tab.panel);
+        return <DockDragPreview title={entry ? panelTitle(shell, entry) : ""} />;
+      }}
       renderTab={(tab) => (
         <If when={byId(tab.panel)}>
           {(entry) => (

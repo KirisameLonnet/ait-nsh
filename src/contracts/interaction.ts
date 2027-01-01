@@ -40,7 +40,7 @@ export type ComposerPort = Pick<
 >;
 
 /** Whether a list follows its end. */
-export type FollowPort = Pick<FollowController, "view" | "scrolled" | "request" | "setHistory">;
+export type FollowPort = Pick<FollowController, "view" | "scrolled" | "request" | "release" | "resized" | "setHistory">;
 
 /** What an agent's screen does beyond `DaemonClientPort`. */
 export type SessionPort = Pick<

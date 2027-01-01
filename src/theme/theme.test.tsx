@@ -30,7 +30,15 @@ import {
 } from "./presets";
 import {
   computeFloatingChromeSurface,
+  computeScrollEdgeFade,
   computeSolidReadingSurface,
+  DESKTOP_EDGE_FADE_BOTTOM,
+  linearFadeGradient,
+  MOBILE_EDGE_FADE_BOTTOM,
+  MOBILE_EDGE_FADE_BOTTOM_FLAT,
+  MOBILE_EDGE_FADE_TOP,
+  MOBILE_EDGE_FADE_TOP_FLAT,
+  transparentOf,
   computeThemeSurfacesFor,
   parseMajorOsVersion,
   resolveSurfaceTier,
@@ -135,6 +143,81 @@ describe("surface-gate six-platform hard material split", () => {
       expect(themeSurfaces?.modal?.material).toBeNull();
       expect(themeSurfaces?.hint?.material).toBeNull();
     }
+  });
+
+  test("header-bubble uses full border on flat-crisp (never border-b) and refracts on Apple", () => {
+    const ios26 = computeFloatingChromeSurface(
+      { os: "ios", version: "26.0", dark: true },
+      "header-bubble",
+      { interactive: true },
+    );
+    expect(ios26.tier).toBe("apple-liquid-glass");
+    expect(ios26.style.glassEffect).toBe("regular interactive");
+    expect(ios26.style.borderCurve).toBe("continuous");
+    expect(ios26.enablesScrollRefraction).toBe(true);
+
+    const ios18 = computeFloatingChromeSurface(
+      { os: "ios", version: "18.2", dark: false },
+      "header-bubble",
+    );
+    expect(ios18.tier).toBe("apple-frosted");
+    expect(ios18.platformProps.ios?.backdropMaterial).toBe("thin");
+    expect(ios18.enablesScrollRefraction).toBe(true);
+
+    for (const os of ["android", "linux", "windows", "web"]) {
+      const flat = computeFloatingChromeSurface({ os, version: "14.0", dark: true }, "header-bubble");
+      expect(flat.tier).toBe("flat-crisp");
+      expect(flat.class).toContain("glass-none");
+      expect(flat.class).toContain("bg-card");
+      expect(flat.class).toContain("border border-ait-divider");
+      expect(flat.class).not.toContain("border-b");
+      expect(flat.style.backdropFilter).toBeUndefined();
+      expect(flat.enablesScrollRefraction).toBe(false);
+    }
+  });
+
+  test("scroll edge fade enforces mobile/desktop and Apple/non-Apple boundary", () => {
+    expect(computeScrollEdgeFade({ os: "ios", version: "26.0" }, "top", "mobile")).toEqual({
+      kind: "progressive-blur",
+      height: MOBILE_EDGE_FADE_TOP,
+      coversChrome: true,
+    });
+    expect(computeScrollEdgeFade({ os: "ios", version: "18.0" }, "bottom", "mobile")).toEqual({
+      kind: "progressive-blur",
+      height: MOBILE_EDGE_FADE_BOTTOM,
+      coversChrome: true,
+    });
+    expect(computeScrollEdgeFade({ os: "android", version: "14.0" }, "top", "mobile")).toEqual({
+      kind: "linear-fade",
+      height: MOBILE_EDGE_FADE_TOP_FLAT,
+      coversChrome: true,
+    });
+    expect(computeScrollEdgeFade({ os: "linux", version: "6.0" }, "bottom", "mobile")).toEqual({
+      kind: "linear-fade",
+      height: MOBILE_EDGE_FADE_BOTTOM_FLAT,
+      coversChrome: true,
+    });
+    // Desktop: never blur, never top fade, only a hairline linear fade above floating composer.
+    for (const os of ["macos", "windows", "linux", "web"]) {
+      expect(computeScrollEdgeFade({ os, version: "26.0" }, "top", "desktop")).toEqual({
+        kind: "none",
+        height: 0,
+        coversChrome: false,
+      });
+      expect(computeScrollEdgeFade({ os, version: "26.0" }, "bottom", "desktop")).toEqual({
+        kind: "linear-fade",
+        height: DESKTOP_EDGE_FADE_BOTTOM,
+        coversChrome: false,
+      });
+    }
+    expect(transparentOf("#18181bff")).toBe("#18181b00");
+    expect(transparentOf("#ffffff")).toBe("#ffffff00");
+    expect(linearFadeGradient("#18181bff", "top", 60, 28)).toBe(
+      "linear-gradient(to bottom, #18181bff 0px, #18181bff 60px, #18181b00 88px)",
+    );
+    expect(linearFadeGradient("#18181bff", "bottom", 0, 12)).toBe(
+      "linear-gradient(to top, #18181bff 0px, #18181b00 12px)",
+    );
   });
 
   test("keeps reading canvases 100% opaque across every platform", () => {

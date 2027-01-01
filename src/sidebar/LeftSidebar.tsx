@@ -1,10 +1,10 @@
 // The workspace / worktree tree: a virtualized list of sections and rows.
 
-import { cleanup, computed, List, signal, Text, token, View } from "nsh";
+import { cleanup, computed, List, platform, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { isMobileLayout } from "@/theme";
-import { ActionCluster, AnimatedChevron, Button, IconButton } from "@/ui";
+import { ActionCluster, AnimatedChevron, Button, IconButton, ItemGroup } from "@/ui";
 
 import { DisplayPrefsMenu } from "./DisplayPrefsMenu";
 import { IconChevronRight, IconPlus } from "./icons";
@@ -19,6 +19,7 @@ import { ProjectHeader } from "./ProjectHeader";
 import { SidebarFooter, SidebarNavRows } from "./SidebarNav";
 import {
   collapsedSections,
+  reorderPinned,
   restoreSidebarState,
   sectionLimits,
   setImportSessionTarget,
@@ -52,7 +53,9 @@ export function LeftSidebar(props: LeftSidebarProps) {
   cleanup(() => clearInterval(clock));
 
   const rows = computed(() =>
-    flattenSections(sidebarSections(store), collapsedSections(), sectionLimits()),
+    flattenSections(sidebarSections(store), collapsedSections(), sectionLimits(), {
+      groupPinned: !platform.desktop,
+    }),
   );
   const filtered = () => hasActiveFilters(store.sidebarPrefs());
   const clearFilters = () =>
@@ -170,6 +173,10 @@ export function LeftSidebar(props: LeftSidebarProps) {
             const row = item();
             return row.type === "section" && row.section.kind !== "project" ? row : null;
           };
+          const pinnedGroup = () => {
+            const row = item();
+            return row.type === "pinned-group" ? row : null;
+          };
           const more = () => {
             const row = item();
             return row.type === "more" ? row : null;
@@ -236,6 +243,23 @@ export function LeftSidebar(props: LeftSidebarProps) {
               <If when={workspace()}>
                 {(ws) => (
                   <WorkspaceRow workspace={ws()} now={now()} onSelected={props.onNavigate} />
+                )}
+              </If>
+              <If when={pinnedGroup()}>
+                {(row) => (
+                  <ItemGroup onReorder={(event) => reorderPinned(row().all, event.from, event.to)}>
+                    <Each of={row().workspaces} key={(ws) => ws.id}>
+                      {(ws) => (
+                        <WorkspaceRow
+                          reorderable
+                          pinnedList={row().all}
+                          workspace={ws()}
+                          now={now()}
+                          onSelected={props.onNavigate}
+                        />
+                      )}
+                    </Each>
+                  </ItemGroup>
                 )}
               </If>
               <If when={more()}>

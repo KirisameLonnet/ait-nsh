@@ -233,7 +233,7 @@ function ProjectListView(props: {
                     </If>
                   </View>
                 </View>
-                <Text class="truncate text-xs text-muted-foreground">{proj().rootPath}</Text>
+                <Text class="truncate text-xs text-muted-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>{proj().rootPath}</Text>
               </View>
             )}
           </Each>

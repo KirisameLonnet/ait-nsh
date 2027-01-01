@@ -1,5 +1,9 @@
 import { describe, expect, open, test } from "nsh/test";
 
+import { moveItem } from "@/ui";
+
+import { applyTabOrder } from "./tab-order";
+
 const ENTRY = "shell.fixture.tsx";
 
 describe("adaptive shell", () => {
@@ -20,11 +24,16 @@ describe("adaptive shell", () => {
     app.dispose();
   });
 
-  test("phone shows the header with the project and the current tab", async () => {
+  test("phone shows the three floating bubbles and moves context into the tab switcher", async () => {
     const app = await open(ENTRY, { width: 390, height: 844, platform: "android" });
-    const texts = app.texts();
-    expect(texts).toContain("ait-nsh");
-    expect(texts).toContain("UI Foundation Bootstrap");
+    expect(app.shows("label:Workspaces")).toBe(true);
+    expect(app.shows("label:Switch tab")).toBe(true);
+    expect(app.shows("label:More")).toBe(true);
+    expect(app.shows("label:Explorer")).toBe(true);
+    expect(app.texts()).toContain("UI Foundation Bootstrap");
+    await app.press("label:Switch tab");
+    await app.waitFor("Tabs", { timeout: 5_000 });
+    expect(app.texts()).toContain("ait-nsh · Local Workstation");
     app.dispose();
   });
 
@@ -32,5 +41,22 @@ describe("adaptive shell", () => {
     const app = await open(ENTRY, { width: 1024, height: 768, platform: "ios" });
     expect(app.texts()).toContain("UI Foundation Bootstrap");
     app.dispose();
+  });
+});
+
+describe("tab-order helpers", () => {
+  test("applyTabOrder puts saved ids first and appends new tabs in order", () => {
+    const panels = [{ panelId: "a" }, { panelId: "b" }, { panelId: "c" }, { panelId: "d" }];
+    expect(applyTabOrder(panels, ["c", "a"]).map((p) => p.panelId)).toEqual(["c", "a", "b", "d"]);
+    expect(applyTabOrder(panels, undefined).map((p) => p.panelId)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  test("moveItem reorders without mutating and ignores out-of-range moves", () => {
+    const list = ["a", "b", "c"];
+    expect(moveItem(list, 0, 2)).toEqual(["b", "c", "a"]);
+    expect(moveItem(list, 2, 0)).toEqual(["c", "a", "b"]);
+    expect(moveItem(list, 1, 1)).toBe(list);
+    expect(moveItem(list, -1, 1)).toBe(list);
+    expect(list).toEqual(["a", "b", "c"]);
   });
 });

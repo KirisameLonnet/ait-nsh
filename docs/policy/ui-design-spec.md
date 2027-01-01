@@ -128,3 +128,91 @@ Ait 支持默认配色、24 套内置 ELY 调色盘与自定义 JSON 导入，�
 - **焦点环、开启态开关、状态点**：≥ 3:1。
 - **警示文字**：≥ 4.5:1，配 `ait-card-header` 中性浅底，不整块上色。
 - **自定义配色兜底**：若用户导入的低对比度自定义配色导致次要文字或占位文字低于 4.5:1，仅经 `lastThemeContrastWarning()` 提示，**绝不擅自改色**。
+
+---
+
+## 第六章：移动端悬浮顶栏、边缘过渡与移动 / 桌面设计边界
+
+### 移动端与桌面端的严格设计边界
+
+两类形态承担不同的空间结构，**绝不相互照搬**：
+
+1. **移动端（单栏竖向滚动，`< 600pt`）**：用**“悬浮浮泡 + 上下边缘模糊/渐隐过渡”**代替 1px 横向分割线。正文直通屏幕顶边与底边，在顶部悬浮浮泡与底部悬浮输入框边缘柔和过渡，大幅减少通栏线条切割；分组优先用留白间距与轻微背景色差，仅在同卡片内高密度相邻设置行确有必要时保留极克制的淡线（`Separator` 在移动端自动降至 40% 不透明度）。
+2. **桌面端（多窗格工作台，`≥ 600pt`）**：**绝不照搬移动端的边缘模糊去线做法**。左侧栏、Chrome 标签条、分屏分隔、右侧 Explorer、状态栏和宽屏设置卡仍保持克制的 1px `ait-divider` 边界与灰阶层次，确保多窗格空间锚定、可拖拽边界清晰、代码 / Diff 首尾行不发虚。桌面端仅在对话流底部悬浮输入框紧贴的极窄边缘处（`12pt`）保留极克制的背景线性渐隐，**顶部绝不加渐隐，全局绝不加模糊**。
+
+实现收口：
+- 边缘过渡策略集中定义在 [`src/theme/surface-gate.ts`](../../src/theme/surface-gate.ts) 的 `computeScrollEdgeFade()` / `scrollEdgeFade()`，由 [`src/ui/scroll-edge-fade.tsx`](../../src/ui/scroll-edge-fade.tsx) 的 `<ScrollEdgeFade>` 统一渲染（`pointerEvents: "none"`，不拦截滚动与点击）。
+- 仅在桌面端绘制的边界线使用 [`src/theme/design-tokens.ts`](../../src/theme/design-tokens.ts) 的 `desktopLine()`，移动端自动返回空串。
+
+### 手机端顶部三浮泡悬浮栏（方案 A）
+
+只借鉴“通透单画布 + 顶部平滑渐隐 + 悬浮胶囊层次”的局部质感，**结构完全保持 Ait 的多工作区 / 多标签 / 代码与审批工作台**，不复制第三方整体布局与品牌资产：
+
+- **布局**（`COMPACT_BUBBLE`）：取消通栏顶栏与底边分割线。内容区直通屏幕顶边，`CompactHeader` 以 `position: "absolute"` + `pointerEvents: "box-none"` 悬浮覆盖在内容之上；三颗浮泡距安全区顶边 `8pt`、左右距屏边 `16pt`、间距 `8pt`：
+  - **左上圆浮泡**：`44×44pt` `rounded-full` 菜单钮 `[ ≡ ]`（打开侧栏抽屉）。
+  - **中间胶囊浮泡**：`min-h-[44px] rounded-full px-3.5` 单行紧凑标题 `[ 当前标签 ⌄ ]`（点击打开标签切换抽屉；工作区·主机副标题收进抽屉头部）。
+  - **右上合体胶囊浮泡**：单颗 `h-[44px] rounded-full px-1` 胶囊，内收 `[ ⋯ ]`（页面级全局溢出口）与 `[ ▯ ]`（Explorer 开关，打开态带柔和选中底）。
+- **顶部留白**：滚动列表与非流面板预留 `compactHeaderInset()`（`safeArea().top + 8 + 44 + 8`），确保首条内容初始不被浮泡遮挡，上滑时正文自然从浮泡下方滑过。
+- **跨平台材质（`surface-gate.ts` 的 `header-bubble` 角色，严禁视图硬编码 `glass` / `backdropFilter`）**：
+  - **iOS 26+（`apple-liquid-glass`）**：原生 Liquid Glass 交互浮泡（`interactive: true`、`borderCurve: "continuous"`），细高光轮廓边，配合顶部平滑渐隐 + `ProgressiveBlur`。
+  - **旧 iOS（`apple-frosted`）**：原生磨砂玻璃浮泡 + 细边，配合顶部渐隐 + `ProgressiveBlur`。
+  - **Android / Linux / Web（`flat-crisp`）**：扁平干净实底浮泡（`glass-none bg-card border border-ait-divider`），零模糊 / 零 AGSL，顶部用背景色到透明的平滑线性渐隐，同样无通栏横线。
+
+---
+
+## 第七章：移动 / 平板触控手势规范（Apple HIG + Material Design 3）
+
+所有手势直接复用 `shadcn-nsh`（经 `@/ui` 导出）与 NSH 原生能力，不手写组件库已有的拖拽 / 侧滑 / 菜单原语。
+
+### 1. 长按菜单（`ContextMenu`）
+
+- 移动端列表项去掉冗余行内 `⋯` 按钮，改为长按呼出 `ContextMenu`（NSH 在触控屏自动使用长按触发 + 系统触感反馈：手机为底部 Sheet，平板为就近 Popover）：
+  - **工作区行**（`WorkspaceRow`）：移除行内 `⋯`，长按呼出重命名、置顶、标记已读、标签、共享、归档等完整菜单。
+  - **项目分组头**（`ProjectHeader`）：移动端隐藏 `⋯`，长按分组头呼出新建工作区、置顶项目、项目设置、移除等菜单。
+  - **标签切换抽屉项**（`TabSwitcherSheet`）：长按呼出 `TabMenuItems`（关闭、关闭其他、复制路径等）。
+  - **子代理行**（`SubagentsTrack`）：移动端隐藏行内 `⋯`，长按呼出打开、Guide、Stop、Detach、Archive。
+  - **排队消息行**（`QueueDock`）：移动端隐藏行内编辑 / 立即发送 / 撤回三颗图标钮，长按呼出完整操作。
+  - **聊天消息**（`MessageTurn`）：用户消息气泡在移动端支持长按菜单（复制、回退作用域），同时保留气泡下方核心图标入口（遵守 HIG 不隐藏核心操作）；助手消息正文 `TextView` 保持原生 `selectable` 不包裹竞争性长按按钮，桌面右键经 `TextView.contextMenu` 提供复制 / 分叉，移动端直接点击 `TurnFooter` 可见图标。
+- 页面级顶栏的 `⋯` 全局溢出口不属于列表项，始终保留。
+
+### 2. 侧滑快捷操作（`SwipeActions` / `SwipeGroupProvider`）
+
+仅在移动端启用，避免干扰桌面滚动与悬停；同一列表内同时只展开一行：
+
+- **工作区行**：右滑置顶 / 取消置顶；左滑归档（触发确认弹窗，不直接无确认删数据）。
+- **标签切换抽屉行**：左滑关闭标签。
+- **排队消息行**：右滑立即发送（仅 Agent 运行中提供）；左滑撤回到草稿（非破坏性，`neutral` 色调）。
+
+### 3. 直接拖动排序（严禁显式拖拽把手图标）
+
+遵循“视觉做减法、组件本身直接可拖动”的原则：
+
+- **严禁在列表行内绘制过时的 `≡` / `GripVertical` 拖拽把手图标**，也不堆砌冗余的显式 `Up / Down` 按钮。
+- 统一复用组件库内置的拖拽排序原语（自带插入指示线、浮起预览、键盘与读屏无障碍重排动作）：
+  - **标签切换抽屉**（`TabSwitcherSheet`）：`ItemGroup` + `Item` 的 `onReorder`，整行直接按住拖动重排并触发 `impactHaptic("light")`，顺序按工作区持久化（`tab-order.ts`）。
+  - **置顶工作区**（`Pinned` 分组）：触控端通过 `ItemGroup` + `Item` 的 `onReorder` 直接拖动重排并持久化（`pinnedOrder`），同时在长按菜单保留 `Move up` / `Move down` 无障碍替代项。
+  - **设置页侧栏导航排序**（`SidebarNavSettingsSection`）：去掉行内显式 `Up / Down` 按钮，改为 `ItemGroup` + `Item` 整行直接拖动排序 + `impactHaptic("light")`。
+  - **平板标签条**（`TabletShell` `TabStrip`）：`Listbox orientation="horizontal"` + `ListboxItem` 的 `onReorder`，标签本身直接横向拖动重排并保留长按 `ContextMenu`。
+  - **桌面 / iPad 多窗格标签栏**（`DesktopShell` `DockArea`）：复用 `DockArea` 与 `DockDragPreview` 提供拖起浮起预览、排序与分屏，叠加 `ContextMenu` 长按菜单。
+
+### 4. 冲突裁决与无障碍替代
+
+- **手势互斥**：垂直滚动、长按菜单与按住拖动排序由原生手势识别器按静止时长与位移阈值区分；`TextView` 文本选择优先于容器级长按菜单；`SwipeActions` 仅响应水平位移且同组互斥展开。
+- **触感反馈**：拖拽完成触发 `impactHaptic("light")`；`SwipeActions` 越过阈值与 `ContextMenu` 长按触发组件库 / 系统原生触感；不支持触感的平台静默跳过。
+- **无障碍替代**：所有 `ItemGroup` / `Listbox` 排序列表自带 `Alt+ArrowUp/Down` 快捷键与读屏自定义移动动作；置顶工作区在长按菜单额外提供 `Move up` / `Move down`；所有 `SwipeActions` 由组件库自动映射为无障碍操作。
+
+### 文本溢出、同心圆几何与移动端菜单规范
+
+1. **同心圆几何（`innerRadius = outerRadius - padding`）**：
+   - 手机顶部三浮泡统一采用 `44pt` 外高（`r=22`）、`3pt` 四周均匀内边距、`overflow: "hidden"`，内部圆形按钮（`[≡]`、`[⋯]`、`[▯]`）统一 `38×38pt`（`r=19`），激活/展开态使用柔和 `bg-ait-secondary` 正圆，严禁圆角矩形覆盖层露角。
+   - 中间标题胶囊 `pl-4 pr-[13px] gap-1.5`、`overflow: "hidden"`，确保文字在任何长度下均避开 `r=22` 圆弧。
+   - 底部输入框中的圆形按钮（附件 `+`、上下文圆环、发送/停止）均保持 `round` / `pill` 点击反馈，不出现方形灰底。
+2. **未显示完文字的渐隐、单次滚动与中间省略（零生硬切字）**：
+   - **浮泡标题（[`src/ui/overflow-text.tsx`](../../src/ui/overflow-text.tsx) `<OverflowText>`）**：放得下时静态居中、零渐隐、零动画；超宽时使用边缘渐隐（Apple 端走真 alpha `maskImage` 不遮挡玻璃材质，非 Apple/GPUI 端走匹配浮泡底色的线性渐隐兜底），并在 `!reduceMotion()` 时停顿 `1.5s` 后执行**单次**轻柔横向滚动展示完整标题再回到起点停住（不无限死循环）。
+   - **代码块与横向可滚条**：`CodeBlockContent` 与横向胶囊/标签条统一启用 NSH 原生 `fadingEdgeLength={{ start, end }}`；移动端非换行代码块在 `flat-crisp`/GPUI 端额外叠加 `10pt` 右侧缓冲 + `28pt` 匹配 `ait-card-header` 底色的右缘渐隐，消除硬切字。
+   - **路径与分支名**：直接使用 NSH 原生 `textOverflow: "ellipsis-middle"` 保留首尾关键信息，不手写截断逻辑。
+   - **展开菜单项与列表行**：不启用跑马灯以保证扫视稳定；通过 `min-w-0 flex-1` + 安全内边距 + `ellipsis` 严控边界，绝不贴死边框。
+3. **移动端展开菜单密度与锚定（[`src/ui/controls.tsx`](../../src/ui/controls.tsx)）**：
+   - 隐藏桌面键盘快捷键文案（如 `Ctrl+F`），桌面端保留快捷键并确保充足宽度（如 `minWidth={232}`）。
+   - 移动端容器 `padding: 6`、`minWidth: 210`、`maxWidth: 264`、`sideOffset: 8`、`collisionPadding: 16`；菜单项紧凑 `minHeight: 38`、`px-[10px] py-[6px]`，主要操作配 `15px` 统一尺寸的muted图标，选中勾选态右对齐不挤压文字；分组分隔线内缩 `mx-2` 并用低对比度 `bg-ait-divider/60`。
+   - 右上溢出菜单经 `MenuAnchor` 锚定到右合体胶囊 `[⋯ ▯]` 右下角，展开时与胶囊右缘齐平，不向左漂移。

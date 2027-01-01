@@ -2,7 +2,7 @@
 // row by row; what it does not push is loaded on first read; the rest is this device's own.
 
 import type { AgentView, HostInput, HostView, PermissionView, TreeSnapshot, WorkspaceView } from "ait-client-core";
-import { batch, computed, signal, untracked } from "nsh";
+import { batch, computed, lifecycle, signal, untracked } from "nsh";
 
 import type {
   Agent,
@@ -101,7 +101,7 @@ export function createAitStore(deps: StoreDeps) {
     realtimeVoiceState: () => ({ active: false, muted: false, speaking: "idle" as const, level: 0 }),
   };
   const hostViews = signal<HostView[]>([]);
-  const tree = signal<TreeSnapshot>({ revision: 0, projects: [], workspaces: [], agents: [] });
+  const tree = signal<TreeSnapshot>({ revision: 0, projects: [], workspaces: [], agents: [], listed: [] });
   const ready = signal(false);
   const activeServerId = signal<string | null>(null);
   const activeWorkspaceId = signal<string | null>(null);
@@ -194,9 +194,37 @@ export function createAitStore(deps: StoreDeps) {
     }
   }
 
+  /** Hosts whose restored tabs were checked against what they have. */
+  const checked = new Set<string>();
+  let restored = false;
+
+  /** Tabs of workspaces and agents that are gone close: removed now, or while the app was shut. */
+  function dropStale(before: TreeSnapshot, next: TreeSnapshot): void {
+    const keys = (rows: readonly { readonly key: string }[]) => new Set(rows.map((one) => one.key));
+    const workspaceKeys = keys(next.workspaces);
+    const agentKeys = keys(next.agents);
+    for (const one of untracked(provisionalAgents)) agentKeys.add(one.id);
+    const goneOf = (rows: readonly { readonly key: string }[], left: ReadonlySet<string>) =>
+      new Set(rows.map((one) => one.key).filter((id) => !left.has(id)));
+    const goneWorkspaces = goneOf(before.workspaces, workspaceKeys);
+    const goneAgents = goneOf(before.agents, agentKeys);
+    live.prune(goneAgents);
+    // The first full list of a Host says which restored ids still exist.
+    const first = new Set(restored ? next.listed.filter((serverId) => !checked.has(serverId)) : []);
+    for (const serverId of first) checked.add(serverId);
+    if (first.size === 0 && goneWorkspaces.size === 0 && goneAgents.size === 0) return;
+    const server = (id: string) => splitKey(id)[0];
+    client.dropPanels(
+      (workspaceId) =>
+        goneWorkspaces.has(workspaceId) || (first.has(server(workspaceId)) && !workspaceKeys.has(workspaceId)),
+      (agentId) => goneAgents.has(agentId) || (first.has(server(agentId)) && !agentKeys.has(agentId)),
+    );
+  }
+
   function setTree(next: TreeSnapshot): void {
+    const before = untracked(tree);
     tree.set(next);
-    live.prune(new Set(next.agents.map((one) => one.key)));
+    dropStale(before, next);
   }
 
   /** Listens to the core. Called once, after `Core.start` was called. */
@@ -359,7 +387,8 @@ export function createAitStore(deps: StoreDeps) {
       : undefined;
     const target = panel?.target;
     core.setPresence({
-      visible: true,
+      // As the original: in front and focused.
+      visible: lifecycle() === "active",
       serverId,
       agentId: target?.kind === "agent" ? bareId(target.agentId) : null,
       terminalId: target?.kind === "terminal" ? bareId(target.terminalId) : null,
@@ -648,6 +677,8 @@ export function createAitStore(deps: StoreDeps) {
     },
     async restore(): Promise<void> {
       await client.restore();
+      restored = true;
+      dropStale(untracked(tree), untracked(tree));
       try {
         const saved = JSON.parse((await storage.getItem("ait.selection")) ?? "null") as unknown;
         const { serverId, workspaceId } = obj(saved);

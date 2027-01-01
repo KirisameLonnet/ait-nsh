@@ -13,6 +13,16 @@ import {
   type IconButtonProps as BaseIconButtonProps,
   Input as BaseInput,
   type InputProps,
+  MenuCheckboxItem as BaseMenuCheckboxItem,
+  type MenuCheckboxItemProps,
+  MenuContent as BaseMenuContent,
+  type MenuContentProps,
+  MenuItem as BaseMenuItem,
+  type MenuItemProps,
+  MenuSeparator as BaseMenuSeparator,
+  type MenuSeparatorProps,
+  MenuSubTrigger as BaseMenuSubTrigger,
+  type MenuSubTriggerProps,
   MenuTrigger as BaseMenuTrigger,
   type MenuTriggerProps as BaseMenuTriggerProps,
   PasswordInput as BasePasswordInput,
@@ -327,7 +337,13 @@ export function PasswordInput(props: PasswordInputProps) {
 
 export function Separator(props: SeparatorProps) {
   const [own, rest] = split(props, ["class"]);
-  return <BaseSeparator {...rest} class={`bg-ait-divider ${own.class ?? ""}`.trim()} />;
+  // Phone: only a faint hairline where dense rows of one card need it (chapter 6 of the spec).
+  return (
+    <BaseSeparator
+      {...rest}
+      class={`bg-ait-divider ${isMobileLayout() ? "opacity-40" : ""} ${own.class ?? ""}`.trim()}
+    />
+  );
 }
 
 export function SegmentedControl(props: SegmentedControlProps) {
@@ -505,5 +521,73 @@ export function SectionHeader(props: SectionHeaderProps) {
       <Text class="text-xs font-medium text-muted-foreground">{own.title}</Text>
       <If when={own.trailing}>{(el) => el()}</If>
     </View>
+  );
+}
+
+const MOBILE_MENU_ROW: ViewStyle = {
+  minHeight: 38,
+  paddingHorizontal: 10,
+  paddingVertical: 6,
+  borderRadius: 8,
+  gap: 8,
+};
+
+export function MenuContent(props: MenuContentProps) {
+  const [own, rest] = split(props, ["sideOffset", "collisionPadding", "minWidth", "popupStyle"]);
+  const mobile = () => isMobileLayout();
+  return (
+    <BaseMenuContent
+      {...rest}
+      sideOffset={own.sideOffset ?? (mobile() ? 8 : 4)}
+      collisionPadding={own.collisionPadding ?? (mobile() ? 16 : undefined)}
+      minWidth={own.minWidth ?? (mobile() ? 210 : undefined)}
+      popupStyle={[
+        mobile()
+          ? { padding: 6, maxWidth: 264, borderRadius: 14 }
+          : null,
+        own.popupStyle ?? null,
+      ]}
+    />
+  );
+}
+
+export function MenuItem(props: MenuItemProps) {
+  const [own, rest] = split(props, ["style"]);
+  return (
+    <BaseMenuItem
+      {...rest}
+      style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+    />
+  );
+}
+
+export function MenuCheckboxItem(props: MenuCheckboxItemProps) {
+  const [own, rest] = split(props, ["style"]);
+  return (
+    <BaseMenuCheckboxItem
+      {...rest}
+      style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+    />
+  );
+}
+
+export function MenuSubTrigger(props: MenuSubTriggerProps) {
+  const [own, rest] = split(props, ["style"]);
+  return (
+    <BaseMenuSubTrigger
+      {...rest}
+      style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+    />
+  );
+}
+
+export function MenuSeparator(props: MenuSeparatorProps) {
+  const [own, rest] = split(props, ["class", "style"]);
+  return (
+    <BaseMenuSeparator
+      {...rest}
+      class={`${isMobileLayout() ? "bg-ait-divider/60" : "bg-ait-divider"} ${own.class ?? ""}`.trim()}
+      style={[isMobileLayout() ? { marginHorizontal: 8, marginVertical: 4 } : null, own.style ?? null]}
+    />
   );
 }

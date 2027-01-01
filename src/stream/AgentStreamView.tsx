@@ -1,15 +1,20 @@
-import type { InputRef, JSX, ScrollEvent } from "nsh";
+import type { FollowReason, FollowView } from "ait-client-core";
+import type { InputRef, JSX, ListRef, ScrollEvent } from "nsh";
 import {
   cleanup,
   computed,
   effect,
   horizontalSizeClass,
   keymap,
+  lifecycle,
+  linkedSignal,
+  List,
   platform,
   Scroll,
   signal,
   Text,
   token,
+  untracked,
   View,
 } from "nsh";
 
@@ -17,6 +22,7 @@ import { BtwSidePanel, PermissionQueuePanel } from "@/approvals";
 import {
   AitStoreContext,
   DaemonClientContext,
+  InteractionContext,
   type Agent,
   type AgentComposerSlotProps,
   type PanelHostZone,
@@ -25,7 +31,7 @@ import {
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { floatingChromeSurface } from "@/theme";
+import { compactHeaderInset, floatingChromeSurface } from "@/theme";
 import {
   AIT_SPRING_SNAPPY,
   Badge,
@@ -41,21 +47,17 @@ import {
   FloatingChrome,
   IconButton,
   Input,
-  MessageScroller,
-  MessageScrollerItem,
-  MessageScrollerViewport,
-  ProgressiveBlur,
   ReadingCanvas,
+  ScrollEdgeFade,
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   Spinner,
-  SpringPress,
   SpringReveal,
   TextView,
+  toast,
   type IconNode,
-  type MessageScrollerRef,
 } from "@/ui";
 
 const ICON_CHEVRON_UP: IconNode = [["path", { d: "m18 15-6-6-6 6" }]];
@@ -92,6 +94,10 @@ export interface AgentStreamViewProps {
   readonly renderComposer?: (slot: AgentComposerSlotProps) => JSX.Element;
   /** Optional custom Mermaid SVG renderer slot. */
   readonly renderMermaidSvg?: (code: string) => JSX.Element;
+  /** Hide the top stream header when outer chrome renders it. */
+  readonly hideHeader?: boolean;
+  /** A run the provider keeps by itself: the Host's tree need not list it. */
+  readonly observed?: boolean;
 }
 
 interface SearchHit {
@@ -186,13 +192,21 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
 
-  const scrollerRefSig = signal<MessageScrollerRef | null>(null);
+  const interaction = InteractionContext();
+  let listRef: ListRef | undefined;
   const bottomHeightSig = signal(0);
 
-  // Follow / pause scroll state machine
-  const followModeSig = signal<"following" | "paused">("following");
-  const unseenCountSig = signal(0);
-  let lastTotalItems = -1;
+  // The core decides whether the list follows its end; this view only reports and obeys.
+  // A finger may stop near the end to follow again, a pointer has to reach it.
+  const follow = interaction?.follow({ resume: platform.desktop || platform.os === "web" ? 1 : 64 });
+  const showJumpSig = signal(false);
+  const followingSig = signal(true);
+  const nearStartSig = signal(false);
+  let served = 0;
+  let offsetNow = 0;
+  let contentHeight = 0;
+  let viewportHeight = 0;
+  let placed = false;
 
   // Floating Mod+F find bar (top-right overlay, zero permanent vertical footprint)
   const findOpenSig = signal(false);
@@ -235,15 +249,6 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const rows = computed<readonly TimelineRow[]>(() =>
     groupStreamItemsToRows(allItems()),
   );
-
-  // Track incoming messages while paused so the floating jump-to-bottom pill shows arrival count.
-  effect(() => {
-    const count = allItems().length;
-    if (lastTotalItems >= 0 && count > lastTotalItems && followModeSig() === "paused") {
-      unseenCountSig.update((n) => n + (count - lastTotalItems));
-    }
-    lastTotalItems = count;
-  });
 
   // Search hits across grouped rows
   const searchHits = computed<readonly SearchHit[]>(() => {
@@ -337,21 +342,122 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     }
   }
 
+  function apply(view: FollowView) {
+    showJumpSig.set(view.showJump);
+    followingSig.set(view.following);
+    if (view.scroll && view.scroll.serial !== served) {
+      served = view.scroll.serial;
+      listRef?.scrollToEnd({ animated: view.scroll.animated });
+      follow?.resized(viewportHeight, contentHeight);
+    }
+    if (view.wantsOlder) void handleLoadOlder();
+  }
+
+  function goToEnd(reason: FollowReason) {
+    if (follow) untracked(() => apply(follow.request(reason)));
+  }
+
   function handleScroll(e: ScrollEvent) {
-    const distFromBottom = e.contentSize.height - e.offset.y - e.size.height;
-    if (distFromBottom <= 24) {
-      if (followModeSig() !== "following") followModeSig.set("following");
-      if (unseenCountSig() !== 0) unseenCountSig.set(0);
-    } else if (distFromBottom > 48) {
-      if (followModeSig() !== "paused") followModeSig.set("paused");
+    viewportHeight = e.size.height;
+    offsetNow = e.offset.y;
+    nearStartSig.set(e.offset.y <= 96);
+    if (!follow) return;
+    apply(
+      follow.scrolled({
+        offset: e.offset.y,
+        viewport: e.size.height,
+        content: e.contentSize.height,
+        cause: null,
+      }),
+    );
+  }
+
+  /** Neither change of height reports a scroll; the list itself stays at its end. */
+  function resized(next: { content?: number; viewport?: number }) {
+    contentHeight = next.content ?? contentHeight;
+    viewportHeight = next.viewport ?? viewportHeight;
+    if (follow && viewportHeight > 0) apply(follow.resized(viewportHeight, contentHeight));
+    // A history read after the view was built still opens at its end. The list holds an end it
+    // was already at, and one that had no rows or no size was at none.
+    if (rows().length === 0) placed = false;
+    else if (!placed && viewportHeight > 0 && contentHeight > 0) {
+      placed = true;
+      goToEnd("initialEntry");
     }
   }
 
-  function jumpToBottom() {
-    scrollerRefSig()?.scrollToEnd({ animated: true });
-    followModeSig.set("following");
-    unseenCountSig.set(0);
+  async function jumpToBottom() {
+    // After a jump into old history the newest rows have to be read first.
+    if (stream().hasNewer) await reloadTimeline();
+    goToEnd("jumpToBottom");
   }
+
+  /** Leaves the end for one row. */
+  function showRow(rowId: string, viewPosition: number) {
+    if (follow) apply(follow.release());
+    const index = rows().findIndex((row) => row.id === rowId);
+    if (index >= 0) listRef?.scrollToIndex({ index, viewPosition, animated: true });
+  }
+
+  const retryingSig = signal(false);
+  async function reloadTimeline() {
+    if (retryingSig() || !interaction) return;
+    retryingSig.set(true);
+    try {
+      await interaction.session(props.agentId).loadLatest();
+    } catch {
+      // The timeline's own state says why.
+    } finally {
+      retryingSig.set(false);
+    }
+  }
+
+  effect(() => {
+    const { hasNewer, hasOlder, loadingOlder } = stream();
+    // Outside the effect: obeying the view writes signals and asks the Host.
+    if (follow) queueMicrotask(() => apply(follow.setHistory(hasNewer ?? false, hasOlder, loadingOlder ?? false)));
+  });
+
+  // Entering a conversation, and coming back to the app, go to its end.
+  goToEnd("initialEntry");
+  let wasAway = false;
+  effect(() => {
+    const phase = lifecycle();
+    if (phase === "background") wasAway = true;
+    else if (phase === "active" && wasAway) {
+      wasAway = false;
+      goToEnd("resume");
+    }
+  });
+
+  // ---- How the conversation stands with its Host ----
+
+  const serverId = () => props.serverId ?? agent()?.serverId ?? props.agentId.split("/")[0] ?? "";
+  const hostStatus = () => store.hostSnapshot(serverId())?.status;
+  const recovering = computed<"reconnecting" | "updating" | null>(() => {
+    const status = hostStatus();
+    if (status != null && status !== "online") return "reconnecting";
+    return stream().phase === "catchingUp" ? "updating" : null;
+  });
+  // A short loss is not worth a notice.
+  const isRecovering = computed(() => recovering() != null);
+  const noticeDueSig = linkedSignal(() => {
+    isRecovering();
+    return false;
+  });
+  effect(() => {
+    if (!isRecovering()) return;
+    const timer = setTimeout(() => noticeDueSig.set(true), 2_000);
+    cleanup(() => clearTimeout(timer));
+  });
+  const emptyState = computed<"loading" | "notFound" | "failed" | "empty">(() => {
+    const phase = stream().phase;
+    const missing = !props.observed && agent() == null && hostStatus() === "online";
+    if (phase === "failed") return missing ? "notFound" : "failed";
+    if (phase === "loading" || phase === "catchingUp") return "loading";
+    return missing ? "notFound" : "empty";
+  });
+  const syncFailed = () => stream().phase === "failed" && rows().length > 0 && hostStatus() === "online";
 
   function stepSearch(delta: 1 | -1) {
     const hits = searchHits();
@@ -359,20 +465,26 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     const nextIdx = (activeHitIndexSig() + delta + hits.length) % hits.length;
     activeHitIndexSig.set(nextIdx);
     const hit = hits[nextIdx];
-    if (hit) {
-      scrollerRefSig()?.scrollToMessage(hit.rowId, {
-        align: "center",
-        animated: true,
-      });
-    }
+    if (hit) showRow(hit.rowId, 0.5);
   }
 
   async function handleLoadOlder() {
     const s = stream();
     if (!s.hasOlder || s.loadingOlder || loadingOlderLocalSig()) return;
     loadingOlderLocalSig.set(true);
+    const failed = () => toast.error("Couldn't load agent history");
+    const first = rows()[0]?.id;
     try {
       await daemon.loadOlderStream(props.agentId);
+      // The list holds the reader's place by a row in view; at its very start it has none.
+      if (offsetNow <= 1) {
+        const index = rows().findIndex((row) => row.id === first);
+        const padding = isCompact() ? compactHeaderInset() + 8 : 16;
+        if (index > 0) listRef?.scrollToIndex({ index, viewOffset: -padding, animated: false });
+      }
+      if (stream().phase === "ready" && stream().error) failed();
+    } catch {
+      failed();
     } finally {
       loadingOlderLocalSig.set(false);
     }
@@ -391,16 +503,13 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     draftSeed: () => draftSeedSig(),
     clearDraftSeed: () => draftSeedSig.set(null),
     openBtw: () => btwOpenSig.set(true),
+    onSent: () => goToEnd("messageSent"),
     openTarget,
   };
 
   function jumpToOutlineEntry(rowId: string) {
     activeOutlineRowIdSig.set(rowId);
-    followModeSig.set("paused");
-    scrollerRefSig()?.scrollToMessage(rowId, {
-      align: "start",
-      animated: true,
-    });
+    showRow(rowId, 0);
     if (isCompact()) outlineOpenSig.set(false);
   }
 
@@ -669,93 +778,133 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     );
   }
 
+  function renderEmpty() {
+    return (
+      <If
+        when={emptyState() === "loading"}
+        else={
+          <If
+            when={emptyState() === "failed"}
+            else={
+              <Empty>
+                <EmptyHeader>
+                  <EmptyDescription>
+                    {emptyState() === "notFound" ? "Agent not found" : "Start chatting with this agent..."}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            }
+          >
+            <View class="items-center gap-2">
+              <Text class="text-sm text-destructive">Failed to load agent</Text>
+              <Text class="text-xs text-muted-foreground">{stream().error ?? ""}</Text>
+              <Button size="sm" variant="secondary" onPress={() => void reloadTimeline()}>
+                Retry
+              </Button>
+            </View>
+          </If>
+        }
+      >
+        <Spinner diameter={20} tint={token("muted-foreground")} />
+      </If>
+    );
+  }
+
   function renderTimelineScroller() {
     const horizontalPad = () => (isCompact() ? 16 : 32);
-    const topPad = () => 16;
+    // Phone: content starts below the floating bubbles and scrolls out beneath them.
+    const topPad = () => (isCompact() ? compactHeaderInset() + 8 : 16);
     const bottomPad = () =>
       enablesRefraction() ? bottomHeightSig() + 24 : 16;
 
     return (
       <View class="relative flex-1 min-w-0 min-h-0">
-        <MessageScroller
+        <List
+          testID="agent-timeline"
           class="flex-1"
-          defaultScrollPosition="end"
-          autoScroll={followModeSig() === "following"}
-          ref={(r) => scrollerRefSig.set(r)}
+          each={rows()}
+          keyExtractor={(row) => row.id}
+          initialScrollAtEnd
+          // While following, the platform holds the end as a reply grows: it knows where the
+          // reader is before any event says so. Detached, rows above never move what is read.
+          maintainVisibleContentPosition={followingSig() ? { autoscrollToBottomThreshold: 64 } : {}}
+          ref={(node) => {
+            listRef = node;
+          }}
+          role="group"
+          accessibilityLiveRegion="polite"
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          onScroll={handleScroll}
+          onContentSizeChange={(e) => resized({ content: e.size.height })}
+          onLayout={(e) => resized({ viewport: e.bounds.size.height })}
+          contentStyle={{
+            paddingTop: topPad(),
+            paddingBottom: bottomPad(),
+            paddingHorizontal: horizontalPad(),
+            gap: isCompact() ? 20 : 16,
+          }}
+          empty={<View class="items-center justify-center py-16">{renderEmpty()}</View>}
         >
-          <MessageScrollerViewport
-            each={rows()}
-            keyExtractor={(row) => row.id}
-            onScroll={handleScroll}
-            onLoadMoreAtStart={() => {
-              void handleLoadOlder();
-            }}
-            contentStyle={{
-              paddingTop: topPad(),
-              paddingBottom: bottomPad(),
-              paddingHorizontal: horizontalPad(),
-              gap: isCompact() ? 20 : 16,
-            }}
-            header={
-              <If when={stream().hasOlder || stream().loadingOlder || loadingOlderLocalSig()}>
-                <View class="items-center py-2">
-                  <If
-                    when={stream().loadingOlder || loadingOlderLocalSig()}
-                    else={
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onPress={() => {
-                          void handleLoadOlder();
-                        }}
-                      >
-                        Load earlier
-                      </Button>
-                    }
-                  >
-                    <Spinner diameter={12} tint={token("muted-foreground")} />
-                  </If>
-                </View>
-              </If>
-            }
-            empty={
-              <View class="flex-1 items-center justify-center py-16">
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyDescription>
-                      Start chatting with this agent...
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              </View>
-            }
-          >
-            {(row) => (
-              <MessageScrollerItem messageId={() => row().id}>
-                <MessageTurnRow
-                  agentId={props.agentId}
-                  row={row()}
-                  searchQuery={findOpenSig() ? findQuerySig() : undefined}
-                  activeSearchMatchIndex={
-                    activeHit()?.rowId === row().id
-                      ? activeHit()!.matchIndexInRow
-                      : null
-                  }
-                  waitingApproval={pendingPerms().length > 0}
-                  onOpenTarget={openTarget}
-                  onRestoreDraft={(text) => draftSeedSig.set(text)}
-                  renderMermaidSvg={props.renderMermaidSvg}
-                />
-              </MessageScrollerItem>
-            )}
-          </MessageScrollerViewport>
-        </MessageScroller>
+          {(row) => (
+            <View>
+              <MessageTurnRow
+                agentId={props.agentId}
+                row={row()}
+                searchQuery={findOpenSig() ? findQuerySig() : undefined}
+                activeSearchMatchIndex={
+                  activeHit()?.rowId === row().id ? activeHit()!.matchIndexInRow : null
+                }
+                waitingApproval={pendingPerms().length > 0}
+                onOpenTarget={openTarget}
+                onRestoreDraft={(text) => {
+                  draftSeedSig.set(text);
+                  goToEnd("rewind");
+                }}
+                renderMermaidSvg={props.renderMermaidSvg}
+              />
+            </View>
+          )}
+        </List>
+
+        {/* Phone: blur/fade under the bubbles and above the composer. Desktop: top none, bottom a hair. */}
+        <ScrollEdgeFade edge="top" inset={isCompact() ? compactHeaderInset() : 0} />
+        <If when={!enablesRefraction()}>
+          <ScrollEdgeFade edge="bottom" />
+        </If>
 
         {renderFloatingFindBar()}
         {renderOutlineOverlay()}
 
-        {/* Spring-animated floating jump-to-bottom pill when scrolled up */}
-        <If when={followModeSig() === "paused"}>
+        {/* Over the list, not a row of it: a header would be what the list holds its place by. */}
+        <If when={stream().hasOlder || stream().loadingOlder || loadingOlderLocalSig()}>
+          <If when={nearStartSig() || stream().loadingOlder || loadingOlderLocalSig()}>
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: isCompact() ? compactHeaderInset() + 4 : 4,
+                alignItems: "center",
+                pointerEvents: "box-none",
+                zIndex: 15,
+              }}
+            >
+              <If
+                when={stream().loadingOlder || loadingOlderLocalSig()}
+                else={
+                  <Button size="sm" variant="secondary" onPress={() => void handleLoadOlder()}>
+                    Load earlier
+                  </Button>
+                }
+              >
+                <Spinner diameter={12} tint={token("muted-foreground")} />
+              </If>
+            </View>
+          </If>
+        </If>
+
+        <If when={showJumpSig()}>
           <View
             style={{
               position: "absolute",
@@ -768,29 +917,53 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             }}
           >
             <SpringReveal from="up" distance={8}>
-              <SpringPress
-                compact
-                hitSlop={isCompact() ? 4 : undefined}
-                onPress={jumpToBottom}
-              >
-                <FloatingChrome
-                  chromeRole="dock-pill"
-                  interactive
-                  class={
-                    isCompact()
-                      ? "min-h-[40px] flex-row items-center gap-2 rounded-full px-4 py-2"
-                      : "flex-row items-center gap-2 rounded-full px-3.5 py-1.5"
-                  }
-                >
-                  <Text class="text-xs font-medium text-foreground">
-                    {unseenCountSig() > 0
-                      ? `${unseenCountSig()} new · Jump to latest`
-                      : "Jump to latest"}
-                  </Text>
-                </FloatingChrome>
-              </SpringPress>
+              <FloatingChrome chromeRole="dock-pill" interactive class="rounded-full">
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  icon={ICON_CHEVRON_DOWN}
+                  accessibilityLabel="Scroll to bottom"
+                  onPress={() => void jumpToBottom()}
+                />
+              </FloatingChrome>
             </SpringReveal>
           </View>
+        </If>
+
+        <If when={rows().length > 0 && recovering() != null}>
+          <View
+            style={{
+              position: "absolute",
+              top: isCompact() ? compactHeaderInset() + 8 : 8,
+              right: 12,
+              pointerEvents: "none",
+              zIndex: 16,
+            }}
+          >
+            <Text class="text-xs text-muted-foreground">Saved messages · pending update</Text>
+          </View>
+        </If>
+        <If when={noticeDueSig() && recovering()}>
+          {(state) => (
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: isCompact() ? compactHeaderInset() + 8 : 8,
+                alignItems: "center",
+                pointerEvents: "none",
+                zIndex: 16,
+              }}
+            >
+              <View class="flex-row items-center gap-2 rounded-full border border-border bg-popover px-3.5 py-1.5">
+                <Spinner diameter={12} tint={token("muted-foreground")} />
+                <Text class="text-xs text-foreground">
+                  {state() === "reconnecting" ? "Reconnecting to host" : "Updating messages"}
+                </Text>
+              </View>
+            </View>
+          )}
         </If>
 
         {/* Non-blocking /btw side panel overlay */}
@@ -851,9 +1024,17 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             />
           )}
         </If>
+        <If when={syncFailed()}>
+          <View class="flex-row items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2">
+            <Text class="text-xs text-foreground">Couldn't refresh agent history.</Text>
+            <Button size="sm" variant="ghost" pending={retryingSig()} onPress={() => void reloadTimeline()}>
+              {retryingSig() ? "Retrying…" : "Retry"}
+            </Button>
+          </View>
+        </If>
         <PermissionQueuePanel
           agentId={props.agentId}
-          onViewSession={jumpToBottom}
+          onViewSession={() => void jumpToBottom()}
           renderToolDetail={(detail) => (
             <ToolDetailBody
               detail={detail}
@@ -879,7 +1060,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
         <ReadingCanvas variant="canvas" class="flex-1 flex-col min-h-0">
           {renderTimelineScroller()}
 
-          <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null}>
+          <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null || syncFailed()}>
             <View
               class={
                 isCompact()
@@ -897,11 +1078,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
       <ReadingCanvas variant="canvas" class="relative flex-1 min-h-0">
         {renderTimelineScroller()}
 
-        <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null}>
-          <ProgressiveBlur
-            edge="bottom"
-            style={{ height: Math.max(48, bottomHeightSig() + 16), zIndex: 12 }}
-          />
+        <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null || syncFailed()}>
+          <ScrollEdgeFade edge="bottom" inset={bottomHeightSig() + 12} />
           <View
             style={{
               position: "absolute",
@@ -997,9 +1175,10 @@ export function DraftStreamView(props: DraftStreamViewProps) {
       variant="canvas"
       class={
         horizontalSizeClass() === "compact"
-          ? "flex-1 flex-col justify-between px-4 pt-6 pb-4"
+          ? "flex-1 flex-col justify-between px-4 pb-4"
           : "flex-1 flex-col justify-between p-6"
       }
+      style={horizontalSizeClass() === "compact" ? { paddingTop: compactHeaderInset() + 8 } : undefined}
     >
       <View class="flex-1 items-center justify-center">
         <Empty>
@@ -1254,6 +1433,8 @@ export function ProviderSubagentView(props: ProviderSubagentViewProps) {
         workspaceId={props.workspaceId}
         openTarget={props.openTarget}
         closeSelf={props.closeSelf}
+        hideHeader
+        observed
         renderMermaidSvg={props.renderMermaidSvg}
         renderComposer={() => (
           <View class="flex-row items-center gap-2">

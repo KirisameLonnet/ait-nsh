@@ -1,105 +1,202 @@
-// Phone header: menu, project + current tab (opens the tab switcher), overflow and explorer.
+// Phone header: three floating bubbles (menu, current tab that opens the tab switcher, overflow +
+// explorer) over the content.
 
-import { Scroll, Text, token, View } from "nsh";
+import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 
-import { copyText, IconChevronDown, IconEllipsis, IconMenu, IconMonitor, IconPanelRight, IconX } from "@/sidebar";
+import { copyText, IconChevronDown, IconEllipsis, IconMenu, IconPanelRight } from "@/sidebar";
+import { COMPACT_BUBBLE } from "@/theme";
 import {
-  ActionCluster,
+  BranchIcon,
   Button,
+  ClockIcon,
   ContextMenu,
+  CopyIcon,
   ContextMenuContent,
   ContextMenuTrigger,
+  FileTextIcon,
   FloatingChrome,
+  GlobeIcon,
   Icon,
   IconButton,
-  ListRow,
+  Item,
+  ItemGroup,
   Menu,
+  MenuAnchor,
   MenuContent,
   MenuItem,
   MenuSeparator,
   MenuSub,
   MenuSubContent,
   MenuSubTrigger,
-  MenuTrigger,
+  OverflowText,
+  PlayIcon,
+  SettingsIcon,
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SpringPress,
+  SwipeAction,
+  SwipeActions,
+  SwipeActionsTrailing,
+  SwipeGroupProvider,
+  createSwipeGroup,
   toast,
 } from "@/ui";
 
 import { notepadAvailable, useShell } from "./actions";
 import { panelTitle } from "./PanelHost";
 import { StreamOverflowItems, TabMenuItems } from "./TabMenu";
+import { reorderCenterTabs } from "./tab-order";
 import { explorerOpen, setDrawerOpen, setSwitcherOpen, switcherOpen } from "./state";
 
+const BUBBLE = COMPACT_BUBBLE.size;
+const BUBBLE_PAD = 3;
+const BUBBLE_INNER = BUBBLE - BUBBLE_PAD * 2; // 38pt circle -> r=19 = outer(22) - pad(3)
+const INNER_BTN_STYLE = {
+  width: BUBBLE_INNER,
+  height: BUBBLE_INNER,
+  minWidth: BUBBLE_INNER,
+  minHeight: BUBBLE_INNER,
+  borderRadius: BUBBLE_INNER / 2,
+};
+
+/**
+ * Phone header as three floating bubbles over the content: menu circle, tab capsule, action
+ * capsule. No full-width bar and no bottom line; the overlay itself lets touches through
+ * (`pointerEvents: "box-none"`) so the content beneath keeps scrolling. Materials come from
+ * `surface-gate.ts` (`header-bubble`): Liquid Glass, frosted, or a flat bordered card.
+ * Every inner button is concentric with its outer capsule (`innerRadius = outerRadius - padding`).
+ */
 export function CompactHeader() {
   const shell = useShell();
-  const { store } = shell;
+  const moreOpen = signal(false);
+  const capsuleWidth = signal(BUBBLE_INNER * 2 + 2 + BUBBLE_PAD * 2); // 84pt
   const title = () => {
     const panel = shell.currentPanel();
     return panel ? panelTitle(shell, panel) : "No open tabs";
   };
-  const workspace = () => store.activeWorkspace();
-  const hostName = () => {
-    const sid = workspace()?.serverId ?? store.activeServerId();
-    return sid ? store.hosts().find((h) => h.id === sid)?.name : undefined;
-  };
 
   return (
-    <FloatingChrome chromeRole="header" class="pt-[env(safe-area-inset-top)]">
-      <View class="flex-row items-center gap-3 px-4 py-2">
+    <View
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 30,
+        paddingTop: safeArea().top + COMPACT_BUBBLE.top,
+        paddingHorizontal: COMPACT_BUBBLE.edge,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: COMPACT_BUBBLE.gap,
+        pointerEvents: "box-none",
+      }}
+    >
+      <FloatingChrome
+        chromeRole="header-bubble"
+        interactive
+        class="items-center justify-center rounded-full"
+        style={{
+          width: BUBBLE,
+          height: BUBBLE,
+          padding: BUBBLE_PAD,
+          overflow: "hidden",
+        }}
+      >
         <IconButton
+          round
           icon={IconMenu}
           accessibilityLabel="Workspaces"
+          style={INNER_BTN_STYLE}
           onPress={() => setDrawerOpen(true)}
         />
+      </FloatingChrome>
+      <View class="min-w-0 flex-1 items-center" style={{ pointerEvents: "box-none" }}>
         <SpringPress
           compact
           accessibilityLabel="Switch tab"
           onPress={() => setSwitcherOpen(true)}
-          class="min-h-[44px] min-w-0 flex-1 justify-center rounded-xl px-1.5 hover:bg-ait-hover active:bg-ait-hover"
+          class="min-w-0 max-w-full rounded-full"
+          style={{ overflow: "hidden", borderRadius: BUBBLE / 2 }}
         >
-          <View class="flex-row items-center gap-1">
-            <Text class="min-w-0 truncate text-[15px] font-semibold text-foreground">
-              {title()}
-            </Text>
-            <Icon icon={IconChevronDown} size={14} tint={token("muted-foreground")} />
-          </View>
-          <View class="flex-row items-center gap-1.5">
-            <Text class="truncate text-xs text-muted-foreground">
-              {workspace()?.projectName ?? "Ait"}
-            </Text>
-            <If when={hostName()}>
-              {(name) => (
-                <>
-                  <Text class="text-xs text-muted-foreground">·</Text>
-                  <Icon icon={IconMonitor} size={11} tint={token("muted-foreground")} />
-                  <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">
-                    {name()}
-                  </Text>
-                </>
-              )}
-            </If>
-          </View>
+          <FloatingChrome
+            chromeRole="header-bubble"
+            interactive
+            class="min-w-0 max-w-full flex-row items-center justify-center rounded-full"
+            style={{
+              height: BUBBLE,
+              paddingLeft: 16,
+              paddingRight: 13,
+              gap: 6,
+              overflow: "hidden",
+            }}
+          >
+            <OverflowText
+              text={title()}
+              class="text-sm font-semibold text-foreground"
+              fadeWidth={18}
+              surfaceToken="card"
+            />
+            <View style={{ flexShrink: 0 }}>
+              <Icon icon={IconChevronDown} size={14} tint={token("muted-foreground")} />
+            </View>
+          </FloatingChrome>
         </SpringPress>
-        <ActionCluster>
-          <OverflowMenu />
+      </View>
+      <View
+        class="relative"
+        style={{ pointerEvents: "box-none" }}
+        onLayout={(e) => {
+          const w = Math.round(e.bounds.size.width);
+          if (w > 0) capsuleWidth.set(w);
+        }}
+      >
+        <FloatingChrome
+          chromeRole="header-bubble"
+          interactive
+          class="flex-row items-center rounded-full"
+          style={{
+            height: BUBBLE,
+            padding: BUBBLE_PAD,
+            gap: 2,
+            overflow: "hidden",
+          }}
+        >
           <IconButton
+            round
+            icon={IconEllipsis}
+            variant={moreOpen() ? "secondary" : "ghost"}
+            accessibilityLabel="More"
+            accessibilityState={{ expanded: moreOpen() }}
+            style={INNER_BTN_STYLE}
+            onPress={() => moreOpen.update((open) => !open)}
+          />
+          <IconButton
+            round
             icon={IconPanelRight}
             variant={explorerOpen() ? "secondary" : "ghost"}
             accessibilityLabel="Explorer"
+            style={INNER_BTN_STYLE}
             onPress={shell.toggleExplorer}
           />
-        </ActionCluster>
+        </FloatingChrome>
+        <OverflowMenu
+          open={moreOpen()}
+          onOpenChange={(open) => moreOpen.set(open)}
+          anchorX={capsuleWidth()}
+        />
       </View>
       <TabSwitcherSheet />
-    </FloatingChrome>
+    </View>
   );
 }
 
-function OverflowMenu() {
+function OverflowMenu(props: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly anchorX: number;
+}) {
   const shell = useShell();
   const { store, daemon } = shell;
   const workspace = () => store.activeWorkspace();
@@ -125,9 +222,9 @@ function OverflowMenu() {
   };
 
   return (
-    <Menu>
-      <MenuTrigger variant="ghost" icon={IconEllipsis} accessibilityLabel="More" />
-      <MenuContent align="end">
+    <Menu open={props.open} onOpenChange={(open) => props.onOpenChange(open)}>
+      <MenuAnchor x={props.anchorX} y={BUBBLE} />
+      <MenuContent align="end" side="bottom" sideOffset={8} collisionPadding={16} minWidth={210}>
         <If when={activeAgentId()}>
           {(agentId) => (
             <>
@@ -138,14 +235,16 @@ function OverflowMenu() {
         </If>
         <If when={scripts().length > 0}>
           <MenuSub>
-            <MenuSubTrigger>Scripts</MenuSubTrigger>
+            <MenuSubTrigger leading={<Icon icon={PlayIcon} size={15} tint={token("muted-foreground")} />}>
+              Scripts
+            </MenuSubTrigger>
             <MenuSubContent>
               <Each of={scripts()} key={(s) => s.id}>
                 {(script) => {
                   const running = () =>
                     script().status === "running" || script().status === "healthy";
                   return (
-                    <MenuItem onSelect={() => toggleScript(script().id, running())}>
+                    <MenuItem icon={PlayIcon} onSelect={() => toggleScript(script().id, running())}>
                       {`${running() ? "Stop" : "Run"} ${script().name}`}
                     </MenuItem>
                   );
@@ -154,26 +253,41 @@ function OverflowMenu() {
             </MenuSubContent>
           </MenuSub>
         </If>
-        <MenuItem onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}>
+        <MenuItem
+          icon={GlobeIcon}
+          onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}
+        >
           Browser
         </MenuItem>
-        <MenuItem onSelect={() => shell.open({ kind: "schedule" })}>Schedules</MenuItem>
+        <MenuItem icon={ClockIcon} onSelect={() => shell.open({ kind: "schedule" })}>
+          Schedules
+        </MenuItem>
         <If when={notepadAvailable(shell.store)}>
-          <MenuItem onSelect={() => shell.open({ kind: "notebook" })}>Notepad</MenuItem>
+          <MenuItem icon={FileTextIcon} onSelect={() => shell.open({ kind: "notebook" })}>
+            Notepad
+          </MenuItem>
         </If>
         <If when={workspace()}>
           {(ws) => (
             <>
               <MenuSeparator />
-              <MenuItem onSelect={() => copyText(ws().path, "path")}>Copy path</MenuItem>
+              <MenuItem icon={CopyIcon} onSelect={() => copyText(ws().path, "path")}>
+                Copy path
+              </MenuItem>
               <If when={ws().branch}>
                 {(branch) => (
-                  <MenuItem onSelect={() => copyText(branch(), "branch name")}>
+                  <MenuItem
+                    icon={BranchIcon}
+                    onSelect={() => copyText(branch(), "branch name")}
+                  >
                     Copy branch name
                   </MenuItem>
                 )}
               </If>
-              <MenuItem onSelect={() => shell.open({ kind: "setup", workspaceId: ws().id })}>
+              <MenuItem
+                icon={SettingsIcon}
+                onSelect={() => shell.open({ kind: "setup", workspaceId: ws().id })}
+              >
                 Workspace setup
               </MenuItem>
             </>
@@ -193,51 +307,68 @@ function TabSwitcherSheet() {
     return id ? store.terminalProfiles(id) : [];
   };
   const done = () => setSwitcherOpen(false);
+  const swipeGroup = createSwipeGroup();
+  const workspace = () => store.activeWorkspace();
+  const hostName = () => {
+    const sid = workspace()?.serverId ?? store.activeServerId();
+    return sid ? store.hosts().find((h) => h.id === sid)?.name : undefined;
+  };
+  const context = () =>
+    [workspace()?.projectName ?? "Ait", hostName()].filter((part) => !!part).join(" · ");
 
   return (
     <Sheet open={switcherOpen()} onOpenChange={(open) => setSwitcherOpen(open)}>
       <SheetContent side="bottom">
         <SheetHeader>
           <SheetTitle>Tabs</SheetTitle>
+          <Text class="text-xs text-muted-foreground">{context()}</Text>
         </SheetHeader>
         <View class="gap-3 px-5 pb-5">
           <Scroll class="max-h-[360px]">
-            <View class="gap-1">
-              <Each of={shell.centerPanels()} key={(p) => p.panelId}>
-                {(panel) => (
-                  <ListRow
-                    active={panel().panelId === currentId()}
-                    class="gap-2 pr-1.5"
-                    style={{ paddingVertical: 4, paddingLeft: 0 }}
-                  >
-                    <View class="min-w-0 flex-1">
-                      <ContextMenu>
-                        <ContextMenuTrigger
-                          class="min-h-[44px] justify-center px-3.5 py-2.5"
-                          onPress={() => {
-                            shell.selectPanel(panel());
-                            done();
-                          }}
+            <SwipeGroupProvider group={swipeGroup}>
+              <ItemGroup
+                class="gap-1"
+                onReorder={(event) => reorderCenterTabs(shell.centerPanels(), event.from, event.to)}
+              >
+                <Each of={shell.centerPanels()} key={(p) => p.panelId}>
+                  {(panel) => (
+                    <SwipeActions>
+                      <SwipeActionsTrailing>
+                        <SwipeAction
+                          tone="destructive"
+                          onPress={() => shell.requestClose([panel()])}
                         >
-                          <Text class="truncate text-[15px] text-foreground">
-                            {panelTitle(shell, panel())}
-                          </Text>
-                        </ContextMenuTrigger>
-                        <ContextMenuContent>
-                          <TabMenuItems panel={panel()} siblings={shell.centerPanels()} vertical />
-                        </ContextMenuContent>
-                      </ContextMenu>
-                    </View>
-                    <IconButton
-                      size="sm"
-                      icon={IconX}
-                      accessibilityLabel="Close tab"
-                      onPress={() => shell.requestClose([panel()])}
-                    />
-                  </ListRow>
-                )}
-              </Each>
-            </View>
+                          Close
+                        </SwipeAction>
+                      </SwipeActionsTrailing>
+                      <Item
+                        size="sm"
+                        selectable={false}
+                        class="rounded-xl px-0 py-0"
+                        classList={{ "bg-ait-selected": panel().panelId === currentId() }}
+                      >
+                        <ContextMenu>
+                          <ContextMenuTrigger
+                            class="min-h-[44px] min-w-0 flex-1 justify-center px-3.5 py-2.5"
+                            onPress={() => {
+                              shell.selectPanel(panel());
+                              done();
+                            }}
+                          >
+                            <Text class="truncate text-[15px] text-foreground">
+                              {panelTitle(shell, panel())}
+                            </Text>
+                          </ContextMenuTrigger>
+                          <ContextMenuContent>
+                            <TabMenuItems panel={panel()} siblings={shell.centerPanels()} vertical />
+                          </ContextMenuContent>
+                        </ContextMenu>
+                      </Item>
+                    </SwipeActions>
+                  )}
+                </Each>
+              </ItemGroup>
+            </SwipeGroupProvider>
           </Scroll>
           <View class="flex-row flex-wrap gap-2.5 pt-1">
             <Button

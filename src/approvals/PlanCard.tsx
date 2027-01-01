@@ -1,7 +1,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 
 import type { PermissionActionOption, PermissionRequest } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, desktopLine } from "@/theme";
 import {
   ActionBar,
   AIT_SPRING_SNAPPY,
@@ -141,8 +141,8 @@ export function PlanCard(props: PlanCardProps) {
           onPress={() => expandedSig.update((v) => !v)}
           class={
             isMobileLayout()
-              ? "min-h-[52px] flex-row items-center justify-between gap-3 border-b border-ait-divider bg-ait-card-header px-5 py-3.5 active:opacity-80"
-              : "min-h-[48px] flex-row items-center justify-between gap-3 border-b border-ait-divider bg-ait-card-header px-4 py-3 active:opacity-80"
+              ? `min-h-[52px] flex-row items-center justify-between gap-3 ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-5 py-3.5 active:opacity-80`
+              : `min-h-[48px] flex-row items-center justify-between gap-3 ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-4 py-3 active:opacity-80`
           }
         >
           <View class="flex-row items-center gap-2.5 flex-1 min-w-0">

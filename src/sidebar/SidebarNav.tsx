@@ -99,7 +99,7 @@ export function SidebarFooter() {
     <View
       class={
         isMobileLayout()
-          ? "flex-row items-center gap-2 border-t border-ait-divider px-4 py-3"
+          ? "flex-row items-center gap-2 px-4 py-3"
           : "min-h-[36px] flex-row items-center gap-2 border-t border-ait-divider px-3 py-1.5"
       }
     >

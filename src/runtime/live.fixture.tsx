@@ -37,6 +37,9 @@ mount(() => (
         <View role="button" accessibilityLabel="Rerun" onPress={() => again.set(again() + 1)}>
           <Text>rerun</Text>
         </View>
+        <View role="button" accessibilityLabel="Other left" onPress={() => live.prune(new Set(["s1/a2"]))}>
+          <Text>other</Text>
+        </View>
         <View role="button" accessibilityLabel="Hide" onPress={() => shown.set(false)}>
           <Text>hide</Text>
         </View>

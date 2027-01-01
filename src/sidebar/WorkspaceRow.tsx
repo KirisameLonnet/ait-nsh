@@ -11,6 +11,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
   Icon,
+  Item,
   Menu,
   MenuCheckboxItem,
   MenuContent,
@@ -21,6 +22,10 @@ import {
   MenuSubTrigger,
   MenuTrigger,
   Spinner,
+  SwipeAction,
+  SwipeActions,
+  SwipeActionsLeading,
+  SwipeActionsTrailing,
 } from "@/ui";
 
 import { IconEllipsis, IconEye, IconPin } from "./icons";
@@ -45,6 +50,7 @@ import {
   setMembersTarget,
   setRenameTarget,
   setShareTarget,
+  reorderPinned,
   toggleWorkspaceLabel,
 } from "./state";
 
@@ -76,6 +82,10 @@ export interface WorkspaceRowProps {
   /** Ticking clock of the owning list, so timestamps stay current. */
   readonly now: number;
   readonly onSelected?: () => void;
+  /** The row sits in a reorderable `ItemGroup` (pinned group on touch): it is its own drag handle. */
+  readonly reorderable?: boolean;
+  /** Full ordered pinned list, for accessible Move up / Move down items in the long-press menu. */
+  readonly pinnedList?: readonly WorkspaceDescriptor[];
 }
 
 /** How much of the second line a quiet (default) active row carries. */
@@ -153,21 +163,18 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
           </View>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <WorkspaceMenuItems workspace={props.workspace} store={store} />
+          <WorkspaceMenuItems workspace={props.workspace} store={store} pinnedList={props.pinnedList} />
         </ContextMenuContent>
       </ContextMenu>
     </View>
   );
 
-  return (
-    <View
-      class={
-        isMobileLayout()
-          ? "group mx-3 my-1 flex-row items-center rounded-xl hover:bg-ait-hover active:bg-ait-hover"
-          : "group mx-2 my-[1px] flex-row items-center rounded-lg hover:bg-ait-hover"
-      }
-      classList={{ "bg-ait-selected": active() }}
-    >
+  const rowClass = () =>
+    isMobileLayout()
+      ? "group mx-3 my-1 flex-row items-center rounded-xl hover:bg-ait-hover active:bg-ait-hover"
+      : "group mx-2 my-[1px] flex-row items-center rounded-lg hover:bg-ait-hover";
+  const body = () => (
+    <>
       <If when={platform.desktop} else={main()}>
         <View class="min-w-0 flex-1">
           <HoverCard openDelay={500}>
@@ -193,7 +200,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
         </View>
       </If>
       {/* Pointer: fades in on hover, always visible on the selected row. Touch: active row only. */}
-      <If when={platform.desktop || active()}>
+      <If when={!isMobileLayout() && (platform.desktop || active())}>
         <View
           class="pr-1"
           classList={{
@@ -208,12 +215,57 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
               accessibilityLabel="Workspace actions"
             />
             <MenuContent align="end">
-              <WorkspaceMenuItems workspace={props.workspace} store={store} />
+              <WorkspaceMenuItems workspace={props.workspace} store={store} pinnedList={props.pinnedList} />
             </MenuContent>
           </Menu>
         </View>
       </If>
-    </View>
+    </>
+  );
+  // A pinned row of a touch list is its own drag handle (its `ItemGroup` owns the reorder).
+  const row = () => (
+    <If
+      when={props.reorderable}
+      else={
+        <View class={rowClass()} classList={{ "bg-ait-selected": active() }}>
+          {body()}
+        </View>
+      }
+    >
+      <Item
+        selectable={false}
+        class={`${rowClass()} gap-0 px-0 py-0`}
+        classList={{ "bg-ait-selected": active() }}
+      >
+        {body()}
+      </Item>
+    </If>
+  );
+
+  // Phone: swipe right pins, swipe left archives (a confirmation dialog follows); the long-press
+  // menu carries everything else, so the row has no `⋯` button.
+  return (
+    <If when={isMobileLayout()} else={row()}>
+      <SwipeActions>
+        <SwipeActionsLeading>
+          <SwipeAction
+            tone="primary"
+            icon={IconPin}
+            onPress={() => store.toggleWorkspacePin(props.workspace.id, props.workspace.serverId)}
+          >
+            {props.workspace.pinned ? "Unpin" : "Pin"}
+          </SwipeAction>
+        </SwipeActionsLeading>
+        <If when={!props.workspace.viewerOnly}>
+          <SwipeActionsTrailing>
+            <SwipeAction tone="destructive" onPress={() => setArchiveTarget(props.workspace)}>
+              Archive
+            </SwipeAction>
+          </SwipeActionsTrailing>
+        </If>
+        {row()}
+      </SwipeActions>
+    </If>
   );
 }
 
@@ -323,7 +375,14 @@ function MetaValue(props: { item: MetaItem }) {
       <If
         when={props.item.kind === "pr"}
         else={
-          <Text class={`truncate ${textClass()}`}>
+          <Text
+            class={`truncate ${textClass()}`}
+            style={
+              props.item.key === "branch"
+                ? { numberOfLines: 1, textOverflow: "ellipsis-middle" }
+                : undefined
+            }
+          >
             {props.item.text}
           </Text>
         }
@@ -339,7 +398,7 @@ function MetaValue(props: { item: MetaItem }) {
 }
 
 /** The actions shared by the row's context menu and its ellipsis menu. */
-function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort }) {
+function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort; pinnedList?: readonly WorkspaceDescriptor[] }) {
   const ws = () => props.workspace;
   const host = () => props.store.hosts().find((h) => h.id === ws().serverId);
   const isLocalHost = () => host()?.isLocal === true;
@@ -370,6 +429,33 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
       <MenuItem onSelect={() => props.store.toggleWorkspacePin(ws().id, ws().serverId)}>
         {ws().pinned ? "Unpin" : "Pin"}
       </MenuItem>
+      <If when={props.pinnedList && props.pinnedList.length > 1 ? props.pinnedList : undefined}>
+        {(list) => {
+          const idx = () => list().findIndex((one) => one.id === ws().id && one.serverId === ws().serverId);
+          return (
+            <>
+              <MenuItem
+                disabled={idx() <= 0}
+                onSelect={() => {
+                  const i = idx();
+                  if (i > 0) reorderPinned(list(), i, i - 1);
+                }}
+              >
+                Move up
+              </MenuItem>
+              <MenuItem
+                disabled={idx() < 0 || idx() >= list().length - 1}
+                onSelect={() => {
+                  const i = idx();
+                  if (i >= 0 && i < list().length - 1) reorderPinned(list(), i, i + 1);
+                }}
+              >
+                Move down
+              </MenuItem>
+            </>
+          );
+        }}
+      </If>
       <MenuSub>
         <MenuSubTrigger>Labels</MenuSubTrigger>
         <MenuSubContent>

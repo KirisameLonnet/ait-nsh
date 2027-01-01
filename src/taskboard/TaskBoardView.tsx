@@ -14,7 +14,7 @@ import {
 import { AitStoreContext } from "@/contracts";
 import { HostFilter } from "@/hosts";
 import { setNewWorkspaceOpen } from "@/sidebar";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, desktopLine } from "@/theme";
 import {
   ActionCluster,
   Button,
@@ -469,7 +469,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
           </If>
 
           <If when={model().roots.length > 0}>
-            <View class="min-h-0 flex-1 overflow-hidden border-t border-border">
+            <View class={`min-h-0 flex-1 overflow-hidden ${desktopLine("border-t border-border")}`}>
               <If
                 when={compact()}
                 else={

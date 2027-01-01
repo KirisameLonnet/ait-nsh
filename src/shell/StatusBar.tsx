@@ -531,7 +531,7 @@ export function StatusBar() {
         <If when={shows("branch") && workspace()?.branch}>
           <View class="flex-row items-center gap-1">
             <Icon icon={BranchIcon} size={12} tint={token("muted-foreground")} />
-            <Text class="line-clamp-1 max-w-[180px] text-xs text-muted-foreground">
+            <Text class="line-clamp-1 max-w-[180px] text-xs text-muted-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
               {workspace()?.branch ?? ""}
             </Text>
           </View>

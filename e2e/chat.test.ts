@@ -200,14 +200,12 @@ describe("a conversation against a real daemon", () => {
       await app.type("id:add-host-password", token);
       await app.press("Probe & Connect");
       await gone("HTTP 401");
+      // The dialog says it is connected before it leaves.
+      await gone("Probe & Connect");
       await app.press("label:Close Settings");
-      // Open tabs are not kept between runs yet: the session is opened again from the new tab.
-      await app.press("New agent");
-      await app.press("label:New tab");
-      // The sidebar has a `Task Board` entry too; the new-tab menu's comes after it.
-      await app.press("Task Board >> nth=1");
+      // The tabs are kept: the conversation is read again in the one it had.
       await app.waitFor("text:hello agent", slow);
-      await app.press("label:Open conversation");
+      await app.press("text:hello agent >> nth=0");
       await see("Claude: while you were away");
       await see("Claude: hello agent");
       expect(rows()).toEqual(EXPECTED_ROWS);

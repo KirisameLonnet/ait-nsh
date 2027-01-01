@@ -11,7 +11,7 @@ import {
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { desktopLine, isMobileLayout, SURFACE_TIER, transparentOf } from "@/theme";
 import {
   Attachment,
   AttachmentContent,
@@ -26,6 +26,9 @@ import {
   CodeBlockContent,
   CodeBlockHeader,
   CodeBlockTitle,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -241,7 +244,7 @@ function MermaidCodeBlock(props: {
   return (
     <View class="my-2">
       <CodeBlock size="sm" class={isMobileLayout() ? "border-0 bg-ait-card-header" : undefined}>
-        <CodeBlockHeader class={isMobileLayout() ? "border-b border-ait-divider/60 bg-transparent" : undefined}>
+        <CodeBlockHeader class={isMobileLayout() ? "bg-transparent" : undefined}>
           <CodeBlockTitle>mermaid</CodeBlockTitle>
           <CodeBlockActions>
             <Button
@@ -307,7 +310,7 @@ function StreamCodeBlock(props: {
       else={
         <View class="my-2">
           <CodeBlock size="sm" class={isMobileLayout() ? "border-0 bg-ait-card-header" : undefined}>
-            <CodeBlockHeader class={isMobileLayout() ? "border-b border-ait-divider/60 bg-transparent" : undefined}>
+            <CodeBlockHeader class={isMobileLayout() ? "bg-transparent px-3" : undefined}>
               <CodeBlockTitle>{props.block.language || "code"}</CodeBlockTitle>
               <CodeBlockActions>
                 <If when={props.onQuoteCode != null}>
@@ -324,12 +327,29 @@ function StreamCodeBlock(props: {
                 <CopyButton1500ms value={props.block.code} />
               </CodeBlockActions>
             </CodeBlockHeader>
-            <CodeBlockContent
-              language={props.block.language || undefined}
-              wrap={props.block.wrap}
-            >
-              {props.block.code}
-            </CodeBlockContent>
+            <View class="relative">
+              <CodeBlockContent
+                language={props.block.language || undefined}
+                wrap={props.block.wrap}
+                fadingEdgeLength={isMobileLayout() ? { start: 12, end: 24 } : 0}
+                style={isMobileLayout() ? { marginRight: 10 } : undefined}
+              >
+                {props.block.code}
+              </CodeBlockContent>
+              <If when={isMobileLayout() && !props.block.wrap && SURFACE_TIER === "flat-crisp"}>
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    right: 0,
+                    width: 38,
+                    pointerEvents: "none",
+                    backgroundImage: `linear-gradient(to left, ${String(token("ait-card-header"))} 0px, ${String(token("ait-card-header"))} 10px, ${transparentOf(String(token("ait-card-header")))} 38px)`,
+                  }}
+                />
+              </If>
+            </View>
           </CodeBlock>
         </View>
       }
@@ -489,15 +509,8 @@ function UserMessageView(props: {
     }
   }
 
-  return (
-    <View class="items-end gap-1.5">
-      <View
-        class={`${
-          isMobileLayout()
-            ? "max-w-[85%] rounded-[20px] bg-ait-card-header px-4 py-3 gap-2"
-            : "max-w-[85%] rounded-xl bg-ait-card-header px-4 py-3 gap-2"
-        } ${props.item.optimistic ? "opacity-75" : ""}`}
-      >
+  const bubbleBody = () => (
+    <>
         <If when={props.item.sourceLabel || props.item.optimistic}>
           <View class="flex-row items-center gap-2">
             <If when={props.item.sourceLabel}>
@@ -520,7 +533,7 @@ function UserMessageView(props: {
 
         <If when={props.item.transcript}>
           {(tr) => (
-            <View class="border-t border-border/60 pt-1.5">
+            <View class={`${desktopLine("border-t border-border/60")} pt-1.5`}>
               <Text
                 class="text-xs text-muted-foreground"
                 style={{ userSelect: "text" }}
@@ -537,7 +550,53 @@ function UserMessageView(props: {
             onOpenTarget={props.onOpenTarget}
           />
         </If>
-      </View>
+    </>
+  );
+
+  const bubbleClass = () =>
+    `${
+      isMobileLayout()
+        ? "max-w-[85%] rounded-[20px] bg-ait-card-header px-4 py-3 gap-2"
+        : "max-w-[85%] rounded-xl bg-ait-card-header px-4 py-3 gap-2"
+    } ${props.item.optimistic ? "opacity-75" : ""}`;
+
+  return (
+    <View class="items-end gap-1.5">
+      <If
+        when={isMobileLayout()}
+        else={<View class={bubbleClass()}>{bubbleBody()}</View>}
+      >
+        <ContextMenu>
+          <ContextMenuTrigger
+            role="none"
+            class={bubbleClass()}
+            accessibilityLabel="User message"
+          >
+            {bubbleBody()}
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <MenuItem onSelect={handleCopy}>
+              {copiedSig() ? "Copied" : "Copy prompt"}
+            </MenuItem>
+            <If when={rewindScopes().length > 0}>
+              <MenuSeparator />
+              <MenuGroupLabel>Rewind (cannot be undone)</MenuGroupLabel>
+              <Each of={rewindScopes()} key={(sc) => sc}>
+                {(scope) => (
+                  <MenuItem
+                    disabled={rewindingSig()}
+                    onSelect={() => {
+                      void handleRewind(scope());
+                    }}
+                  >
+                    {rewindScopeLabel(scope())}
+                  </MenuItem>
+                )}
+              </Each>
+            </If>
+          </ContextMenuContent>
+        </ContextMenu>
+      </If>
 
       {/* Quiet icon-driven tail row: short clock, rewind menu icon, copy icon */}
       <View class={`flex-row items-center ${iconActionGap()}`}>
@@ -590,6 +649,7 @@ function AssistantMessageView(props: {
   readonly renderMermaidSvg?: (code: string) => JSX.Element;
 }) {
   const store = AitStoreContext();
+  const daemon = DaemonClientContext();
   const selectedSig = signal("");
   let textRef: TextViewRef | undefined;
 
@@ -685,10 +745,33 @@ function AssistantMessageView(props: {
           { id: "copyLink" },
           { id: "quote", label: "Quote" },
           { id: "copy", label: "Copy" },
+          { id: "copyMessage", label: "Copy message" },
+          { id: "forkTab", label: "Fork to new tab" },
+          { id: "forkWorkspace", label: "Fork to new workspace" },
         ]}
         onSelectionChange={(event) => selectedSig.set(event.text)}
         onContextMenuSelect={(event) => {
-          if (event.id === "quote") handleQuoteSelection();
+          if (event.id === "quote") {
+            handleQuoteSelection();
+          } else if (event.id === "copyMessage") {
+            void Clipboard.write({ text: props.item.markdown }).catch(() =>
+              Clipboard.writeText(props.item.markdown),
+            );
+          } else if (event.id === "forkTab" || event.id === "forkWorkspace") {
+            const newWorkspace = event.id === "forkWorkspace";
+            void daemon
+              .forkAgent(props.agentId, { turnId: props.item.turnId, newWorkspace })
+              .then((forked) => {
+                if (!newWorkspace) {
+                  props.onOpenTarget?.({ kind: "agent", agentId: forked.id }, "center");
+                }
+              })
+              .catch((err) => {
+                toast.error("Failed to fork turn", {
+                  description: err instanceof Error ? err.message : String(err),
+                });
+              });
+          }
         }}
         onLinkPress={handleLinkPress}
         renderImage={(image, ctx) => (

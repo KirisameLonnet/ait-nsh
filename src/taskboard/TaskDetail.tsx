@@ -1,5 +1,6 @@
 import { cleanup, computed, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
+import { desktopLine } from "@/theme";
 import { Button, Icon, IconButton, Spinner, SpringPress } from "@/ui";
 
 import type { TaskOperations } from "./actions";
@@ -117,7 +118,7 @@ export function TaskDetail(props: TaskDetailProps) {
   return (
     <View class="min-h-0 flex-1">
       <If when={props.showHeader}>
-        <View class="flex-row items-center justify-between border-b border-border px-4 py-2.5">
+        <View class={`flex-row items-center justify-between ${desktopLine("border-b border-border")} px-4 py-2.5`}>
           <Text class="text-sm font-semibold text-foreground">Task details</Text>
           <IconButton
             size="sm"

@@ -118,7 +118,14 @@ export function ContextWindowMeter(props: {
         </Popover>
       }
     >
-      <Button size="sm" variant="ghost" accessibilityLabel={LABEL} onPress={() => sheet.set(true)}>
+      <Button
+        size="sm"
+        pill
+        variant="ghost"
+        accessibilityLabel={LABEL}
+        style={showPercent() ? { paddingHorizontal: 10 } : { width: 36, minWidth: 36, paddingHorizontal: 0 }}
+        onPress={() => sheet.set(true)}
+      >
         {ring()}
       </Button>
       <Sheet open={sheet()} onOpenChange={(next) => sheet.set(next)}>

@@ -2,6 +2,7 @@
 
 import { cleanup, computed, effect, List, signal, Text, token, untracked, View } from "nsh";
 
+import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -217,7 +218,7 @@ export function SessionsView(props: SessionsViewProps) {
 
   return (
     <ReadingCanvas class="min-h-0 flex-1 flex-col bg-background">
-      <View class="gap-3 border-b border-border px-5 py-4">
+      <View class={`gap-3 ${desktopLine("border-b border-border")} px-5 py-4`}>
         <View class="flex-row items-center justify-between gap-3">
           <Text class="text-base font-semibold text-foreground">History</Text>
           <Button
@@ -330,7 +331,7 @@ export function SessionsView(props: SessionsViewProps) {
                     role="button"
                     accessibilityLabel={`${entry().title}${entry().archivedAt != null ? ", archived" : ""}`}
                     onPress={() => openEntry(entry())}
-                    class="flex-row items-center gap-3 border-b border-border/60 px-5 py-3 hover:bg-muted/60 active:opacity-80"
+                    class={`flex-row items-center gap-3 ${desktopLine("border-b border-border/60")} px-5 py-3 hover:bg-muted/60 active:opacity-80`}
                   >
                     <View class={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(entry().status)}`} />
                     <View class="min-w-0 flex-1 gap-0.5">

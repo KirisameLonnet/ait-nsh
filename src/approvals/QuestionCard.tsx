@@ -1,7 +1,7 @@
 import { cleanup, computed, signal, Text, token, View } from "nsh";
 
 import type { QuestionPort } from "@/contracts/interaction";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, desktopLine } from "@/theme";
 import { ActionBar, Button, CheckIcon, Icon, Input, ReadingCanvas, SpringReveal } from "@/ui";
 
 import { answerLocked, PermissionStatus } from "./PermissionStatus";
@@ -56,8 +56,8 @@ export function QuestionCard(props: QuestionCardProps) {
         <View
           class={
             isMobileLayout()
-              ? "min-h-[48px] flex-row items-center gap-2.5 border-b border-ait-divider bg-ait-card-header px-5 py-3.5"
-              : "min-h-[48px] flex-row items-center gap-2.5 border-b border-ait-divider bg-ait-card-header px-4 py-3"
+              ? `min-h-[48px] flex-row items-center gap-2.5 ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-5 py-3.5`
+              : `min-h-[48px] flex-row items-center gap-2.5 ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-4 py-3`
           }
         >
           <View class="h-2 w-2 shrink-0 rounded-full bg-warning" />

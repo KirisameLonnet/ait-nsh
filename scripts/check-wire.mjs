@@ -29,6 +29,7 @@ export const computed = (make) => () => make();
 export const batch = (run) => run();
 export const untracked = (run) => run();
 export const cleanup = () => {};
+export const lifecycle = () => "active";
 export const context = () => ({});`;
 
 // vendor/ait has no node_modules: its bare imports resolve here, and its `.js` specifiers to the

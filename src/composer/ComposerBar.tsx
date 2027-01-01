@@ -85,6 +85,8 @@ export interface ComposerBarProps extends ViewProps {
   clearDraftSeed?: () => void;
   openBtw?: () => void;
   onAgentCreated?: (agentId: string) => void;
+  /** A message was sent from this composer. */
+  onSent?: () => void;
   /** Without it the dictation and realtime voice buttons are hidden. */
   voice?: VoiceControlsPort;
   /** `/exit`; defaults to closing the workspace's active panel. */
@@ -107,6 +109,7 @@ export function ComposerBar(props: ComposerBarProps) {
     "workspaceId",
     "draftSeed",
     "clearDraftSeed",
+    "onSent",
     "openBtw",
     "onAgentCreated",
     "voice",
@@ -353,7 +356,10 @@ export function ComposerBar(props: ComposerBarProps) {
     // What became of a message that failed shows in the composer's view.
     const failed = () => {};
     const draftId = own.draftId;
-    if (!isDraft() || !draftId) return void current.submit(behavior).then(sent, failed);
+    if (!isDraft() || !draftId) {
+      void current.submit(behavior).then(sent, failed);
+      return own.onSent?.();
+    }
 
     const chosen = store.draftConfig(draftId);
     const provider = draftProvider();

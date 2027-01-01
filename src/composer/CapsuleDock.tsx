@@ -45,7 +45,7 @@ export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[]
           <TodoList items={props.todos} />
         </SpringReveal>
       </If>
-      <Scroll horizontal scrollbar={false} contentClass="flex-row items-center gap-2">
+      <Scroll horizontal scrollbar={false} fadingEdgeLength={{ start: 12, end: 20 }} contentClass="flex-row items-center gap-2">
         {subagents.capsule()}
         {queue.capsule()}
         <If when={props.todos.length > 0}>

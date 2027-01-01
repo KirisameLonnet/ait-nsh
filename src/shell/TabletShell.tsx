@@ -1,6 +1,6 @@
 // Tablet (regular width, no desktop): workspace list, one tabbed pane, a collapsible explorer.
 
-import { Scroll, Text, View } from "nsh";
+import { effect, Scroll, Text, View } from "nsh";
 import { createNavStack } from "nsh/base";
 
 import { IconFocus, IconPanelRight, IconSettings, IconX, LeftSidebar } from "@/sidebar";
@@ -10,6 +10,8 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
   IconButton,
+  Listbox,
+  ListboxItem,
   NavStack,
   SplitView,
   SplitViewDetail,
@@ -23,6 +25,7 @@ import { Explorer } from "./Explorer";
 import { panelTitle } from "./PanelHost";
 import { TabDeck } from "./TabDeck";
 import { NewTabMenu, TabMenuItems } from "./TabMenu";
+import { reorderCenterTabs, restoreTabOrder } from "./tab-order";
 import {
   explorerOpen,
   setSidebarVisible,
@@ -37,6 +40,11 @@ export function TabletShell() {
   const sidebarStack = createNavStack(["sidebar"]);
   const detailStack = createNavStack(["workspace"]);
   const focus = () => store.settings().focusMode;
+
+  effect(() => {
+    const workspaceId = store.activeWorkspaceId();
+    if (workspaceId) restoreTabOrder(workspaceId, store.activeServerId() ?? undefined);
+  });
 
   return (
     <SplitView
@@ -126,34 +134,48 @@ function TabStrip() {
   return (
     <View class="flex-row items-center gap-1 px-2 py-1">
       <View class="min-w-0 flex-1">
-        <Scroll horizontal contentStyle={{ gap: 4 }}>
-          <Each of={shell.centerPanels()} key={(p) => p.panelId}>
-            {(panel) => (
-              <View
-                class="flex-row items-center gap-1 rounded-md pr-1 hover:bg-ait-hover"
-                classList={{ "bg-ait-selected": panel().panelId === currentId() }}
-              >
-                <ContextMenu>
-                  <ContextMenuTrigger class="px-3 py-2" onPress={() => shell.selectPanel(panel())}>
-                    <Text class="truncate max-w-[180px] text-sm text-foreground">
-                      {panelTitle(shell, panel())}
-                    </Text>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent>
-                    <TabMenuItems panel={panel()} siblings={shell.centerPanels()} />
-                  </ContextMenuContent>
-                </ContextMenu>
-                <If when={panel().panelId === currentId()}>
-                  <IconButton
-                    size="sm"
-                    icon={IconX}
-                    accessibilityLabel="Close tab"
-                    onPress={() => shell.requestClose([panel()])}
-                  />
-                </If>
-              </View>
-            )}
-          </Each>
+        <Scroll horizontal fadingEdgeLength={{ start: 12, end: 20 }}>
+          {/* Direct drag-to-reorder on the tabs themselves (no grip icon), plus long-press menu. */}
+          <Listbox
+            orientation="horizontal"
+            class="flex-row items-center gap-1 border-0 bg-transparent p-0"
+            value={currentId() ?? null}
+            onValueChange={(value) => {
+              const id = typeof value === "string" ? value : null;
+              const panel = id ? shell.centerPanels().find((p) => p.panelId === id) : undefined;
+              if (panel) shell.selectPanel(panel);
+            }}
+            onReorder={(event) => reorderCenterTabs(shell.centerPanels(), event.from, event.to)}
+          >
+            <Each of={shell.centerPanels()} key={(p) => p.panelId}>
+              {(panel) => (
+                <ListboxItem
+                  value={panel().panelId}
+                  class="flex-row items-center gap-1 rounded-md px-0 py-0 pr-1 hover:bg-ait-hover"
+                  classList={{ "bg-ait-selected": panel().panelId === currentId() }}
+                >
+                  <ContextMenu>
+                    <ContextMenuTrigger class="px-3 py-2" onPress={() => shell.selectPanel(panel())}>
+                      <Text class="truncate max-w-[180px] text-sm text-foreground">
+                        {panelTitle(shell, panel())}
+                      </Text>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
+                      <TabMenuItems panel={panel()} siblings={shell.centerPanels()} />
+                    </ContextMenuContent>
+                  </ContextMenu>
+                  <If when={panel().panelId === currentId()}>
+                    <IconButton
+                      size="sm"
+                      icon={IconX}
+                      accessibilityLabel="Close tab"
+                      onPress={() => shell.requestClose([panel()])}
+                    />
+                  </If>
+                </ListboxItem>
+              )}
+            </Each>
+          </Listbox>
         </Scroll>
       </View>
       <NewTabMenu />

@@ -17,6 +17,7 @@ import { NoWorkspace } from "./DesktopShell";
 import { Explorer } from "./Explorer";
 import { SheetStack } from "./SheetStack";
 import { drawerOpen, explorerOpen, setDrawerOpen, setExplorerOpen } from "./state";
+import { restoreTabOrder } from "./tab-order";
 import { TabDeck } from "./TabDeck";
 
 const DRAWER_FOOTER_HEIGHT = 72;
@@ -41,7 +42,10 @@ export function CompactShell() {
   // Settings, a new workspace and the like open a tab: get the drawer and sheets out of the way.
   effect(() => {
     const workspaceId = store.activeWorkspaceId();
-    if (workspaceId) store.activePanelId(workspaceId);
+    if (workspaceId) {
+      store.activePanelId(workspaceId);
+      restoreTabOrder(workspaceId, store.activeServerId() ?? undefined);
+    }
     untracked(dismissCompactSurfaces);
   });
 
@@ -64,7 +68,7 @@ export function CompactShell() {
       }
       footer={
         <View
-          class={`flex-row items-center gap-2 border-t border-ait-divider px-4 py-3 ${
+          class={`flex-row items-center gap-2 px-4 py-3 ${
             SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar" : ""
           }`.trim()}
         >
@@ -104,8 +108,7 @@ export function CompactShell() {
         </View>
       }
     >
-      <View class="flex-1 bg-background">
-        <CompactHeader />
+      <View class="relative flex-1 bg-background">
         <If when={appPanel(store)} else={
           <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
             <TabDeck />
@@ -113,6 +116,7 @@ export function CompactShell() {
         }>
           <AppPanel />
         </If>
+        <CompactHeader />
         <Sheet open={explorerOpen()} onOpenChange={(open) => setExplorerOpen(open)}>
           <SheetContent side="right" scroll={false}>
             <Explorer />

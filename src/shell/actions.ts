@@ -32,6 +32,7 @@ import {
   setSwitcherOpen,
   sidebarVisible,
 } from "./state";
+import { applyTabOrder, savedTabOrder } from "./tab-order";
 
 export type ShellMode = "desktop" | "tablet" | "compact";
 
@@ -119,7 +120,11 @@ export function createShellActions(
     const scope = activeScope();
     return scope ? store.openPanels(scope.workspaceId, scope.serverId) : [];
   };
-  const centerPanels = () => panels().filter((p) => p.zone === "center");
+  const centerPanels = () => {
+    const scope = activeScope();
+    const center = panels().filter((p) => p.zone === "center");
+    return scope ? applyTabOrder(center, savedTabOrder(scope.workspaceId, scope.serverId)) : center;
+  };
   const currentPanel = () => {
     const scope = activeScope();
     if (!scope) return undefined;

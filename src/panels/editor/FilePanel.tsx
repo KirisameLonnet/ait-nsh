@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
+import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -240,7 +241,7 @@ export function FileEditor(props: FileEditorProps) {
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
     >
-      <View class="min-h-11 flex-row items-center gap-1 border-b border-border px-3 py-1.5">
+      <View class={`min-h-11 flex-row items-center gap-1 ${desktopLine("border-b border-border")} px-3 py-1.5`}>
         <View class="min-w-0 flex-1 flex-row items-center gap-2">
           {props.title ?? <Text class="min-w-0 truncate text-sm text-foreground">{path}</Text>}
           <If when={doc.dirty() || doc.saving()}>
@@ -300,7 +301,7 @@ export function FileEditor(props: FileEditorProps) {
       </View>
 
       <If when={editing()}>
-        <View class="flex-row items-center justify-end gap-3 border-t border-border px-3 py-1">
+        <View class={`flex-row items-center justify-end gap-3 ${desktopLine("border-t border-border")} px-3 py-1`}>
           <Text class="text-xs text-muted-foreground">{readOnly() ? "Read-only" : ""}</Text>
           <Text class="text-xs text-muted-foreground">{languageLabel(path)}</Text>
           <Text class="text-xs text-muted-foreground">{`${lineCount()} lines`}</Text>
