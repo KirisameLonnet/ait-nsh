@@ -21,7 +21,9 @@ import {
   AlertDialogTitle,
   Badge,
   Button,
+  createScrollEdgeBounds,
   ReadingCanvas,
+  ScrollEdgeFade,
   SegmentedControl,
   SegmentedControlItem,
   Separator,
@@ -576,10 +578,15 @@ export function SchedulesView(props: SchedulesViewProps) {
     if (!workspaceId) return "Any workspace";
     return store.workspaces().find((w) => w.id === workspaceId)?.title ?? workspaceId;
   };
+  const scrollBounds = createScrollEdgeBounds();
 
   return (
-    <ReadingCanvas class="flex-1">
-      <Scroll class="flex-1">
+    <ReadingCanvas class="relative min-h-0 flex-1">
+      <Scroll
+        class="flex-1"
+        onScroll={scrollBounds.onScroll}
+        onLayout={scrollBounds.onLayout}
+      >
         <View class="mx-auto w-full max-w-3xl gap-6 p-6">
           <If
             when={selectedEntry()}
@@ -855,6 +862,8 @@ export function SchedulesView(props: SchedulesViewProps) {
           </If>
         </View>
       </Scroll>
+      <ScrollEdgeFade edge="top" floating active={!scrollBounds.atTop()} />
+      <ScrollEdgeFade edge="bottom" floating active={!scrollBounds.atBottom()} />
 
       <ScheduleFormSheet
         open={formOpenSig()}

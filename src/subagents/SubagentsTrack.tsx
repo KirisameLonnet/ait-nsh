@@ -11,12 +11,14 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
+  createScrollEdgeBounds,
   IconButton,
   Input,
   MenuItem,
   MenuSeparator,
   MoreIcon,
   OverflowText,
+  ScrollEdgeFade,
 } from "@/ui";
 
 import {
@@ -118,6 +120,7 @@ function SubagentList(props: {
   const pending = signal<Pending | null>(null);
   const guidance = signal("");
   const error = signal("");
+  const scrollBounds = createScrollEdgeBounds();
   const busy = signal(false);
   const progress = signal<{ done: number; total: number } | null>(null);
   const failed = signal<readonly string[]>([]);
@@ -193,7 +196,12 @@ function SubagentList(props: {
 
   return (
     <View class="gap-1">
-      <Scroll class="max-h-80">
+      <View class="relative overflow-hidden">
+        <Scroll
+          class="max-h-80"
+          onScroll={scrollBounds.onScroll}
+          onLayout={scrollBounds.onLayout}
+        >
         <Each of={props.rows} key={(row) => row.node.id}>
           {(row) => {
             const node = () => row().node;
@@ -333,7 +341,10 @@ function SubagentList(props: {
             );
           }}
         </Each>
-      </Scroll>
+        </Scroll>
+        <ScrollEdgeFade edge="top" floating surfaceToken="card" active={!scrollBounds.atTop()} />
+        <ScrollEdgeFade edge="bottom" floating surfaceToken="card" active={!scrollBounds.atBottom()} />
+      </View>
       <If when={error()}>
         <Text class="px-2 text-xs text-destructive">{error()}</Text>
       </If>
