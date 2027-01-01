@@ -72,6 +72,7 @@ const INNER_BTN_STYLE = {
 export function CompactHeader() {
   const shell = useShell();
   const moreOpen = signal(false);
+  const titlePlayCount = signal(0);
   const capsuleWidth = signal(BUBBLE_INNER * 2 + 2 + BUBBLE_PAD * 2); // 84pt
   const title = () => {
     const panel = shell.currentPanel();
@@ -79,6 +80,7 @@ export function CompactHeader() {
   };
 
   return (
+    <>
     <View
       style={{
         position: "absolute",
@@ -117,6 +119,7 @@ export function CompactHeader() {
         <SpringPress
           compact
           accessibilityLabel="Switch tab"
+          onPressDown={() => titlePlayCount.update((n) => n + 1)}
           onPress={() => setSwitcherOpen(true)}
           class="min-w-0 max-w-full rounded-full"
           style={{ overflow: "hidden", borderRadius: BUBBLE / 2 }}
@@ -135,6 +138,8 @@ export function CompactHeader() {
           >
             <OverflowText
               text={title()}
+              trigger="hover"
+              triggerCount={titlePlayCount()}
               class="text-sm font-semibold text-foreground"
               fadeWidth={18}
               surfaceToken="card"
@@ -188,8 +193,9 @@ export function CompactHeader() {
           anchorX={capsuleWidth()}
         />
       </View>
-      <TabSwitcherSheet />
     </View>
+    <TabSwitcherSheet />
+    </>
   );
 }
 

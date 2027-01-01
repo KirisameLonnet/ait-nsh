@@ -387,6 +387,11 @@ export const LayoutDashboardIcon: IconNode = [
   ["rect", { width: "7", height: "9", x: "14", y: "12", rx: "1" }],
   ["rect", { width: "7", height: "5", x: "3", y: "16", rx: "1" }],
 ];
+export const Link2Icon: IconNode = [
+  ["path", { d: "M9 17H7A5 5 0 0 1 7 7h2" }],
+  ["path", { d: "M15 7h2a5 5 0 1 1 0 10h-2" }],
+  ["line", { x1: "8", x2: "16", y1: "12", y2: "12" }],
+];
 export const ListChevronsDownUpIcon: IconNode = [
   ["path", { d: "M3 5h8" }],
   ["path", { d: "M3 12h8" }],

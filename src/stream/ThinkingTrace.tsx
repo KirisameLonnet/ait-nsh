@@ -10,6 +10,7 @@ import {
 } from "@/contracts";
 import {
   IconButton,
+  OverflowText,
   TextView,
   Trace,
   TraceButton,
@@ -189,27 +190,38 @@ export function ThinkingGroup(props: ThinkingGroupProps) {
 
   return (
     <If when={props.thoughts.length > 0}>
-      <View class="py-0.5">
+      <View>
         <Trace>
           <TraceCollapsible
             open={isOpen()}
             onOpenChange={(open) => manualOpenSig.set(open)}
           >
-            <TraceCollapsibleTrigger>
-              <TraceLine status={isStreaming() ? "running" : undefined}>
-                <TraceIcon />
-                <TraceTitle class="text-xs text-muted-foreground" style={{ lineHeight: 20 }}>
+            <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
+              <TraceLine
+                status={isStreaming() ? "running" : undefined}
+                style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+              >
+                <If when={isStreaming()}>
+                  <TraceIcon />
+                </If>
+                <TraceTitle
+                  class="text-sm text-muted-foreground"
+                  style={{ fontSize: 14, lineHeight: 20 }}
+                >
                   {headerTitle()}
                 </TraceTitle>
                 <If when={props.thoughts.length > 1}>
-                  <TraceDescription class="text-xs text-muted-foreground">
+                  <TraceDescription
+                    class="text-muted-foreground"
+                    style={{ fontSize: 13, lineHeight: 20 }}
+                  >
                     {`${props.thoughts.length}`}
                   </TraceDescription>
                 </If>
               </TraceLine>
             </TraceCollapsibleTrigger>
             <TraceCollapsibleContent>
-              <View class="pl-5 pt-2 pb-1">
+              <View class="pl-3 pt-1.5 pb-1">
                 <TextView
                   markdown={combinedText()}
                   selectable
@@ -305,14 +317,33 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
           <TraceCollapsible>
             <View class="flex-row items-center gap-1">
               <View class="min-w-0 flex-1">
-                <TraceCollapsibleTrigger>
-                  <TraceLine status={mapTraceStatus(tool().status)}>
-                    <TraceIcon />
-                    <TraceTitle class="text-xs text-muted-foreground" style={{ lineHeight: 20 }}>
-                      {title()}
-                    </TraceTitle>
+                <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
+                  <TraceLine
+                    status={mapTraceStatus(tool().status)}
+                    style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+                  >
+                    <If when={tool().status === "running"}>
+                      <TraceIcon />
+                    </If>
+                    <OverflowText
+                      text={title()}
+                      align="start"
+                      shrink
+                      trigger="hover"
+                      class={
+                        tool().status === "error"
+                          ? "text-sm text-destructive"
+                          : "text-sm text-muted-foreground"
+                      }
+                      style={{ fontSize: 14, lineHeight: 20 }}
+                      fadeWidth={20}
+                      surfaceToken="background"
+                    />
                     <If when={meta().length > 0}>
-                      <TraceDescription class="text-xs text-muted-foreground">
+                      <TraceDescription
+                        class="text-muted-foreground"
+                        style={{ fontSize: 13, lineHeight: 20 }}
+                      >
                         {meta()}
                       </TraceDescription>
                     </If>
@@ -335,7 +366,7 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
               </If>
             </View>
             <TraceCollapsibleContent>
-              <View class="pl-5 pt-2 pb-1.5">
+              <View class="pl-3 pt-1.5 pb-1">
                 <Scroll style={{ maxHeight: 400 }}>
                   <ToolDetailBody
                     detail={tool().detail}
@@ -351,16 +382,33 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
       >
         <TraceButton
           status={mapTraceStatus(tool().status)}
-          class="min-h-[44px]"
+          hitSlop={4}
+          style={{ minHeight: 32, paddingVertical: 4 }}
           accessibilityLabel={`Inspect ${title()}${tool().status === "running" ? ", running" : ""}`}
           onPress={() => sheet.open(title(), tool().detail, meta() || undefined)}
         >
-          <TraceIcon />
-          <TraceTitle class="text-xs text-muted-foreground" style={{ lineHeight: 20 }}>
-            {title()}
-          </TraceTitle>
+          <If when={tool().status === "running"}>
+            <TraceIcon />
+          </If>
+          <OverflowText
+            text={title()}
+            align="start"
+            shrink
+            trigger="hover"
+            class={
+              tool().status === "error"
+                ? "text-sm text-destructive"
+                : "text-sm text-muted-foreground"
+            }
+            style={{ fontSize: 14, lineHeight: 20 }}
+            fadeWidth={20}
+            surfaceToken="background"
+          />
           <If when={meta().length > 0}>
-            <TraceDescription class="text-xs text-muted-foreground">
+            <TraceDescription
+              class="text-muted-foreground"
+              style={{ fontSize: 13, lineHeight: 20 }}
+            >
               {meta()}
             </TraceDescription>
           </If>
@@ -371,7 +419,7 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
 
   return (
     <If when={visibleTools().length > 0}>
-      <View class="py-0.5 gap-1">
+      <View class="gap-1">
         <If
           when={density() === "overview" && visibleTools().length > 1}
           else={
@@ -387,21 +435,40 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
               open={overviewOpenSig()}
               onOpenChange={(open) => overviewOpenSig.set(open)}
             >
-              <TraceCollapsibleTrigger>
-                <TraceLine status={groupStatus()}>
-                  <TraceIcon />
-                  <TraceTitle class="text-xs text-muted-foreground" style={{ lineHeight: 20 }}>
-                    {summaryText()}
-                  </TraceTitle>
+              <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
+                <TraceLine
+                  status={groupStatus()}
+                  style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+                >
+                  <If when={groupStatus() === "running"}>
+                    <TraceIcon />
+                  </If>
+                  <OverflowText
+                    text={summaryText()}
+                    align="start"
+                    shrink
+                    trigger="hover"
+                    class={
+                      groupStatus() === "error"
+                        ? "text-sm text-destructive"
+                        : "text-sm text-muted-foreground"
+                    }
+                    style={{ fontSize: 14, lineHeight: 20 }}
+                    fadeWidth={20}
+                    surfaceToken="background"
+                  />
                   <If when={totalDurationText().length > 0}>
-                    <TraceDescription class="text-xs text-muted-foreground">
+                    <TraceDescription
+                      class="text-muted-foreground"
+                      style={{ fontSize: 13, lineHeight: 20 }}
+                    >
                       {totalDurationText()}
                     </TraceDescription>
                   </If>
                 </TraceLine>
               </TraceCollapsibleTrigger>
               <TraceCollapsibleContent>
-                <View class="pl-4 pt-1.5 gap-1">
+                <View class="pl-3 pt-1 gap-0.5">
                   <Trace>
                     <Each of={visibleTools()} key={(t) => t.id}>
                       {(tool) => renderToolRow(tool)}

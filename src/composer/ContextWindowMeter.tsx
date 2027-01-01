@@ -20,8 +20,10 @@ import { formatTokens } from "./logic";
 
 const LABEL = "Context window details";
 
-/** From here on the ring turns to the warning colour and says how full the window is. */
+/** From here on the ring turns to the warning colour (yellow) and says how full the window is. */
 const WARN_PERCENT = 80;
+/** Above this point the ring escalates to the theme's critical colour (red). */
+const CRITICAL_PERCENT = 90;
 
 function formatCostShort(usd: number): string {
   return `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`;
@@ -69,6 +71,7 @@ export function ContextWindowMeter(props: {
 
   const ringSize = () => (isMobileLayout() ? 20 : 17);
   const showPercent = () => props.usage != null && percent() >= WARN_PERCENT;
+  const isCritical = () => props.usage != null && percent() > CRITICAL_PERCENT;
 
   const ring = () => (
     <View
@@ -92,14 +95,16 @@ export function ContextWindowMeter(props: {
           cx.globalAlpha = 1;
           if (percent() <= 0) return;
           cx.lineCap = "round";
-          cx.strokeStyle = token(percent() >= WARN_PERCENT ? "warning" : "foreground");
+          cx.strokeStyle = token(
+            isCritical() ? "destructive" : percent() >= WARN_PERCENT ? "warning" : "foreground",
+          );
           cx.beginPath();
           cx.arc(width / 2, height / 2, radius, start, start + (Math.PI * 2 * percent()) / 100);
           cx.stroke();
         }}
       />
       <If when={showPercent()}>
-        <Text class="text-xs font-medium text-warning">
+        <Text class={`text-xs font-medium ${isCritical() ? "text-destructive" : "text-warning"}`}>
           {`${Math.round(percent())}%`}
         </Text>
       </If>
