@@ -267,7 +267,7 @@ export function HostPicker(props: HostPickerProps) {
   const searchable = computed(() => orderedHosts().length > 10);
 
   const daemon = useLocalDaemon();
-  const offerDaemon = () => own.allowAdd === true && daemon.settings()?.enabled === false;
+  const offerDaemon = () => own.allowAdd === true && daemon.available() && daemon.settings()?.enabled === false;
 
   const selectedValue = computed<string | null>(() => {
     const v = own.value !== undefined ? own.value : store.activeServerId();

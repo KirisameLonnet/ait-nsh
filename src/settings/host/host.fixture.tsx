@@ -12,6 +12,7 @@ import {
   type StorageWorkspace,
   type WorkspaceStorage,
 } from "@/contracts/host-settings";
+import { type DaemonPort, setDaemonPort } from "@/hosts";
 import { BUILTIN_THEME_PRESETS } from "@/theme/presets";
 import { initThemeBus } from "@/theme/theme-bus";
 import { Button } from "@/ui";
@@ -164,6 +165,33 @@ const PAGES: readonly HostSettingsSectionId[] = [
   "terminals",
 ];
 
+// This computer's daemon, stopped and managed, with or without an `aitd` to run.
+const daemonPortWith = (bundled: boolean): DaemonPort => ({
+  isSupported: () => true,
+  locateBinary: async () => (bundled ? { path: "/app/aitd", source: "bundled", version: null } : null),
+  status: () => ({
+    phase: "stopped",
+    serverId: "s1",
+    pid: null,
+    listen: null,
+    version: null,
+    startedAtMs: null,
+    dataDir: "/data",
+    reattached: false,
+    upgradeWaiting: false,
+    owned: false,
+    failure: null,
+  }),
+  onStatus: () => () => {},
+  settings: () => ({ enabled: true, listen: "127.0.0.1:0", keepRunningAfterQuit: false, binaryPath: null }),
+  setSettings: () => Promise.reject(new Error("not asked")),
+  start: () => Promise.reject(new Error("not asked")),
+  stop: () => Promise.reject(new Error("not asked")),
+  restart: () => Promise.reject(new Error("not asked")),
+  readLog: async () => "",
+});
+setDaemonPort(daemonPortWith(false));
+
 function Fixture() {
   const page = signal<HostSettingsSectionId | null>(null);
   return (
@@ -184,6 +212,9 @@ function Fixture() {
           )}
         </Each>
       </View>
+      <Button size="sm" onPress={() => setDaemonPort(daemonPortWith(true))}>
+        bundle aitd
+      </Button>
       <Button size="sm" onPress={sampleHosts}>
         sample hosts
       </Button>
