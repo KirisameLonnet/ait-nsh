@@ -34,7 +34,6 @@ import {
   FloatingChrome,
   Icon,
   IconButton,
-  type IconNode,
   Input,
   Menu,
   MenuCheckboxItem,
@@ -53,6 +52,21 @@ import {
   tooltipBubble,
   TooltipContent,
   TooltipTrigger,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  RotateCwIcon,
+  XIcon,
+  LockIcon,
+  GlobeIcon,
+  MousePointer2Icon,
+  MonitorSmartphoneIcon,
+  EyeOffIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  CopyIcon,
+  Trash2Icon,
+  TerminalIcon,
+  TriangleAlertIcon,
 } from "@/ui";
 
 import {
@@ -259,108 +273,7 @@ function setBrowserPanelTitle(browserId: string, title: string): void {
 }
 
 // ============================================================================
-// 3. Lucide-Compatible Vector Icons (via shadcn-nsh IconNode)
-// ============================================================================
-
-const IconArrowLeft: IconNode = [
-  ["path", { d: "m12 19-7-7 7-7" }],
-  ["path", { d: "M19 12H5" }],
-];
-
-const IconArrowRight: IconNode = [
-  ["path", { d: "M5 12h14" }],
-  ["path", { d: "m12 5 7 7-7 7" }],
-];
-
-const IconRotateCw: IconNode = [
-  ["path", { d: "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" }],
-  ["path", { d: "M21 3v5h-5" }],
-];
-
-const IconX: IconNode = [
-  ["path", { d: "M18 6 6 18" }],
-  ["path", { d: "m6 6 12 12" }],
-];
-
-const IconLock: IconNode = [
-  ["rect", { width: "18", height: "11", x: "3", y: "11", rx: "2", ry: "2" }],
-  ["path", { d: "M7 11V7a5 5 0 0 1 10 0v4" }],
-];
-
-const IconGlobe: IconNode = [
-  ["circle", { cx: "12", cy: "12", r: "10" }],
-  ["path", { d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" }],
-  ["path", { d: "M2 12h20" }],
-];
-
-const IconCrosshair: IconNode = [
-  ["circle", { cx: "12", cy: "12", r: "10" }],
-  ["line", { x1: "22", x2: "18", y1: "12", y2: "12" }],
-  ["line", { x1: "6", x2: "2", y1: "12", y2: "12" }],
-  ["line", { x1: "12", x2: "12", y1: "6", y2: "2" }],
-  ["line", { x1: "12", x2: "12", y1: "22", y2: "18" }],
-];
-
-const IconMonitorSmartphone: IconNode = [
-  ["path", { d: "M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" }],
-  ["path", { d: "M10 19v-3.96 3.15" }],
-  ["path", { d: "M7 19h5" }],
-  ["rect", { width: "6", height: "10", x: "16", y: "12", rx: "2" }],
-];
-
-const IconEyeOff: IconNode = [
-  [
-    "path",
-    {
-      d: "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
-    },
-  ],
-  ["path", { d: "M14.084 14.158a3 3 0 0 1-4.242-4.242" }],
-  [
-    "path",
-    {
-      d: "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143",
-    },
-  ],
-  ["path", { d: "m2 2 20 20" }],
-];
-
-const IconEllipsis: IconNode = [
-  ["circle", { cx: "12", cy: "12", r: "1" }],
-  ["circle", { cx: "19", cy: "12", r: "1" }],
-  ["circle", { cx: "5", cy: "12", r: "1" }],
-];
-
-const IconExternalLink: IconNode = [
-  ["path", { d: "M15 3h6v6" }],
-  ["path", { d: "M10 14 21 3" }],
-  ["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }],
-];
-
-const IconCopy: IconNode = [
-  ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }],
-  ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
-];
-
-const IconTrash: IconNode = [
-  ["path", { d: "M3 6h18" }],
-  ["path", { d: "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" }],
-  ["path", { d: "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" }],
-];
-
-const IconTerminal: IconNode = [
-  ["polyline", { points: "4 17 10 11 4 5" }],
-  ["line", { x1: "12", x2: "20", y1: "19", y2: "19" }],
-];
-
-const IconAlertTriangle: IconNode = [
-  ["path", { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }],
-  ["path", { d: "M12 9v4" }],
-  ["path", { d: "M12 17h.01" }],
-];
-
-// ============================================================================
-// 4. Web Sandbox Fallback & Linux WebKitGTK Availability Guide Subviews
+// 3. Web Sandbox Fallback & Linux WebKitGTK Availability Guide Subviews
 // ============================================================================
 
 function WebSandboxFallback(props: { logicalUrl: string; onCopyUrl: () => void }) {
@@ -368,7 +281,7 @@ function WebSandboxFallback(props: { logicalUrl: string; onCopyUrl: () => void }
     <ReadingCanvas class="flex-1 items-center justify-center p-8">
       <Empty class="max-w-[400px]">
         <EmptyHeader>
-          <EmptyMedia variant="icon" icon={IconGlobe} />
+          <EmptyMedia variant="icon" icon={GlobeIcon} />
           <EmptyTitle>Browser Unavailable on Web</EmptyTitle>
           <EmptyDescription>
             Web sandboxes block cross-origin embedded browsers and Agent bridges.
@@ -384,7 +297,7 @@ function WebSandboxFallback(props: { logicalUrl: string; onCopyUrl: () => void }
             <Button
               variant="default"
               size="sm"
-              icon={IconExternalLink}
+              icon={ExternalLinkIcon}
               onPress={() => {
                 void openUrl(props.logicalUrl).catch(() => {
                   toast.error("Could not open link");
@@ -393,7 +306,7 @@ function WebSandboxFallback(props: { logicalUrl: string; onCopyUrl: () => void }
             >
               Open Tab
             </Button>
-            <Button variant="outline" size="sm" icon={IconCopy} onPress={props.onCopyUrl}>
+            <Button variant="outline" size="sm" icon={CopyIcon} onPress={props.onCopyUrl}>
               Copy URL
             </Button>
           </View>
@@ -419,7 +332,7 @@ function LinuxWebKitGuide(props: {
       <SpringReveal class="w-full max-w-[460px] gap-5">
         <View class="flex-row items-center gap-3">
           <View class="h-9 w-9 items-center justify-center rounded-lg bg-muted">
-            <Icon icon={IconTerminal} size={18} tint={token("foreground")} />
+            <Icon icon={TerminalIcon} size={18} tint={token("foreground")} />
           </View>
           <View class="flex-1 gap-1">
             <Text class="text-sm font-semibold text-foreground">WebKitGTK 6.0 Required</Text>
@@ -444,7 +357,7 @@ function LinuxWebKitGuide(props: {
                 <IconButton
                   size="sm"
                   variant="ghost"
-                  icon={IconCopy}
+                  icon={CopyIcon}
                   accessibilityLabel={`Copy ${item().distro} install command`}
                   onPress={() => {
                     void Clipboard.writeText(item().command).then(() => {
@@ -458,13 +371,13 @@ function LinuxWebKitGuide(props: {
         </View>
 
         <View class="flex-row items-center gap-2">
-          <Button variant="default" size="sm" icon={IconRotateCw} onPress={props.onRetry}>
+          <Button variant="default" size="sm" icon={RotateCwIcon} onPress={props.onRetry}>
             Retry
           </Button>
           <Button
             variant="outline"
             size="sm"
-            icon={IconExternalLink}
+            icon={ExternalLinkIcon}
             onPress={() => {
               void openUrl(props.logicalUrl).catch(() => {
                 toast.error("Could not open browser");
@@ -488,7 +401,7 @@ function TunnelUnavailableNotice(props: {
     <ReadingCanvas class="flex-1 items-center justify-center p-6">
       <Empty class="max-w-[440px]">
         <EmptyHeader>
-          <EmptyMedia variant="icon" icon={IconAlertTriangle} />
+          <EmptyMedia variant="icon" icon={TriangleAlertIcon} />
           <EmptyTitle>Remote Localhost Tunnel Unavailable</EmptyTitle>
           <EmptyDescription>{props.message}</EmptyDescription>
         </EmptyHeader>
@@ -498,7 +411,7 @@ function TunnelUnavailableNotice(props: {
               {props.logicalUrl}
             </Text>
           </View>
-          <Button variant="default" size="sm" icon={IconRotateCw} onPress={props.onRetry}>
+          <Button variant="default" size="sm" icon={RotateCwIcon} onPress={props.onRetry}>
             Retry Tunnel
           </Button>
         </EmptyContent>
@@ -523,7 +436,7 @@ function WebViewErrorNotice(props: {
         <ReadingCanvas class="flex-1 items-center justify-center p-6">
           <Empty class="max-w-[440px]">
             <EmptyHeader>
-              <EmptyMedia variant="icon" icon={IconAlertTriangle} />
+              <EmptyMedia variant="icon" icon={TriangleAlertIcon} />
               <EmptyTitle>
                 {isTerminated()
                   ? "Page Process Terminated"
@@ -538,13 +451,13 @@ function WebViewErrorNotice(props: {
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent class="flex-row items-center gap-2">
-              <Button variant="default" size="sm" icon={IconRotateCw} onPress={props.onRetry}>
+              <Button variant="default" size="sm" icon={RotateCwIcon} onPress={props.onRetry}>
                 Reload
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                icon={IconExternalLink}
+                icon={ExternalLinkIcon}
                 onPress={() => {
                   void openUrl(props.logicalUrl).catch(() => {
                     toast.error("Failed to open external browser");
@@ -1099,7 +1012,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                 <IconButton
                   size="sm"
                   variant="ghost"
-                  icon={IconArrowLeft}
+                  icon={ArrowLeftIcon}
                   disabled={!canGoBackSig() || platform.os === "web"}
                   accessibilityLabel="Back"
                   onPress={() => webViewRef?.goBack()}
@@ -1113,7 +1026,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                 <IconButton
                   size="sm"
                   variant="ghost"
-                  icon={IconArrowRight}
+                  icon={ArrowRightIcon}
                   disabled={!canGoForwardSig() || platform.os === "web"}
                   accessibilityLabel="Forward"
                   onPress={() => webViewRef?.goForward()}
@@ -1127,7 +1040,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                 <IconButton
                   size="sm"
                   variant="ghost"
-                  icon={loadingSig() ? IconX : IconRotateCw}
+                  icon={loadingSig() ? XIcon : RotateCwIcon}
                   disabled={platform.os === "web"}
                   accessibilityLabel={loadingSig() ? "Stop" : "Reload"}
                   onPress={() => {
@@ -1160,7 +1073,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                     <TooltipTrigger>
                       <View class="items-center justify-center py-1">
                         <Icon
-                          icon={incognitoSig() ? IconEyeOff : isHttps() ? IconLock : IconGlobe}
+                          icon={incognitoSig() ? EyeOffIcon : isHttps() ? LockIcon : GlobeIcon}
                           size={13}
                           tint={token("muted-foreground")}
                         />
@@ -1212,7 +1125,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                 <Tooltip>
                   <TooltipTrigger>
                     <View class="items-center justify-center py-1">
-                      <Icon icon={IconEyeOff} size={13} tint={token("muted-foreground")} />
+                      <Icon icon={EyeOffIcon} size={13} tint={token("muted-foreground")} />
                     </View>
                   </TooltipTrigger>
                   <TooltipContent>Private session</TooltipContent>
@@ -1229,7 +1142,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                   <IconButton
                     size="sm"
                     variant={inspectingSig() ? "secondary" : "ghost"}
-                    icon={IconCrosshair}
+                    icon={MousePointer2Icon}
                     class={inspectingSig() ? "text-primary" : undefined}
                     accessibilityLabel="Pick element"
                     onPress={toggleElementPicker}
@@ -1248,7 +1161,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                   <IconButton
                     size="sm"
                     variant={viewportFrame().fixed ? "secondary" : "ghost"}
-                    icon={IconMonitorSmartphone}
+                    icon={MonitorSmartphoneIcon}
                     tooltip={tooltipBubble(viewportTooltipText(), { side: "bottom" })}
                     accessibilityLabel={viewportTooltipText()}
                   />
@@ -1306,7 +1219,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                 <IconButton
                   size="sm"
                   variant="ghost"
-                  icon={IconEllipsis}
+                  icon={EllipsisIcon}
                   tooltip={tooltipBubble("More", { side: "bottom" })}
                   accessibilityLabel="More options"
                 />
@@ -1314,18 +1227,18 @@ export function BrowserPanel(props: BrowserPanelProps) {
               <MenuContent side="bottom" align="end">
                 <If when={platform.os !== "web"}>
                   <MenuCheckboxItem
-                    icon={IconEyeOff}
+                    icon={EyeOffIcon}
                     checked={incognitoSig()}
                     onCheckedChange={(checked) => handleToggleIncognito(checked)}
                   >
                     Private Session
                   </MenuCheckboxItem>
                 </If>
-                <MenuItem icon={IconCopy} onSelect={handleCopyUrl}>
+                <MenuItem icon={CopyIcon} onSelect={handleCopyUrl}>
                   Copy URL
                 </MenuItem>
                 <MenuItem
-                  icon={IconExternalLink}
+                  icon={ExternalLinkIcon}
                   disabled={resolvedRoute().blocked === true}
                   onSelect={() => {
                     if (resolvedRoute().blocked) return;
@@ -1338,7 +1251,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
                 </MenuItem>
                 <If when={platform.os !== "web"}>
                   <MenuSeparator />
-                  <MenuItem icon={IconTrash} destructive onSelect={handleClearSession}>
+                  <MenuItem icon={Trash2Icon} destructive onSelect={handleClearSession}>
                     Clear Session
                   </MenuItem>
                 </If>

@@ -47,7 +47,7 @@ import {
   tooltipBubble,
 } from "@/ui";
 
-import { BookmarkIcon, ChevronDownIcon, LockIcon, modeIcon, profileIcon, ZapIcon } from "./icons";
+import { BookmarkIcon, CheckIcon, ChevronDownIcon, LockIcon, modeIcon, profileIcon, ZapIcon } from "./icons";
 import { groupModels, type ModelGroup, pickThinking, shortModelName } from "./logic";
 
 const MODEL_LOCKED = "Start a new CodexCloud agent to choose a different model.";
@@ -494,7 +494,7 @@ export function AgentControls(props: AgentControlsProps) {
           tooltip={tooltipBubble(`Mode: ${modeLabel()}`)}
           class="h-7 shrink-0 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-ait-hover"
         >
-          <Icon icon={modeIcon(mode())} size={14} tint={token("muted-foreground")} />
+          <Icon icon={modeIcon(mode(), choice().providerId)} size={14} tint={token("muted-foreground")} />
           <If when={!props.compactModeLabel}>
             <Text class="text-[13px] text-muted-foreground">{modeLabel()}</Text>
           </If>
@@ -656,7 +656,7 @@ function ModelBrowser(props: {
                     <Text class="min-w-0 shrink truncate text-sm text-foreground">{item().name}</Text>
                   </View>
                   <If when={item().id === props.activeProfileId}>
-                    <Text class="text-xs text-muted-foreground">✓</Text>
+                    <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
                   </If>
                 </View>
               )}
@@ -718,7 +718,7 @@ function ModelBrowser(props: {
                         {item().label}
                       </Text>
                       <If when={item().id === props.choice.modelId && group().provider.id === props.choice.providerId}>
-                        <Text class="text-xs text-muted-foreground">✓</Text>
+                        <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
                       </If>
                     </View>
                   )}

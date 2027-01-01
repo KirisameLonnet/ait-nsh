@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Icons are lucide's own drawings, the ones the original Ait client shows in the same places: Settings is a
+  gear, and each tab shows the icon of its panel.
 - Task Board, History, Schedules and Bots open without a selected workspace; Bots lists the Bots of every
   workspace on every Host.
 - The context ring in the composer opens the context window details. Models of a started CodexCloud agent are

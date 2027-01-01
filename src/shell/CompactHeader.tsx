@@ -8,12 +8,12 @@ import { COMPACT_BUBBLE } from "@/theme";
 import {
   BranchIcon,
   Button,
-  ClockIcon,
+  CalendarClockIcon,
   ContextMenu,
   CopyIcon,
   ContextMenuContent,
   ContextMenuTrigger,
-  FileTextIcon,
+  StickyNoteIcon,
   FloatingChrome,
   GlobeIcon,
   Icon,
@@ -260,11 +260,11 @@ function OverflowMenu(props: {
         >
           Browser
         </MenuItem>
-        <MenuItem icon={ClockIcon} onSelect={() => shell.open({ kind: "schedule" })}>
+        <MenuItem icon={CalendarClockIcon} onSelect={() => shell.open({ kind: "schedule" })}>
           Schedules
         </MenuItem>
         <If when={notepadAvailable(shell.store)}>
-          <MenuItem icon={FileTextIcon} onSelect={() => shell.open({ kind: "notebook" })}>
+          <MenuItem icon={StickyNoteIcon} onSelect={() => shell.open({ kind: "notebook" })}>
             Notepad
           </MenuItem>
         </If>
