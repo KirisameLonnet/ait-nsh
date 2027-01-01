@@ -223,6 +223,25 @@ export function computeFloatingChromeSurface(
 }
 
 /**
+ * Dialogs, forms, menus and popovers need a stable reading surface above scrolling content.
+ * Preserve the native surface treatment while fully covering the content beneath forms and menus.
+ */
+export function computeOverlaySurfaceStyle(ctx: SurfacePlatformContext): ViewStyle {
+  const dark = ctx.dark ?? false;
+  return {
+    backgroundColor: dark ? "rgba(24, 24, 27, 1)" : "rgba(255, 255, 255, 1)",
+  };
+}
+
+export function overlaySurfaceStyle(): ViewStyle {
+  return computeOverlaySurfaceStyle({
+    os: platform.os,
+    version: platform.version,
+    dark: colorScheme() === "dark",
+  });
+}
+
+/**
  * Controlled floating chrome surface gate.
  * Business views MUST NEVER hardcode `glass`, `glass-clear`, `glassEffect`, or `backdropFilter`.
  */
@@ -274,7 +293,7 @@ export function computeThemeSurfacesFor(
     return {
       chrome: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
       dock: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
-      overlay: { material: "acrylic" },
+      overlay: { material: "acrylic", intensity: 1 },
       modal: { material: "acrylic", intensity: 1 },
       hint: { material: "acrylic" },
     };

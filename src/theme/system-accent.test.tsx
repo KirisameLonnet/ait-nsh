@@ -38,6 +38,7 @@ import {
   rgbToHsl,
   SYSTEM_THEME_ID,
 } from "./system-accent";
+import { needsDarkDefaultSwitchTrackContrast } from "./design-tokens";
 import {
   activeThemeId,
   applyThemeById,
@@ -263,6 +264,14 @@ describe("switch thumb", () => {
       }
     }
     setColorScheme("light");
+  });
+
+  test("dark default on-track contrasts with the white thumb while system accent and light stay unchanged", () => {
+    const darkTrack = AIT_DEFAULT_PRESET.json.cssVars.dark["muted-foreground"] as string;
+    expect(needsDarkDefaultSwitchTrackContrast(true, true)).toBe(true);
+    expect(hexContrastRatio("#ffffff", darkTrack)).toBeGreaterThanOrEqual(3);
+    expect(needsDarkDefaultSwitchTrackContrast(false, true)).toBe(false);
+    expect(needsDarkDefaultSwitchTrackContrast(true, false)).toBe(false);
   });
 });
 

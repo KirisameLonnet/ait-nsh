@@ -62,7 +62,7 @@ describe("visual shots", () => {
 
   test("composer", async () => {
     await captureMatrix("composer", COMPOSER, {
-      ready: "id:log",
+      ready: "Gemini Pro",
     });
   }, 60_000);
 
@@ -123,8 +123,24 @@ describe("visual shots", () => {
 
   test("settings-host", async () => {
     await captureMatrix("settings-host", SHOWCASE, {
-      storage: { "shots.scene": "settings-host" },
-      ready: "Manage built-in daemon",
+      storage: { "shots.scene": "shell" },
+      ready: "id:scene-shell",
+      async prepare(app) {
+        await app.keyboard.press("mod+,");
+        await app.waitFor("Overview");
+        await app.press("Overview");
+        await app.waitFor("Restart daemon");
+      },
+    });
+  }, 60_000);
+
+  test("blur-middle", async () => {
+    await captureMatrix("blur-middle", SHOWCASE, {
+      storage: { "shots.scene": "blur" },
+      ready: "id:agent-timeline",
+      async prepare(app) {
+        await app.scroll("id:agent-timeline", 320);
+      },
     });
   }, 60_000);
 

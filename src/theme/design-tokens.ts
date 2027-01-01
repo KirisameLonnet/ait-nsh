@@ -269,6 +269,11 @@ export const AIT_THEME_CONTROLS: ThemePatch["controls"] = {
   field: { face: { dark: { color: "foreground", alpha: 0.06 } } },
 };
 
+/** Only the default dark palette needs a darker checked switch track beneath its white thumb. */
+export function needsDarkDefaultSwitchTrackContrast(isDefaultTheme: boolean, dark: boolean): boolean {
+  return isDefaultTheme && dark;
+}
+
 /** Interactive press feedback injected via `defineTheme()` across all platforms. */
 export const AIT_THEME_FEEDBACK: ThemePatch["feedback"] = {
   press: {

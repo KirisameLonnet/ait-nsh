@@ -56,7 +56,12 @@ fn shade(uv: vec2f) -> vec4f {
     let x = f32(i) / 16.0;
     let weight = exp(-4.5 * x * x);
     let offset = select(vec2f(0.0, x * radius / nsh.size.y), vec2f(x * radius / nsh.size.x, 0.0), uniforms.vertical < 0.5);
-    let sample = select(sample_content(uv + offset), sample_backdrop(uv + offset), uniforms.backdrop > 0.5);
+    let sampleUv = uv + offset;
+    let boundedUv = vec2f(
+      clamp(sampleUv.x, 0.5 / nsh.size.x, 1.0 - 0.5 / nsh.size.x),
+      clamp(sampleUv.y, 0.5 / nsh.size.y, 1.0 - 0.5 / nsh.size.y)
+    );
+    let sample = select(sample_content(boundedUv), sample_backdrop(boundedUv), uniforms.backdrop > 0.5);
     color += sample.rgb * sample.a * weight;
     alpha += sample.a * weight;
     total += weight;
