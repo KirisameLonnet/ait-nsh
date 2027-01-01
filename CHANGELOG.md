@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Online Service: Sign out sits beside the account name; Delete account stands alone at the bottom of the
+  page and still asks twice.
 - The built-in daemon card and switch show only where there is an `aitd` to run: this client release ships none.
 - The switch knob is white on and off in light and dark.
 - The system accent colors primary buttons, on switches, focus rings and marks only, with white on it from 3:1
