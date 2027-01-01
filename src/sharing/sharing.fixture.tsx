@@ -4,7 +4,12 @@
 import { cleanup, computed, mount, signal, Text, UrlScheme, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
-import { AitStoreContext, createMockAitStore, type HostProfile } from "@/contracts";
+import {
+  AitStoreContext,
+  createMockAitStore,
+  type HostProfile,
+  type SharedGrant,
+} from "@/contracts";
 import { HostBadgeChip, HostColorDot, setActiveSharedAccount, visibleHosts } from "@/hosts";
 import {
   createHostAppearanceStore,
@@ -77,6 +82,21 @@ setHostAppearanceStore(createHostAppearanceStore(storageAdapter));
 setSharedHostPrefsStore(createSharedHostPrefsStore(storageAdapter));
 setActiveSharedAccount({ centerUrl: CENTER, accountId: "acct-1" });
 
+const bobRoleSig = signal("viewer");
+const dansRoleSig = signal("collaborator");
+const grant = (
+  resourceKind: SharedGrant["resourceKind"],
+  resourceKey: string,
+  displayName: string,
+  role?: string,
+): SharedGrant => ({
+  resourceKind,
+  resourceKey,
+  displayName,
+  role,
+  canSendMessage: role === "collaborator",
+});
+
 const baseHosts = (latency: number, ownerIsGuest: boolean): HostProfile[] => [
   {
     id: "s1",
@@ -92,6 +112,7 @@ const baseHosts = (latency: number, ownerIsGuest: boolean): HostProfile[] => [
     isLocal: false,
     preferredKind: "shared",
     sharePermission: "view",
+    share: grant("workspace", "w9", "Bob's app", bobRoleSig()),
     endpoints: [{ id: "e2", kind: "shared", label: "Shared", active: true }],
   },
   {
@@ -100,6 +121,7 @@ const baseHosts = (latency: number, ownerIsGuest: boolean): HostProfile[] => [
     isLocal: false,
     preferredKind: "shared",
     sharePermission: "edit",
+    share: grant("node", "", "Carol's Lab", "submitter"),
     endpoints: [{ id: "e3", kind: "shared", label: "Shared", active: true }],
   },
   {
@@ -107,13 +129,53 @@ const baseHosts = (latency: number, ownerIsGuest: boolean): HostProfile[] => [
     name: "Unknown Host",
     isLocal: false,
     preferredKind: "shared",
+    sharePermission: "view",
+    share: grant("workspace", "w8", "Unknown Host"),
     endpoints: [{ id: "e4", kind: "shared", label: "Shared", active: true }],
+  },
+  {
+    id: "shared:s5",
+    name: "Dan's Mac",
+    isLocal: false,
+    preferredKind: "shared",
+    sharePermission: dansRoleSig() === "viewer" ? "view" : "edit",
+    share: grant("agent", "agent-7", "Fix the build", dansRoleSig()),
+    endpoints: [{ id: "e5", kind: "shared", label: "Shared", active: true }],
   },
 ];
 
 const hostsSig = signal<HostProfile[]>(baseHosts(12, false));
 
+const row = (seqStart: number, kind: "user" | "assistant" | "other", text: string) => ({
+  seqStart,
+  kind,
+  text,
+});
+
 const port: SharingPort = {
+  sharedTimeline: async (_serverId, agentId, before) => {
+    record(`sharedTimeline ${agentId}${before ? ` before=${before.seq}` : ""}`);
+    return {
+      epoch: "e",
+      reset: false,
+      hasOlder: !before,
+      startCursor: { epoch: "e", seq: before ? 1 : 5 },
+      running: false,
+      entries: before
+        ? [row(1, "user", "An older question")]
+        : [
+            {
+              ...row(5, "user", "Why does the build fail?"),
+              author: { kind: "owner" as const },
+            },
+            row(6, "other", "hidden tool output"),
+            row(7, "assistant", "A missing file."),
+          ],
+    };
+  },
+  sendShared: async (_serverId, agentId, text, messageId) => {
+    record(`sendShared ${agentId} ${text} ${messageId.length}`);
+  },
   host: (serverId) => {
     if (serverId.startsWith("shared:")) {
       const h = hostsSig().find((one) => one.id === serverId);
@@ -298,6 +360,8 @@ const SCENARIOS: Record<string, () => void> = {
     tasksSig.set([{ id: "t-1", title: "Existing task", status: "done", createdAt: "2027-01-01T00:00:00Z" }]);
     devicesSig.set([]);
     soleRecipientSig.set(null);
+    bobRoleSig.set("viewer");
+    dansRoleSig.set("collaborator");
     hostsSig.set(baseHosts(12, false));
   },
   seeded: () => {
@@ -348,9 +412,19 @@ const SCENARIOS: Record<string, () => void> = {
       },
     ]);
   },
+  customRole: () => {
+    SCENARIOS.seeded!();
+    bobRoleSig.set("custom");
+    dansRoleSig.set("viewer");
+    hostsSig.set(baseHosts(12, false));
+  },
   offline: () => {
     SCENARIOS.ready!();
     onlineSig.set(false);
+    // As the core: no role without a handshake.
+    bobRoleSig.set("");
+    dansRoleSig.set("");
+    hostsSig.set(baseHosts(12, false));
   },
   guest: () => {
     SCENARIOS.ready!();
@@ -403,6 +477,7 @@ const ACTIONS: Record<string, () => void> = {
   },
   goOffline: () => onlineSig.set(false),
   goOnline: () => onlineSig.set(true),
+  accountUnknown: () => accountIdSig.set(""),
   // While the next confirmation is open, the share goes away and a reconnect reloads the sheet.
   staleOnConfirm: () => {
     const show = AlertDialog.show;

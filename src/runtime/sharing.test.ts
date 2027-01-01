@@ -5,9 +5,12 @@ import type { AccountView } from "ait-client-core";
 import type { AccountPort } from "../settings/account";
 import { createMockAitStore, type HostProfile } from "@/contracts";
 import { createHostAppearanceStore } from "@/hosts/appearance";
+import { isReadOnly } from "@/panels/files/access";
 import {
   createSharedHostPrefsStore,
   hideSharedHosts,
+  isGuestHost,
+  leaveHiddenHost,
   setActiveSharedAccount,
   setSharedHostPrefsStore,
   sharedHostPrefKey,
@@ -146,6 +149,33 @@ describe("sharing port", () => {
       resourceKey: "",
       groupId: GROUP_ID,
     });
+  });
+
+  test("names resources by the Host's id on the way out and by the core's key on the way in", async () => {
+    const { core, sent } = recordingCore();
+    const port = createSharingPort(core, makeAccount().port);
+    const project = "remote:github.com/acme/repo";
+    for (const resourceKey of [`s1/${project}`, project]) {
+      await port.removeShare("s1", { resourceKind: "project", resourceKey });
+    }
+    await port.removeShare("s1", { resourceKind: "node", resourceKey: "" });
+    expect(sent.map((one) => one.params.resourceKey)).toEqual([project, project, ""]);
+
+    const listing = {
+      ...core,
+      host: () => ({
+        implements: () => true,
+        request: async () => ({
+          shares: [
+            { resourceKind: "project", resourceKey: project },
+            { resourceKind: "node", resourceKey: "" },
+          ],
+          groups: [],
+        }),
+      }),
+    } as unknown as typeof core;
+    const listed = await createSharingPort(listing, makeAccount().port).listShares("s1");
+    expect(listed.shares.map((one) => one.resourceKey)).toEqual([`s1/${project}`, ""]);
   });
 
   test("rejects non-empty resourceKey for node shares and empty key for workspace/project/agent", async () => {
@@ -304,6 +334,57 @@ const memory = (initial: Record<string, string>) => {
   };
 };
 const settle = () => Promise.resolve().then(() => {}).then(() => {}).then(() => {});
+
+describe("the Host in use is hidden", () => {
+  const account = { centerUrl: CENTER, accountId: ACCT_A };
+  const guest: HostProfile = {
+    id: "guest-1",
+    name: "Bob",
+    isLocal: false,
+    preferredKind: "shared",
+    sharePermission: "view",
+    endpoints: [],
+  };
+
+  test("its open panels go, its files are not writable and another Host is used", async () => {
+    const prefs = createSharedHostPrefsStore(memory({}));
+    setSharedHostPrefsStore(prefs);
+    setActiveSharedAccount(account);
+    const mock = createMockAitStore();
+    const workspace = { ...mock.workspaces()[0]!, id: "guest-1/w1", serverId: "guest-1" };
+    const panel = { ...mock.openPanels(mock.workspaces()[0]!.id)[0]!, serverId: "guest-1" };
+    const selected: string[] = [];
+    const inner = {
+      ...mock,
+      hosts: () => [guest, ...mock.hosts()],
+      workspaces: () => [workspace],
+      workspaceById: () => workspace,
+      activeServerId: () => "guest-1",
+      activeWorkspaceId: () => workspace.id,
+      activeWorkspace: () => workspace,
+      openPanels: () => [panel],
+      selectHost: (id: string) => selected.push(id),
+    };
+    const store = hideSharedHosts(inner);
+    expect(store.openPanels(workspace.id).length).toBe(1);
+    leaveHiddenHost(inner);
+    expect(selected).toEqual([]);
+
+    await prefs.setEnabled(account, "guest-1", false);
+
+    expect(store.openPanels(workspace.id)).toEqual([]);
+    expect(store.activeWorkspace()).toBeUndefined();
+    expect(store.activeWorkspaceId()).toBeNull();
+    expect(store.activeServerId()).toBe(mock.hosts()[0]!.id);
+    expect(isReadOnly(store, workspace.id)).toBe(true);
+    leaveHiddenHost(inner);
+    expect(selected).toEqual([mock.hosts()[0]!.id]);
+  });
+
+  test("a Host that is not listed counts as a guest's", () => {
+    expect(isGuestHost(undefined)).toBe(true);
+  });
+});
 
 describe("what is known at startup", () => {
   test("the account ID is resolved before any sharing view asks", async () => {

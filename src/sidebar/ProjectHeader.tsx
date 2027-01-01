@@ -30,7 +30,7 @@ export function ProjectHeader(props: {
 }) {
   const store = AitStoreContext();
   const pinned = () => pinnedProjects().has(props.sectionKey);
-  const host = () => store.hosts().find((h) => h.id === props.project.serverId);
+  const host = () => (store.allHosts?.() ?? store.hosts()).find((h) => h.id === props.project.serverId);
   const local = () => host()?.isLocal === true;
   const canShare = () => !isGuestHost(host());
   const canRemove = () =>

@@ -5,7 +5,7 @@ import { cleanup, effect, lifecycle, signal, Storage, UrlScheme } from "nsh";
 
 import type { DaemonClientPort } from "../contracts/transport";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
-import { hideSharedHosts, setActiveSharedAccount } from "../hosts/shared-prefs";
+import { hideSharedHosts, leaveHiddenHost, setActiveSharedAccount } from "../hosts/shared-prefs";
 import { APP_REDIRECT } from "../settings/account";
 import { startNotificationWatcher } from "../settings/app-prefs";
 import { syncBuiltIn } from "../settings/host-sync";
@@ -109,6 +109,7 @@ export function createRuntime() {
       });
     });
     effect(state.presence);
+    effect(() => leaveHiddenHost(state.store));
     startNotificationWatcher(state.store);
     startAccount();
     effect(() => {

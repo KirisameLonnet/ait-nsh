@@ -107,9 +107,9 @@ export function setActiveSharedAccount(account: SharedHostAccountKey): void {
   activeAccountSig.set(account);
 }
 
-/** True when a host is shared (guest access rather than owner access). */
+/** True when a host is shared (guest access rather than owner access), or not known at all. */
 export function isGuestHost(host: Pick<HostProfile, "preferredKind" | "sharePermission"> | undefined): boolean {
-  if (!host) return false;
+  if (!host) return true;
   return host.preferredKind === "shared" || host.sharePermission != null;
 }
 
@@ -130,24 +130,45 @@ export function visibleHosts(
   return hosts.filter((host) => isSharedHostVisible(host, account));
 }
 
-/** The store without the shared Hosts hidden here: not in any host list, nor their contents. */
+/** The store without the shared Hosts hidden here: not in any list, and not the one in use. */
 export function hideSharedHosts(store: AitStorePort): AitStorePort {
-  const hidden = () =>
-    new Set(
-      store
-        .hosts()
-        .filter((host) => !isSharedHostVisible(host))
-        .map((host) => host.id),
-    );
-  const shown = <T extends { readonly serverId: string }>(list: readonly T[]) => {
-    const ids = hidden();
-    return ids.size === 0 ? list : list.filter((one) => !ids.has(one.serverId));
+  const isHidden = (serverId: string | null | undefined) => {
+    const host = store.hosts().find((one) => one.id === serverId);
+    return host != null && !isSharedHostVisible(host);
   };
+  const shown = <T extends { readonly serverId: string }>(list: readonly T[]) =>
+    list.filter((one) => !isHidden(one.serverId));
+  const unlessHidden = <T extends { readonly serverId?: string }>(one: T | undefined) =>
+    one && !isHidden(one.serverId) ? one : undefined;
+  const activeWorkspace = () => unlessHidden(store.activeWorkspace());
   return {
     ...store,
     allHosts: () => store.hosts(),
     hosts: () => visibleHosts(store.hosts()),
+    activeServerId: () => {
+      const active = store.activeServerId();
+      return isHidden(active) ? (visibleHosts(store.hosts())[0]?.id ?? null) : active;
+    },
     projects: (serverId) => shown(store.projects(serverId)),
     workspaces: () => shown(store.workspaces()),
+    workspaceById: (id, serverId) => unlessHidden(store.workspaceById(id, serverId)),
+    activeWorkspace,
+    activeWorkspaceId: () => (store.activeWorkspace() && !activeWorkspace() ? null : store.activeWorkspaceId()),
+    agentById: (id, serverId) => unlessHidden(store.agentById(id, serverId)),
+    agentsForWorkspace: (id, serverId) =>
+      store.agentsForWorkspace(id, serverId).filter((one) => !isHidden(one.serverId)),
+    openPanels: (workspaceId, serverId) =>
+      isHidden(store.workspaceById(workspaceId, serverId)?.serverId ?? serverId)
+        ? []
+        : store.openPanels(workspaceId, serverId).filter((panel) => !isHidden(panel.serverId)),
   };
+}
+
+/** Moves the selection off a Host the user just hid, so nothing acts on it by default. */
+export function leaveHiddenHost(store: AitStorePort): void {
+  const active = store.activeServerId();
+  const host = store.hosts().find((one) => one.id === active);
+  if (!host || isSharedHostVisible(host)) return;
+  const next = visibleHosts(store.hosts())[0];
+  if (next) store.selectHost(next.id);
 }

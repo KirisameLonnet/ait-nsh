@@ -195,6 +195,8 @@ function Fixture() {
 }
 
 const sharingPort: SharingPort = {
+  sharedTimeline: () => Promise.reject(new Error("no shared session here")),
+  sendShared: () => Promise.reject(new Error("no shared session here")),
   host: () => ({ online: world.online, isGuest: false, supportsSharing: world.online }),
   account: () => ({ signedIn: false, centerUrl: null, userName: null, accountId: null }),
   listShares: () => read(() => ({ shares: [], groups: [] })),

@@ -92,6 +92,25 @@ export function shareErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Rejects unless the Host still lists the share: writing a share that was stopped elsewhere would
+ * create it again.
+ */
+export async function assertStillShared(
+  port: SharingPort,
+  serverId: string,
+  settingId: string,
+  onGone: () => void,
+): Promise<void> {
+  const listed = await port.listShares(serverId).catch((error: unknown) => {
+    // Nothing was written, so this is not an unknown outcome.
+    throw new Error(`Could not check the current sharing settings. ${shareErrorMessage(error)}`);
+  });
+  if (listed.shares.some((one) => one.settingId === settingId && one.state !== "revoked")) return;
+  onGone();
+  throw new Error("This share was stopped elsewhere. Nothing was changed.");
+}
+
 export interface ShareWriter {
   busy(): boolean;
   problem(): ShareProblem | null;

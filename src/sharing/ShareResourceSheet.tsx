@@ -42,6 +42,7 @@ import type {
 } from "./port";
 import { changeRolePayload, isElevatedGrant, ShareRoleSelect } from "./role";
 import {
+  assertStillShared,
   createShareWriter,
   notifyOutgoingSharesChanged,
   shareErrorCode,
@@ -268,6 +269,11 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
     openPageError.set(null);
 
     await writer.run("Could not update sharing", async () => {
+      if (existing) {
+        await assertStillShared(port, props.target.serverId, existing.settingId, () =>
+          settings.update((list) => list.filter((one) => one.settingId !== existing.settingId)),
+        );
+      }
       const payload = existing
         ? changeRolePayload(existing, permission)
         : {

@@ -940,6 +940,8 @@ export async function exerciseSharing(port: SharingPort): Promise<Set<string>> {
         resourceKey: "w1",
       }),
     listTasks: () => port.listTasks("s1"),
+    sharedTimeline: () => port.sharedTimeline("s1", "agent-1"),
+    sendShared: () => port.sendShared("s1", "agent-1", "Hi", "33333333-3333-4333-8333-333333333333"),
     submitTask: () =>
       port.submitTask("s1", {
         prompt: "Review the diff",

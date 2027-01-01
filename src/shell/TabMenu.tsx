@@ -143,7 +143,7 @@ export function TabMenuItems(props: {
     props.panel.target.kind === "agent"
       ? shell.store.agentById(props.panel.target.agentId, props.panel.serverId)
       : undefined;
-  const host = () => shell.store.hosts().find((h) => h.id === props.panel.serverId);
+  const host = () => (shell.store.allHosts?.() ?? shell.store.hosts()).find((h) => h.id === props.panel.serverId);
   const canShareAgent = () => {
     const current = agent();
     if (!current || isGuestHost(host())) return false;

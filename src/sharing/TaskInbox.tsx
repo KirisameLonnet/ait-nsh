@@ -36,7 +36,6 @@ function formatTaskTime(value?: string): string {
 export function TaskInbox(props: {
   readonly serverId: string;
   readonly hostName: string;
-  readonly canSubmit: boolean;
   readonly onBack: () => void;
 }) {
   const port = useSharingPort();
@@ -94,7 +93,7 @@ export function TaskInbox(props: {
 
   const submit = async () => {
     const text = prompt().trim();
-    if (!props.canSubmit || !online() || !text || writer.locked()) return;
+    if (!online() || !text || writer.locked()) return;
     const ok = await writer.run("Could not submit task", async () => {
       const result = await port.submitTask(props.serverId, {
         prompt: text,
@@ -117,7 +116,6 @@ export function TaskInbox(props: {
 
   const canSend = computed(
     () =>
-      props.canSubmit &&
       online() &&
       !unsupported() &&
       !writer.locked() &&
@@ -144,9 +142,7 @@ export function TaskInbox(props: {
       </View>
 
       <Text class="text-xs text-muted-foreground">
-        {props.canSubmit
-          ? "Submitted tasks start an agent on the Host. You can see only tasks submitted through this share."
-          : "Read-only access: viewing submitted tasks only."}
+        Submitted tasks start an agent on the Host. You can see only tasks submitted through this share.
       </Text>
 
       <If when={writer.problem()}>
@@ -235,7 +231,7 @@ export function TaskInbox(props: {
         </View>
       </If>
 
-      <If when={props.canSubmit && !unsupported()}>
+      <If when={!unsupported()}>
         <SettingsCard class="gap-3 p-4">
           <View class="flex-row flex-wrap items-center gap-2">
             <View class="w-[140px]">

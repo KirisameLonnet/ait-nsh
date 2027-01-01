@@ -38,7 +38,19 @@ export interface HostShareGrant {
   readonly grantedBy?: string;
 }
 
+/** The grant a shared Host is reached through, as `ait-client-core` reports it. */
+export interface SharedGrant {
+  readonly resourceKind: "node" | "project" | "workspace" | "agent";
+  /** The Host's own id of the resource; `""` for a node. */
+  readonly resourceKey: string;
+  readonly displayName: string;
+  /** Role preset or `custom`, from the live handshake; absent without one. */
+  readonly role?: string;
+  readonly canSendMessage: boolean;
+}
+
 export interface HostProfile {
+  readonly share?: SharedGrant;
   readonly id: string;
   readonly name: string;
   readonly isLocal: boolean;

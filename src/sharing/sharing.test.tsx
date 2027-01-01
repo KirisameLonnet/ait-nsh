@@ -192,7 +192,7 @@ describe("SharedWithMePage", () => {
     expect(app.shows("label:Invitation link or code")).toBe(false);
 
     // Item 5: real permissions shown (Bob=Viewer, Carol=Edit access); Unknown Host has NO guessed Viewer badge.
-    await app.waitFor("Edit access");
+    await app.waitFor("Submitter");
     // Bob's badge and the role select of the outgoing share; a guess for Unknown Host would be a third.
     expect(app.texts("text:Viewer").length).toBe(2);
 
@@ -332,5 +332,140 @@ describe("Item 10 & 11: Share entries in the shell", () => {
     await rows.rightClick("text:NSH UI Foundation");
     expect(offered(rows)).toBe(false);
     rows.dispose();
+  });
+});
+
+describe("incoming shares", () => {
+  test("the task inbox is offered only to a submitter on a wider share", async () => {
+    const { app } = await start("seeded", "page");
+    await app.waitFor("label:Tasks for Carol's Lab");
+    expect(app.shows("label:Tasks for Bob's Studio")).toBe(false);
+    expect(app.shows("label:Tasks for Unknown Host")).toBe(false);
+    expect(app.shows("label:Tasks for Dan's Mac")).toBe(false);
+    app.dispose();
+  });
+
+  test("a custom role is named Custom, never Viewer", async () => {
+    const { app } = await start("customRole", "page");
+    await app.waitFor("Bob's Studio");
+    expect(app.shows("text:Custom")).toBe(true);
+    // Dan's viewer badge and the role select of the outgoing share.
+    expect(app.texts("text:Viewer").length).toBe(2);
+    app.dispose();
+  });
+
+  test("a Host cannot be hidden before the account ID is known", async () => {
+    const { app } = await start("seeded", "page");
+    await app.waitFor("Bob's Studio");
+    expect(app.enabled("label:Show Bob's Studio in Hosts")).toBe(true);
+    await app.openWithUrl("ait://test/accountUnknown");
+    await app.waitUntil(() => !app.enabled("label:Show Bob's Studio in Hosts"));
+    app.dispose();
+  });
+
+  test("a shared session shows its messages, older pages and sends a reply", async () => {
+    const { app, log, logged } = await start("seeded", "page");
+    await app.press("label:Open Fix the build");
+    await app.waitFor("A missing file.");
+    expect(app.shows("text:hidden tool output")).toBe(false);
+    expect(app.shows("text:Owner")).toBe(true);
+    await app.press("text:Load older");
+    await app.waitFor("An older question");
+    await app.type("label:Message", "/compact");
+    expect(app.enabled("text:Send")).toBe(false);
+    await app.clear("label:Message");
+    await app.type("label:Message", "Try again");
+    await app.press("text:Send");
+    await logged("sendShared agent-7 Try again 36");
+    expect(log()).toContain("sharedTimeline agent-7 before=5");
+    app.dispose();
+  });
+
+  test("a viewer's shared session is read-only", async () => {
+    const { app } = await start("customRole", "page");
+    await app.press("label:Open Fix the build");
+    await app.waitFor("A missing file.");
+    expect(app.shows("text:Read-only")).toBe(true);
+    expect(app.shows("label:Message")).toBe(false);
+    app.dispose();
+  });
+});
+
+describe("a share stopped elsewhere", () => {
+  const collaborator = async (app: Awaited<ReturnType<typeof start>>["app"], label: string) => {
+    await app.press(`label:${label}`);
+    await app.press("text:Collaborator");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("stopped elsewhere")));
+  };
+
+  test("is not created again by a role change in the sheet", async () => {
+    const { app, log } = await start("seeded", "sheet");
+    await app.waitFor("Generate invitation link");
+    await app.openWithUrl("ait://test/clearShares");
+    await collaborator(app, "Direct share permission");
+    expect(log()).not.toContain("setShare");
+    app.dispose();
+  });
+
+  test("is not created again by a role change on the Shared page", async () => {
+    const { app, log } = await start("seeded", "page");
+    await app.waitFor("Main Workspace");
+    await app.openWithUrl("ait://test/clearShares");
+    await collaborator(app, "Permission for Main Workspace");
+    expect(log()).not.toContain("setShare");
+    app.dispose();
+  });
+});
+
+describe("the share count of a Host", () => {
+  test("is the number the Host lists, and absent when unread", async () => {
+    const read = await start("seeded", "hostConnections");
+    await read.app.waitFor("1 shared");
+    read.app.dispose();
+
+    const unread = await start("unsupported", "hostConnections");
+    await unread.app.waitFor("Host sharing");
+    expect(unread.app.texts().some((t) => t.endsWith(" shared"))).toBe(false);
+    unread.app.dispose();
+  });
+});
+
+describe("Share entries send the Host's own keys", () => {
+  const shell = () => open("entries.fixture.tsx", { width: 1360, height: 860, platform: "linux" });
+  const sentKey = async (app: Awaited<ReturnType<typeof shell>>) => {
+    await app.waitFor("label:Share with people");
+    await app.press("label:Share with people");
+    await app.waitUntil(() => app.texts("label:sent").join("").includes("share.set.request"));
+    return app.texts("label:sent").join("");
+  };
+
+  test("project, whose id contains slashes", async () => {
+    const app = await shell();
+    await app.press("label:Project actions for ait-nsh");
+    await app.press("text:Share…");
+    // The Host already lists the project's direct share: it is shown as on.
+    await app.waitFor("Shared");
+    await app.press("label:Core Team");
+    await app.waitUntil(() => app.texts("label:sent").join("").includes("share.set.request"));
+    expect(app.texts("label:sent").join("")).toContain(
+      '"resourceKind":"project","resourceKey":"remote:github.com/acme/repo"',
+    );
+    app.dispose();
+  });
+
+  test("workspace", async () => {
+    const app = await shell();
+    await app.rightClick("text:NSH UI Foundation");
+    await app.press("text:Share…");
+    expect(await sentKey(app)).toContain('"resourceKind":"workspace","resourceKey":"wks-foundation"');
+    app.dispose();
+  });
+
+  test("session", async () => {
+    const app = await shell();
+    await app.rightClick("text:UI Foundation Bootstrap >> nth=0");
+    await app.press("text:Share…");
+    expect(await sentKey(app)).toContain('"resourceKind":"agent","resourceKey":"agent-foundation"');
+    app.dispose();
   });
 });

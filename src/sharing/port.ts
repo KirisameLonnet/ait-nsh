@@ -136,7 +136,37 @@ export interface ShareAccountInfo {
   readonly accountId: string | null;
 }
 
+export type SharedAuthor =
+  | { readonly kind: "owner" }
+  | { readonly kind: "agent"; readonly shortId: string }
+  | { readonly kind: "guest"; readonly userId: string; readonly displayName?: string };
+
+export interface SharedEntry {
+  readonly seqStart: number;
+  /** `other` rows (tool calls, thoughts) are not shown to a guest, but keep pages continuous. */
+  readonly kind: "user" | "assistant" | "other";
+  readonly text: string;
+  readonly author?: SharedAuthor;
+}
+
+export interface SharedTimelinePage {
+  readonly entries: readonly SharedEntry[];
+  readonly epoch: string;
+  readonly reset: boolean;
+  readonly hasOlder: boolean;
+  readonly startCursor: { readonly epoch: string; readonly seq: number } | null;
+  readonly running: boolean;
+}
+
 export interface SharingPort {
+  /** The newest page of a shared session, or the one before a cursor. Guests cannot subscribe. */
+  sharedTimeline(
+    serverId: string,
+    agentId: string,
+    before?: SharedTimelinePage["startCursor"],
+  ): Promise<SharedTimelinePage>;
+  sendShared(serverId: string, agentId: string, text: string, messageId: string): Promise<void>;
+
   host(serverId: string): ShareHostInfo;
   account(): ShareAccountInfo;
 

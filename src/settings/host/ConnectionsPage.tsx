@@ -1,8 +1,8 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, effect, signal, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { changeDaemonSettings, isGuestHost, useLocalDaemon } from "@/hosts";
-import { HostSharingSheet } from "@/sharing";
+import { HostSharingSheet, outgoingSharesVersion, SharingPortContext } from "@/sharing";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,6 +25,25 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
   const host = computed(() => store.hosts().find((h) => h.id === props.serverId));
   const removeConfirmSig = signal(false);
   const sharingOpenSig = signal(false);
+
+  const sharing = SharingPortContext();
+  /** How many shares the Host lists; `null` while it has not said. */
+  const shared = signal<number | null>(null);
+  const online = computed(() => store.hostSnapshot(props.serverId)?.status === "online");
+  let reading = 0;
+  effect(() => {
+    outgoingSharesVersion();
+    const serverId = props.serverId;
+    const seq = ++reading;
+    shared.set(null);
+    if (!sharing || !online() || isGuestHost(host())) return;
+    void sharing.listShares(serverId).then(
+      (listed) => {
+        if (seq === reading) shared.set(listed.shares.filter((one) => one.state !== "revoked").length);
+      },
+      () => {}, // Unread is not zero: nothing is shown.
+    );
+  });
 
   const daemon = useLocalDaemon();
   const removeError = signal<string | null>(null);
@@ -92,9 +111,13 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
                   title="Host sharing"
                   trailing={
                     <View class="flex-row items-center gap-2">
-                      <Badge size="sm" variant="outline">
-                        {`${h().shareGrants?.length ?? 0} shared`}
-                      </Badge>
+                      <If when={shared()}>
+                        {(count) => (
+                          <Badge size="sm" variant="outline">
+                            {`${count()} shared`}
+                          </Badge>
+                        )}
+                      </If>
                       <Button
                         size="sm"
                         variant="outline"

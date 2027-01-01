@@ -135,7 +135,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
                 {heading()}
               </Text>
               <If when={props.workspace.viewerOnly}>
-                <View accessible accessibilityLabel="Viewer, read-only">
+                <View accessible accessibilityLabel={`${readOnlyLabel(store, props.workspace)}, read-only`}>
                   <Icon icon={IconEye} size={12} tint={token("muted-foreground")} />
                 </View>
               </If>
@@ -178,7 +178,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
                 <Text class="text-sm font-medium text-foreground">{heading()}</Text>
                 <Text class="text-xs text-muted-foreground">
                   {ISOLATION_TITLES[props.workspace.isolation]}
-                  {props.workspace.viewerOnly ? " · Viewer" : ""}
+                  {props.workspace.viewerOnly ? ` · ${readOnlyLabel(store, props.workspace)}` : ""}
                 </Text>
                 <If when={meta().length > 0}>
                   <View class="gap-1">
@@ -216,6 +216,12 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
       </If>
     </View>
   );
+}
+
+/** "Viewer" only for that role: a custom grant may be read-only without being it. */
+function readOnlyLabel(store: AitStorePort, workspace: WorkspaceDescriptor): string {
+  const role = store.hosts().find((one) => one.id === workspace.serverId)?.share?.role;
+  return role === "custom" ? "Custom access" : "Viewer";
 }
 
 /** The row's end: the diff or the last activity, as the display preferences say. */
@@ -355,7 +361,7 @@ function MetaValue(props: { item: MetaItem }) {
 /** The actions shared by the row's context menu and its ellipsis menu. */
 function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort }) {
   const ws = () => props.workspace;
-  const host = () => props.store.hosts().find((h) => h.id === ws().serverId);
+  const host = () => (props.store.allHosts?.() ?? props.store.hosts()).find((h) => h.id === ws().serverId);
   const isLocalHost = () => host()?.isLocal === true;
 
   return (

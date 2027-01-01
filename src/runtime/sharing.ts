@@ -13,7 +13,8 @@ import type { AccountPort } from "../settings/account";
 import { INVITE_TOKEN_PATTERN, normalizeCenterUrl, parseInvitationInput } from "../sharing/invite-link";
 import type * as T from "../sharing/port";
 import { failure, type CorePort, request } from "./host";
-import { list, obj, str } from "./wire";
+import { key } from "./keys";
+import { list, num, obj, str } from "./wire";
 
 export { normalizeCenterUrl, parseInvitationInput };
 
@@ -30,6 +31,34 @@ function assertValidResourceKey(kind: T.ShareResourceKind, key: string): void {
   if (kind !== "node" && key.trim().length === 0) {
     throw failure("invalid_resource_key", "Resource key must not be empty.");
   }
+}
+
+// The UI names a resource by the core's `serverId/id`; the Host knows only `id`, which for a
+// project may itself contain `/`. A node's key is `""` on both sides.
+function hostKey(serverId: string, kind: T.ShareResourceKind, resourceKey: string): string {
+  const prefix = key(serverId, "");
+  return kind !== "node" && resourceKey.startsWith(prefix) ? resourceKey.slice(prefix.length) : resourceKey;
+}
+
+function listedSetting(serverId: string, setting: T.ShareSetting): T.ShareSetting {
+  return setting.resourceKind === "node"
+    ? setting
+    : { ...setting, resourceKey: key(serverId, setting.resourceKey) };
+}
+
+function sharedEntry(value: unknown): T.SharedEntry {
+  const row = obj(value);
+  const item = obj(row.item);
+  const author = obj(item.author);
+  const kind = item.type === "user_message" ? "user" : item.type === "assistant_message" ? "assistant" : "other";
+  return {
+    seqStart: num(row.seqStart) ?? 0,
+    kind,
+    text: str(item.text) ?? "",
+    ...(author.kind === "owner" || author.kind === "guest" || author.kind === "agent"
+      ? { author: author as unknown as T.SharedAuthor }
+      : {}),
+  };
 }
 
 export interface SharingPortHooks {
@@ -195,7 +224,7 @@ export function createSharingPort(
     async listShares(serverId) {
       const answer = await send(serverId, "share.list.request");
       return {
-        shares: list(answer.shares) as T.ShareSetting[],
+        shares: (list(answer.shares) as T.ShareSetting[]).map((one) => listedSetting(serverId, one)),
         groups: list(answer.groups) as T.ShareGroup[],
         verifiedClients:
           answer.verifiedClients === true
@@ -218,10 +247,11 @@ export function createSharingPort(
     },
 
     async setShare(serverId, input) {
-      assertValidResourceKey(input.resourceKind, input.resourceKey);
+      const resourceKey = hostKey(serverId, input.resourceKind, input.resourceKey);
+      assertValidResourceKey(input.resourceKind, resourceKey);
       const params: Record<string, unknown> = {
         resourceKind: input.resourceKind,
-        resourceKey: input.resourceKey,
+        resourceKey,
         permission: input.permission,
         audience: input.audience,
         recipients: input.audience === "people" ? [] : [...(input.recipients ?? [])],
@@ -231,14 +261,15 @@ export function createSharingPort(
       if (input.displayName !== undefined) params.displayName = input.displayName;
       if (input.projectName !== undefined) params.projectName = input.projectName;
       const answer = await send(serverId, "share.set.request", params);
-      return obj(answer.share) as unknown as T.ShareSetting;
+      return listedSetting(serverId, obj(answer.share) as unknown as T.ShareSetting);
     },
 
     async removeShare(serverId, input) {
-      assertValidResourceKey(input.resourceKind, input.resourceKey);
+      const resourceKey = hostKey(serverId, input.resourceKind, input.resourceKey);
+      assertValidResourceKey(input.resourceKind, resourceKey);
       const params: Record<string, unknown> = {
         resourceKind: input.resourceKind,
-        resourceKey: input.resourceKey,
+        resourceKey,
       };
       if (input.groupId) params.groupId = input.groupId;
       const answer = await send(serverId, "share.remove.request", params);
@@ -258,6 +289,30 @@ export function createSharingPort(
       if (input.workspaceId !== undefined) params.workspaceId = input.workspaceId;
       const answer = await send(serverId, "share.task.submit.request", params);
       return { id: str(answer.id) ?? "" };
+    },
+
+    async sharedTimeline(serverId, agentId, before) {
+      const answer = await send(serverId, "agent.timeline.get.request", {
+        agentId,
+        limit: 100,
+        direction: before ? "before" : undefined,
+        cursor: before,
+      });
+      const cursor = obj(answer.startCursor);
+      const seq = num(cursor.seq);
+      const epoch = str(cursor.epoch);
+      return {
+        epoch: str(answer.epoch) ?? "",
+        reset: answer.reset === true,
+        hasOlder: answer.hasOlder === true,
+        startCursor: seq !== undefined && epoch ? { epoch, seq } : null,
+        running: answer.agentRunning === true,
+        entries: list(answer.entries).map(sharedEntry),
+      };
+    },
+
+    async sendShared(serverId, agentId, text, messageId) {
+      await send(serverId, "agent.message.send.request", { agentId, text, messageId });
     },
 
     async createInvitation(center, shareId, recipient) {

@@ -29,8 +29,10 @@ import {
 import { DeviceLimitButton, deviceRestrictionLabel } from "./DeviceLimit";
 import { ChevronRightIcon, RefreshCwIcon, ShieldIcon } from "./icons";
 import type { ShareGrant, ShareRecentDevice, ShareSetting } from "./port";
-import { changeRolePayload, ShareRoleSelect } from "./role";
+import { changeRolePayload, PERMISSION_LABELS, ShareRoleSelect } from "./role";
+import { SharedAgent } from "./SharedAgent";
 import {
+  assertStillShared,
   createShareWriter,
   isGuestHost,
   notifyOutgoingSharesChanged,
@@ -85,18 +87,14 @@ function settingStatus(setting: ShareSetting): string {
 }
 
 /**
- * The role the guest handshake reported; `null` when unknown. Until a handshake the core holds a
- * shared Host read-only, so an offline Host's `"view"` is not a grant.
+ * The role the live handshake told. Without one nothing is guessed: the core holds an offline
+ * shared Host read-only, which is not a grant.
  */
-function incomingRoleLabel(host: HostProfile, online: boolean): string | null {
-  const grants = host.shareGrants ?? [];
-  if (grants.length > 0) {
-    return grants.every((g) => g.readonly) ? "Viewer" : "Collaborator";
-  }
-  if (!online) return null;
-  if (host.sharePermission === "view") return "Viewer";
-  if (host.sharePermission === "edit") return "Edit access";
-  return null;
+function incomingRoleLabel(host: HostProfile): string {
+  const role = host.share?.role;
+  return role && role in PERMISSION_LABELS
+    ? PERMISSION_LABELS[role as keyof typeof PERMISSION_LABELS]
+    : "Shared";
 }
 
 export function SharedWithMePage() {
@@ -112,11 +110,8 @@ export function SharedWithMePage() {
   const listError = signal<string | null>(null);
   const pendingStop = signal<OutgoingEntry | null>(null);
   const pendingLeaveHost = signal<HostProfile | null>(null);
-  const openTasksFor = signal<{
-    readonly serverId: string;
-    readonly hostName: string;
-    readonly canSubmit: boolean;
-  } | null>(null);
+  /** The incoming Host whose task inbox or shared session is open. */
+  const opened = signal<HostProfile | null>(null);
 
   effect(() => {
     void prefs.load();
@@ -245,8 +240,12 @@ export function SharedWithMePage() {
     return [...seen.entries()].map(([serverId, hostName]) => ({ serverId, hostName }));
   });
 
+  const stillShared = (entry: OutgoingEntry) =>
+    assertStillShared(port, entry.serverId, entry.setting.settingId, notifyOutgoingSharesChanged);
+
   const updateRole = async (entry: OutgoingEntry, permission: ShareGrant) => {
     await writeTo(entry.serverId, "Could not update sharing", async () => {
+      await stillShared(entry);
       await port.setShare(entry.serverId, changeRolePayload(entry.setting, permission));
       notifyOutgoingSharesChanged();
     });
@@ -270,6 +269,7 @@ export function SharedWithMePage() {
           throw new Error("Recipients changed. Refresh and try again.");
         }
       }
+      await stillShared(entry);
       await port.setShare(entry.serverId, {
         ...changeRolePayload(entry.setting, entry.setting.permission),
         requiredDeviceId: deviceId,
@@ -302,7 +302,7 @@ export function SharedWithMePage() {
 
   return (
     <If
-      when={openTasksFor()}
+      when={opened()}
       else={
         <View class="gap-7">
           <Text class="text-xs text-muted-foreground">
@@ -329,15 +329,22 @@ export function SharedWithMePage() {
                 <Each of={incomingHosts()} key={(host) => host.id}>
                   {(host, index) => {
                     const enabled = computed(() => prefs.isEnabled(accountKey(), host().id));
-                    const grants = computed(() => host().shareGrants ?? []);
-                    const roleLabel = computed(() => incomingRoleLabel(host(), port.host(host().id).online));
                     const info = computed(() => port.host(host().id));
+                    const roleLabel = computed(() => incomingRoleLabel(host()));
                     const status = computed(() => store.hostSnapshot(host().id)?.status);
-                    const canOpenTasks = computed(() => info().online);
-                    const canSubmitTasks = computed(
+                    const share = computed(() => host().share);
+                    // The original opens a shared session for any role, and the inbox only for a
+                    // submitter on a wider share.
+                    const canView = computed(
+                      () => share()?.resourceKind === "agent" && share()?.role != null && info().online,
+                    );
+                    const canOpenTasks = computed(
                       () =>
-                        host().sharePermission === "edit" ||
-                        grants().some((g) => !g.readonly),
+                        share() != null &&
+                        share()!.resourceKind !== "agent" &&
+                        share()!.role === "submitter" &&
+                        info().online &&
+                        info().supportsTasks === true,
                     );
                     return (
                       <View>
@@ -347,43 +354,42 @@ export function SharedWithMePage() {
                         <SettingsRow
                           title={host().name}
                           description={
-                            grants().length > 0
-                              ? grants()
-                                  .map((g) => g.scope)
-                                  .join(" · ")
+                            share() && share()!.displayName !== host().name
+                              ? share()!.displayName
                               : status() === "online"
                                 ? "Shared host · Online"
                                 : "Shared host"
                           }
                           trailing={
                             <View class="flex-row items-center gap-2.5">
-                              <If when={roleLabel()}>
-                                {(label) => (
-                                  <Badge size="sm" variant="outline">
-                                    {label()}
-                                  </Badge>
-                                )}
-                              </If>
+                              <Badge size="sm" variant="outline">
+                                {roleLabel()}
+                              </Badge>
                               <If when={canOpenTasks()}>
                                 <Button
                                   size="sm"
                                   variant="ghost"
                                   accessibilityLabel={`Tasks for ${host().name}`}
-                                  onPress={() =>
-                                    openTasksFor.set({
-                                      serverId: host().id,
-                                      hostName: host().name,
-                                      canSubmit: canSubmitTasks(),
-                                    })
-                                  }
+                                  onPress={() => opened.set(host())}
                                 >
                                   Tasks
+                                </Button>
+                              </If>
+                              <If when={canView()}>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  accessibilityLabel={`Open ${share()?.displayName}`}
+                                  onPress={() => opened.set(host())}
+                                >
+                                  Open
                                 </Button>
                               </If>
                               <Switch
                                 accessibilityLabel={`Show ${host().name} in Hosts`}
                                 checked={enabled()}
-                                disabled={!prefs.loaded() || controlsLocked()}
+                                // An empty account in the key would hide the Host for nobody, or for anybody.
+                                disabled={!prefs.loaded() || !account().accountId || controlsLocked()}
                                 onCheckedChange={(next) => {
                                   if (!next) {
                                     pendingLeaveHost.set(host());
@@ -641,12 +647,14 @@ export function SharedWithMePage() {
       }
     >
       {(target) => (
-        <TaskInbox
-          serverId={target().serverId}
-          hostName={target().hostName}
-          canSubmit={target().canSubmit}
-          onBack={() => openTasksFor.set(null)}
-        />
+        <If
+          when={target().share?.resourceKind === "agent"}
+          else={
+            <TaskInbox serverId={target().id} hostName={target().name} onBack={() => opened.set(null)} />
+          }
+        >
+          <SharedAgent host={target()} onBack={() => opened.set(null)} />
+        </If>
       )}
     </If>
   );
