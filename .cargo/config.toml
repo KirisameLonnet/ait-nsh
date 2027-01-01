@@ -4,3 +4,8 @@
 # Its debug assertions turn layouts it would draw into panics.
 debug-assertions = false
 opt-level = 3
+
+# libghostty-vt follows cargo's debuginfo into a Zig debug build, which checks the integrity of whole
+# pages after each change: 2000 lines with links then take minutes, and dev builds freeze on them.
+[env]
+LIBGHOSTTY_VT_SYS_OPTIMIZE = "ReleaseFast"
