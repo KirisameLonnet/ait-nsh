@@ -12,6 +12,7 @@ import {
   PanelRegistryContext,
 } from "@/contracts";
 import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
+import { DownloadToast } from "@/desktop/DownloadToast";
 import { setupApplicationMenu } from "@/desktop/menu";
 import { NoHost } from "@/hosts";
 import { BotPortContext } from "@/panels/bots";
@@ -126,6 +127,7 @@ export function AppShell() {
         <If when={desktopAvailable}>
           <UsageTrayPublisher />
         </If>
+        <DownloadToast />
         <Toaster />
       </View>
     </ShellContext.Provider>

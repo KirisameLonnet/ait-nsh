@@ -15,7 +15,11 @@ export type FileDownloadStatus =
 export interface FileDownloadProgress {
   readonly bytesWritten: number;
   readonly totalBytes: number;
+  /** 0 to 1. */
   readonly percent: number;
+  /** Bytes a second since the start, and the seconds left at that rate. */
+  readonly speed: number;
+  readonly eta: number;
 }
 
 export interface FileDownloadEntry {
@@ -44,6 +48,9 @@ export interface FileDownloadPort {
   cancelDownload(downloadId: string): void;
   dismissDownload(downloadId: string): void;
 }
+
+/** `ait-client-core` stops a download at this size (its timeline export limit). */
+export const MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024;
 
 /** Strips separators, drive colons, traversal names and control chars from a file name. */
 export function sanitizeDownloadFileName(raw: string): string {
@@ -211,6 +218,9 @@ export function createFileDownloadPortFromDeps(deps: FileDownloadCoreDeps): File
           throw new Error(answer.error ?? "The Host did not return a download token.");
         }
         token = answer.token;
+        if ((answer.size ?? 0) > MAX_DOWNLOAD_BYTES) {
+          throw new Error("Files over 16 MB cannot be downloaded yet.");
+        }
         const safeName = sanitizeDownloadFileName(answer.fileName ?? requestedName);
         update(id, { fileName: safeName });
 
@@ -222,8 +232,12 @@ export function createFileDownloadPortFromDeps(deps: FileDownloadCoreDeps): File
           answer.size ?? 0,
           (progress) => {
             const total = progress.total > 0 ? progress.total : progress.done;
+            const seconds = Math.max(0.001, (Date.now() - initial.startedAt) / 1000);
+            const speed = progress.done / seconds;
             update(id, {
               progress: {
+                speed,
+                eta: speed > 0 ? Math.max(0, total - progress.done) / speed : 0,
                 bytesWritten: progress.done,
                 totalBytes: total,
                 percent: total > 0 ? Math.min(1, progress.done / total) : 0,
@@ -253,7 +267,9 @@ export function createFileDownloadPortFromDeps(deps: FileDownloadCoreDeps): File
         const unknown = isUnknownOutcomeError(error);
         const safeMessage = unknown
           ? "Connection lost or timed out; download outcome is unknown. Check your downloads folder before retrying."
-          : sanitizeDownloadError(error, token);
+          : (error as { code?: unknown }).code === "core_unsupported"
+            ? "Downloads need a direct connection to this Host."
+            : sanitizeDownloadError(error, token);
         const failed: FileDownloadEntry = {
           ...(get(id) ?? initial),
           status: unknown ? "unknown" : "error",

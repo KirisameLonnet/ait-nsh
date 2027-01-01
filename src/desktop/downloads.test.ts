@@ -3,6 +3,7 @@ import { describe, expect, test } from "nsh/test";
 import {
   createFileDownloadPortFromDeps,
   isSafeRelativeFilePath,
+  MAX_DOWNLOAD_BYTES,
   sanitizeDownloadError,
   sanitizeDownloadFileName,
 } from "./downloads";
@@ -108,5 +109,25 @@ describe("desktop host file downloads", () => {
     const result = await pending;
     expect(result.status).toBe("cancelled");
     expect(cancelled).toContain("cancelled:dl-1");
+  });
+});
+
+describe("download limits", () => {
+  test("refuses a file over the core's limit before fetching it", async () => {
+    let fetched = 0;
+    const port = createFileDownloadPortFromDeps({
+      async requestDownloadToken() {
+        return { token: "t", fileName: "big.bin", size: MAX_DOWNLOAD_BYTES + 1, error: null };
+      },
+      async downloadArtifact() {
+        fetched += 1;
+        return { path: "/d/big.bin", size: 0 };
+      },
+      cancelArtifact() {},
+    });
+    const entry = await port.downloadFile({ serverId: "s", cwd: "/repo", path: "big.bin" });
+    expect(entry.status).toBe("error");
+    expect(entry.message).toContain("16 MB");
+    expect(fetched).toBe(0);
   });
 });

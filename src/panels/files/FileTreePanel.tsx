@@ -9,14 +9,12 @@ import {
   type PanelRenderContext,
 } from "@/contracts";
 import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
+import { openInTarget, preferredEditorId, resolvePreferredTarget } from "@/desktop/preferred-editor";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
   Icon,
   Input,
@@ -28,7 +26,6 @@ import {
   MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
-  toast,
   Tree,
   type TreeEntry,
   type TreeItem,
@@ -76,9 +73,20 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     if (!ws) return false;
     return store.hosts().find((h) => h.id === ws.serverId)?.isLocal === true;
   });
-  const editorTargets = computed(() =>
-    isLocalHost() && opener.isSupported() ? opener.listTargets() : [],
-  );
+  const targets = computed(() => (isLocalHost() && opener.isSupported() ? opener.listTargets() : []));
+  const fileManager = computed(() => targets().find((one) => one.kind === "file-manager"));
+  const preferred = computed(() => resolvePreferredTarget(targets(), preferredEditorId()));
+  // Downloads go over HTTP, which only a direct connection to the Host offers.
+  const canDownload = computed(() => {
+    const ws = workspace();
+    if (!downloads || !ws) return false;
+    const active = store.hostSnapshot(ws.serverId)?.activeEndpointId;
+    const endpoint = store
+      .hosts()
+      .find((host) => host.id === ws.serverId)
+      ?.endpoints.find((one) => one.id === active);
+    return !endpoint || endpoint.kind === "directTcp";
+  });
   const readOnly = () => isReadOnly(store, workspaceId);
 
   const dirs = signal<Record<string, readonly FileNodeEntry[]>>({});
@@ -272,28 +280,16 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
 
   const copy = (text: string) => attempt(() => Clipboard.writeText(text));
 
+  // The download toast reports how it ends.
   const downloadFile = (path: string) => {
     const ws = workspace();
     if (!downloads || !ws) return;
-    const name = baseName(path);
-    void downloads
-      .downloadFile({ serverId: ws.serverId, cwd: ws.path, path, fileName: name })
-      .then((entry) => {
-        if (entry.status === "complete") {
-          toast.success(`Downloaded ${entry.fileName}`);
-        } else if (entry.status === "cancelled") {
-          toast.info(`Cancelled ${entry.fileName}`);
-        } else if (entry.status === "unknown") {
-          toast.error("Download outcome unknown", { description: entry.message });
-        } else if (entry.status === "error") {
-          toast.error("Download failed", { description: entry.message });
-        }
-      });
+    void downloads.downloadFile({ serverId: ws.serverId, cwd: ws.path, path, fileName: baseName(path) });
   };
 
   const revealLocal = (path: string) => {
     const ws = workspace();
-    if (!ws || !isLocalHost() || !opener.isSupported()) return;
+    if (!ws || !isLocalHost()) return;
     try {
       opener.revealInFileManager(joinPath(ws.path, path));
     } catch (error) {
@@ -301,27 +297,12 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     }
   };
 
-  const openLocalDefault = (path: string) => {
+  const openFolderInEditor = (path: string) => {
     const ws = workspace();
-    if (!ws || !isLocalHost() || !opener.isSupported()) return;
+    const target = preferred();
+    if (!ws || !target) return;
     try {
-      opener.openWithDefault(joinPath(ws.path, path));
-    } catch (error) {
-      notice.set(errorMessage(error));
-    }
-  };
-
-  const openInEditor = (editorId: string, path: string, isDir: boolean) => {
-    const ws = workspace();
-    if (!ws || !isLocalHost() || !opener.isSupported()) return;
-    try {
-      opener.openEditor({
-        editorId,
-        workspacePath: ws.path,
-        filePath: isDir ? null : joinPath(ws.path, path),
-        line: null,
-        column: null,
-      });
+      openInTarget(opener, target.id, joinPath(ws.path, path));
     } catch (error) {
       notice.set(errorMessage(error));
     }
@@ -386,32 +367,20 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
               </ContextMenuItem>
             </If>
             <ContextMenuSeparator />
-            <If when={!folder() && downloads != null}>
-              <ContextMenuItem onSelect={() => downloadFile(id)}>Download file</ContextMenuItem>
+            <If when={!folder() && canDownload()}>
+              <ContextMenuItem onSelect={() => downloadFile(id)}>Download</ContextMenuItem>
             </If>
-            <If when={isLocalHost() && opener.isSupported()}>
-              <View>
+            <If when={folder() && preferred()}>
+              <ContextMenuItem onSelect={() => openFolderInEditor(id)}>
+                {`Open in ${preferred()?.label ?? ""}`}
+              </ContextMenuItem>
+            </If>
+            <If when={fileManager()}>
+              {(target) => (
                 <ContextMenuItem onSelect={() => revealLocal(id)}>
-                  Reveal in file manager
+                  {`Reveal in ${target().label}`}
                 </ContextMenuItem>
-                <ContextMenuItem onSelect={() => openLocalDefault(id)}>
-                  Open with default app
-                </ContextMenuItem>
-                <If when={editorTargets().length > 0}>
-                  <ContextMenuSub>
-                    <ContextMenuSubTrigger>Open in…</ContextMenuSubTrigger>
-                    <ContextMenuSubContent>
-                      <Each of={editorTargets()} key={(t) => t.id}>
-                        {(target) => (
-                          <ContextMenuItem onSelect={() => openInEditor(target().id, id, folder())}>
-                            {target().label}
-                          </ContextMenuItem>
-                        )}
-                      </Each>
-                    </ContextMenuSubContent>
-                  </ContextMenuSub>
-                </If>
-              </View>
+              )}
             </If>
             <ContextMenuSeparator />
             <ContextMenuItem onSelect={() => void copy(joinPath(workspace()?.path ?? "", id))}>

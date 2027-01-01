@@ -37,10 +37,10 @@ describe("desktop integrations against a real daemon", () => {
       await app.press("Files");
       await app.waitFor("hello.txt", slow);
       await app.rightClick("hello.txt");
-      await app.waitFor("Download file", slow);
-      await app.press("Download file");
-      await app.waitFor("Downloaded hello.txt", slow);
-      expect(app.texts().join("\n")).toContain("Downloaded hello.txt");
+      await app.waitFor("Download", slow);
+      await app.press("Download");
+      await app.waitFor("Download complete", slow);
+      expect(app.texts().join("\n")).toContain("hello.txt");
     });
   }, 300_000);
 });

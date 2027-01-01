@@ -12,6 +12,7 @@ import {
 import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
+import { OpenInEditorButton } from "@/desktop/OpenInEditorButton";
 import { SURFACE_TIER } from "@/theme";
 import {
   IconPanelLeft,
@@ -430,6 +431,8 @@ function DockWorkspace(props: {
         </If>
       )}
       renderToolbar={(tab) => {
+        const filePathOf = (panel: OpenWorkspacePanel | undefined) =>
+          panel?.target.kind === "file" ? panel.target.path : undefined;
         const center = () => byId(tab.panel)?.zone === "center";
         const buttons = () => (
           <>
@@ -441,6 +444,7 @@ function DockWorkspace(props: {
               <TabBarOverflowMenu panel={byId(tab.panel)} />
             </If>
             <If when={rightmost(tab.panel)}>
+              <OpenInEditorButton filePath={filePathOf(byId(tab.panel))} />
               <IconButton
                 size="md"
                 icon={IconPanelRight}
