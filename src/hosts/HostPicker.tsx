@@ -328,85 +328,91 @@ export function HostPicker(props: HostPickerProps) {
   return (
     <View {...rest} class={`flex-row items-center gap-1.5 ${own.class ?? ""}`.trim()}>
       <View class="min-w-0 flex-1">
-        <Select
-          value={selectedValue()}
-          disabled={own.disabled}
-          placeholder={own.placeholder ?? (own.allowAll ? "All hosts" : "Select host")}
-          onValueChange={handleSelect}
-        >
-          <SelectTrigger
-            size={own.size ?? "sm"}
-            class="w-full"
-            leading={
-              <If when={selectedHost()}>
-                <HostStatusDot status={selectedSnapshot()?.status} />
-              </If>
-            }
-          >
-            <SelectValue
+        {/* A Select lists rows in the order they were first registered, so a Host added later would
+            follow "Add host". A new set of Hosts builds it afresh, in order. */}
+        <Each of={[orderedHosts().map((h) => h.id).join(" ")]} key={(ids) => ids}>
+          {() => (
+            <Select
+              value={selectedValue()}
+              disabled={own.disabled}
               placeholder={own.placeholder ?? (own.allowAll ? "All hosts" : "Select host")}
-            />
-          </SelectTrigger>
-
-          <SelectContent
-            searchable={searchable()}
-            minWidth={240}
-            renderItem={(item) => (
-              // One row height for every entry, with or without a second line.
-              <View
-                class="justify-center"
-                style={{
-                  minHeight: control("list").rowHeight[own.showActiveConnection ? "detail" : "title"],
-                }}
+              onValueChange={handleSelect}
+            >
+              <SelectTrigger
+                size={own.size ?? "sm"}
+                class="w-full"
+                leading={
+                  <If when={selectedHost()}>
+                    <HostStatusDot status={selectedSnapshot()?.status} />
+                  </If>
+                }
               >
-                <SelectOption
-                  item={item}
-                  description={connectionOf(item.value)}
-                  leading={<PickerRowMark value={item.value} />}
+                <SelectValue
+                  placeholder={own.placeholder ?? (own.allowAll ? "All hosts" : "Select host")}
                 />
-              </View>
-            )}
-          >
-            <If when={own.allowAll}>
-              <SelectGroup>
-                <SelectItem value={ALL_HOSTS_VALUE} keywords={["all", "every", "hosts"]}>
-                  All hosts
-                </SelectItem>
-              </SelectGroup>
-            </If>
+              </SelectTrigger>
 
-            <SelectGroup>
-              <SelectGroupLabel>Hosts</SelectGroupLabel>
-              <Each of={orderedHosts()} key={(h) => h.id}>
-                {(host) => {
-                  const snap = computed(() => store.hostSnapshot(host().id));
-                  const sub = computed(() => hostConnectionSubtitle(host(), snap()));
-                  return (
-                    <SelectItem
-                      value={host().id}
-                      keywords={[host().name, sub(), host().preferredKind]}
-                    >
-                      {host().name}
+              <SelectContent
+                searchable={searchable()}
+                minWidth={240}
+                renderItem={(item) => (
+                  // One row height for every entry, with or without a second line.
+                  <View
+                    class="justify-center"
+                    style={{
+                      minHeight: control("list").rowHeight[own.showActiveConnection ? "detail" : "title"],
+                    }}
+                  >
+                    <SelectOption
+                      item={item}
+                      description={connectionOf(item.value)}
+                      leading={<PickerRowMark value={item.value} />}
+                    />
+                  </View>
+                )}
+              >
+                <If when={own.allowAll}>
+                  <SelectGroup>
+                    <SelectItem value={ALL_HOSTS_VALUE} keywords={["all", "every", "hosts"]}>
+                      All hosts
                     </SelectItem>
-                  );
-                }}
-              </Each>
-            </SelectGroup>
-
-            <If when={own.allowAdd}>
-              <SelectGroup>
-                <SelectItem value={ADD_HOST_VALUE} keywords={["add", "new", "connect", "host"]}>
-                  Add host
-                </SelectItem>
-                <If when={offerDaemon()}>
-                  <SelectItem value={ENABLE_DAEMON_VALUE} keywords={["daemon", "local", "built-in"]}>
-                    Enable built-in daemon
-                  </SelectItem>
+                  </SelectGroup>
                 </If>
-              </SelectGroup>
-            </If>
-          </SelectContent>
-        </Select>
+
+                <SelectGroup>
+                  <SelectGroupLabel>Hosts</SelectGroupLabel>
+                  <Each of={orderedHosts()} key={(h) => h.id}>
+                    {(host) => {
+                      const snap = computed(() => store.hostSnapshot(host().id));
+                      const sub = computed(() => hostConnectionSubtitle(host(), snap()));
+                      return (
+                        <SelectItem
+                          value={host().id}
+                          keywords={[host().name, sub(), host().preferredKind]}
+                        >
+                          {host().name}
+                        </SelectItem>
+                      );
+                    }}
+                  </Each>
+                </SelectGroup>
+
+                <If when={own.allowAdd}>
+                  <SelectGroup>
+                    <SelectItem value={ADD_HOST_VALUE} keywords={["add", "new", "connect", "host"]}>
+                      Add host
+                    </SelectItem>
+                    <If when={offerDaemon()}>
+                      <SelectItem value={ENABLE_DAEMON_VALUE} keywords={["daemon", "local", "built-in"]}>
+                        Enable built-in daemon
+                      </SelectItem>
+                    </If>
+                  </SelectGroup>
+                </If>
+              </SelectContent>
+            </Select>
+          )}
+        </Each>
       </View>
 
       <If when={own.showSettingsButton && selectedHost() != null}>
