@@ -36,7 +36,12 @@ import { type BotPort, BotPortContext } from "@/panels/bots";
 import { WorkingDiffPanel } from "@/panels/diff";
 import { FileEditor } from "@/panels/editor";
 import { FileTreePanel, openQuickOpen } from "@/panels/files";
-import { SettingsShell } from "@/settings";
+import {
+  AccountContext,
+  ProvidersPortContext,
+  type ProvidersPort,
+  SettingsShell,
+} from "@/settings";
 import { AppShell, registerAllPanels } from "@/shell";
 import { AgentStreamView, DraftStreamView, ToolDetailBody } from "@/stream";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
@@ -53,6 +58,11 @@ const showcaseHostSettings = {
   supports: () => true,
   restartDaemon: async () => {},
 } as unknown as HostSettingsPort;
+const showcaseAccount = {
+  view: () => ({ userName: "Demo User" }),
+  onChange: () => () => {},
+} as never;
+const showcaseProviders = { supports: () => false } as unknown as ProvidersPort;
 
 const MOCK_WORKSPACES: readonly WorkspaceDescriptor[] = [
   {
@@ -914,6 +924,8 @@ function SceneView(props: { readonly scene: string }) {
             <BotPortContext.Provider value={ports.bots}>
               <InteractionContext.Provider value={ports.interaction}>
                 <HostSettingsPortContext.Provider value={showcaseHostSettings}>
+                  <AccountContext.Provider value={showcaseAccount}>
+                  <ProvidersPortContext.Provider value={showcaseProviders}>
                   <View
                     testID={`scene-${props.scene}`}
                     class="min-h-0 flex-1 bg-background"
@@ -1008,6 +1020,8 @@ function SceneView(props: { readonly scene: string }) {
                     <AppShell />
                   </If>
                   </View>
+                  </ProvidersPortContext.Provider>
+                  </AccountContext.Provider>
                 </HostSettingsPortContext.Provider>
               </InteractionContext.Provider>
             </BotPortContext.Provider>

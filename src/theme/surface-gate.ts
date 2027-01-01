@@ -1,5 +1,5 @@
 import type { BackdropMaterial, MacOsBackdrop, ViewStyle } from "nsh";
-import { colorScheme, platform } from "nsh";
+import { colorScheme, platform, token } from "nsh";
 import type { ThemePatch } from "shadcn-nsh/theme";
 
 export type SurfaceTier = "apple-liquid-glass" | "apple-frosted" | "flat-crisp";
@@ -226,19 +226,8 @@ export function computeFloatingChromeSurface(
  * Dialogs, forms, menus and popovers need a stable reading surface above scrolling content.
  * Preserve the native surface treatment while fully covering the content beneath forms and menus.
  */
-export function computeOverlaySurfaceStyle(ctx: SurfacePlatformContext): ViewStyle {
-  const dark = ctx.dark ?? false;
-  return {
-    backgroundColor: dark ? "rgba(24, 24, 27, 1)" : "rgba(255, 255, 255, 1)",
-  };
-}
-
 export function overlaySurfaceStyle(): ViewStyle {
-  return computeOverlaySurfaceStyle({
-    os: platform.os,
-    version: platform.version,
-    dark: colorScheme() === "dark",
-  });
+  return { backgroundColor: token("popover") };
 }
 
 /**
