@@ -33,7 +33,10 @@ export function toHostProfile(view: HostView): HostProfile {
     id: view.serverId,
     name: view.label,
     isLocal: view.isLocal,
-    preferredKind: view.sharePermission ? "shared" : (active?.kind ?? "directTcp"),
+    // No connection at all: an account host that is offline.
+    preferredKind: view.sharePermission
+      ? "shared"
+      : (active?.kind ?? (view.connections.length === 0 ? "accountRelay" : "directTcp")),
     endpoints,
     daemonVersion: view.version ?? undefined,
   };

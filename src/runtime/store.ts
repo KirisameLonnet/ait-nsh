@@ -163,13 +163,18 @@ export function createAitStore(deps: StoreDeps) {
         .map((one) => one.serverId)
         .filter((serverId) => !listed.has(serverId)),
     );
+    let cleared = false;
     batch(() => {
       hostViews.set(next);
       const open = hostOfKey(untracked(activeWorkspaceId));
-      if (open && gone.has(open)) activeWorkspaceId.set(null);
+      if (open && gone.has(open)) {
+        activeWorkspaceId.set(null);
+        cleared = true;
+      }
       const chosen = untracked(chosenServerId);
       if (!chosen || gone.has(chosen)) chosenServerId.set(next[0]?.serverId ?? null);
     });
+    if (cleared) client.save("ait.selection", null);
     for (const host of next) {
       const before = known.get(host.serverId);
       known.set(host.serverId, host.status);
@@ -448,15 +453,6 @@ export function createAitStore(deps: StoreDeps) {
         : undefined;
     },
     activeServerId: () => activeServerId(),
-    selectHost(serverId) {
-      // As the original: picking another Host leaves the workspace.
-      const open = hostOfKey(untracked(activeWorkspaceId));
-      batch(() => {
-        chosenServerId.set(serverId);
-        if (open && open !== serverId) activeWorkspaceId.set(null);
-      });
-      if (open && open !== serverId) client.save("ait.selection", null);
-    },
     async addHost(host) {
       const added = await core.addHost(toHostInput(host));
       if (host.name && host.name !== `${host.endpoints[0]?.host}:${host.endpoints[0]?.port}`) {
@@ -507,8 +503,14 @@ export function createAitStore(deps: StoreDeps) {
       return created;
     },
     updateLabel(labelId, patch, serverId) {
-      const [sid, name] = splitKey(labelId.includes("/") ? labelId : key(currentServer(serverId), labelId));
-      newLabels.update((all) => all.map((one) => (one.id === labelId ? { ...one, ...patch } : one)));
+      const prefix = serverId ? `${serverId}/` : null;
+      const [sid, name] = serverId
+        ? [serverId, labelId.startsWith(prefix!) ? labelId.slice(prefix!.length) : labelId]
+        : splitKey(labelId.includes("/") ? labelId : key(currentServer(), labelId));
+      const nextId = patch.name ? key(sid, patch.name) : labelId;
+      newLabels.update((all) =>
+        all.map((one) => (one.id === labelId ? { ...one, ...patch, id: nextId } : one)),
+      );
       run(
         send(sid, "workspace.label.update.request", {
           name,
@@ -518,17 +520,21 @@ export function createAitStore(deps: StoreDeps) {
       );
     },
     deleteLabel(labelId, serverId) {
-      const [sid, name] = splitKey(labelId.includes("/") ? labelId : key(currentServer(serverId), labelId));
+      const prefix = serverId ? `${serverId}/` : null;
+      const [sid, name] = serverId
+        ? [serverId, labelId.startsWith(prefix!) ? labelId.slice(prefix!.length) : labelId]
+        : splitKey(labelId.includes("/") ? labelId : key(currentServer(), labelId));
       newLabels.update((all) => all.filter((one) => one.id !== labelId));
       run(send(sid, "workspace.label.delete.request", { name }).then(reloadLabels(sid)));
     },
-    setWorkspaceLabel(workspaceId, labelId, assigned) {
-      const [sid, id] = splitKey(workspaceId);
+    setWorkspaceLabel(workspaceId, labelId, assigned, serverId) {
+      const [sid, id] = workspaceId.includes("/") ? splitKey(workspaceId) : [currentServer(serverId), workspaceId];
       const label = untracked(() => labels(sid)).find((one) => one.id === labelId);
+      const labelName = labelId.startsWith(`${sid}/`) ? labelId.slice(sid.length + 1) : bareId(labelId);
       run(
         send(sid, "workspace.label.assignment.set.request", {
           workspaceId: id,
-          label: { name: bareId(labelId), color: labelColor(label?.colorToken ?? "primary") },
+          label: { name: labelName, color: labelColor(label?.colorToken ?? "primary") },
           assigned,
         }).then(reloadLabels(sid)),
       );

@@ -1,7 +1,7 @@
 // Modal flows opened from rows and the sidebar header. `SidebarDialogs` is mounted once by the shell,
 // outside the drawer, so a dialog survives the drawer (or the sidebar column) going away.
 
-import { batch, computed, effect, linkedSignal, resource, Scroll, signal, Text, token, View } from "nsh";
+import { batch, computed, effect, linkedSignal, resource, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { FileDialog, isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, DaemonClientContext, type ImportableSession, type WorkspaceLabel } from "@/contracts";
@@ -47,6 +47,7 @@ import {
   importSessionTarget,
   LABEL_COLOR_TOKENS,
   labelManagerOpen,
+  labelManagerServerId,
   membersTarget,
   newProjectOpen,
   removeProjectTarget,
@@ -174,16 +175,35 @@ function LabelManagerDialog() {
   const draft = signal("");
   const editingId = signal<string | null>(null);
   const editingName = signal("");
+  const boundServerId = signal<string | undefined>(undefined);
+
+  effect(() => {
+    if (!labelManagerOpen()) {
+      boundServerId.set(undefined);
+      return;
+    }
+    const explicit = labelManagerServerId();
+    untracked(() => {
+      batch(() => {
+        boundServerId.set(explicit ?? store.activeServerId() ?? store.hosts()[0]?.id ?? undefined);
+        draft.set("");
+        editingId.set(null);
+        editingName.set("");
+      });
+    });
+  });
+
+  const serverId = () => boundServerId();
 
   const add = () => {
-    createLabel(store, draft());
+    createLabel(store, draft(), undefined, serverId());
     draft.set("");
   };
 
   const commitRename = (label: WorkspaceLabel) => {
     const next = editingName().trim();
     if (next && next !== label.name) {
-      updateLabel(store, label.id, { name: next });
+      updateLabel(store, label.id, { name: next }, serverId());
     }
     editingId.set(null);
   };
@@ -191,7 +211,7 @@ function LabelManagerDialog() {
   const cycleColor = (label: WorkspaceLabel) => {
     const idx = LABEL_COLOR_TOKENS.indexOf(label.colorToken);
     const nextColor = LABEL_COLOR_TOKENS[(idx + 1) % LABEL_COLOR_TOKENS.length] ?? "chart-1";
-    updateLabel(store, label.id, { colorToken: nextColor });
+    updateLabel(store, label.id, { colorToken: nextColor }, serverId());
   };
 
   return (
@@ -202,7 +222,7 @@ function LabelManagerDialog() {
           <DialogDescription>Click a color dot to recolor, or a name to rename.</DialogDescription>
         </DialogHeader>
         <View class="gap-1">
-          <Each of={effectiveLabels(store)} key={(label) => label.id}>
+          <Each of={effectiveLabels(store, serverId())} key={(label) => label.id}>
             {(label) => (
               <View class="flex-row items-center gap-2 py-1">
                 <View
@@ -244,12 +264,12 @@ function LabelManagerDialog() {
                   size="sm"
                   icon={IconX}
                   accessibilityLabel={`Delete label ${label().name}`}
-                  onPress={() => deleteLabel(store, label().id)}
+                  onPress={() => deleteLabel(store, label().id, serverId())}
                 />
               </View>
             )}
           </Each>
-          <If when={effectiveLabels(store).length === 0}>
+          <If when={effectiveLabels(store, serverId()).length === 0}>
             <Text class="text-sm text-muted-foreground">No labels yet.</Text>
           </If>
         </View>
@@ -652,24 +672,61 @@ function ImportSessionDialog() {
   const importingId = signal<string | null>(null);
   const previewing = signal<ImportableSession | null>(null);
   const error = signal<string | null>(null);
+  const pinned = signal<{
+    readonly serverId: string;
+    readonly workspaceId: string | undefined;
+    readonly cwd: string | undefined;
+  } | null>(null);
 
-  const serverId = computed(
-    () => importSessionTarget()?.serverId ?? store.activeServerId() ?? store.hosts()[0]?.id ?? "",
-  );
-  const workspaceId = computed(
-    () => importSessionTarget()?.workspaceId ?? store.activeWorkspaceId() ?? undefined,
-  );
-  const cwd = computed(
-    () => importSessionTarget()?.cwd ?? store.activeWorkspace()?.path ?? undefined,
-  );
+  effect(() => {
+    const target = importSessionTarget();
+    if (!target) {
+      pinned.set(null);
+      return;
+    }
+    untracked(() => {
+      const targetWs = target.workspaceId
+        ? store.workspaceById(target.workspaceId, target.serverId)
+        : undefined;
+      const srvId =
+        target.serverId ??
+        targetWs?.serverId ??
+        store.activeServerId() ??
+        store.hosts()[0]?.id ??
+        "";
+      const activeWs = store.activeWorkspace();
+      const sameHostActive = activeWs && activeWs.serverId === srvId ? activeWs : undefined;
+      const wsId =
+        target.workspaceId ??
+        (target.serverId == null ? sameHostActive?.id : undefined);
+      const resolvedWs = wsId ? store.workspaceById(wsId, srvId) : undefined;
+      batch(() => {
+        pinned.set({
+          serverId: srvId,
+          workspaceId: wsId,
+          cwd:
+            target.cwd ??
+            resolvedWs?.path ??
+            (target.serverId == null ? sameHostActive?.path : undefined),
+        });
+        query.set("");
+        previewing.set(null);
+        error.set(null);
+      });
+    });
+  });
+
+  const serverId = computed(() => pinned()?.serverId ?? "");
+  const cwd = computed(() => pinned()?.cwd);
 
   const sessions = resource(
-    () => (importSessionTarget() != null ? `${serverId()}|${cwd() ?? ""}|${query()}` : null),
+    () => (pinned() != null ? `${serverId()}|${cwd() ?? ""}|${query()}` : null),
     async () => {
-      const srvId = serverId();
-      const client = srvId && srvId !== store.activeServerId() ? daemon.forServer(srvId) : daemon;
+      const bound = pinned();
+      const srvId = bound?.serverId ?? "";
+      const client = srvId ? daemon.forServer(srvId) : daemon;
       return client.listImportableSessions({
-        cwd: cwd(),
+        cwd: bound?.cwd,
         query: query().trim() || undefined,
         limit: 30,
       });
@@ -678,19 +735,21 @@ function ImportSessionDialog() {
 
   const handleImport = async (entry: ImportableSession) => {
     if (importingId()) return;
-    const srvId = serverId();
+    const bound = pinned();
+    const srvId = bound?.serverId ?? "";
+    const wsId = bound?.workspaceId;
     batch(() => {
       importingId.set(entry.providerHandleId);
       error.set(null);
     });
     try {
-      const client = srvId && srvId !== store.activeServerId() ? daemon.forServer(srvId) : daemon;
+      const client = srvId ? daemon.forServer(srvId) : daemon;
       const agent = await client.importSession({
         providerId: entry.providerId,
         providerHandleId: entry.providerHandleId,
         sessionId: entry.sessionId,
         cwd: entry.cwd,
-        workspaceId: workspaceId(),
+        workspaceId: wsId,
       });
       store.upsertAgent(agent);
       previewing.set(null);
@@ -699,7 +758,11 @@ function ImportSessionDialog() {
       if (!store.activeWorkspaceId() && agent.workspaceId) {
         store.selectWorkspace(agent.serverId, agent.workspaceId);
       }
-      store.openWorkspaceTarget({ kind: "agent", agentId: agent.id }, "center");
+      store.openWorkspaceTarget(
+        { kind: "agent", agentId: agent.id },
+        "center",
+        agent.workspaceId ? { serverId: agent.serverId, workspaceId: agent.workspaceId } : undefined,
+      );
       toast.success(`Imported ${agent.title}`);
     } catch (cause) {
       error.set(cause instanceof Error ? cause.message : String(cause));

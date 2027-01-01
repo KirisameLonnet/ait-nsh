@@ -318,11 +318,7 @@ export function HostPicker(props: HostPickerProps) {
       own.onValueChange?.("all");
       return;
     }
-    if (own.onValueChange) {
-      own.onValueChange(nextValue);
-    } else {
-      store.selectHost(nextValue);
-    }
+    own.onValueChange?.(nextValue);
   };
 
   return (

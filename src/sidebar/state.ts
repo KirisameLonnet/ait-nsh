@@ -23,6 +23,7 @@ const newProjectOpenSig = signal(false);
 const importSessionTargetSig = signal<ImportSessionTarget | null>(null);
 const recoveryOpenSig = signal(false);
 const labelManagerOpenSig = signal(false);
+const labelManagerServerSig = signal<string | null>(null);
 const collapsedSig = signal<ReadonlySet<string>>(new Set());
 
 export const renameTarget = () => renameTargetSig();
@@ -33,6 +34,7 @@ export const newProjectOpen = () => newProjectOpenSig();
 export const importSessionTarget = () => importSessionTargetSig();
 export const recoveryOpen = () => recoveryOpenSig();
 export const labelManagerOpen = () => labelManagerOpenSig();
+export const labelManagerServerId = () => labelManagerServerSig();
 export const collapsedSections = () => collapsedSig();
 
 export const setRenameTarget = (ws: WorkspaceDescriptor | null) => renameTargetSig.set(ws);
@@ -62,7 +64,12 @@ export const setNewProjectOpen = (open: boolean) => newProjectOpenSig.set(open);
 export const setImportSessionTarget = (target: ImportSessionTarget | null) =>
   importSessionTargetSig.set(target);
 export const setRecoveryOpen = (open: boolean) => recoveryOpenSig.set(open);
-export const setLabelManagerOpen = (open: boolean) => labelManagerOpenSig.set(open);
+export const setLabelManagerOpen = (open: boolean, serverId?: string) => {
+  batch(() => {
+    labelManagerOpenSig.set(open);
+    labelManagerServerSig.set(open ? (serverId ?? null) : null);
+  });
+};
 
 let openNewWindowHandler: ((ws: WorkspaceDescriptor) => void) | null = null;
 

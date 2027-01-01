@@ -514,6 +514,8 @@ impl HostRuntime {
         if let Some(conn) = active {
             conn.close("The connection was removed.");
             self.wake.notify();
+        } else if empty {
+            self.wake.notify();
         }
         self.publish();
         (removed, empty)
@@ -1442,6 +1444,16 @@ impl HostRuntime {
         self.publish();
     }
 
+    fn unreachable(&self) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.status = HostStatus::Offline;
+            state.error = Some(CoreError::offline("The host is offline."));
+            state.next_retry_at_ms = None;
+        }
+        self.publish();
+    }
+
     fn failed(&self, error: CoreError, delay: Option<Duration>) {
         {
             let mut state = self.state.borrow_mut();
@@ -1561,6 +1573,15 @@ async fn supervise(weak: Weak<HostRuntime>, wake: Rc<Changes>) {
         if host.stopped() {
             return;
         }
+        // No way to it: offline until one is added, which asks for a retry.
+        if next.is_none() && host.state.borrow().ways.is_empty() {
+            host.unreachable();
+            drop(host);
+            if wait(&weak, &wake, None).await {
+                backoff.reset();
+            }
+            continue;
+        }
         let connected = match next.take() {
             Some(switched) => Ok(switched),
             None => host.connect_any().await,
@@ -1586,7 +1607,7 @@ async fn supervise(weak: Weak<HostRuntime>, wake: Rc<Changes>) {
                         continue;
                     }
                     Ended::Lost(error) => {
-                        if since.elapsed() >= STABLE_AFTER {
+                        if since.elapsed() >= STABLE_AFTER || host.state.borrow().ways.is_empty() {
                             backoff.reset();
                             host.disconnected(error);
                             continue;
@@ -1626,6 +1647,9 @@ async fn wait(weak: &Weak<HostRuntime>, wake: &Changes, delay: Option<Duration>)
             }
             if std::mem::take(&mut state.retry) {
                 return true;
+            }
+            if delay.is_some() && state.ways.is_empty() {
+                return false;
             }
         }
         match delay {

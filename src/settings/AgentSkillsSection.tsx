@@ -94,9 +94,9 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
 
   const working = signal(false);
   const failure = signal<string | null>(null);
-  const confirmUpdateOpen = signal(false);
-  const confirmUninstallOpen = signal(false);
-  const choosingOpen = signal(false);
+  const confirmUpdateServer = signal<string | null>(null);
+  const confirmUninstallServer = signal<string | null>(null);
+  const choosingServer = signal<string | null>(null);
 
   const maintenanceOps = computed(
     () => status()?.ops.filter((op) => op.kind !== "delete") ?? [],
@@ -192,7 +192,7 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
                           variant="ghost"
                           disabled={status() === null || working()}
                           accessibilityLabel="Choose skills"
-                          onPress={() => choosingOpen.set(true)}
+                          onPress={() => choosingServer.set(props.serverId)}
                         >
                           Choose skills
                         </Button>
@@ -202,12 +202,13 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
                             size="sm"
                             variant="outline"
                             disabled={working()}
-                            onPress={() =>
+                            onPress={() => {
+                              const serverId = props.serverId;
                               void runAction(
-                                () => port!.reconcile(props.serverId),
+                                () => port!.reconcile(serverId),
                                 "Unable to update orchestration skills.",
-                              )
-                            }
+                              );
+                            }}
                           >
                             {working() ? "Installing..." : "Install"}
                           </Button>
@@ -218,7 +219,7 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
                             size="sm"
                             variant="outline"
                             disabled={working()}
-                            onPress={() => confirmUpdateOpen.set(true)}
+                            onPress={() => confirmUpdateServer.set(props.serverId)}
                           >
                             {working() ? "Working..." : "Update"}
                           </Button>
@@ -234,7 +235,7 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
                             size="sm"
                             variant="outline"
                             disabled={working()}
-                            onPress={() => confirmUninstallOpen.set(true)}
+                            onPress={() => confirmUninstallServer.set(props.serverId)}
                           >
                             Uninstall
                           </Button>
@@ -280,13 +281,16 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
           </View>
 
           <AlertDialog
-            open={confirmUpdateOpen()}
-            onOpenChange={(open) => confirmUpdateOpen.set(open)}
+            open={confirmUpdateServer() !== null}
+            onOpenChange={(open) => {
+              if (!open) confirmUpdateServer.set(null);
+            }}
             onAction={(id) => {
-              confirmUpdateOpen.set(false);
-              if (id === "update-skills") {
+              const target = confirmUpdateServer();
+              confirmUpdateServer.set(null);
+              if (id === "update-skills" && target) {
                 void runAction(
-                  () => port!.reconcile(props.serverId),
+                  () => port!.reconcile(target),
                   "Unable to update orchestration skills.",
                 );
               }
@@ -307,13 +311,16 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
           </AlertDialog>
 
           <AlertDialog
-            open={confirmUninstallOpen()}
-            onOpenChange={(open) => confirmUninstallOpen.set(open)}
+            open={confirmUninstallServer() !== null}
+            onOpenChange={(open) => {
+              if (!open) confirmUninstallServer.set(null);
+            }}
             onAction={(id) => {
-              confirmUninstallOpen.set(false);
-              if (id === "uninstall-skills") {
+              const target = confirmUninstallServer();
+              confirmUninstallServer.set(null);
+              if (id === "uninstall-skills" && target) {
                 void runAction(
-                  () => port!.uninstall(props.serverId),
+                  () => port!.uninstall(target),
                   "Unable to uninstall orchestration skills.",
                 );
               }
@@ -338,14 +345,14 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
           <If when={status()}>
             {(current) => (
               <SkillSelectionModal
-                open={choosingOpen()}
+                open={choosingServer() !== null}
                 isCompact={isCompact()}
-                serverId={props.serverId}
+                serverId={choosingServer() ?? props.serverId}
                 available={current().available}
                 selection={current().selection}
                 onSaved={(next) => statusOverride.set(next)}
                 onCheckStatus={checkStatus}
-                onClose={() => choosingOpen.set(false)}
+                onClose={() => choosingServer.set(null)}
               />
             )}
           </If>

@@ -106,9 +106,15 @@ function profileSummary(
 }
 
 type EditorState =
-  | { readonly mode: "create" }
-  | { readonly mode: "edit"; readonly profile: AgentProfileRecord }
-  | { readonly mode: "duplicate"; readonly profile: AgentProfileRecord };
+  | { readonly mode: "create"; readonly serverId: string; readonly list: readonly AgentProfileRecord[] }
+  | { readonly mode: "edit"; readonly serverId: string; readonly profile: AgentProfileRecord; readonly list: readonly AgentProfileRecord[] }
+  | { readonly mode: "duplicate"; readonly serverId: string; readonly profile: AgentProfileRecord; readonly list: readonly AgentProfileRecord[] };
+
+interface RemoveProfileTarget {
+  readonly serverId: string;
+  readonly profile: AgentProfileRecord;
+  readonly list: readonly AgentProfileRecord[];
+}
 
 export interface AgentProfilesSectionProps {
   readonly serverId: string;
@@ -135,7 +141,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
   const busy = signal(false);
   const failure = signal<string | null>(null);
   const editor = signal<EditorState | null>(null);
-  const confirmRemove = signal<AgentProfileRecord | null>(null);
+  const confirmRemove = signal<RemoveProfileTarget | null>(null);
 
   const profiles = computed<readonly AgentProfileRecord[]>(() => profilesQuery() ?? []);
 
@@ -144,12 +150,16 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
     profilesQuery.refetch();
   };
 
-  const commit = async (next: readonly AgentProfileRecord[], errorPrefix: string): Promise<boolean> => {
+  const commit = async (
+    serverId: string,
+    next: readonly AgentProfileRecord[],
+    errorPrefix: string,
+  ): Promise<boolean> => {
     if (!port || busy()) return false;
     busy.set(true);
     failure.set(null);
     try {
-      await port.saveAll(props.serverId, next);
+      await port.saveAll(serverId, next);
       profilesQuery.refetch();
       return true;
     } catch {
@@ -168,12 +178,17 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
     const next = [...current];
     const [item] = next.splice(index, 1);
     next.splice(target, 0, item!);
-    void commit(next, "Unable to reorder profiles.");
+    void commit(props.serverId, next, "Unable to reorder profiles.");
   };
 
-  const remove = async (target: AgentProfileRecord) => {
-    const next = profiles().filter((one) => one.id !== target.id);
-    await commit(next, "Unable to remove profile.");
+  // The save replaces the whole list: start from the newest one, and from the copy taken when the
+  // dialog opened only if the page has moved to another Host since.
+  const latest = (target: { readonly serverId: string; readonly list: readonly AgentProfileRecord[] }) =>
+    target.serverId === props.serverId ? profiles() : target.list;
+
+  const remove = async (target: RemoveProfileTarget) => {
+    const next = latest(target).filter((one) => one.id !== target.profile.id);
+    await commit(target.serverId, next, "Unable to remove profile.");
   };
 
   const cardClass = () =>
@@ -192,7 +207,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
               variant="ghost"
               disabled={busy() || Boolean(profilesQuery.error())}
               accessibilityLabel="Add agent profile"
-              onPress={() => editor.set({ mode: "create" })}
+              onPress={() => editor.set({ mode: "create", serverId: props.serverId, list: profiles() })}
             >
               New profile
             </Button>
@@ -229,7 +244,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                           size="sm"
                           variant="outline"
                           disabled={busy()}
-                          onPress={() => editor.set({ mode: "create" })}
+                          onPress={() => editor.set({ mode: "create", serverId: props.serverId, list: profiles() })}
                         >
                           New profile
                         </Button>
@@ -299,7 +314,14 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                                   variant="ghost"
                                   disabled={busy()}
                                   accessibilityLabel={`Duplicate ${profile().name}`}
-                                  onPress={() => editor.set({ mode: "duplicate", profile: profile() })}
+                                  onPress={() =>
+                                    editor.set({
+                                      mode: "duplicate",
+                                      serverId: props.serverId,
+                                      profile: profile(),
+                                      list: profiles(),
+                                    })
+                                  }
                                 >
                                   Duplicate
                                 </Button>
@@ -308,7 +330,14 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                                   variant="ghost"
                                   disabled={busy()}
                                   accessibilityLabel={`Edit ${profile().name}`}
-                                  onPress={() => editor.set({ mode: "edit", profile: profile() })}
+                                  onPress={() =>
+                                    editor.set({
+                                      mode: "edit",
+                                      serverId: props.serverId,
+                                      profile: profile(),
+                                      list: profiles(),
+                                    })
+                                  }
                                 >
                                   Edit
                                 </Button>
@@ -317,7 +346,13 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                                   variant="ghost"
                                   disabled={busy()}
                                   accessibilityLabel={`Remove ${profile().name}`}
-                                  onPress={() => confirmRemove.set(profile())}
+                                  onPress={() =>
+                                    confirmRemove.set({
+                                      serverId: props.serverId,
+                                      profile: profile(),
+                                      list: profiles(),
+                                    })
+                                  }
                                 >
                                   Remove
                                 </Button>
@@ -361,13 +396,13 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                 providers={providers()}
                 saving={busy()}
                 onSave={async (record) => {
-                  const current = profiles();
                   const currentState = state();
+                  const current = latest(currentState);
                   const next =
                     currentState.mode === "edit"
                       ? current.map((one) => (one.id === currentState.profile.id ? record : one))
                       : [...current, record];
-                  const ok = await commit(next, "Unable to save profile.");
+                  const ok = await commit(currentState.serverId, next, "Unable to save profile.");
                   if (ok) editor.set(null);
                 }}
                 onClose={() => {
@@ -392,7 +427,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
               <AlertDialogHeader>
                 <AlertDialogTitle>Remove profile?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {`Remove "${confirmRemove()?.name ?? ""}"?`}
+                  {`Remove "${confirmRemove()?.profile.name ?? ""}"?`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

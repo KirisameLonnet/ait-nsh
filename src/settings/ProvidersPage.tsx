@@ -52,8 +52,8 @@ export function ProvidersPage(props: ProvidersPageProps) {
   const isCompact = computed(() => horizontalSizeClass() === "compact");
   const pending = signal<string | null>(null);
   const failure = signal<string | null>(null);
-  const sheetProviderId = signal<string | null>(null);
-  const confirmRemove = signal<ProviderDescriptor | null>(null);
+  const sheetTarget = signal<{ readonly serverId: string; readonly providerId: string } | null>(null);
+  const confirmRemove = signal<{ readonly serverId: string; readonly provider: ProviderDescriptor } | null>(null);
 
   const hasServer = computed(() => props.serverId.length > 0);
   const isOnline = computed(
@@ -72,11 +72,12 @@ export function ProvidersPage(props: ProvidersPageProps) {
 
   const setEnabled = async (provider: ProviderDescriptor, enabled: boolean) => {
     if (pending()) return;
+    const serverId = props.serverId;
     pending.set(provider.id);
     failure.set(null);
     try {
       // The store reloads the providers after the Host answers, so the row shows the Host's state.
-      await port.patchProvider(props.serverId, provider.id, { enabled });
+      await port.patchProvider(serverId, provider.id, { enabled });
     } catch {
       failure.set(`Could not update ${provider.name}. ${UNKNOWN_OUTCOME}`);
     } finally {
@@ -84,12 +85,12 @@ export function ProvidersPage(props: ProvidersPageProps) {
     }
   };
 
-  const removeProvider = async (provider: ProviderDescriptor) => {
+  const removeProvider = async (serverId: string, provider: ProviderDescriptor) => {
     if (pending()) return;
     pending.set(provider.id);
     failure.set(null);
     try {
-      await port.removeProvider(props.serverId, provider.id);
+      await port.removeProvider(serverId, provider.id);
     } catch {
       failure.set(`Could not remove ${provider.name}. ${UNKNOWN_OUTCOME}`);
     } finally {
@@ -126,12 +127,16 @@ export function ProvidersPage(props: ProvidersPageProps) {
             variant="ghost"
             disabled={pending() !== null}
             accessibilityLabel={`Remove ${provider().name}`}
-            onPress={() => confirmRemove.set(provider())}
+            onPress={() => confirmRemove.set({ serverId: props.serverId, provider: provider() })}
           >
             Remove
           </Button>
         </If>
-        <Button size="sm" variant="ghost" onPress={() => sheetProviderId.set(provider().id)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onPress={() => sheetTarget.set({ serverId: props.serverId, providerId: provider().id })}
+        >
           Configure
         </Button>
       </View>
@@ -213,13 +218,13 @@ export function ProvidersPage(props: ProvidersPageProps) {
           const target = confirmRemove();
           confirmRemove.set(null);
           if (actionId === "remove-provider" && target) {
-            void removeProvider(target);
+            void removeProvider(target.serverId, target.provider);
           }
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{`Remove ${confirmRemove()?.name ?? "provider"}?`}</AlertDialogTitle>
+            <AlertDialogTitle>{`Remove ${confirmRemove()?.provider.name ?? "provider"}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               This deletes the provider entry from config.json. It cannot be undone.
             </AlertDialogDescription>
@@ -234,11 +239,11 @@ export function ProvidersPage(props: ProvidersPageProps) {
       </AlertDialog>
 
       <ProviderSheet
-        open={sheetProviderId() !== null}
-        serverId={props.serverId}
-        providerId={sheetProviderId()}
+        open={sheetTarget() !== null}
+        serverId={sheetTarget()?.serverId ?? props.serverId}
+        providerId={sheetTarget()?.providerId ?? null}
         onOpenChange={(open) => {
-          if (!open) sheetProviderId.set(null);
+          if (!open) sheetTarget.set(null);
         }}
       />
     </View>

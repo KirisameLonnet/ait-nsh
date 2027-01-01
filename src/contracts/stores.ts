@@ -67,7 +67,6 @@ export interface AitStorePort {
   readonly hosts: () => readonly HostProfile[];
   readonly hostSnapshot: (serverId: string) => HostRuntimeSnapshot | undefined;
   readonly activeServerId: () => string | null;
-  selectHost(serverId: string): void;
   upsertHost(host: HostProfile, snapshot?: HostRuntimeSnapshot): void;
   removeHost(serverId: string): void;
   /** Connects to a new Host and resolves its `serverId`, which `upsertHost` cannot report. */

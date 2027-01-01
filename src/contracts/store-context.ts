@@ -603,12 +603,6 @@ export function createMockAitStore(): AitStorePort {
     hosts: () => hostsSig(),
     hostSnapshot: (serverId) => snapshotsSig()[serverId],
     activeServerId: () => activeServerIdSig(),
-    selectHost(serverId) {
-      batch(() => {
-        if (workspaceServerIdSig() !== serverId) activeWorkspaceIdSig.set(null);
-        chosenServerIdSig.set(serverId);
-      });
-    },
     upsertHost(host, snapshot) {
       batch(() => {
         hostsSig.update((list) => [...list.filter((h) => h.id !== host.id), host]);

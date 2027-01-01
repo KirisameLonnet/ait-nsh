@@ -18,6 +18,8 @@ async function start(first: HostView[], selection?: { serverId: string; workspac
   let hosts = first;
   let push = () => {};
   const asked: string[] = [];
+  /** Every request with the Host it went to. */
+  const routed: { serverId: string; method: string; params: unknown }[] = [];
   const core: CorePort = {
     ...recorder.core,
     hosts: () => hosts,
@@ -36,6 +38,10 @@ async function start(first: HostView[], selection?: { serverId: string; workspac
       const session = recorder.core.host(serverId);
       return {
         ...session,
+        request: (...args: Parameters<typeof session.request>) => {
+          routed.push({ serverId, method: args[0], params: args[1] });
+          return session.request(...args);
+        },
         createAgent: (params: Parameters<typeof session.createAgent>[0]) => {
           asked.push(serverId);
           return session.createAgent(params);
@@ -55,9 +61,14 @@ async function start(first: HostView[], selection?: { serverId: string; workspac
   state.connect();
   await state.restore();
   state.started();
-  const daemon = createDaemonClient({ core, tree: () => sampleTree, activeServerId: state.activeServerId });
+  // `w1` on both Hosts, so an agent can be asked of either.
+  const w1 = sampleTree.workspaces[0]!;
+  const tree = { ...sampleTree, workspaces: [w1, { ...w1, key: "s2/w1", serverId: "s2" }] };
+  const daemon = createDaemonClient({ core, tree: () => tree, activeServerId: state.activeServerId });
   return {
     store: state.store,
+    daemon,
+    routed,
     saved,
     list(next: HostView[]) {
       hosts = next;
@@ -76,9 +87,10 @@ async function start(first: HostView[], selection?: { serverId: string; workspac
 const at = { serverId: "s1", workspaceId: "s1/w1" };
 
 describe("the Host in use", () => {
-  test("stays the open workspace's when the list is rebuilt in another order", async () => {
-    const app = await start([view("s1")]);
+  test("stays the open workspace's when another Host arrives first and the list is rebuilt", async () => {
+    const app = await start([]);
     app.store.selectWorkspace("s1", "s1/w1");
+    app.list([view("s2")]);
     app.list([view("s2"), view("s1")]);
     expect(app.store.activeServerId()).toBe("s1");
     expect(await app.creates()).toBe("s1");
@@ -106,6 +118,27 @@ describe("the Host in use", () => {
     expect(await app.creates()).toBe("s1");
   });
 
+  test("keeps an offline relay Host listed and leaves its workspace selected", async () => {
+    const app = await start([view("s1"), view("s2")]);
+    app.store.selectWorkspace("s1", "s1/w1");
+    app.list([view("s1", "offline"), view("s2")]);
+    expect(app.store.activeWorkspaceId()).toBe("s1/w1");
+    expect(app.store.activeServerId()).toBe("s1");
+    expect(app.store.hostSnapshot("s1")?.status).toBe("offline");
+    expect(app.store.hosts().find((h) => h.id === "s1")?.preferredKind).toBe("accountRelay");
+    expect(await app.creates()).toBe("s1");
+  });
+
+  test("clears selection when the open workspace's Host disappears from the pushed list", async () => {
+    const app = await start([view("s1"), view("s2")]);
+    app.store.selectWorkspace("s1", "s1/w1");
+    app.list([view("s2")]);
+    expect(app.store.activeWorkspaceId()).toBe(null);
+    expect(app.store.activeServerId()).toBe("s2");
+    expect(app.saved.get("ait.selection")).toBe("null");
+    expect(await app.creates()).toBe("s2");
+  });
+
   test("leaves with its workspace when it is removed", async () => {
     const app = await start([view("s1"), view("s2")]);
     app.store.selectWorkspace("s1", "s1/w1");
@@ -116,11 +149,63 @@ describe("the Host in use", () => {
     expect(app.saved.get("ait.selection")).toBe("null");
   });
 
-  test("goes with a Host picked by hand, which leaves the workspace", async () => {
+  test("routes label operations to the explicit serverId even when another Host is active", async () => {
     const app = await start([view("s1"), view("s2")]);
     app.store.selectWorkspace("s1", "s1/w1");
-    app.store.selectHost("s2");
-    expect(app.store.activeServerId()).toBe("s2");
-    expect(app.store.activeWorkspaceId()).toBe(null);
+    const created = app.store.createLabel({ name: "ops", colorToken: "chart-1" }, "s2");
+    expect(created.id).toBe("s2/ops");
+    expect(app.store.labels("s2").map((l) => l.name)).toContain("ops");
+    expect(app.store.labels("s1").map((l) => l.name)).not.toContain("ops");
+
+    app.routed.length = 0;
+    app.store.updateLabel(created.id, { name: "infra" }, "s2");
+    await settle();
+    expect(app.routed.find((c) => c.method === "workspace.label.update.request")).toEqual({
+      serverId: "s2",
+      method: "workspace.label.update.request",
+      params: { name: "ops", newName: "infra", color: undefined },
+    });
+    expect(app.store.labels("s2").map((l) => l.id)).toContain("s2/infra");
+
+    app.routed.length = 0;
+    app.store.deleteLabel("s2/infra", "s2");
+    await settle();
+    expect(app.routed.find((c) => c.method === "workspace.label.delete.request")).toEqual({
+      serverId: "s2",
+      method: "workspace.label.delete.request",
+      params: { name: "infra" },
+    });
+  });
+
+  test("importSession rejects a workspace belonging to another Host and keys bare workspace ids", async () => {
+    const app = await start([view("s1"), view("s2")]);
+    app.store.selectWorkspace("s1", "s1/w1");
+    await expect(
+      app.daemon.forServer("s1").importSession({
+        providerId: "codex",
+        providerHandleId: "h1",
+        workspaceId: "s2/w2",
+      }),
+    ).rejects.toThrow("does not belong to Host s1");
+
+    app.routed.length = 0;
+    const imported = await app.daemon.forServer("s2").importSession({
+      providerId: "codex",
+      providerHandleId: "h2",
+      workspaceId: "w2",
+    });
+    expect(app.routed.find((c) => c.method === "agent.import.request")).toEqual({
+      serverId: "s2",
+      method: "agent.import.request",
+      params: {
+        providerId: "codex",
+        providerHandleId: "h2",
+        sessionId: undefined,
+        cwd: undefined,
+        workspaceId: "w2",
+      },
+    });
+    expect(imported.serverId).toBe("s2");
+    expect(imported.workspaceId).toBe("s2/w2");
   });
 });

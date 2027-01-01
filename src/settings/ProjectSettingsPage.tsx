@@ -487,6 +487,7 @@ function ProjectEditDialog(props: {
   readonly currentIconUri: string | null;
   readonly onSaved: () => void;
 }) {
+  const target = signal<{ readonly serverId: string; readonly project: ProjectDescriptor } | null>(null);
   const name = signal("");
   const iconChoice = signal<"unchanged" | "automatic" | "upload">("unchanged");
   const pickedFile = signal<{ name: string; mimeType: string; data: string } | null>(null);
@@ -494,8 +495,12 @@ function ProjectEditDialog(props: {
   const error = signal<{ scope: "name" | "icon"; message: string; unknown?: boolean } | null>(null);
 
   effect(() => {
-    if (!props.open) return;
+    if (!props.open) {
+      target.set(null);
+      return;
+    }
     batch(() => {
+      target.set({ serverId: props.serverId, project: props.project });
       name.set(props.customName ?? "");
       iconChoice.set("unchanged");
       pickedFile.set(null);
@@ -554,6 +559,7 @@ function ProjectEditDialog(props: {
   };
 
   const submit = async () => {
+    const bound = target() ?? { serverId: props.serverId, project: props.project };
     const rename = pendingRename();
     const icon = pendingIcon();
     if ((!rename && !icon) || saving()) return;
@@ -564,7 +570,7 @@ function ProjectEditDialog(props: {
     try {
       if (rename) {
         try {
-          await props.port.rename(props.serverId, props.project.id, rename.customName);
+          await props.port.rename(bound.serverId, bound.project.id, rename.customName);
         } catch (cause) {
           error.set({
             scope: "name",
@@ -578,7 +584,7 @@ function ProjectEditDialog(props: {
       }
       if (icon) {
         try {
-          await props.port.setIcon(props.serverId, props.project.id, icon);
+          await props.port.setIcon(bound.serverId, bound.project.id, icon);
         } catch (cause) {
           error.set({
             scope: "icon",

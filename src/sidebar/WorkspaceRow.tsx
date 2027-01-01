@@ -108,7 +108,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
       { ...props.workspace, labelIds: effectiveLabelIds(props.workspace) },
       store.sidebarPrefs(),
       store.hosts(),
-      effectiveLabels(store),
+      effectiveLabels(store, props.workspace.serverId),
     ),
   );
   const shownMeta = computed(() => {
@@ -507,7 +507,7 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
               </MenuCheckboxItem>
             )}
           </Each>
-          <MenuItem onSelect={() => setLabelManagerOpen(true)}>Manage labels…</MenuItem>
+          <MenuItem onSelect={() => setLabelManagerOpen(true, ws().serverId)}>Manage labels…</MenuItem>
         </MenuSubContent>
       </MenuSub>
       <If when={ws().members}>

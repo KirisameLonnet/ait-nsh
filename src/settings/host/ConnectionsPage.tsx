@@ -19,22 +19,29 @@ import {
 import { HostSync } from "../HostSync";
 import { HostCard, HostRow } from "./common";
 
+interface RemoveHostTarget {
+  readonly serverId: string;
+  readonly name: string;
+  readonly isBuiltIn: boolean;
+  readonly stopsDaemon: boolean;
+}
+
 export function HostConnectionsSettingsPage(props: { readonly serverId: string }) {
   const store = AitStoreContext();
   const host = computed(() => store.hosts().find((h) => h.id === props.serverId));
-  const removeConfirmSig = signal(false);
+  const removeConfirmSig = signal<RemoveHostTarget | null>(null);
 
   const daemon = useLocalDaemon();
   const removeError = signal<string | null>(null);
   const isBuiltIn = () => daemon.status()?.serverId === props.serverId;
   const stopsDaemon = () => isBuiltIn() && daemon.status()?.owned === true;
 
-  const remove = async (serverId: string) => {
+  const remove = async (target: RemoveHostTarget) => {
     removeError.set(null);
     try {
       // Turning management off first stops the daemon this app launched.
-      if (isBuiltIn()) daemon.take(await changeDaemonSettings({ enabled: false }));
-      if (store.hosts().some((one) => one.id === serverId)) store.removeHost(serverId);
+      if (target.isBuiltIn) daemon.take(await changeDaemonSettings({ enabled: false }));
+      if (store.hosts().some((one) => one.id === target.serverId)) store.removeHost(target.serverId);
     } catch (error) {
       removeError.set(error instanceof Error ? error.message : String(error));
     }
@@ -103,7 +110,14 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
                 <Button
                   size="sm"
                   variant="destructive"
-                  onPress={() => removeConfirmSig.set(true)}
+                  onPress={() =>
+                    removeConfirmSig.set({
+                      serverId: h().id,
+                      name: h().name,
+                      isBuiltIn: isBuiltIn(),
+                      stopsDaemon: stopsDaemon(),
+                    })
+                  }
                 >
                   Remove
                 </Button>
@@ -112,36 +126,40 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
                 {(message) => <Text class="text-sm text-destructive">{message()}</Text>}
               </If>
             </HostCard>
-
-            <AlertDialog
-              open={removeConfirmSig()}
-              onOpenChange={(o) => removeConfirmSig.set(o)}
-              onAction={(id) => {
-                if (id === "remove-host") {
-                  void remove(h().id);
-                }
-              }}
-            >
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Remove host?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {stopsDaemon()
-                      ? "This removes the localhost connection, turns off built-in daemon management and stops the managed daemon. Remote hosts stay connected."
-                      : `This removes ${h().name} from your client. The daemon itself is not modified.`}
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction id="remove-host" role="destructive">
-                    Remove Host
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
           </View>
         )}
       </If>
+
+      <AlertDialog
+        open={removeConfirmSig() !== null}
+        onOpenChange={(o) => {
+          if (!o) removeConfirmSig.set(null);
+        }}
+        onAction={(id) => {
+          const target = removeConfirmSig();
+          removeConfirmSig.set(null);
+          if (id === "remove-host" && target) {
+            void remove(target);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove host?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removeConfirmSig()?.stopsDaemon
+                ? "This removes the localhost connection, turns off built-in daemon management and stops the managed daemon. Remote hosts stay connected."
+                : `This removes ${removeConfirmSig()?.name ?? "this host"} from your client. The daemon itself is not modified.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction id="remove-host" role="destructive">
+              Remove Host
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </View>
   );
 }

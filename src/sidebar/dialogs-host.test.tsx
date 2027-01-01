@@ -1,0 +1,48 @@
+import { describe, expect, open, test } from "nsh/test";
+
+const OPEN = { width: 900, height: 800, platform: "linux" } as const;
+
+describe("SidebarDialogs host scoping", () => {
+  test("LabelManagerDialog lists and mutates labels on the workspace's Host, not the active Host", async () => {
+    const app = await open("./dialogs-host.fixture.tsx", OPEN);
+    await app.press("Open s2 labels");
+    await app.waitFor("s2-only");
+    expect(app.texts()).not.toContain("s1-only");
+
+    await app.type("label:New label name", "ops");
+    await app.press("Add");
+    await app.waitUntil(() => app.texts("label:log").join("\n").includes("createLabel:s2:ops"));
+
+    await app.press("label:Delete label s2-only");
+    await app.waitUntil(() =>
+      app.texts("label:log").join("\n").includes("deleteLabel:s2:s2/s2-only"),
+    );
+    app.dispose();
+  });
+
+  test("ImportSessionDialog pins serverId and workspaceId on open even if active workspace changes", async () => {
+    const app = await open("./dialogs-host.fixture.tsx", OPEN);
+    // The active workspace moves to s2/w2 while the dialog is open.
+    await app.press("Switch on list");
+    await app.press("Open import active");
+    await app.waitFor("S1 Session");
+    await app.waitFor("text:active:s2/w2");
+    await app.press("text:Import");
+    await app.waitUntil(() =>
+      app.texts("label:log").join("\n").includes("importSession:s1:s1/w1"),
+    );
+    app.dispose();
+  });
+
+  test("ImportSessionDialog opened for a specific serverId does not inherit another Host's active workspace", async () => {
+    const app = await open("./dialogs-host.fixture.tsx", OPEN);
+    await app.press("Select s2/w2");
+    await app.press("Open import s1 only");
+    await app.waitFor("S1 Session");
+    await app.press("text:Import");
+    await app.waitUntil(() =>
+      app.texts("label:log").join("\n").includes("importSession:s1:none"),
+    );
+    app.dispose();
+  });
+});

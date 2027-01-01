@@ -145,11 +145,47 @@ async fn a_host_of_the_account_is_connected_through_the_hub() {
         let dedicated = open_link("srv_2", &[], &[]).await;
         assert!(dedicated.is_ok(), "{:?}", dedicated.err());
 
+        // Offline, it stays listed without a way to it, and comes back over the same entry.
         world
             .hub
             .set_hosts(vec![host("h-2", "node-2", "srv_2", "offline")]);
+        until("the host is offline", || {
+            core.hosts().iter().any(|view| {
+                view.status == HostStatus::Offline
+                    && view.connections.is_empty()
+                    && view.next_retry_at_ms.is_none()
+            })
+        })
+        .await;
+        assert_eq!(core.hosts().len(), 1);
+        world
+            .hub
+            .set_hosts(vec![host("h-2", "node-2", "srv_2", "online")]);
+        online(&core, "srv_2").await;
+        // Only a host the account no longer lists is removed.
+        world.hub.set_hosts(Vec::new());
         until("the host is gone", || core.hosts().is_empty()).await;
         account.logout().await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_of_the_account_that_is_offline_at_start_is_listed() {
+    local(async {
+        let world = World::new();
+        let (core, account) = signed_in(&world).await;
+        world
+            .hub
+            .set_hosts(vec![host("h-2", "node-2", "srv_2", "offline")]);
+        until("listed", || {
+            core.hosts()
+                .iter()
+                .any(|view| view.server_id == "srv_2" && view.status == HostStatus::Offline)
+        })
+        .await;
+        account.logout().await;
+        until("gone with the account", || core.hosts().is_empty()).await;
     })
     .await;
 }
