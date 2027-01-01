@@ -1,5 +1,6 @@
 import type { ViewProps } from "nsh";
-import { computed, horizontalSizeClass, signal, split, Text, View } from "nsh";
+import { computed, horizontalSizeClass, signal, split, Text, token, View } from "nsh";
+import { control } from "shadcn-nsh/theme";
 
 import {
   AitStoreContext,
@@ -19,6 +20,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Icon,
   Select,
   SelectContent,
   SelectGroup,
@@ -35,6 +37,7 @@ import {
   SpringPress,
   toast,
 } from "@/ui";
+import { PlusIcon, SettingsIcon } from "@/ui/icons";
 
 import { changeDaemonSettings, useLocalDaemon } from "./local-daemon";
 
@@ -228,9 +231,9 @@ export interface HostPickerProps extends ViewProps {
   readonly onValueChange?: (serverId: string) => void;
   /** Includes an `"All hosts"` option at the top. */
   readonly allowAll?: boolean;
-  /** Includes `"+ Add host"` action row inside the picker. */
+  /** Includes `"Add host"` action row inside the picker. */
   readonly allowAdd?: boolean;
-  /** Invoked when user chooses `"+ Add host"`. */
+  /** Invoked when user chooses `"Add host"`. */
   readonly onAddHost?: () => void;
   /** Shows a trailing gear button jumping directly to Host Settings. */
   readonly showSettingsButton?: boolean;
@@ -288,6 +291,17 @@ export function HostPicker(props: HostPickerProps) {
     return host ? activeConnectionLabel(host, store.hostSnapshot(host.id)) : undefined;
   };
 
+  /** The mark ahead of a row's title, one width for all so titles line up. */
+  const PickerRowMark = (mark: { readonly value: string }) => (
+    <View class="w-4 items-center justify-center">
+      {mark.value === ADD_HOST_VALUE ? (
+        <Icon icon={PlusIcon} size={16} tint={token("foreground")} />
+      ) : orderedHosts().some((host) => host.id === mark.value) ? (
+        <HostStatusDot status={store.hostSnapshot(mark.value)?.status} />
+      ) : null}
+    </View>
+  );
+
   const handleSelect = (nextValue: string | null) => {
     if (!nextValue) return;
     if (nextValue === ADD_HOST_VALUE) {
@@ -337,7 +351,21 @@ export function HostPicker(props: HostPickerProps) {
           <SelectContent
             searchable={searchable()}
             minWidth={240}
-            renderItem={(item) => <SelectOption item={item} description={connectionOf(item.value)} />}
+            renderItem={(item) => (
+              // One row height for every entry, with or without a second line.
+              <View
+                class="justify-center"
+                style={{
+                  minHeight: control("list").rowHeight[own.showActiveConnection ? "detail" : "title"],
+                }}
+              >
+                <SelectOption
+                  item={item}
+                  description={connectionOf(item.value)}
+                  leading={<PickerRowMark value={item.value} />}
+                />
+              </View>
+            )}
           >
             <If when={own.allowAll}>
               <SelectGroup>
@@ -368,7 +396,7 @@ export function HostPicker(props: HostPickerProps) {
             <If when={own.allowAdd}>
               <SelectGroup>
                 <SelectItem value={ADD_HOST_VALUE} keywords={["add", "new", "connect", "host"]}>
-                  + Add host
+                  Add host
                 </SelectItem>
                 <If when={offerDaemon()}>
                   <SelectItem value={ENABLE_DAEMON_VALUE} keywords={["daemon", "local", "built-in"]}>
@@ -396,7 +424,7 @@ export function HostPicker(props: HostPickerProps) {
             }
           }}
         >
-          <Text class="text-xs font-medium text-muted-foreground">⚙</Text>
+          <Icon icon={SettingsIcon} size={16} tint={token("muted-foreground")} />
         </SpringPress>
       </If>
     </View>
@@ -498,7 +526,7 @@ export function HostChooserModal(props: HostChooserModalProps) {
     if (props.onRequestAddHost) {
       hostItems.push({
         id: ADD_HOST_VALUE,
-        label: "+ Add host",
+        label: "Add host",
         group: "Actions",
         keywords: ["add", "connect", "tcp", "ssh", "relay"],
       });
@@ -527,8 +555,11 @@ export function HostChooserModal(props: HostChooserModalProps) {
         renderItem={(entry) => {
           if (entry.id === ADD_HOST_VALUE) {
             return (
-              <View class="flex-row items-center justify-between py-1">
-                <Text class="text-sm font-medium text-primary">+ Add host</Text>
+              <View class="min-h-11 flex-row items-center justify-between gap-2">
+                <View class="flex-row items-center gap-2.5">
+                  <Icon icon={PlusIcon} size={16} tint={token("foreground")} />
+                  <Text class="text-sm font-medium text-foreground">Add host</Text>
+                </View>
                 <Text class="text-xs text-muted-foreground">TCP / Relay / SSH</Text>
               </View>
             );
@@ -536,7 +567,7 @@ export function HostChooserModal(props: HostChooserModalProps) {
           const host = orderedHosts().find((h) => h.id === entry.id);
           const snap = host ? store.hostSnapshot(host.id) : undefined;
           return (
-            <View class="flex-row items-center justify-between gap-2 py-1">
+            <View class="min-h-11 flex-row items-center justify-between gap-2">
               <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
                 <HostStatusDot status={snap?.status} />
                 <View class="min-w-0 flex-1">

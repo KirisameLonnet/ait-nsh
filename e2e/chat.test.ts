@@ -185,7 +185,7 @@ describe("a conversation against a real daemon", () => {
       await app.press("label:Settings");
       await app.waitFor("label:Close Settings", slow);
       await app.press("role:combobox >> nth=0");
-      await app.press("+ Add host");
+      await app.press("Add host");
       await app.waitFor("id:add-host-password", slow);
       app.dispose();
       app = await open("../App.tsx", { ...OPEN, storage });
@@ -194,7 +194,7 @@ describe("a conversation against a real daemon", () => {
       await see("HTTP 401");
       await app.press("label:Settings");
       await app.press("role:combobox >> nth=0");
-      await app.press("+ Add host");
+      await app.press("Add host");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);

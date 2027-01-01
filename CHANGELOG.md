@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The system accent colors primary buttons, on switches, focus rings and marks only, with white on it from 3:1
+  contrast. Menu, list and picker rows highlight with a translucent wash, dark fields are no longer black
+  boxes, and the Host picker's Add host row has an icon and the same height as the others.
 - The first screen is the original's welcome: the Ait mark, Direct connection, Online Service, Remote SSH on
   desktops, Settings and the version.
 - The Host in use follows the open workspace: a rebuilt or late Host list no longer sends new agents and

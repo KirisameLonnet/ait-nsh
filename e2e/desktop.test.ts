@@ -86,7 +86,7 @@ test(
     const openSsh = async () => {
       // The Host picker of the settings.
       await app.press("role:combobox");
-      await app.press("+ Add host");
+      await app.press("Add host");
       await app.waitFor("Remote SSH", slow);
       await app.press("Remote SSH");
     };
@@ -120,7 +120,7 @@ test(
       await app.waitFor("role:option >> nth=1", slow);
       await app.press("role:option >> nth=1");
       // The picker's list closes over the sections; a press before then lands on it.
-      await app.waitUntil(() => !app.texts().includes("+ Add host"), slow);
+      await app.waitUntil(() => !app.texts().includes("Add host"), slow);
       await app.press("Connections");
       await confirm("Remove Host", "Remove");
       await app.waitUntil(() => !shown().includes("Back over SSH"), slow);
