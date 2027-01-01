@@ -28,7 +28,8 @@ export function ShareInvitationForm(props: {
   readonly center: string;
   readonly shareId: string;
   readonly disabled?: boolean;
-  readonly onCheckStatus?: () => void;
+  /** Reads the share again; the form stays locked until it answers `true`. */
+  readonly onCheckStatus: () => Promise<boolean>;
 }) {
   const port = useSharingPort();
   const recipient = signal("");
@@ -92,9 +93,11 @@ export function ShareInvitationForm(props: {
     unknown.set(false);
     try {
       const issued = await port.createInvitation(props.center, targetShareId, recipient().trim());
+      // An account ID still unresolved when the request left is the one the port verified.
+      const accountId = targetAccountId ?? scopeAccountId();
       if (
         scopeCenter() !== targetCenter ||
-        scopeAccountId() !== targetAccountId ||
+        scopeAccountId() !== accountId ||
         props.shareId !== targetShareId
       ) {
         return;
@@ -102,7 +105,7 @@ export function ShareInvitationForm(props: {
       binding.set({
         url: issued,
         center: targetCenter,
-        accountId: targetAccountId,
+        accountId,
         shareId: targetShareId,
       });
     } catch (cause) {
@@ -193,9 +196,11 @@ export function ShareInvitationForm(props: {
                 size="sm"
                 variant="outline"
                 onPress={() => {
-                  unknown.set(false);
-                  error.set(null);
-                  props.onCheckStatus?.();
+                  void props.onCheckStatus().then((read) => {
+                    if (!read) return;
+                    unknown.set(false);
+                    error.set(null);
+                  });
                 }}
               >
                 Check status

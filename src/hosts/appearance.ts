@@ -150,8 +150,12 @@ export function createHostAppearanceStore(
     mapSig.set(next);
   };
 
-  return {
-    get: (serverId) => mapSig()[serverId] ?? defaultHostAppearance(),
+  const store: HostAppearanceStore = {
+    get: (serverId) => {
+      // Badges are on screen before any settings page: the first one to ask starts the read.
+      void store.load();
+      return mapSig()[serverId] ?? defaultHostAppearance();
+    },
     loaded: () => loadedSig(),
     load() {
       if (loadPromise) return loadPromise;
@@ -181,6 +185,7 @@ export function createHostAppearanceStore(
       await persist(next);
     },
   };
+  return store;
 }
 
 let sharedStore = createHostAppearanceStore(Storage);

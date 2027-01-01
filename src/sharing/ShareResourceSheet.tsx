@@ -158,7 +158,11 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
 
   const hostInfo = computed(() => port.host(props.target.serverId));
   const accountInfo = computed(() => port.account());
-  const controlsLocked = computed(() => pendingAudience() != null || writer.locked());
+  /** The listed settings were not confirmed by the Host since the last failure or disconnect. */
+  const stale = signal(false);
+  const controlsLocked = computed(
+    () => pendingAudience() != null || writer.locked() || stale() || !hostInfo().online,
+  );
 
   const direct = computed(
     () =>
@@ -184,7 +188,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
   });
 
   let requestSeq = 0;
-  const load = async (options?: { readonly clearUnknownOnSuccess?: boolean }) => {
+  const load = async (options?: { readonly clearUnknownOnSuccess?: boolean }): Promise<boolean> => {
     const seq = ++requestSeq;
     const isInitial = loadState() !== "loaded";
     if (isInitial) {
@@ -202,24 +206,27 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
       );
       if (isInitial) loadState.set("failed");
       refreshing.set(false);
-      return;
+      return false;
     }
     if (!info.online) {
       loadError.set("This Host is unavailable. Connect to it to manage sharing.");
       if (isInitial) loadState.set("failed");
+      else stale.set(true);
       refreshing.set(false);
-      return;
+      return false;
     }
     try {
       const result = await port.listShares(props.target.serverId);
-      if (seq !== requestSeq) return;
+      if (seq !== requestSeq) return false;
       groups.set(result.groups);
       settings.set(result.shares.filter((setting) => sameResource(setting, props.target)));
       loadState.set("loaded");
+      stale.set(false);
       // Only clear unknown-outcome lock when the user explicitly checked status and succeeded.
       if (options?.clearUnknownOnSuccess) writer.clear();
+      return true;
     } catch (cause) {
-      if (seq !== requestSeq) return;
+      if (seq !== requestSeq) return false;
       const code = shareErrorCode(cause);
       loadError.set(
         code === "forbidden"
@@ -229,6 +236,8 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
             : `Could not load sharing settings. ${shareErrorMessage(cause)}`,
       );
       if (isInitial) loadState.set("failed");
+      else stale.set(true);
+      return false;
     } finally {
       if (seq === requestSeq) refreshing.set(false);
     }
@@ -297,13 +306,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
       (setting) => setting.settingId === pending.settingId && setting.state !== "revoked",
     );
     if (!current) {
-      writer.setError(
-        "Could not stop sharing",
-        Object.assign(
-          new Error("Sharing settings changed. Check status and try again."),
-          { code: "core_connection_lost" },
-        ),
-      );
+      writer.lock("Could not stop sharing", "Sharing settings changed. Check status and try again.");
       return;
     }
     const key = pending.groupId ?? "people";
@@ -449,7 +452,7 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
                     center={accountInfo().centerUrl!}
                     shareId={shareId()}
                     disabled={writer.locked()}
-                    onCheckStatus={() => void load({ clearUnknownOnSuccess: true })}
+                    onCheckStatus={() => load({ clearUnknownOnSuccess: true })}
                   />
                 </If>
                 <If when={accountInfo().centerUrl}>

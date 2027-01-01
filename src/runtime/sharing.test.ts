@@ -3,6 +3,16 @@ import { describe, expect, test } from "nsh/test";
 import type { AccountView } from "ait-client-core";
 
 import type { AccountPort } from "../settings/account";
+import { createMockAitStore, type HostProfile } from "@/contracts";
+import { createHostAppearanceStore } from "@/hosts/appearance";
+import {
+  createSharedHostPrefsStore,
+  hideSharedHosts,
+  setActiveSharedAccount,
+  setSharedHostPrefsStore,
+  sharedHostPrefKey,
+} from "@/hosts/shared-prefs";
+
 import { isUnknownShareOutcome } from "../sharing/state";
 import { createSharingPort, parseInvitationInput } from "./sharing";
 import { recordingCore } from "./testing";
@@ -281,5 +291,71 @@ describe("sharing port", () => {
     expect(parseInvitationInput(full, "http://hub.ait-app.com/api")).toBeNull();
     expect(parseInvitationInput("https://hub.ait-app.com/other#abc", CENTER)).toBeNull();
     expect(parseInvitationInput("not-a-link", CENTER)).toBeNull();
+  });
+});
+
+const memory = (initial: Record<string, string>) => {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: async (name: string) => map.get(name) ?? null,
+    setItem: async (name: string, value: string) => {
+      map.set(name, value);
+    },
+  };
+};
+const settle = () => Promise.resolve().then(() => {}).then(() => {}).then(() => {});
+
+describe("what is known at startup", () => {
+  test("the account ID is resolved before any sharing view asks", async () => {
+    const { core } = recordingCore();
+    const keys: (string | null)[] = [];
+    createSharingPort(core, makeAccount().port, {
+      onAccountKey: (key) => keys.push(key.accountId),
+    });
+    await settle();
+    await settle();
+    expect(keys.at(-1)).toBe(ACCT_A);
+  });
+
+  test("a hidden shared Host and its contents leave every list of the store", async () => {
+    const account = { centerUrl: CENTER, accountId: ACCT_A };
+    const prefs = createSharedHostPrefsStore(
+      memory({ "ait.sharedHostPrefs": JSON.stringify([sharedHostPrefKey(account, "guest-1")]) }),
+    );
+    setSharedHostPrefsStore(prefs);
+    setActiveSharedAccount(account);
+    const mock = createMockAitStore();
+    const guest: HostProfile = {
+      id: "guest-1",
+      name: "Bob",
+      isLocal: false,
+      preferredKind: "shared",
+      sharePermission: "view",
+      endpoints: [],
+    };
+    const store = hideSharedHosts({
+      ...mock,
+      hosts: () => [...mock.hosts(), guest],
+      workspaces: () => [...mock.workspaces(), { ...mock.workspaces()[0]!, serverId: "guest-1" }],
+    });
+    // Nobody called `load`: asking starts it.
+    store.hosts();
+    await settle();
+
+    expect(store.hosts().map((host) => host.id)).not.toContain("guest-1");
+    expect(store.workspaces().map((one) => one.serverId)).not.toContain("guest-1");
+    expect(store.allHosts!().map((host) => host.id)).toContain("guest-1");
+    // Another account has not hidden it.
+    setActiveSharedAccount({ centerUrl: CENTER, accountId: ACCT_B });
+    expect(store.hosts().map((host) => host.id)).toContain("guest-1");
+  });
+
+  test("a saved Host color is read by the first badge that asks", async () => {
+    const appearance = createHostAppearanceStore(
+      memory({ "ait.hostAppearance": '{"s1":{"color":"emerald","badgeDisplay":null}}' }),
+    );
+    appearance.get("s1");
+    await settle();
+    expect(appearance.get("s1").color).toBe("emerald");
   });
 });

@@ -97,7 +97,8 @@ export interface ShareWriter {
   problem(): ShareProblem | null;
   locked(): boolean;
   clear(): void;
-  setError(title: string, error: unknown): void;
+  /** Locks writes like an unknown outcome: the view no longer matches the Host. */
+  lock(title: string, message: string): void;
   run(title: string, write: () => Promise<void>): Promise<boolean>;
 }
 
@@ -109,14 +110,7 @@ export function createShareWriter(): ShareWriter {
     problem: () => problem(),
     locked: () => busy() || problem()?.unknown === true,
     clear: () => problem.set(null),
-    setError(title, error) {
-      const unknown = isUnknownShareOutcome(error);
-      problem.set({
-        title,
-        message: unknown ? SHARE_UNKNOWN_RESULT : shareErrorMessage(error),
-        unknown,
-      });
-    },
+    lock: (title, message) => problem.set({ title, message, unknown: true }),
     async run(title, write) {
       if (untracked(busy) || untracked(problem)?.unknown === true) return false;
       batch(() => {

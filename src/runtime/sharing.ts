@@ -79,8 +79,9 @@ export function createSharingPort(
 
   const handleAccountChange = (next: AccountView) => {
     const prev = accountSig();
+    // Other phase changes (a reconnect) keep the account: its hidden Hosts stay hidden.
     const identityChanged =
-      prev.phase !== next.phase ||
+      (prev.phase === "signedOut") !== (next.phase === "signedOut") ||
       prev.userName !== next.userName ||
       normalizeCenterUrl(prev.centerUrl ?? "") !== normalizeCenterUrl(next.centerUrl ?? "");
     accountSig.set(next);
@@ -88,11 +89,12 @@ export function createSharingPort(
       accountSeq += 1;
       accountIdSig.set(null);
       notifyAccountKey();
-      if (next.userName != null && next.centerUrl && next.phase !== "signedOut") {
-        void resolveAccountId(next).catch(() => {
-          // Leave accountId null until explicitly resolved by an invitation call.
-        });
-      }
+    }
+    // Also retried on a later change after a read that failed, such as while offline.
+    if (accountIdSig() == null && next.userName != null && next.centerUrl && next.phase !== "signedOut") {
+      void resolveAccountId(next).catch(() => {
+        // Leave accountId null until explicitly resolved by an invitation call.
+      });
     }
   };
 
@@ -159,6 +161,9 @@ export function createSharingPort(
       throw failure("account_changed", "The account changed. Refresh and try again.");
     }
   };
+
+  // Hidden shared Hosts are keyed by account ID, needed before any sharing view is opened.
+  watch();
 
   return {
     host(serverId) {

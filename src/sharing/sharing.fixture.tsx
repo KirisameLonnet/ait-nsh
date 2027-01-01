@@ -1,7 +1,8 @@
 // Reactive test harness for sharing views, HostSharingSheet, TaskInbox, DeviceLimit,
 // AppearanceCard, HostBadgeChip, HostColorDot, and guest entry-point hiding.
 
-import { computed, mount, signal, Text, View } from "nsh";
+import { cleanup, computed, mount, signal, Text, UrlScheme, View } from "nsh";
+import { AlertDialog } from "nsh/base";
 
 import { AitStoreContext, createMockAitStore, type HostProfile } from "@/contracts";
 import { HostBadgeChip, HostColorDot, setActiveSharedAccount, visibleHosts } from "@/hosts";
@@ -382,7 +383,43 @@ const WORKSPACE_TARGET: ShareResourceTarget = {
   projectName: "Demo",
 };
 
+// Events from outside the views arrive as URLs: an open sheet covers every button behind it.
+const ACTIONS: Record<string, () => void> = {
+  heartbeat: () => {
+    latencySig.update((n) => n + 5);
+    hostsSig.set(baseHosts(latencySig(), isGuestSig()));
+  },
+  clearShares: () => sharesSig.set([]),
+  recover: () => {
+    failWriteSig.set(null);
+    failInviteSig.set(null);
+    failLoadSig.set(null);
+    onlineSig.set(true);
+  },
+  failLoad: () => failLoadSig.set("core_connection_lost"),
+  switchAccount: () => {
+    accountIdSig.set("acct-2");
+    setActiveSharedAccount({ centerUrl: CENTER, accountId: "acct-2" });
+  },
+  goOffline: () => onlineSig.set(false),
+  goOnline: () => onlineSig.set(true),
+  // While the next confirmation is open, the share goes away and a reconnect reloads the sheet.
+  staleOnConfirm: () => {
+    const show = AlertDialog.show;
+    AlertDialog.show = (options) => {
+      AlertDialog.show = show;
+      // Written after this run, in two steps: the sheet has to see the disconnect and the return.
+      queueMicrotask(() => {
+        sharesSig.set([]);
+        onlineSig.set(false);
+        queueMicrotask(() => onlineSig.set(true));
+      });
+      return show(options);
+    };
+  },
+};
 function Fixture() {
+  cleanup(UrlScheme.on("open", ({ url }) => ACTIONS[url.slice(url.lastIndexOf("/") + 1)]?.()));
   const view = signal<
     "sheet" | "hostSheet" | "page" | "appearance" | "hostOverview" | "hostConnections" | "hostAccessRules" | null
   >(null);
@@ -408,51 +445,6 @@ function Fixture() {
         <Button size="sm" onPress={() => view.set("hostOverview")}>view hostOverview</Button>
         <Button size="sm" onPress={() => view.set("hostConnections")}>view hostConnections</Button>
         <Button size="sm" onPress={() => view.set("hostAccessRules")}>view hostAccessRules</Button>
-        <Button
-          size="sm"
-          onPress={() => {
-            latencySig.update((n) => n + 5);
-            hostsSig.set(baseHosts(latencySig(), isGuestSig()));
-          }}
-        >
-          action heartbeat
-        </Button>
-        <Button
-          size="sm"
-          onPress={() => {
-            sharesSig.set([]);
-          }}
-        >
-          action clearShares
-        </Button>
-        <Button
-          size="sm"
-          onPress={() => {
-            failWriteSig.set(null);
-            failLoadSig.set(null);
-            onlineSig.set(true);
-          }}
-        >
-          action recover
-        </Button>
-        <Button
-          size="sm"
-          onPress={() => {
-            failLoadSig.set("core_connection_lost");
-          }}
-        >
-          action failLoad
-        </Button>
-        <Button
-          size="sm"
-          onPress={() => {
-            accountIdSig.set("acct-2");
-            setActiveSharedAccount({ centerUrl: CENTER, accountId: "acct-2" });
-          }}
-        >
-          action switchAccount
-        </Button>
-        <Button size="sm" onPress={() => onlineSig.set(false)}>action goOffline</Button>
       </View>
       <Text accessibilityLabel="visible-hosts">{visibleHostNames()}</Text>
       <Text accessibilityLabel="log">{logSig().join("\n")}</Text>

@@ -84,12 +84,16 @@ function settingStatus(setting: ShareSetting): string {
   return `Not shared · ${setting.code ?? setting.state}`;
 }
 
-/** Real incoming role label from protocol fields; returns `null` when unknown (never guesses Viewer). */
-function incomingRoleLabel(host: HostProfile): string | null {
+/**
+ * The role the guest handshake reported; `null` when unknown. Until a handshake the core holds a
+ * shared Host read-only, so an offline Host's `"view"` is not a grant.
+ */
+function incomingRoleLabel(host: HostProfile, online: boolean): string | null {
   const grants = host.shareGrants ?? [];
   if (grants.length > 0) {
     return grants.every((g) => g.readonly) ? "Viewer" : "Collaborator";
   }
+  if (!online) return null;
   if (host.sharePermission === "view") return "Viewer";
   if (host.sharePermission === "edit") return "Edit access";
   return null;
@@ -130,8 +134,18 @@ export function SharedWithMePage() {
 
   const isIncomingHost = (host: HostProfile) =>
     isGuestHost(host) || port.host(host.id).isGuest;
-  const incomingHosts = computed(() => store.hosts().filter(isIncomingHost));
-  const ownerHosts = computed(() => store.hosts().filter((host) => !isIncomingHost(host)));
+  // Hidden Hosts leave `store.hosts()`, and this page is where they are shown again.
+  const allHosts = () => store.allHosts?.() ?? store.hosts();
+  const incomingHosts = computed(() => allHosts().filter(isIncomingHost));
+  const ownerHosts = computed(() => allHosts().filter((host) => !isIncomingHost(host)));
+
+  /** The Host of the last write: only reading it again settles an unknown outcome. */
+  let writtenServerId: string | null = null;
+  const writeTo = (serverId: string, title: string, write: () => Promise<void>) => {
+    if (writer.locked()) return Promise.resolve(false);
+    writtenServerId = serverId;
+    return writer.run(title, write);
+  };
 
   let loadSeq = 0;
   const loadOutgoing = async (options?: { readonly clearUnknownOnSuccess?: boolean }) => {
@@ -194,8 +208,11 @@ export function SharedWithMePage() {
     loadedOnce.set(true);
     loading.set(false);
 
-    // Only unlock an unknown write outcome once every owner host was read successfully.
-    if (options?.clearUnknownOnSuccess && unknown.length === 0) {
+    // Only unlock an unknown write outcome once its Host was read successfully.
+    if (
+      options?.clearUnknownOnSuccess &&
+      !unknown.some((one) => one.serverId === writtenServerId)
+    ) {
       writer.clear();
     }
   };
@@ -229,7 +246,7 @@ export function SharedWithMePage() {
   });
 
   const updateRole = async (entry: OutgoingEntry, permission: ShareGrant) => {
-    await writer.run("Could not update sharing", async () => {
+    await writeTo(entry.serverId, "Could not update sharing", async () => {
       await port.setShare(entry.serverId, changeRolePayload(entry.setting, permission));
       notifyOutgoingSharesChanged();
     });
@@ -241,7 +258,7 @@ export function SharedWithMePage() {
     recipient?: string,
   ) => {
     const center = account().centerUrl;
-    await writer.run("Could not update sharing", async () => {
+    await writeTo(entry.serverId, "Could not update sharing", async () => {
       if (deviceId) {
         if (
           !center ||
@@ -262,7 +279,7 @@ export function SharedWithMePage() {
   };
 
   const stopSharing = async (entry: OutgoingEntry) => {
-    await writer.run("Could not stop sharing", async () => {
+    await writeTo(entry.serverId, "Could not stop sharing", async () => {
       await port.removeShare(entry.serverId, {
         resourceKind: entry.setting.resourceKind,
         resourceKey: entry.setting.resourceKey,
@@ -313,7 +330,7 @@ export function SharedWithMePage() {
                   {(host, index) => {
                     const enabled = computed(() => prefs.isEnabled(accountKey(), host().id));
                     const grants = computed(() => host().shareGrants ?? []);
-                    const roleLabel = computed(() => incomingRoleLabel(host()));
+                    const roleLabel = computed(() => incomingRoleLabel(host(), port.host(host().id).online));
                     const info = computed(() => port.host(host().id));
                     const status = computed(() => store.hostSnapshot(host().id)?.status);
                     const canOpenTasks = computed(() => info().online);

@@ -30,7 +30,7 @@ describe("ShareResourceSheet", () => {
     await app.waitFor("Copied");
 
     // Item 12: switching accountId (even with same userName) wipes the issued link immediately.
-    await app.press("text:action switchAccount");
+    await app.openWithUrl("ait://test/switchAccount");
     await app.waitUntil(() => !app.shows(issued));
 
     // Cancelling confirmation does not stop sharing.
@@ -61,17 +61,17 @@ describe("ShareResourceSheet", () => {
     app.dispose();
   });
 
-  test("Item 2: host heartbeats do not reload the sheet or wipe drafts / unknown outcome", async () => {
-    const { app, log, logged } = await start("seeded", "sheet");
+  test("Item 2: host heartbeats do not reload the sheet or wipe drafts", async () => {
+    const { app, log } = await start("seeded", "sheet");
     await app.waitFor("Generate invitation link");
     await app.type("label:Email or username", "draft@example.com");
 
-    const beforeLoads = log().split("listShares").length - 1;
-    await app.press("text:action heartbeat");
-    await app.press("text:action heartbeat");
-    await app.waitFor("Generate invitation link");
-    const afterLoads = log().split("listShares").length - 1;
-    expect(afterLoads).toBe(beforeLoads);
+    const loads = () => log().split("listShares").length - 1;
+    const before = loads();
+    await app.openWithUrl("ait://test/heartbeat");
+    await app.openWithUrl("ait://test/heartbeat");
+    expect(loads()).toBe(before);
+    expect(app.value("label:Email or username")).toBe("draft@example.com");
     app.dispose();
   });
 
@@ -84,16 +84,16 @@ describe("ShareResourceSheet", () => {
     expect(log().split("setShare workspace:w1 people viewer").length).toBe(2);
 
     // Heartbeat does not clear the unknown warning.
-    await app.press("text:action heartbeat");
+    await app.openWithUrl("ait://test/heartbeat");
     expect(app.shows("text:Check status")).toBe(true);
 
     // Check status while load fails keeps the lock active.
-    await app.press("text:action failLoad");
+    await app.openWithUrl("ait://test/failLoad");
     await app.press("text:Check status");
     await app.waitFor("text:Check status");
 
     // Once host recovers and Check status succeeds, warning clears.
-    await app.press("text:action recover");
+    await app.openWithUrl("ait://test/recover");
     await app.press("text:Check status");
     await app.waitUntil(() => !app.shows("text:Check status"));
     app.dispose();
@@ -106,22 +106,58 @@ describe("ShareResourceSheet", () => {
     await invite.app.type("label:Email or username", "bob@example.com");
     await invite.app.press("text:Generate invitation link");
     await invite.logged("createInvitation");
-    await invite.app.waitFor("The request did not complete, so the invitation may or may not have been issued.");
+    await invite.app.waitFor("The request did not complete, so the invitation may or may not have been issued. Check status before creating another link.");
     await invite.app.waitFor("text:Check status");
     invite.app.dispose();
   });
 
-  test("Item 6: confirming stop after settings disappeared never creates a new share", async () => {
+  test("Item 6: confirming stop after the share disappeared never creates a new share", async () => {
     const { app, log } = await start("seeded", "sheet");
     await app.waitFor("Generate invitation link");
-    app.onDialog(() => {
-      // Simulate the share being removed externally before the user presses Stop sharing.
-      return "Stop sharing";
-    });
-    await app.press("text:action clearShares");
+    await app.openWithUrl("ait://test/staleOnConfirm");
+    app.onDialog(() => "Stop sharing");
     await app.press("label:Share with people");
-    // No setShare should have been triggered when removing stale share.
-    expect(log()).not.toContain("setShare workspace:w1 people viewer");
+    await app.waitFor(
+      "text:Could not stop sharing: Sharing settings changed. Check status and try again.",
+    );
+    expect(log()).not.toContain("setShare");
+    expect(log()).not.toContain("removeShare");
+    app.dispose();
+  });
+
+  test("Item 3: an offline Host or a failed re-read keeps write controls locked", async () => {
+    const { app, logged } = await start("seeded", "sheet");
+    await app.waitFor("Generate invitation link");
+    expect(app.enabled("label:Share with people")).toBe(true);
+    await app.openWithUrl("ait://test/goOffline");
+    await app.waitFor("This Host is unavailable. Connect to it to manage sharing.");
+    expect(app.enabled("label:Share with people")).toBe(false);
+
+    await app.openWithUrl("ait://test/failLoad");
+    await app.openWithUrl("ait://test/goOnline");
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith("Could not load sharing")));
+    await logged("listShares");
+    expect(app.enabled("label:Share with people")).toBe(false);
+    app.dispose();
+  });
+
+  test("Item 8: a lost invitation stays locked until the share is read again", async () => {
+    const { app } = await start("inviteOffline", "sheet");
+    await app.waitFor("Core Team");
+    await app.press("label:Share with people");
+    await app.waitFor("Generate invitation link");
+    await app.type("label:Email or username", "bob@example.com");
+    await app.press("text:Generate invitation link");
+    await app.waitFor("text:Check status");
+
+    await app.openWithUrl("ait://test/failLoad");
+    await app.press("text:Check status");
+    expect(app.shows("text:Check status")).toBe(true);
+    expect(app.enabled("text:Generate invitation link")).toBe(false);
+
+    await app.openWithUrl("ait://test/recover");
+    await app.press("text:Check status");
+    await app.waitUntil(() => !app.shows("text:Check status"));
     app.dispose();
   });
 
@@ -157,17 +193,18 @@ describe("SharedWithMePage", () => {
 
     // Item 5: real permissions shown (Bob=Viewer, Carol=Edit access); Unknown Host has NO guessed Viewer badge.
     await app.waitFor("Edit access");
-    expect(app.texts("text:Viewer").length).toBe(1);
+    // Bob's badge and the role select of the outgoing share; a guess for Unknown Host would be a third.
+    expect(app.texts("text:Viewer").length).toBe(2);
 
     // Item 4: hiding a shared host persists key with [center, accountId, hostId] and hides from visibleHosts.
     expect(app.texts("label:visible-hosts").join("")).toContain("Bob's Studio");
     app.onDialog(() => "Hide host");
     await app.press("label:Show Bob's Studio in Hosts");
-    await logged('["https://hub.ait-app.com/api","acct-1","shared:s2"]');
+    await logged('\\"https://hub.ait-app.com/api\\",\\"acct-1\\",\\"shared:s2\\"');
     await app.waitUntil(() => !app.texts("label:visible-hosts").join("").includes("Bob's Studio"));
 
     // Switching account makes Bob's Studio visible again for acct-2.
-    await app.press("text:action switchAccount");
+    await app.openWithUrl("ait://test/switchAccount");
     await app.waitUntil(() => app.texts("label:visible-hosts").join("").includes("Bob's Studio"));
 
     // Item 10: Device limit opens picker backed by soleRecipient and saves requiredDeviceId.
@@ -189,13 +226,18 @@ describe("SharedWithMePage", () => {
   });
 
   test("Item 2 & 3: offline owner host shows Status unknown (never empty state) and heartbeats do not refetch", async () => {
-    const { app, log } = await start("offline", "page");
-    await app.waitFor("Status unknown");
-    expect(app.shows("You are not sharing anything")).toBe(false);
+    const offline = await start("offline", "page");
+    await offline.app.waitFor("Status unknown");
+    expect(offline.app.shows("You are not sharing anything")).toBe(false);
+    // Item 5: without a handshake the read-only hold of the core is not shown as a role.
+    expect(offline.app.shows("text:Viewer")).toBe(false);
+    offline.app.dispose();
 
+    const { app, log } = await start("seeded", "page");
+    await app.waitFor("Main Workspace");
     const beforeLoads = log().split("listShares").length - 1;
-    await app.press("text:action heartbeat");
-    await app.press("text:action heartbeat");
+    await app.openWithUrl("ait://test/heartbeat");
+    await app.openWithUrl("ait://test/heartbeat");
     const afterLoads = log().split("listShares").length - 1;
     expect(afterLoads).toBe(beforeLoads);
     app.dispose();
@@ -243,5 +285,41 @@ describe("Item 7: AppearanceCard and shared host badge", () => {
     await failing.app.press("text:Sky");
     await failing.app.waitFor("Unable to save changes.");
     failing.app.dispose();
+  });
+});
+
+describe("Item 10 & 11: Share entries in the shell", () => {
+  const shell = () => open("entries.fixture.tsx", { width: 1360, height: 860, platform: "linux" });
+  const offered = (app: Awaited<ReturnType<typeof shell>>) =>
+    (app.menu() ?? []).some((entry) => JSON.stringify(entry).includes("Share…")) ||
+    app.shows("text:Share…");
+
+  test("an owner can share a project and a session", async () => {
+    const app = await shell();
+    await app.press("label:Project actions for ait-nsh");
+    expect(offered(app)).toBe(true);
+    await app.press("text:Share…");
+    await app.waitFor("Share ait-nsh");
+    app.dispose();
+
+    const tabs = await shell();
+    await tabs.rightClick("text:UI Foundation Bootstrap >> nth=0");
+    expect(offered(tabs)).toBe(true);
+    tabs.dispose();
+  });
+
+  test("a guest is offered neither", async () => {
+    const app = await shell();
+    await app.press("text:become guest");
+    await app.press("label:Project actions for ait-nsh");
+    expect(app.shows("text:Open project settings")).toBe(true);
+    expect(offered(app)).toBe(false);
+    app.dispose();
+
+    const tabs = await shell();
+    await tabs.press("text:become guest");
+    await tabs.rightClick("text:UI Foundation Bootstrap >> nth=0");
+    expect(offered(tabs)).toBe(false);
+    tabs.dispose();
   });
 });

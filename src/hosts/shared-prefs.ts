@@ -5,7 +5,7 @@
 
 import { signal, Storage } from "nsh";
 
-import type { HostProfile } from "@/contracts";
+import type { AitStorePort, HostProfile } from "@/contracts";
 
 export interface SharedHostPrefsStorage {
   getItem(key: string): Promise<string | null>;
@@ -48,7 +48,7 @@ export function createSharedHostPrefsStore(
   const loadedSig = signal(false);
   let loadPromise: Promise<void> | null = null;
 
-  return {
+  const store: SharedHostPrefsStore = {
     loaded: () => loadedSig(),
     load() {
       if (loadPromise) return loadPromise;
@@ -69,8 +69,11 @@ export function createSharedHostPrefsStore(
         });
       return loadPromise;
     },
-    isEnabled: (account, serverId) =>
-      !disabledSig().includes(sharedHostPrefKey(account, serverId)),
+    isEnabled: (account, serverId) => {
+      // The first view to ask starts the read: a hidden Host stays hidden after a restart.
+      void store.load();
+      return !disabledSig().includes(sharedHostPrefKey(account, serverId));
+    },
     async setEnabled(account, serverId, enabled) {
       const key = sharedHostPrefKey(account, serverId);
       const current = disabledSig();
@@ -83,6 +86,7 @@ export function createSharedHostPrefsStore(
       disabledSig.set(next);
     },
   };
+  return store;
 }
 
 let sharedPrefs = createSharedHostPrefsStore(Storage);
@@ -124,4 +128,26 @@ export function visibleHosts(
   account: SharedHostAccountKey = activeAccountSig(),
 ): readonly HostProfile[] {
   return hosts.filter((host) => isSharedHostVisible(host, account));
+}
+
+/** The store without the shared Hosts hidden here: not in any host list, nor their contents. */
+export function hideSharedHosts(store: AitStorePort): AitStorePort {
+  const hidden = () =>
+    new Set(
+      store
+        .hosts()
+        .filter((host) => !isSharedHostVisible(host))
+        .map((host) => host.id),
+    );
+  const shown = <T extends { readonly serverId: string }>(list: readonly T[]) => {
+    const ids = hidden();
+    return ids.size === 0 ? list : list.filter((one) => !ids.has(one.serverId));
+  };
+  return {
+    ...store,
+    allHosts: () => store.hosts(),
+    hosts: () => visibleHosts(store.hosts()),
+    projects: (serverId) => shown(store.projects(serverId)),
+    workspaces: () => shown(store.workspaces()),
+  };
 }
