@@ -107,14 +107,14 @@ export function computeFloatingChromeSurface(
       role === "popover"
         ? "bg-popover"
         : role === "sidebar"
-          ? "bg-background"
+          ? "bg-ait-sidebar"
           : "bg-card";
     const borderClass =
       role === "header"
-        ? "border-b border-border"
+        ? "border-b border-ait-divider"
         : role === "sidebar"
-          ? "border-r border-border"
-          : "border border-border";
+          ? "border-r border-ait-divider"
+          : "border border-ait-divider";
     return {
       tier,
       class: `glass-none ${bgClass} ${borderClass}`,
@@ -203,7 +203,7 @@ export function computeSolidReadingSurface(
   return {
     class:
       variant === "elevated"
-        ? "glass-none bg-card border border-border"
+        ? "glass-none bg-card border border-ait-divider"
         : "glass-none bg-background",
     style: {
       glassEffect: "none",
@@ -235,8 +235,18 @@ export function computeThemeSurfacesFor(
     };
   }
   return {
-    chrome: { material: null, border: "border" },
-    dock: { material: null, border: "border" },
+    chrome: {
+      material: null,
+      border: "border",
+      light: { background: "muted" },
+      dark: { background: "card" },
+    },
+    dock: {
+      material: null,
+      border: "border",
+      light: { background: "muted" },
+      dark: { background: "card" },
+    },
     overlay: { material: null, border: "border" },
     modal: { material: null, border: "border" },
     hint: { material: null, border: "border" },

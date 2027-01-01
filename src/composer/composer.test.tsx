@@ -1,0 +1,226 @@
+import { describe, expect, open, test } from "nsh/test";
+
+const desktop = { width: 900, height: 640, platform: "linux" as const };
+const log = (app: Awaited<ReturnType<typeof open>>) => app.texts("id:log").join("");
+
+describe("composer dock", () => {
+  test("stays quiet: collapsed pills, short model name, mode label on wide desktop", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    const texts = app.texts();
+    expect(texts).toContain("2 active");
+    expect(texts).toContain("2 queued");
+    expect(texts).toContain("Gemini Pro");
+    expect(texts).toContain("Accept Edits");
+  });
+
+  test("the context ring in the footer opens the details with the export", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    expect(app.texts()).not.toContain("Export session");
+    await app.press("label:Context window details");
+    await app.waitFor("Export session");
+  });
+
+  test("a locked model offers no other model, only its thinking level", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Switch to a locked model");
+    await app.press("label:Gemini Pro. Start a new CodexCloud agent to choose a different model.");
+    await app.waitFor("Thinking");
+    expect(app.texts()).toContain("Start a new CodexCloud agent to choose a different model.");
+    expect(app.shows("label:Search models")).toBe(false);
+  });
+
+  test("queues while a turn runs and clears the draft", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "hello there");
+    await app.press("label:Queue");
+    expect(log(app)).toContain("send:queue:hello there");
+    expect(app.value("label:Message")).toBe("");
+  });
+
+  test("lists what completes @, moves with the arrows and inserts with Enter", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "see @s");
+    await app.waitFor("label:Suggestion src/app.ts");
+    await app.keyboard.press("up");
+    await app.keyboard.press("enter");
+    expect(app.value("label:Message")).toBe('see "src"');
+    expect(log(app)).not.toContain("send:");
+    expect(app.shows("label:Suggestion src")).toBe(false);
+  });
+
+  test("Tab takes the selected entry, Escape closes a command list", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "@a");
+    await app.keyboard.press("tab");
+    expect(app.value("label:Message")).toBe('"src/app.ts"');
+    await app.clear("label:Message");
+    await app.type("label:Message", "/re");
+    await app.waitFor("label:Suggestion /review");
+    await app.keyboard.press("escape");
+    expect(app.shows("label:Suggestion /review")).toBe(false);
+  });
+
+  test("an input method's composition keeps every key to itself", async () => {
+    const app = await open("./composer.fixture.tsx", { ...desktop, platform: "macos" });
+    await app.type("label:Message", "@a");
+    await app.compose("label:Message", "ni");
+    await app.keyboard.press("tab");
+    expect(log(app)).toContain("composing:@a");
+    expect(log(app)).not.toContain("key:");
+    await app.compose("label:Message", "");
+  });
+
+  test("runs /btw as a side question, not a prompt", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "/btw why");
+    await app.press("label:Queue");
+    expect(log(app)).toContain("btw:why");
+    expect(log(app)).not.toContain("send:");
+  });
+
+  test("opens the queue and the subagent list", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("2 queued");
+    expect(app.texts()).toContain("queued message 1");
+    await app.press("2 active");
+    expect(app.texts()).toContain("Worker a");
+  });
+
+  test("fits a phone and gathers the settings into one sheet", async () => {
+    const app = await open("./composer.fixture.tsx");
+    await app.press("Gemini Pro");
+    expect(app.texts()).toContain("Agent settings");
+  });
+
+  test("Enter sends, Up recalls the prompt and Down restores the empty draft", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "first prompt");
+    await app.submit("label:Message");
+    expect(log(app)).toContain("send:queue:first prompt");
+    await app.keyboard.press("up");
+    await app.waitUntil(() => app.value("label:Message") === "first prompt");
+    await app.keyboard.press("down");
+    await app.waitUntil(() => app.value("label:Message") === "first prompt" || app.value("label:Message") === "");
+    await app.keyboard.press("down");
+    await app.waitUntil(() => app.value("label:Message") === "");
+  });
+
+  test("Mod+Enter takes the other behavior while a turn runs", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "go left");
+    await app.keyboard.press("mod+enter");
+    expect(log(app)).toContain("send:steer:go left");
+  });
+
+  test("completes a slash command with Enter and hints its argument", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "/rev");
+    await app.waitFor("label:Suggestion /review");
+    await app.keyboard.press("enter");
+    expect(app.value("label:Message")).toBe("/review ");
+    expect(app.texts()).toContain("<pr>");
+    expect(log(app)).not.toContain("send:");
+  });
+
+  test("asks the Host to withdraw a queued message", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("2 queued");
+    await app.press("label:Withdraw to draft >> nth=0");
+    expect(log(app)).toContain("remove:q1");
+  });
+
+  test("a failed upload holds the message until it is retried or removed", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Attach draft file and review");
+    await app.waitFor("50%");
+    expect(app.texts()).toContain("0 review comments");
+    expect(app.enabled("label:Queue")).toBe(false);
+    await app.press("label:Fail the upload");
+    expect(app.texts()).toContain("disk full");
+    expect(app.enabled("label:Queue")).toBe(false);
+    await app.press("label:Retry spec.ts");
+    expect(log(app)).toContain("retry:core-1");
+    await app.press("label:Remove spec.ts");
+    expect(log(app)).toContain("detach:core-1");
+    await app.press("label:Queue");
+    expect(log(app)).toContain("with:review");
+  });
+
+  test("a refused mode switch says why and shows the real mode again", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    const shown = () => app.texts().join("|");
+    await app.press("label:Mode: Accept Edits");
+    await app.press("text:Plan");
+    await app.waitUntil(() => shown().includes("Could not switch mode"));
+    expect(app.shows("label:Mode: Accept Edits")).toBe(true);
+  });
+
+  test("an unconfirmed send keeps the text and says so", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Lose the receipt");
+    expect(app.value("label:Message")).toBe("kept words");
+    expect(app.texts().join(" ")).toContain("it may have been sent");
+    expect(log(app)).not.toContain("send:");
+  });
+
+  test("stops a subagent only after confirming", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("2 active");
+    await app.press("label:Actions for Worker a");
+    await app.press("Stop");
+    expect(log(app)).not.toContain("stop:a");
+    expect(app.texts()).toContain("Stop this agent?");
+    await app.press("text:Stop");
+    expect(log(app)).toContain("stop:a");
+  });
+
+  test("dictation replaces the input and inserts the transcript", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Dictate");
+    expect(app.texts()).toContain("01:05");
+    expect(app.shows("label:Message")).toBe(false);
+    await app.press("label:Insert into draft");
+    expect(app.value("label:Message")).toBe("spoken words");
+  });
+
+  test("realtime voice floats its own bar and stopping cancels the turn", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Start voice conversation");
+    expect(app.texts()).toContain("Listening");
+    await app.press("label:Mute");
+    expect(app.texts()).toContain("Muted");
+    await app.press("label:Stop voice");
+    expect(app.texts()).not.toContain("Muted");
+    expect(log(app)).toContain("cancel:agent-foundation");
+  });
+
+  test("dictation and voice stay with the agent they started on", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Start voice conversation");
+    await app.press("label:Switch agent");
+    await app.press("label:Stop voice");
+    expect(log(app)).toContain("cancel:agent-foundation");
+
+    await app.press("label:Dictate");
+    await app.press("label:Insert into draft");
+    expect(app.value("label:Message")).toBe("spoken words");
+  });
+
+  test("draft tab attaches file bytes & review comments and creates an agent on first send", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Switch to draft");
+    await app.press("label:Attach draft file and review");
+    expect(app.texts()).toContain("spec.ts");
+    expect(app.texts()).toContain("0 review comments");
+
+    await app.type("label:Message", "Please review spec.ts");
+    await app.waitUntil(() => app.texts().includes("spec.ts"));
+    // The file is still uploading: nothing goes yet.
+    expect(app.enabled("label:Send")).toBe(false);
+    await app.press("label:Remove spec.ts");
+    await app.press("label:Send");
+    await app.waitUntil(() => log(app).includes("created:agent-from-draft"));
+    expect(log(app)).toContain("create:wks-foundation:");
+    expect(log(app)).toContain(":review");
+  });
+});

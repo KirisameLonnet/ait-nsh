@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [ait-nsh]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels that pull request's run still in progress. Pushes to
+# ait-nsh group by commit, so each one finishes.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERIFY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+  # Pull requests check what they change and its dependents; ait-nsh checks everything.
+  VERIFY_SCOPE: ${{ github.event_name == 'push' && 'all' || 'closure' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.plan.outputs.rust }}
+      ui: ${{ steps.plan.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - id: plan
+        run: node scripts/verify.mjs --base "$VERIFY_BASE" --scope "$VERIFY_SCOPE" --github-output
+
+  # Links and conventions span the whole repository, so they run on every change. The checks use
+  # Node built-ins only and never read vendor/ait, so the submodule stays unfetched.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - run: node scripts/verify.mjs --group docs --base "$VERIFY_BASE" --scope all
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          # The wire check reads the protocol's schemas from vendor/ait.
+          submodules: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      # Match vendor/ait/rust-toolchain.toml, so both build with one compiler.
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ext
+          # PRs restore ait-nsh's cache without saving their own, which keeps its entries warm.
+          save-if: ${{ github.ref == 'refs/heads/ait-nsh' }}
+      # cpal links ALSA on Linux.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      # zod, for the wire check.
+      - run: npm ci
+      - run: node scripts/verify.mjs --group rust --base "$VERIFY_BASE" --scope "$VERIFY_SCOPE"
+
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      # nsh-shadcn is a Rust module, which `nsh` builds for its declarations and the test runner.
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.nsh/builds
+            ~/.nsh/nshms
+            ~/.nsh/target
+          key: nsh-${{ runner.os }}-0.12.0-${{ hashFiles('nsh.lock') }}
+      - name: Install nsh
+        env:
+          NSH_VERSION: v0.12.0
+        run: |
+          curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: node scripts/verify.mjs --group ui --base "$VERIFY_BASE" --scope "$VERIFY_SCOPE"

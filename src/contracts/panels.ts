@@ -1,5 +1,7 @@
 import type { JSX } from "nsh";
 
+import type { AppSettings, LayoutDestinationSource, PanelDestination } from "./models";
+
 export type WorkspaceTabTarget =
   | { readonly kind: "new_tab" }
   | { readonly kind: "draft"; readonly draftId: string }
@@ -16,8 +18,17 @@ export type WorkspaceTabTarget =
   | { readonly kind: "settings"; readonly section?: string; readonly serverId?: string }
   | { readonly kind: "file"; readonly path: string; readonly lineStart?: number; readonly lineEnd?: number }
   | { readonly kind: "working_diff"; readonly focusPath?: string }
-  | { readonly kind: "turn_file_diff"; readonly turnId: string; readonly path: string }
-  | { readonly kind: "commit_diff"; readonly sha: string };
+  | {
+      readonly kind: "turn_file_diff";
+      readonly agentId: string;
+      readonly turnId: string;
+      readonly path: string;
+    }
+  | { readonly kind: "commit_diff"; readonly sha: string }
+  | { readonly kind: "taskboard"; readonly serverId?: string }
+  | { readonly kind: "sessions"; readonly serverId?: string }
+  | { readonly kind: "bots"; readonly workspaceId?: string; readonly serverId?: string }
+  | { readonly kind: "setup"; readonly workspaceId?: string };
 
 export type WorkspaceTabKind = WorkspaceTabTarget["kind"];
 
@@ -30,6 +41,25 @@ export interface PanelRenderContext {
   readonly target: WorkspaceTabTarget;
   readonly openTarget: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
   readonly closeSelf: () => void;
+}
+
+/**
+ * What a stream panel hands its composer slot (`AgentStreamView`, `DraftStreamView`). The
+ * assembly binds it to `@/composer`'s `ComposerBar`; neither directory imports the other.
+ */
+export interface AgentComposerSlotProps {
+  readonly agentId?: string;
+  readonly draftId?: string;
+  readonly serverId?: string;
+  readonly workspaceId?: string;
+  /** Reactive prompt seed populated when the user triggers Rewind on a user message. */
+  readonly draftSeed: () => string | null;
+  readonly clearDraftSeed: () => void;
+  readonly openBtw: () => void;
+  /** Draft tabs only: the first send created this agent; the draft tab hands over to it. */
+  readonly onAgentCreated?: (agentId: string) => void;
+  /** Opens a panel in the slot's workspace (browser element picking, diff jumps). */
+  readonly openTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
 }
 
 export interface PanelRegistration<K extends WorkspaceTabKind = WorkspaceTabKind> {
@@ -65,6 +95,24 @@ export interface PanelRegistryPort {
   list(): readonly PanelRegistration[];
 }
 
+/**
+ * Pages that belong to the app, not to a workspace (the original's app-level routes): without a
+ * selected workspace they open under `APP_SCOPE`.
+ */
+export function isAppTarget(target: WorkspaceTabTarget): boolean {
+  switch (target.kind) {
+    case "settings":
+    case "taskboard":
+    case "schedule":
+    case "sessions":
+      return true;
+    case "bots":
+      return target.workspaceId == null;
+    default:
+      return false;
+  }
+}
+
 export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
   switch (target.kind) {
     case "new_tab":
@@ -73,6 +121,7 @@ export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
     case "pull_request":
     case "schedule":
     case "notebook":
+    case "setup":
       return target.kind;
     case "draft":
       return `draft:${target.draftId}`;
@@ -93,8 +142,84 @@ export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
     case "working_diff":
       return `working_diff:${target.focusPath ?? "all"}`;
     case "turn_file_diff":
-      return `turn_file_diff:${target.turnId}:${target.path}`;
+      return `turn_file_diff:${target.agentId}:${target.turnId}:${target.path}`;
     case "commit_diff":
       return `commit_diff:${target.sha}`;
+    case "taskboard":
+      return `taskboard:${target.serverId ?? "all"}`;
+    case "sessions":
+      return target.serverId ? `sessions:${target.serverId}` : "sessions";
+    case "bots":
+      return target.workspaceId
+        ? `bots:${target.serverId ?? "active"}:${target.workspaceId}`
+        : "bots";
   }
+}
+
+export const DEFAULT_PANEL_DESTINATIONS: Readonly<Record<LayoutDestinationSource, PanelDestination>> = {
+  agent: "main",
+  file: "main",
+  diff: "side",
+  terminal: "side",
+  browser: "side",
+  changes: "explorer",
+};
+
+export function layoutSourceForTarget(target: WorkspaceTabTarget): LayoutDestinationSource | null {
+  switch (target.kind) {
+    case "agent":
+    case "draft":
+    case "provider_subagent":
+      return "agent";
+    case "file":
+      return "file";
+    case "working_diff":
+    case "turn_file_diff":
+    case "commit_diff":
+      return "diff";
+    case "terminal":
+      return "terminal";
+    case "browser":
+      return "browser";
+    case "changes_tree":
+    case "pull_request":
+      return "changes";
+    default:
+      return null;
+  }
+}
+
+export function destinationToPanelZone(destination: PanelDestination): PanelHostZone {
+  switch (destination) {
+    case "main":
+      return "center";
+    case "side":
+    case "explorer":
+      return "right";
+  }
+}
+
+export function resolvePreferredZone(
+  settings: Pick<AppSettings, "panelDestinations">,
+  target: WorkspaceTabTarget,
+): PanelHostZone | undefined {
+  const source = layoutSourceForTarget(target);
+  if (!source) return undefined;
+  const destination = settings.panelDestinations?.[source] ?? DEFAULT_PANEL_DESTINATIONS[source];
+  return destinationToPanelZone(destination);
+}
+
+/**
+ * The zone a panel may open in: the requested one when the registration allows it, else the
+ * preferred zone when allowed, else the registration's first allowed zone. Unregistered kinds keep
+ * the request (they render a placeholder).
+ */
+export function resolvePanelZone(
+  registration: Pick<PanelRegistration, "allowedZones"> | undefined,
+  requested: PanelHostZone | undefined,
+  preferred?: PanelHostZone,
+): PanelHostZone {
+  const wanted = requested ?? preferred ?? "center";
+  if (!registration || registration.allowedZones.length === 0) return wanted;
+  return registration.allowedZones.includes(wanted) ? wanted : registration.allowedZones[0]!;
 }

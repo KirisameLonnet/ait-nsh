@@ -1,0 +1,64 @@
+// The state machines of the core behind `InteractionPort`, and the drafts that outlive the app.
+
+import { type ComposerModel, FollowController } from "ait-client-core";
+
+import type { InteractionPort } from "../contracts/interaction";
+import type { createDraftStorage } from "./client-state";
+import { toComposerAttachment } from "./daemon-agent";
+import type { CorePort } from "./host";
+import { bareId, key, splitKey } from "./keys";
+
+export type DraftStorage = ReturnType<typeof createDraftStorage>;
+
+export function createInteraction(core: CorePort, drafts: DraftStorage): InteractionPort {
+  const agent = (id: string) => {
+    const [serverId, agentId] = splitKey(id);
+    return core.host(serverId).agent(agentId);
+  };
+  const kept = new Set<string>();
+
+  /** Puts the saved draft back once, then saves every change of the composer. */
+  function keep(name: string, model: ComposerModel): ComposerModel {
+    if (kept.has(name)) return model;
+    kept.add(name);
+    let restored = false;
+    const save = () => drafts.put(name, { text: model.view().text, attachments: model.savedAttachments() });
+    model.onChange(() => {
+      if (restored) save();
+    });
+    void drafts.loaded.then(() => {
+      const saved = drafts.get(name);
+      const view = model.view();
+      restored = true;
+      // What was typed before the store answered wins.
+      if (saved && view.text === "" && view.attachments.length === 0) {
+        for (const attachment of saved.attachments) model.attach(attachment);
+        model.setText(saved.text);
+      } else save();
+    });
+    return model;
+  }
+
+  const draft = (serverId: string, draftId: string, config: Parameters<InteractionPort["draft"]>[2]) =>
+    keep(`draft:${serverId}/${draftId}`, core.host(serverId).draft(draftId, config));
+
+  return {
+    composer: (id) => keep(`agent:${id}`, agent(id).composer()),
+    draft,
+    async createFromDraft(serverId, draftId, workspaceId, config) {
+      const composer = draft(serverId, draftId, {
+        cwd: config.cwd,
+        provider: config.provider,
+        model: config.model ?? null,
+        modeId: config.modeId ?? null,
+      });
+      // `undefined` members are not part of the request.
+      const params = JSON.parse(JSON.stringify({ workspaceId: bareId(workspaceId), config })) as unknown;
+      const view = await composer.create(params);
+      return key(view.serverId, view.agentId);
+    },
+    attachment: toComposerAttachment,
+    follow: (options) => new FollowController(options),
+    session: (id) => agent(id),
+  };
+}

@@ -1,0 +1,407 @@
+import { Clipboard, computed, effect, signal, Storage, Text, token, View } from "nsh";
+import { AlertDialog } from "nsh/base";
+
+import {
+  AitStoreContext,
+  DaemonClientContext,
+  type FileNodeEntry,
+  type PanelRegistration,
+  type PanelRenderContext,
+} from "@/contracts";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+  Icon,
+  Input,
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+  Tree,
+  type TreeEntry,
+  type TreeItem,
+} from "@/ui";
+
+import { isReadOnly } from "./access";
+import { composerTarget } from "./composer";
+import {
+  ChevronRightIcon,
+  EllipsisIcon,
+  FileIcon,
+  FilePlusIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  RefreshIcon,
+} from "./icons";
+import { baseName, dirName, errorMessage, joinPath } from "./path";
+import { ToolAction } from "./ToolAction";
+import { bumpDiffRevision, diffRevision } from "./revision";
+import { duplicatePath, type FileSort, isValidName, sortEntries } from "./tree-model";
+
+/** Tree id of the row being typed for a new file or folder. */
+const NEW_ID = "\0new";
+const SORTS: readonly { value: FileSort; label: string }[] = [
+  { value: "name", label: "Sort by name" },
+  { value: "modified", label: "Sort by modified" },
+  { value: "size", label: "Sort by size" },
+];
+
+type Edit =
+  | { readonly kind: "create"; readonly dir: string; readonly isDir: boolean }
+  | { readonly kind: "rename"; readonly path: string };
+
+export function FileTreePanel(props: { ctx: PanelRenderContext }) {
+  const store = AitStoreContext();
+  const daemon = DaemonClientContext();
+  const workspaceId = props.ctx.workspaceId;
+  const storageKey = `ait.files.expanded.${workspaceId}`;
+
+  const workspace = computed(() => store.workspaces().find((item) => item.id === workspaceId));
+  const readOnly = () => isReadOnly(store, workspaceId);
+
+  const dirs = signal<Record<string, readonly FileNodeEntry[]>>({});
+  const expanded = signal<readonly string[]>([]);
+  const selected = signal<string | null>(null);
+  const sort = signal<FileSort>("name");
+  const showHidden = signal(false);
+  const editing = signal<Edit | null>(null);
+  const draftName = signal("");
+  const notice = signal("");
+
+  const entryByPath = computed(() => {
+    const map = new Map<string, FileNodeEntry>();
+    for (const list of Object.values(dirs())) for (const entry of list) map.set(entry.path, entry);
+    return map;
+  });
+
+  const loadDir = async (dir: string) => {
+    try {
+      const entries = await daemon.listDirectory(workspaceId, dir);
+      dirs.update((map) => ({ ...map, [dir]: entries }));
+    } catch (error) {
+      // A remembered folder that is gone just drops out.
+      if (dir === "") notice.set(errorMessage(error));
+      else expanded.update((list) => list.filter((path) => path !== dir));
+    }
+  };
+  const reload = () => {
+    const shown = ["", ...expanded()];
+    // Collapsed folders are forgotten, so opening one again reads it afresh.
+    dirs.update((map) => Object.fromEntries(Object.entries(map).filter(([dir]) => shown.includes(dir))));
+    return Promise.all(shown.map(loadDir));
+  };
+  /** Drops what was read of a folder that moved or went away. */
+  const forget = (path: string) => {
+    const gone = (dir: string) => dir === path || dir.startsWith(`${path}/`);
+    dirs.update((map) => Object.fromEntries(Object.entries(map).filter(([dir]) => !gone(dir))));
+    expanded.update((list) => list.filter((dir) => !gone(dir)));
+  };
+
+  const setExpanded = (next: readonly string[]) => {
+    const added = next.filter((path) => !expanded().includes(path));
+    expanded.set(next);
+    void Storage.setItem(storageKey, JSON.stringify(next));
+    added.forEach((path) => void loadDir(path));
+  };
+
+  void Storage.getItem(storageKey)
+    .then((raw) => {
+      const stored: unknown = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(stored)) expanded.set(stored.filter((path) => typeof path === "string"));
+    })
+    .catch(() => {})
+    .then(reload);
+
+  // Reload after git actions, discards and saves.
+  let seenRevision = diffRevision(workspaceId);
+  effect(() => {
+    const revision = diffRevision(workspaceId);
+    if (revision === seenRevision) return;
+    seenRevision = revision;
+    void reload();
+  });
+
+  // Auto-refresh visible directories when the workspace changes on the Host.
+  effect(() => {
+    if (!daemon.watchDiff) return;
+    return daemon.watchDiff(workspaceId, () => {
+      void reload();
+    });
+  });
+
+  const items = computed(() => {
+    const edit = editing();
+    const build = (dir: string): TreeItem[] => {
+      const list: TreeItem[] = sortEntries(dirs()[dir] ?? [], sort(), showHidden()).map((entry) => ({
+        id: entry.path,
+        label: entry.name,
+        expandable: entry.isDir,
+        children: entry.isDir ? build(entry.path) : undefined,
+      }));
+      if (edit?.kind === "create" && edit.dir === dir) {
+        list.unshift({ id: NEW_ID, label: "", expandable: edit.isDir });
+      }
+      return list;
+    };
+    return build("");
+  });
+
+  const attempt = async (work: () => Promise<unknown>) => {
+    notice.set("");
+    try {
+      await work();
+    } catch (error) {
+      notice.set(errorMessage(error));
+    }
+  };
+
+  /** Where "new" goes: the selected folder, or the folder of the selected file. */
+  const targetDir = () => {
+    const path = selected();
+    if (!path) return "";
+    return entryByPath().get(path)?.isDir ? path : dirName(path);
+  };
+
+  const startCreate = (dir: string, isDir: boolean) => {
+    draftName.set("");
+    if (dir && !expanded().includes(dir)) setExpanded([...expanded(), dir]);
+    editing.set({ kind: "create", dir, isDir });
+  };
+
+  const startRename = (path: string) => {
+    draftName.set(baseName(path));
+    editing.set({ kind: "rename", path });
+  };
+
+  const submitEdit = () => {
+    const edit = editing();
+    const name = draftName().trim();
+    if (!edit) return;
+    if (!isValidName(name)) {
+      editing.set(null);
+      return;
+    }
+    editing.set(null);
+    void attempt(async () => {
+      if (edit.kind === "create") {
+        const path = joinPath(edit.dir, name);
+        await daemon.createFileOrDir(workspaceId, path, edit.isDir);
+        await loadDir(edit.dir);
+        if (!edit.isDir) props.ctx.openTarget({ kind: "file", path });
+      } else if (name !== baseName(edit.path)) {
+        const dir = dirName(edit.path);
+        await daemon.renamePath(workspaceId, edit.path, joinPath(dir, name));
+        forget(edit.path);
+        await loadDir(dir);
+      }
+      bumpDiffRevision(workspaceId);
+    });
+  };
+
+  const remove = (path: string) =>
+    attempt(async () => {
+      const isDir = entryByPath().get(path)?.isDir;
+      const { action } = await AlertDialog.show({
+        title: `Delete ${path}?`,
+        description: isDir ? "The folder and everything in it will be deleted." : "This cannot be undone.",
+        actions: [
+          { id: "cancel", label: "Cancel", role: "cancel" },
+          { id: "delete", label: "Delete", role: "destructive" },
+        ],
+      });
+      if (action !== "delete") return;
+      await daemon.deletePath(workspaceId, path);
+      forget(path);
+      await loadDir(dirName(path));
+      bumpDiffRevision(workspaceId);
+    });
+
+  const duplicate = (path: string) =>
+    attempt(async () => {
+      const file = await daemon.readFile(workspaceId, path);
+      if (file.binary) throw new Error("Binary files cannot be duplicated here.");
+      // The cached listing may be stale; creating first refuses a name that exists.
+      const taken = new Set((await daemon.listDirectory(workspaceId, dirName(path))).map((entry) => entry.name));
+      const copyPath = duplicatePath(path, taken);
+      await daemon.createFileOrDir(workspaceId, copyPath, false);
+      await daemon.writeFile(workspaceId, copyPath, file.content);
+      await loadDir(dirName(path));
+      bumpDiffRevision(workspaceId);
+    });
+
+  const addToChat = (path: string) => {
+    const composer = composerTarget(store, workspaceId);
+    if (!composer) {
+      notice.set("Start an agent to add files to chat");
+      return;
+    }
+    store.addComposerAttachment(composer.composerKey, {
+      id: `file-${Date.now().toString(36)}`,
+      kind: "file",
+      path,
+      name: baseName(path),
+      byteSize: entryByPath().get(path)?.size,
+    });
+    notice.set(`Added ${baseName(path)} to chat`);
+  };
+
+  const open = (path: string, zone?: "center" | "right") =>
+    props.ctx.openTarget({ kind: "file", path }, zone);
+
+  const copy = (text: string) => attempt(() => Clipboard.writeText(text));
+
+  const Row = (row: { entry: TreeEntry }) => {
+    const id = row.entry.id;
+    const isEditing = () => {
+      const edit = editing();
+      return id === NEW_ID || (edit?.kind === "rename" && edit.path === id);
+    };
+    const folder = () => row.entry.folder;
+    const Content = () => (
+      <View class="flex-row items-center gap-2 px-2.5 py-1.5" style={{ paddingLeft: 10 + row.entry.depth * 16 }}>
+        <View class={`size-3.5 group-aria-expanded:rotate-90 ${folder() ? "" : "opacity-0"}`}>
+          <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
+        </View>
+        <Icon icon={folder() ? FolderIcon : FileIcon} size={15} tint={token("muted-foreground")} />
+        <If
+          when={isEditing()}
+          else={<Text class="min-w-0 flex-1 truncate text-sm text-foreground">{row.entry.label}</Text>}
+        >
+          <Input
+            size="sm"
+            autoFocus
+            class="min-w-0 flex-1"
+            value={draftName()}
+            onValueChange={(value) => draftName.set(value)}
+            onSubmit={submitEdit}
+            submitBehavior="submit"
+            onBlur={() => editing.set(null)}
+            placeholder={folder() ? "Folder name" : "File name"}
+            accessibilityLabel="Name"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        </If>
+      </View>
+    );
+    return (
+      <If when={!isEditing()} else={<Content />}>
+        <ContextMenu>
+          <ContextMenuTrigger focusable={false} class="w-full">
+            <Content />
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <If
+              when={folder()}
+              else={
+                <View>
+                  <ContextMenuItem onSelect={() => open(id)}>Open</ContextMenuItem>
+                  <ContextMenuItem onSelect={() => open(id, "right")}>Open to the side</ContextMenuItem>
+                  <ContextMenuItem onSelect={() => addToChat(id)}>Add to chat</ContextMenuItem>
+                </View>
+              }
+            >
+              <ContextMenuItem
+                disabled={!expanded().includes(id)}
+                onSelect={() => setExpanded(expanded().filter((path) => path !== id && !path.startsWith(`${id}/`)))}
+              >
+                Collapse
+              </ContextMenuItem>
+            </If>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => void copy(joinPath(workspace()?.path ?? "", id))}>
+              Copy path
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => void copy(id)}>Copy relative path</ContextMenuItem>
+            <If when={!readOnly()}>
+              <View>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => startCreate(folder() ? id : dirName(id), false)}>
+                  New file
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => startCreate(folder() ? id : dirName(id), true)}>
+                  New folder
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => startRename(id)}>Rename</ContextMenuItem>
+                <If when={!folder()}>
+                  <ContextMenuItem onSelect={() => void duplicate(id)}>Duplicate</ContextMenuItem>
+                </If>
+                <ContextMenuItem destructive onSelect={() => void remove(id)}>
+                  Delete…
+                </ContextMenuItem>
+              </View>
+            </If>
+          </ContextMenuContent>
+        </ContextMenu>
+      </If>
+    );
+  };
+
+  return (
+    <View class="min-h-0 flex-1 flex-col bg-background">
+      <View class="min-h-11 flex-row items-center gap-1 border-b border-border px-2.5 py-1.5">
+        <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{workspace()?.title ?? "Files"}</Text>
+        <If when={!readOnly()}>
+          <View class="flex-row items-center gap-1">
+            <ToolAction icon={FilePlusIcon} label="New file" onPress={() => startCreate(targetDir(), false)} />
+            <ToolAction icon={FolderPlusIcon} label="New folder" onPress={() => startCreate(targetDir(), true)} />
+          </View>
+        </If>
+        <ToolAction icon={RefreshIcon} label="Refresh" onPress={() => void reload()} />
+        <Menu>
+          <MenuTrigger size="sm" variant="ghost" icon={EllipsisIcon} accessibilityLabel="File tree options" />
+          <MenuContent>
+            <MenuRadioGroup
+              value={sort()}
+              onValueChange={(value) => sort.set(SORTS.find((item) => item.value === value)?.value ?? "name")}
+            >
+              <Each of={SORTS} key={(item) => item.value}>
+                {(item) => <MenuRadioItem value={item().value}>{item().label}</MenuRadioItem>}
+              </Each>
+            </MenuRadioGroup>
+            <MenuSeparator />
+            <MenuCheckboxItem checked={showHidden()} onCheckedChange={(checked) => showHidden.set(checked)}>
+              Show hidden files
+            </MenuCheckboxItem>
+            <MenuItem onSelect={() => setExpanded([])}>Collapse all</MenuItem>
+          </MenuContent>
+        </Menu>
+      </View>
+      <If when={notice()}>
+        <Text class="truncate px-3 py-1 text-xs text-muted-foreground">{notice()}</Text>
+      </If>
+      <Tree
+        items={items()}
+        expanded={[...expanded()]}
+        onExpandedChange={(next) => setExpanded(next)}
+        selected={selected()}
+        onSelectedChange={(id) => selected.set(id)}
+        onItemPress={(id, details) => {
+          const entry = entryByPath().get(id);
+          if (entry && !entry.isDir && details.clicks < 2 && editing() === null) open(id);
+        }}
+        accessibilityLabel="Files"
+        renderItem={(entry) => <Row entry={entry} />}
+        class="min-h-0 flex-1"
+        style={{ borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", boxShadow: "none" }}
+      />
+    </View>
+  );
+}
+
+export const filesPanelRegistration: PanelRegistration<"files"> = {
+  kind: "files",
+  allowedZones: ["right"],
+  singleton: true,
+  closable: false,
+  compactSheet: { openAsTab: false },
+  title: () => "Files",
+  render: (ctx) => <FileTreePanel ctx={ctx} />,
+};

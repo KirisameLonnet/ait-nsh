@@ -1,0 +1,6 @@
+# Diagram layout is unusably slow without optimization (a star of 100 edges: 38 s). Here and not in
+# ext/Cargo.toml: nsh builds the app in a workspace of its own, which takes no profile from there.
+[profile.dev.package.mermaid-rs-renderer]
+# Its debug assertions turn layouts it would draw into panics.
+debug-assertions = false
+opt-level = 3

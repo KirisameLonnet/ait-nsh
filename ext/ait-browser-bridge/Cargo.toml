@@ -1,0 +1,27 @@
+[package]
+name = "ait-browser-bridge"
+description = "Localhost forwarding and browser automation for the embedded browser."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ait-client-core.workspace = true
+ait-wire.workspace = true
+anyhow.workspace = true
+nsh-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+ait-client-core = { workspace = true, features = ["testkit"] }
+uuid.workspace = true

@@ -1,0 +1,57 @@
+import { describe, expect, open, test } from "nsh/test";
+
+describe("ProvidersPage", () => {
+  test("the switch writes the Host's enabled flag and shows what the Host then holds", async () => {
+    const app = await open("providers.fixture.tsx", { width: 800, height: 600, platform: "linux" });
+    await app.waitFor("Codex");
+    await app.press("label:Enable Codex");
+    await app.waitFor("text:last:codex=false");
+    await app.waitFor("text:disabled");
+    app.dispose();
+  });
+
+  test("only custom providers show Remove, and removing asks for confirmation", async () => {
+    const app = await open("providers.fixture.tsx", { width: 800, height: 600, platform: "linux" });
+    await app.waitFor("My ACP");
+    expect(app.count("label:Remove Codex")).toBe(0);
+    expect(app.count("label:Remove My ACP")).toBe(1);
+    app.onDialog((dialog) => (dialog.title === "Remove My ACP?" ? "Remove" : null));
+    await app.press("label:Remove My ACP");
+    await app.waitFor("text:last:remove:my-acp");
+    await app.waitUntil(() => !app.texts().includes("My ACP"));
+    expect(app.dialogs().at(-1)?.title).toBe("Remove My ACP?");
+    app.dispose();
+  });
+
+  test("empty state distinguishes offline host from no providers", async () => {
+    const app = await open("providers.fixture.tsx", { width: 800, height: 600, platform: "linux" });
+    await app.waitFor("Codex");
+    await app.press("Set offline");
+    await app.waitFor("Connect to this host to see providers");
+    await app.press("Set empty");
+    await app.waitFor("No providers available on this host.");
+    await app.press("Check status");
+    await app.waitFor("text:last:reloaded");
+    app.dispose();
+  });
+
+  test("filters and adds an ACP provider from the catalog", async () => {
+    const app = await open("providers.fixture.tsx", { width: 800, height: 900, platform: "linux" });
+    await app.waitFor("Add provider");
+    await app.type("label:Search providers", "goose");
+    await app.waitFor("label:Add goose");
+    await app.press("label:Add goose");
+    await app.waitFor("text:last:catalog:goose");
+    app.dispose();
+  });
+
+  test("runs provider diagnostic inside ProviderSheet", async () => {
+    const app = await open("providers.fixture.tsx", { width: 800, height: 900, platform: "linux" });
+    await app.waitFor("Codex");
+    await app.press("Configure >> nth=0");
+    await app.waitFor("label:Refresh diagnostic");
+    await app.press("label:Refresh diagnostic");
+    await app.waitFor("diag ok for codex");
+    app.dispose();
+  });
+});

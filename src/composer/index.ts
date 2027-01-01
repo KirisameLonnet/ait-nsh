@@ -1,0 +1,11 @@
+export { AgentControls, type AgentControlsProps } from "./AgentControls";
+export {
+  ATTACHMENT_MAX_BYTES,
+  AttachmentMenu,
+  type AttachmentMenuProps,
+  AttachmentsTray,
+} from "./AttachmentsTray";
+export { ComposerBar, type ComposerBarProps } from "./ComposerBar";
+export { ContextWindowMeter } from "./ContextWindowMeter";
+export { composerAttachmentFile } from "./drafts";
+export { CapsuleDock } from "./CapsuleDock";

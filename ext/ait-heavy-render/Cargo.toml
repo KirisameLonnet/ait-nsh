@@ -1,0 +1,29 @@
+[package]
+name = "ait-heavy-render"
+description = "The GPU terminal and Mermaid diagrams."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The libghostty terminal. Its build script needs Zig, so it stays off by default.
+ghostty = ["dep:libghostty-vt", "dep:swash"]
+
+[dependencies]
+ait-client-core.workspace = true
+anyhow.workspace = true
+mermaid-rs-renderer.workspace = true
+nsh-base = { workspace = true, features = ["term"] }
+nsh-core.workspace = true
+nsh-gpu.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-width.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libghostty-vt = { workspace = true, optional = true }
+swash = { workspace = true, optional = true }

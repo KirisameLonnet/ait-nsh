@@ -1,0 +1,1097 @@
+{
+ "hellos": {
+  "single": {
+   "type": "hello",
+   "client_id": "client-1",
+   "protocol": {
+    "major": 1,
+    "min_minor": 0,
+    "max_minor": 0
+   },
+   "capabilities": [
+    "connection.ping",
+    "subscription.release.request",
+    "agent.list.request",
+    "agent.get.request",
+    "agent.history.get.request",
+    "agent.create.request",
+    "agent.resume.request",
+    "agent.import.request",
+    "agent.refresh.request",
+    "agent.update.request",
+    "agent.message.send.request",
+    "agent.finish.wait.request",
+    "agent.cancel.request",
+    "agent.archive.request",
+    "agent.delete.request",
+    "agent.detach.request",
+    "agent.rewind.request",
+    "agent.attention.clear.request",
+    "agent.items.close.request",
+    "agent.commands.list.request",
+    "agent.mode.set.request",
+    "agent.model.set.request",
+    "agent.thinking.set.request",
+    "agent.feature.set.request",
+    "agent.config.apply.request",
+    "agent.permission.resolve.request",
+    "agent.timeline.get.request",
+    "agent.timeline.search.request",
+    "agent.timeline.list_prompts.request",
+    "agent.timeline.append.request",
+    "agent.timeline.set_subscription.request",
+    "agent.fork_context.request",
+    "agent.context.compact.request",
+    "agent.subagents.list.request",
+    "agent.provider_subagents.list.request",
+    "agent.provider_subagents.timeline.get.request",
+    "provider.available.list.request",
+    "provider.models.list.request",
+    "provider.modes.list.request",
+    "provider.features.list.request",
+    "provider.snapshot.get.request",
+    "provider.snapshot.refresh.request",
+    "provider.diagnostic.request",
+    "provider.usage.list.request",
+    "provider.usage.ledger.request",
+    "provider.sessions.recent.list.request",
+    "agent.skills.get_status.request",
+    "agent.skills.reconcile.request",
+    "agent.skills.uninstall.request",
+    "agent.skills.save_selection.request",
+    "agent.skills.import_legacy_selection.request",
+    "voice.mode.set.request",
+    "voice.audio.chunk",
+    "voice.abort.request",
+    "voice.audio.played",
+    "dictation.stream.start",
+    "dictation.stream.chunk",
+    "dictation.stream.finish",
+    "dictation.stream.cancel",
+    "session.events.set_subscription.request",
+    "creation.subscribe.request",
+    "session.heartbeat",
+    "push.register",
+    "push.unregister.request",
+    "workspace.get.request",
+    "daemon.get_status.request",
+    "daemon.config.reload.request",
+    "daemon.update.request",
+    "diagnostics.request",
+    "daemon.config.get.request",
+    "daemon.config.set.request",
+    "server.restart.request",
+    "server.shutdown.request",
+    "project.list.request",
+    "project.add.request",
+    "project.create_directory.request",
+    "project.github.clone.request",
+    "project.rename.request",
+    "project.remove.request",
+    "project.icon.set.request",
+    "project.icon.get.request",
+    "project.config.read.request",
+    "project.config.write.request",
+    "workspace.list.request",
+    "workspace.open.request",
+    "workspace.create.request",
+    "workspace.archive.request",
+    "workspace.title.set.request",
+    "workspace.pin.set.request",
+    "workspace.clear_attention.request",
+    "workspace.mark_unread.request",
+    "workspace.recovery.inspect.request",
+    "workspace.recovery.restore.request",
+    "workspace.github.search_repositories.request",
+    "workspace.label.list.request",
+    "workspace.label.assignment.set.request",
+    "workspace.label.update.request",
+    "workspace.label.delete.inspect.request",
+    "workspace.label.delete.request",
+    "workspace.worktree.list.request",
+    "workspace.worktree.create.request",
+    "workspace.worktree.archive.request",
+    "workspace.setup.subscribe.request",
+    "workspace.setup.summary.request",
+    "workspace.setup.status.request",
+    "workspace.setup.run.request",
+    "workspace.script.list.request",
+    "workspace.script.start.request",
+    "workspace.script.stop.request",
+    "workspace.script.run.get.request",
+    "workspace.script.run.wait.request",
+    "agent.model_preset.context.request",
+    "terminal.list.request",
+    "terminal.list.subscribe.request",
+    "terminal.list.unsubscribe.request",
+    "terminal.create.request",
+    "terminal.rename.request",
+    "terminal.subscribe.request",
+    "terminal.unsubscribe.request",
+    "terminal.input",
+    "terminal.kill.request",
+    "terminal.capture.request",
+    "bot.channel.feishu.scan.start.request",
+    "bot.channel.feishu.scan.status.request",
+    "bot.channel.feishu.scan.cancel.request",
+    "bot.channel.feishu.connect.request",
+    "bot.channel.lark.connect.request",
+    "bot.channel.weixin.scan.start.request",
+    "bot.channel.weixin.scan.status.request",
+    "bot.channel.weixin.scan.cancel.request",
+    "bot.channel.qq.scan.start.request",
+    "bot.channel.qq.scan.status.request",
+    "bot.channel.qq.scan.cancel.request",
+    "bot.channel.qq.connect.request",
+    "bot.channel.telegram.pair.start.request",
+    "bot.channel.telegram.pair.status.request",
+    "bot.channel.telegram.pair.cancel.request",
+    "bot.channel.imessage.pair.start.request",
+    "bot.channel.imessage.pair.status.request",
+    "bot.channel.imessage.pair.cancel.request",
+    "agent.commands.list.v2.request",
+    "agent.model_preset.select.request",
+    "checkout.status.get.request",
+    "checkout.refresh.request",
+    "checkout.diff.get.request",
+    "checkout.diff.subscribe.request",
+    "checkout.diff.unsubscribe.request",
+    "checkout.commits.list.request",
+    "checkout.commits.file_diff.request",
+    "checkout.branch.validate.request",
+    "checkout.branch.suggestions.request",
+    "checkout.branch.switch.request",
+    "checkout.rename_branch.request",
+    "checkout.commit.request",
+    "checkout.merge.request",
+    "checkout.merge_from_base.request",
+    "checkout.pull.request",
+    "checkout.rebase.request",
+    "checkout.push.request",
+    "checkout.discard_changes.request",
+    "checkout.stash.save.request",
+    "checkout.stash.pop.request",
+    "checkout.stash.list.request",
+    "forge.search.request",
+    "github.search.request",
+    "checkout.pr.create.request",
+    "checkout.pr.merge.request",
+    "checkout.pr.status.request",
+    "checkout.pr.timeline.request",
+    "checkout.forge.set_auto_merge.request",
+    "checkout.forge.get_check_details.request",
+    "checkout.github.set_auto_merge.request",
+    "checkout.github.get_check_details.request",
+    "directory.suggestions.request",
+    "fs.explorer.request",
+    "fs.file.subscribe.request",
+    "fs.file.unsubscribe.request",
+    "fs.file.write.request",
+    "fs.entry.create.request",
+    "fs.entry.rename.request",
+    "fs.entry.duplicate.request",
+    "fs.entry.delete.request",
+    "fs.file.download_token.request",
+    "file.upload.request",
+    "checkout.reset_workspace.request",
+    "publication.status.request",
+    "publication.authorize.request",
+    "publication.stop.request",
+    "share.list.request",
+    "share.groups.list.request",
+    "share.set.request",
+    "share.remove.request",
+    "bot.get.request",
+    "bot.setup.request",
+    "bot.update.request",
+    "bot.permissions.update.request",
+    "bot.pause.request",
+    "bot.resume.request",
+    "bot.remove.request",
+    "bot.channel.list.request",
+    "bot.channel.types.request",
+    "bot.channel.create.request",
+    "bot.channel.update.request",
+    "bot.channel.delete.request",
+    "bot.channel.status.request",
+    "bot.channel.webhook.create.request",
+    "bot.channel.webhook.rotate.request",
+    "bot.conversation.list.request",
+    "bot.conversation.open.request",
+    "bot.conversation.reset.request",
+    "bot.message.send.request",
+    "bot.history.get.request",
+    "bot.turn.get.request",
+    "bot.turn.cancel.request",
+    "bot.notifications.list.request",
+    "bot.memory.get.request",
+    "bot.memory.update.request",
+    "bot.ticket.list.request",
+    "bot.ticket.get.request",
+    "bot.ticket.update.request",
+    "bot.ticket.answer.request",
+    "daemon.host_stats.request",
+    "workspace.notepad.get.request",
+    "workspace.notepad.write.request",
+    "agent.timeline.export.request",
+    "agent.timeline.export.cancel.request",
+    "agent.subagents.guide.request",
+    "agent.subagents.stop.request",
+    "provider.presets.describe.request",
+    "provider.presets.list.request",
+    "provider.presets.save.request",
+    "provider.presets.delete.request",
+    "provider.sessions.preview.get.request",
+    "agent.side_question.ask.request",
+    "agent.side_question.cancel.request",
+    "agent.side_question.history.request",
+    "agent.side_question.transfer.request",
+    "schedule.create.request",
+    "schedule.list.request",
+    "schedule.inspect.request",
+    "schedule.logs.request",
+    "schedule.update.request",
+    "schedule.pause.request",
+    "schedule.resume.request",
+    "schedule.delete.request",
+    "schedule.run_once.request",
+    "browser.host.register.request",
+    "browser.automation.execute.response",
+    "share.task.submit.request",
+    "share.task.list.request",
+    "rules.list.request",
+    "rules.set.request",
+    "bot.channel.github.create.request",
+    "bot.channel.github.configure.request",
+    "bot.chat.list.request",
+    "bot.chat.update.request",
+    "bot.context.reset.request",
+    "workspace.storage.get.request",
+    "workspace.storage.scan.request",
+    "workspace.storage.compact.request",
+    "workspace.storage.doctor.request",
+    "workspace.member.add.request",
+    "workspace.member.remove.request",
+    "workspace.directory.apply.request",
+    "workspace.turn.rewind.request",
+    "workspace.turn.fork.request",
+    "agent.statistics.get.request",
+    "agent.queue.update.request",
+    "provider.connection.request",
+    "provider.usage.get.request",
+    "checkout.set_base.request",
+    "checkout.pr.update.request",
+    "schedule.run_once.start.request"
+   ],
+   "required_capabilities": [
+    "connection.single.v1"
+   ]
+  },
+  "split": [
+   {
+    "type": "hello",
+    "client_id": "client-1",
+    "protocol": {
+     "major": 1,
+     "min_minor": 0,
+     "max_minor": 0
+    },
+    "capabilities": [
+     "connection.ping",
+     "subscription.release.request",
+     "agent.list.request",
+     "agent.get.request",
+     "agent.history.get.request",
+     "agent.create.request",
+     "agent.resume.request",
+     "agent.import.request",
+     "agent.refresh.request",
+     "agent.update.request",
+     "agent.message.send.request",
+     "agent.finish.wait.request",
+     "agent.cancel.request",
+     "agent.archive.request",
+     "agent.delete.request",
+     "agent.detach.request",
+     "agent.rewind.request",
+     "agent.attention.clear.request",
+     "agent.items.close.request",
+     "agent.commands.list.request",
+     "agent.mode.set.request",
+     "agent.model.set.request",
+     "agent.thinking.set.request",
+     "agent.feature.set.request",
+     "agent.config.apply.request",
+     "agent.permission.resolve.request",
+     "agent.timeline.get.request",
+     "agent.timeline.search.request",
+     "agent.timeline.list_prompts.request",
+     "agent.timeline.append.request",
+     "agent.timeline.set_subscription.request",
+     "agent.fork_context.request",
+     "agent.context.compact.request",
+     "agent.subagents.list.request",
+     "agent.provider_subagents.list.request",
+     "agent.provider_subagents.timeline.get.request",
+     "provider.available.list.request",
+     "provider.models.list.request",
+     "provider.modes.list.request",
+     "provider.features.list.request",
+     "provider.snapshot.get.request",
+     "provider.snapshot.refresh.request",
+     "provider.diagnostic.request",
+     "provider.usage.list.request",
+     "provider.usage.ledger.request",
+     "provider.sessions.recent.list.request",
+     "agent.skills.get_status.request",
+     "agent.skills.reconcile.request",
+     "agent.skills.uninstall.request",
+     "agent.skills.save_selection.request",
+     "agent.skills.import_legacy_selection.request",
+     "voice.mode.set.request",
+     "voice.audio.chunk",
+     "voice.abort.request",
+     "voice.audio.played",
+     "dictation.stream.start",
+     "dictation.stream.chunk",
+     "dictation.stream.finish",
+     "dictation.stream.cancel",
+     "session.events.set_subscription.request",
+     "creation.subscribe.request",
+     "session.heartbeat",
+     "push.register",
+     "push.unregister.request"
+    ],
+    "required_capabilities": []
+   },
+   {
+    "type": "hello",
+    "client_id": "client-1",
+    "protocol": {
+     "major": 1,
+     "min_minor": 0,
+     "max_minor": 0
+    },
+    "capabilities": [
+     "subscription.release.request",
+     "workspace.get.request",
+     "daemon.get_status.request",
+     "daemon.config.reload.request",
+     "daemon.update.request",
+     "diagnostics.request",
+     "daemon.config.get.request",
+     "daemon.config.set.request",
+     "server.restart.request",
+     "server.shutdown.request",
+     "project.list.request",
+     "project.add.request",
+     "project.create_directory.request",
+     "project.github.clone.request",
+     "project.rename.request",
+     "project.remove.request",
+     "project.icon.set.request",
+     "project.icon.get.request",
+     "project.config.read.request",
+     "project.config.write.request",
+     "workspace.list.request",
+     "workspace.open.request",
+     "workspace.create.request",
+     "workspace.archive.request",
+     "workspace.title.set.request",
+     "workspace.pin.set.request",
+     "workspace.clear_attention.request",
+     "workspace.mark_unread.request",
+     "workspace.recovery.inspect.request",
+     "workspace.recovery.restore.request",
+     "workspace.github.search_repositories.request",
+     "workspace.label.list.request",
+     "workspace.label.assignment.set.request",
+     "workspace.label.update.request",
+     "workspace.label.delete.inspect.request",
+     "workspace.label.delete.request",
+     "workspace.worktree.list.request",
+     "workspace.worktree.create.request",
+     "workspace.worktree.archive.request",
+     "workspace.setup.subscribe.request",
+     "workspace.setup.summary.request",
+     "workspace.setup.status.request",
+     "workspace.setup.run.request",
+     "workspace.script.list.request",
+     "workspace.script.start.request",
+     "workspace.script.stop.request",
+     "workspace.script.run.get.request",
+     "workspace.script.run.wait.request",
+     "agent.model_preset.context.request",
+     "terminal.list.request",
+     "terminal.list.subscribe.request",
+     "terminal.list.unsubscribe.request",
+     "terminal.create.request",
+     "terminal.rename.request",
+     "terminal.subscribe.request",
+     "terminal.unsubscribe.request",
+     "terminal.input",
+     "terminal.kill.request",
+     "terminal.capture.request"
+    ],
+    "required_capabilities": []
+   },
+   {
+    "type": "hello",
+    "client_id": "client-1",
+    "protocol": {
+     "major": 1,
+     "min_minor": 0,
+     "max_minor": 0
+    },
+    "capabilities": [
+     "subscription.release.request",
+     "bot.channel.feishu.scan.start.request",
+     "bot.channel.feishu.scan.status.request",
+     "bot.channel.feishu.scan.cancel.request",
+     "bot.channel.feishu.connect.request",
+     "bot.channel.lark.connect.request",
+     "bot.channel.weixin.scan.start.request",
+     "bot.channel.weixin.scan.status.request",
+     "bot.channel.weixin.scan.cancel.request",
+     "bot.channel.qq.scan.start.request",
+     "bot.channel.qq.scan.status.request",
+     "bot.channel.qq.scan.cancel.request",
+     "bot.channel.qq.connect.request",
+     "bot.channel.telegram.pair.start.request",
+     "bot.channel.telegram.pair.status.request",
+     "bot.channel.telegram.pair.cancel.request",
+     "bot.channel.imessage.pair.start.request",
+     "bot.channel.imessage.pair.status.request",
+     "bot.channel.imessage.pair.cancel.request",
+     "agent.commands.list.v2.request",
+     "agent.model_preset.select.request",
+     "checkout.status.get.request",
+     "checkout.refresh.request",
+     "checkout.diff.get.request",
+     "checkout.diff.subscribe.request",
+     "checkout.diff.unsubscribe.request",
+     "checkout.commits.list.request",
+     "checkout.commits.file_diff.request",
+     "checkout.branch.validate.request",
+     "checkout.branch.suggestions.request",
+     "checkout.branch.switch.request",
+     "checkout.rename_branch.request",
+     "checkout.commit.request",
+     "checkout.merge.request",
+     "checkout.merge_from_base.request",
+     "checkout.pull.request",
+     "checkout.rebase.request",
+     "checkout.push.request",
+     "checkout.discard_changes.request",
+     "checkout.stash.save.request",
+     "checkout.stash.pop.request",
+     "checkout.stash.list.request",
+     "forge.search.request",
+     "github.search.request",
+     "checkout.pr.create.request",
+     "checkout.pr.merge.request",
+     "checkout.pr.status.request",
+     "checkout.pr.timeline.request",
+     "checkout.forge.set_auto_merge.request",
+     "checkout.forge.get_check_details.request",
+     "checkout.github.set_auto_merge.request",
+     "checkout.github.get_check_details.request",
+     "directory.suggestions.request",
+     "fs.explorer.request",
+     "fs.file.subscribe.request",
+     "fs.file.unsubscribe.request",
+     "fs.file.write.request",
+     "fs.entry.create.request",
+     "fs.entry.rename.request",
+     "fs.entry.duplicate.request",
+     "fs.entry.delete.request",
+     "fs.file.download_token.request",
+     "file.upload.request",
+     "checkout.reset_workspace.request"
+    ],
+    "required_capabilities": []
+   },
+   {
+    "type": "hello",
+    "client_id": "client-1",
+    "protocol": {
+     "major": 1,
+     "min_minor": 0,
+     "max_minor": 0
+    },
+    "capabilities": [
+     "subscription.release.request",
+     "publication.status.request",
+     "publication.authorize.request",
+     "publication.stop.request",
+     "share.list.request",
+     "share.groups.list.request",
+     "share.set.request",
+     "share.remove.request",
+     "bot.get.request",
+     "bot.setup.request",
+     "bot.update.request",
+     "bot.permissions.update.request",
+     "bot.pause.request",
+     "bot.resume.request",
+     "bot.remove.request",
+     "bot.channel.list.request",
+     "bot.channel.types.request",
+     "bot.channel.create.request",
+     "bot.channel.update.request",
+     "bot.channel.delete.request",
+     "bot.channel.status.request",
+     "bot.channel.webhook.create.request",
+     "bot.channel.webhook.rotate.request",
+     "bot.conversation.list.request",
+     "bot.conversation.open.request",
+     "bot.conversation.reset.request",
+     "bot.message.send.request",
+     "bot.history.get.request",
+     "bot.turn.get.request",
+     "bot.turn.cancel.request",
+     "bot.notifications.list.request",
+     "bot.memory.get.request",
+     "bot.memory.update.request",
+     "bot.ticket.list.request",
+     "bot.ticket.get.request",
+     "bot.ticket.update.request",
+     "bot.ticket.answer.request",
+     "daemon.host_stats.request",
+     "workspace.notepad.get.request",
+     "workspace.notepad.write.request",
+     "agent.timeline.export.request",
+     "agent.timeline.export.cancel.request",
+     "agent.subagents.guide.request",
+     "agent.subagents.stop.request",
+     "provider.presets.describe.request",
+     "provider.presets.list.request",
+     "provider.presets.save.request",
+     "provider.presets.delete.request",
+     "provider.sessions.preview.get.request",
+     "agent.side_question.ask.request",
+     "agent.side_question.cancel.request",
+     "agent.side_question.history.request",
+     "agent.side_question.transfer.request",
+     "schedule.create.request",
+     "schedule.list.request",
+     "schedule.inspect.request",
+     "schedule.logs.request",
+     "schedule.update.request",
+     "schedule.pause.request",
+     "schedule.resume.request",
+     "schedule.delete.request",
+     "schedule.run_once.request",
+     "browser.host.register.request",
+     "browser.automation.execute.response"
+    ],
+    "required_capabilities": []
+   },
+   {
+    "type": "hello",
+    "client_id": "client-1",
+    "protocol": {
+     "major": 1,
+     "min_minor": 0,
+     "max_minor": 0
+    },
+    "capabilities": [
+     "subscription.release.request",
+     "share.task.submit.request",
+     "share.task.list.request",
+     "rules.list.request",
+     "rules.set.request",
+     "bot.channel.github.create.request",
+     "bot.channel.github.configure.request",
+     "bot.chat.list.request",
+     "bot.chat.update.request",
+     "bot.context.reset.request",
+     "workspace.storage.get.request",
+     "workspace.storage.scan.request",
+     "workspace.storage.compact.request",
+     "workspace.storage.doctor.request",
+     "workspace.member.add.request",
+     "workspace.member.remove.request",
+     "workspace.directory.apply.request",
+     "workspace.turn.rewind.request",
+     "workspace.turn.fork.request",
+     "agent.statistics.get.request",
+     "agent.queue.update.request",
+     "provider.connection.request",
+     "provider.usage.get.request",
+     "checkout.set_base.request",
+     "checkout.pr.update.request",
+     "schedule.run_once.start.request"
+    ],
+    "required_capabilities": []
+   }
+  ]
+ },
+ "envelopes": [
+  {
+   "features": [],
+   "message": {
+    "type": "agent.list.request",
+    "requestId": "r-1",
+    "limit": 5
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "r-1",
+    "method": "agent.list.request",
+    "params": {
+     "limit": 5
+    }
+   }
+  },
+  {
+   "features": [],
+   "message": {
+    "type": "agent.permission.resolve.request",
+    "requestId": "perm-1",
+    "agentId": "a",
+    "response": {
+     "behavior": "allow"
+    }
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "perm-1",
+    "method": "agent.permission.resolve.request",
+    "params": {
+     "agentId": "a",
+     "response": {
+      "behavior": "allow"
+     },
+     "requestId": "perm-1"
+    }
+   }
+  },
+  {
+   "features": [],
+   "message": {
+    "type": "agent.side_question.ask.request",
+    "requestId": "ask-1",
+    "agentId": "a",
+    "text": "Why?"
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "ask-1",
+    "method": "agent.side_question.ask.request",
+    "params": {
+     "agentId": "a",
+     "text": "Why?",
+     "requestId": "ask-1"
+    }
+   }
+  },
+  {
+   "features": [],
+   "message": {
+    "type": "terminal.input",
+    "terminalId": "t",
+    "message": {
+     "type": "input",
+     "data": "ls\r"
+    }
+   },
+   "wire": {
+    "type": "event",
+    "method": "terminal.input",
+    "params": {
+     "terminalId": "t",
+     "message": {
+      "type": "input",
+      "data": "ls\r"
+     }
+    }
+   }
+  },
+  {
+   "features": [],
+   "message": {
+    "type": "session.events.set_subscription.request",
+    "requestId": "r-2",
+    "events": [
+     "agent.attention.required",
+     "project.update"
+    ]
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "r-2",
+    "method": "session.events.set_subscription.request",
+    "params": {
+     "events": [
+      "agent_attention_required",
+      "project.update"
+     ]
+    }
+   }
+  },
+  {
+   "features": [],
+   "message": {
+    "type": "browser.host.register.request",
+    "requestId": "r-3",
+    "hostKind": "nsh",
+    "workspaceScoped": true,
+    "supportedCommands": [
+     "snapshot"
+    ]
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "r-3",
+    "method": "browser.host.register.request",
+    "params": {
+     "hostKind": "nsh",
+     "supportedCommands": [
+      "snapshot"
+     ]
+    }
+   }
+  },
+  {
+   "features": [],
+   "message": {
+    "type": "browser.automation.execute.response",
+    "payload": {
+     "requestId": "call-1",
+     "ok": false,
+     "error": {
+      "code": "browser_denied",
+      "message": "No",
+      "retryable": false
+     }
+    }
+   },
+   "wire": {
+    "type": "response",
+    "method": "browser.automation.execute.response",
+    "params": {
+     "requestId": "call-1",
+     "ok": false,
+     "error": {
+      "code": "browser_denied",
+      "message": "No",
+      "retryable": false
+     }
+    },
+    "request_id": "call-1"
+   }
+  },
+  {
+   "features": [
+    "workspace-browser-tools-v1"
+   ],
+   "message": {
+    "type": "agent.list.request",
+    "requestId": "r-1",
+    "limit": 5
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "r-1",
+    "method": "agent.list.request",
+    "params": {
+     "limit": 5
+    }
+   }
+  },
+  {
+   "features": [
+    "workspace-browser-tools-v1"
+   ],
+   "message": {
+    "type": "agent.permission.resolve.request",
+    "requestId": "perm-1",
+    "agentId": "a",
+    "response": {
+     "behavior": "allow"
+    }
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "perm-1",
+    "method": "agent.permission.resolve.request",
+    "params": {
+     "agentId": "a",
+     "response": {
+      "behavior": "allow"
+     },
+     "requestId": "perm-1"
+    }
+   }
+  },
+  {
+   "features": [
+    "workspace-browser-tools-v1"
+   ],
+   "message": {
+    "type": "agent.side_question.ask.request",
+    "requestId": "ask-1",
+    "agentId": "a",
+    "text": "Why?"
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "ask-1",
+    "method": "agent.side_question.ask.request",
+    "params": {
+     "agentId": "a",
+     "text": "Why?",
+     "requestId": "ask-1"
+    }
+   }
+  },
+  {
+   "features": [
+    "workspace-browser-tools-v1"
+   ],
+   "message": {
+    "type": "terminal.input",
+    "terminalId": "t",
+    "message": {
+     "type": "input",
+     "data": "ls\r"
+    }
+   },
+   "wire": {
+    "type": "event",
+    "method": "terminal.input",
+    "params": {
+     "terminalId": "t",
+     "message": {
+      "type": "input",
+      "data": "ls\r"
+     }
+    }
+   }
+  },
+  {
+   "features": [
+    "workspace-browser-tools-v1"
+   ],
+   "message": {
+    "type": "session.events.set_subscription.request",
+    "requestId": "r-2",
+    "events": [
+     "agent.attention.required",
+     "project.update"
+    ]
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "r-2",
+    "method": "session.events.set_subscription.request",
+    "params": {
+     "events": [
+      "agent_attention_required",
+      "project.update"
+     ]
+    }
+   }
+  },
+  {
+   "features": [
+    "workspace-browser-tools-v1"
+   ],
+   "message": {
+    "type": "browser.host.register.request",
+    "requestId": "r-3",
+    "hostKind": "nsh",
+    "workspaceScoped": true,
+    "supportedCommands": [
+     "snapshot"
+    ]
+   },
+   "wire": {
+    "type": "request",
+    "request_id": "r-3",
+    "method": "browser.host.register.request",
+    "params": {
+     "hostKind": "nsh",
+     "workspaceScoped": true,
+     "supportedCommands": [
+      "snapshot"
+     ]
+    }
+   }
+  },
+  {
+   "features": [
+    "workspace-browser-tools-v1"
+   ],
+   "message": {
+    "type": "browser.automation.execute.response",
+    "payload": {
+     "requestId": "call-1",
+     "ok": false,
+     "error": {
+      "code": "browser_denied",
+      "message": "No",
+      "retryable": false
+     }
+    }
+   },
+   "wire": {
+    "type": "response",
+    "method": "browser.automation.execute.response",
+    "params": {
+     "requestId": "call-1",
+     "ok": false,
+     "error": {
+      "code": "browser_denied",
+      "message": "No",
+      "retryable": false
+     }
+    },
+    "request_id": "call-1"
+   }
+  }
+ ],
+ "chunk": {
+  "header": "30000000010010006e00000000",
+  "length": 262157
+ },
+ "terminal": [
+  {
+   "opcode": 1,
+   "frame": "01096869"
+  },
+  {
+   "opcode": 2,
+   "frame": "02096869"
+  },
+  {
+   "opcode": 3,
+   "frame": "03096869"
+  },
+  {
+   "opcode": 4,
+   "frame": "04096869"
+  },
+  {
+   "opcode": 5,
+   "frame": "05096869"
+  }
+ ],
+ "resize": "7b22726f7773223a32342c22636f6c73223a38302c22696e74656e74223a22636c61696d227d",
+ "files": {
+  "begin": "100475702d3100687b226d696d65223a22746578742f706c61696e222c2273697a65223a352c22656e636f64696e67223a227574662d38222c226d6f6469666965644174223a22323032362d30312d30315430303a30303a30305a222c2266696c654e616d65223a22612e747874227d",
+  "data": "110475702d3168656c6c6f",
+  "end": "120475702d31",
+  "upload": "400475702d3100687b226d696d65223a22746578742f706c61696e222c2273697a65223a352c22656e636f64696e67223a227574662d38222c226d6f6469666965644174223a22323032362d30312d30315430303a30303a30305a222c2266696c654e616d65223a22612e747874227d"
+ },
+ "hub": [
+  {
+   "header": {
+    "t": "hello",
+    "v": 1,
+    "resume": null,
+    "f": [
+     "lease",
+     "hosts"
+    ]
+   },
+   "payload": "",
+   "frame": "00377b2274223a2268656c6c6f222c2276223a312c22726573756d65223a6e756c6c2c2266223a5b226c65617365222c22686f737473225d7d"
+  },
+  {
+   "header": {
+    "t": "hello",
+    "v": 1,
+    "resume": {
+     "link": "l",
+     "recv": 7
+    }
+   },
+   "payload": "",
+   "frame": "00327b2274223a2268656c6c6f222c2276223a312c22726573756d65223a7b226c696e6b223a226c222c2272656376223a377d7d"
+  },
+  {
+   "header": {
+    "t": "ack",
+    "a": 3
+   },
+   "payload": "",
+   "frame": "00117b2274223a2261636b222c2261223a337d"
+  },
+  {
+   "header": {
+    "t": "state",
+    "visible": true,
+    "focus": {
+     "host": "h",
+     "agent": "a"
+    }
+   },
+   "payload": "",
+   "frame": "003d7b2274223a227374617465222c2276697369626c65223a747275652c22666f637573223a7b22686f7374223a2268222c226167656e74223a2261227d7d"
+  },
+  {
+   "header": {
+    "t": "open",
+    "seq": 1,
+    "s": "s",
+    "to": {
+     "node": "n"
+    },
+    "share": "x",
+    "k": "download",
+    "w": 4096
+   },
+   "payload": "",
+   "frame": "00527b2274223a226f70656e222c22736571223a312c2273223a2273222c22746f223a7b226e6f6465223a226e227d2c227368617265223a2278222c226b223a22646f776e6c6f6164222c2277223a343039367d"
+  },
+  {
+   "header": {
+    "t": "open",
+    "seq": 2,
+    "s": "s",
+    "to": {
+     "node": "n"
+    },
+    "za": true
+   },
+   "payload": "",
+   "frame": "00387b2274223a226f70656e222c22736571223a322c2273223a2273222c22746f223a7b226e6f6465223a226e227d2c227a61223a747275657d"
+  },
+  {
+   "header": {
+    "t": "msg",
+    "seq": 3,
+    "s": "s",
+    "pt": "binary"
+   },
+   "payload": "00ff01",
+   "frame": "00297b2274223a226d7367222c22736571223a332c2273223a2273222c227074223a2262696e617279227d00ff01"
+  },
+  {
+   "header": {
+    "t": "close",
+    "seq": 4,
+    "s": "s",
+    "code": "done"
+   },
+   "payload": "",
+   "frame": "002b7b2274223a22636c6f7365222c22736571223a342c2273223a2273222c22636f6465223a22646f6e65227d"
+  }
+ ],
+ "deflate": {
+  "plain": "DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE DEFLATE ",
+  "compressed": "edd4310d00400803402b5821012646fc6b7919bfdcd4bd69af7a36afa3a41eecc00f38c0010e7080031ce0000738c0010ec4af1f3c"
+ },
+ "proofs": {
+  "register": {
+   "text": "ait-device-v1\nregister\ninstall-1\nregistration-1\nMy Laptop\nweb\n1767225600\nn-1",
+   "header": "web.04df5c5bb32b2abbad0b3717256a8071d86ef0f37e82af82e82751f2be2e7848aa811a793a126504cf77204e053e5d50dd84f4c52ebd0d14c75fba0313c7b1f47f.1767225600.n-1.930ba66b1fa664b04f542d6f08f229793fe91bbd847e4a738c59220278eea8743814e89e4499fb2ddb91dd75c4589d5c8937877ce98de3f90228856b73bc10ea"
+  },
+  "ticket": {
+   "text": "ait-device-v1\nticket\nsession-1\nbulk\nweb\n1767225601\nn-2",
+   "header": "web.04d0e1e8b30b6b010f30db4f789165df04cd7fde4e9cf6bab1f04981f9ff59a7430a8dfbfa3b24b6a6d8b0c4606c6f5f2a049644ebdad6783559e4555fe63e392c.1767225601.n-2.bbef9ae40259fea4e4acddd298643dd93c1bfd6d2fd3444e3b7c21955947ec3345800b8d7695f90d39a60ea934ed0070171505f65d691808e3a1a4c332e7c0a8"
+  }
+ }
+}

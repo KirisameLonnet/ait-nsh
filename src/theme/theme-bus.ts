@@ -1,4 +1,4 @@
-import { colorScheme, computed, setColorScheme, signal, Storage } from "nsh";
+import { accentColor, colorScheme, computed, effect, platform, setColorScheme, signal, Storage } from "nsh";
 import {
   type AppTheme,
   type CorePalette,
@@ -9,7 +9,30 @@ import {
 import appleBase from "shadcn-nsh/themes/apple";
 import shadcnBase from "shadcn-nsh/themes/shadcn";
 
+import {
+  AIT_THEME_CONTROLS,
+  AIT_THEME_FEEDBACK,
+  AIT_THEME_METRICS,
+  AIT_THEME_MOTION,
+} from "./design-tokens";
+import {
+  applyGrayscaleHierarchy,
+  publishThemeContrastWarnings,
+} from "./grayscale-hierarchy";
 import { IS_APPLE_PLATFORM, surfaceGateThemeSurfaces } from "./surface-gate";
+import {
+  DEFAULT_SYNTAX_THEME_ID,
+  isSyntaxThemeId,
+  resolveSyntaxThemeMap,
+  type SyntaxThemeId,
+} from "./syntax-themes";
+import {
+  computeThemeApplyKey,
+  normalizeAccentHex,
+  resolveEffectivePreset,
+  resolveInitialThemeId,
+  SYSTEM_THEME_ID,
+} from "./system-accent";
 
 export type AppearanceMode = "system" | "light" | "dark";
 
@@ -55,6 +78,7 @@ export interface RegisteredThemePreset {
 const STORAGE_KEY_THEME_ID = "ait.theme.activeId.v1";
 const STORAGE_KEY_APPEARANCE = "ait.theme.appearance.v1";
 const STORAGE_KEY_CUSTOM_THEMES = "ait.theme.customList.v1";
+const STORAGE_KEY_SYNTAX_THEME = "ait.theme.syntaxId.v1";
 
 const DEFAULT_LIGHT_SYNTAX: SyntaxThemeMap = {
   comment: { color: "#6b7280", font_style: "italic" },
@@ -78,23 +102,33 @@ const DEFAULT_DARK_SYNTAX: SyntaxThemeMap = {
 
 const activeThemeIdSig = signal<string>("ait-quiet-default");
 const appearanceModeSig = signal<AppearanceMode>("system");
+const syntaxThemeIdSig = signal<SyntaxThemeId | null>(null);
 const builtinPresetsSig = signal<readonly RegisteredThemePreset[]>([]);
 const customPresetsSig = signal<readonly RegisteredThemePreset[]>([]);
 const lastThemeErrorSig = signal<string | null>(null);
+let lastAppliedKey: string | null = null;
+let reactiveAccentWired = false;
 
 export const activeThemeId = () => activeThemeIdSig();
 export const appearanceMode = () => appearanceModeSig();
 export const resolvedColorScheme = () => colorScheme();
+export const syntaxThemeId = () => syntaxThemeIdSig();
+export const systemThemeSwatch = computed<string | null>(() => normalizeAccentHex(accentColor()));
+export const isSystemThemeAvailable = computed<boolean>(() => systemThemeSwatch() !== null);
 export const builtinThemePresets = () => builtinPresetsSig();
 export const customThemePresets = () => customPresetsSig();
 export const allThemePresets = computed<readonly RegisteredThemePreset[]>(() => [
   ...builtinPresetsSig(),
   ...customPresetsSig(),
 ]);
-export const activeThemePreset = computed<RegisteredThemePreset | undefined>(() => {
-  const id = activeThemeIdSig();
-  return allThemePresets().find((p) => p.id === id);
-});
+export const activeThemePreset = computed<RegisteredThemePreset | undefined>(() =>
+  resolveEffectivePreset({
+    activeId: activeThemeIdSig(),
+    accentHex: accentColor(),
+    defaultPreset: builtinPresetsSig()[0],
+    presets: allThemePresets(),
+  }),
+);
 export const lastThemeError = () => lastThemeErrorSig();
 
 /**
@@ -173,6 +207,7 @@ export function compileThemeJson(
   id: string,
   label: string,
   json: StandardShadcnThemeJson,
+  syntaxOverride?: SyntaxThemeId | null,
 ): AppTheme {
   const base = IS_APPLE_PLATFORM ? appleBase : shadcnBase;
   const radius = parseRadiusPoints(json.cssVars.theme?.radius);
@@ -202,49 +237,73 @@ export function compileThemeJson(
         ? {
             radius: {
               control: radius,
-              container: Math.max(radius + 2, 8),
-              modal: Math.max(radius + 4, 12),
+              container: Math.max(radius + 2, 12),
+              modal: Math.max(radius + 4, 14),
               curve: IS_APPLE_PLATFORM ? "continuous" : "circular",
             },
           }
         : {
             radius: {
+              control: 8,
+              container: 12,
+              modal: 14,
               curve: IS_APPLE_PLATFORM ? "continuous" : "circular",
             },
           }),
     },
+    metrics: AIT_THEME_METRICS,
+    controls: AIT_THEME_CONTROLS,
+    feedback: AIT_THEME_FEEDBACK,
+    motion: AIT_THEME_MOTION,
     surfaces: surfaceGateThemeSurfaces(),
   });
 
-  // Pass through NSH 0.12 `syntax` code highlighting palettes (or safe defaults)
-  // so Editor, DiffView, and TextView code blocks switch in a single atomic frame.
-  const lightSyntax = isSyntaxMap(json.cssVars.light.syntax)
-    ? json.cssVars.light.syntax
-    : DEFAULT_LIGHT_SYNTAX;
-  const darkSyntax = isSyntaxMap(json.cssVars.dark.syntax)
-    ? json.cssVars.dark.syntax
-    : DEFAULT_DARK_SYNTAX;
+  // Pass through NSH 0.12 `syntax` code highlighting palettes (or the chosen
+  // independent syntax theme / safe defaults) in a single atomic frame.
+  const lightSyntax = syntaxOverride
+    ? resolveSyntaxThemeMap(syntaxOverride, "light")
+    : isSyntaxMap(json.cssVars.light.syntax)
+      ? json.cssVars.light.syntax
+      : DEFAULT_LIGHT_SYNTAX;
+  const darkSyntax = syntaxOverride
+    ? resolveSyntaxThemeMap(syntaxOverride, "dark")
+    : isSyntaxMap(json.cssVars.dark.syntax)
+      ? json.cssVars.dark.syntax
+      : DEFAULT_DARK_SYNTAX;
 
   const nshTheme = compiled.theme as unknown as {
     cssVars: { light: Record<string, unknown>; dark: Record<string, unknown> };
   };
   nshTheme.cssVars.light = { ...nshTheme.cssVars.light, syntax: lightSyntax };
   nshTheme.cssVars.dark = { ...nshTheme.cssVars.dark, syntax: darkSyntax };
+  applyGrayscaleHierarchy(compiled, json);
 
   return compiled;
 }
 
-/**
- * Single-frame atomic hot-switch across NSH core, shadcn-nsh, nsh-shadcn, and tyray-nsh-ui.
- */
-export function applyThemePreset(preset: RegisteredThemePreset): boolean {
+function commitEffectiveTheme(
+  activeId: string,
+  effective: RegisteredThemePreset,
+  persist: boolean,
+): boolean {
+  const nextSyntax = syntaxThemeIdSig();
+  const nextKey = computeThemeApplyKey({
+    mode: colorScheme(),
+    accentHex: accentColor(),
+    activeId,
+    syntaxThemeId: nextSyntax,
+  });
   try {
-    const appTheme = compileThemeJson(preset.id, preset.label, preset.json);
+    const appTheme = compileThemeJson(effective.id, effective.label, effective.json, nextSyntax);
     selectTheme(appTheme);
     setMaterialIntensity(IS_APPLE_PLATFORM ? 0.5 : 0);
-    activeThemeIdSig.set(preset.id);
+    lastAppliedKey = nextKey;
+    publishThemeContrastWarnings(appTheme);
+    activeThemeIdSig.set(activeId);
     lastThemeErrorSig.set(null);
-    void Storage.setItem(STORAGE_KEY_THEME_ID, preset.id);
+    if (persist) {
+      void Storage.setItem(STORAGE_KEY_THEME_ID, activeId);
+    }
     return true;
   } catch (err) {
     lastThemeErrorSig.set(err instanceof Error ? err.message : String(err));
@@ -252,13 +311,61 @@ export function applyThemePreset(preset: RegisteredThemePreset): boolean {
   }
 }
 
+/**
+ * Single-frame atomic hot-switch across NSH core, shadcn-nsh, nsh-shadcn, and tyray-nsh-ui.
+ */
+export function applyThemePreset(preset: RegisteredThemePreset): boolean {
+  return commitEffectiveTheme(preset.id, preset, true);
+}
+
+/**
+ * Selects the dynamic System accent palette while persisting `"system"` even if
+ * the OS temporarily reports no accent color (display falls back to default).
+ */
+export function applySystemTheme(persist = true): boolean {
+  const effective = resolveEffectivePreset({
+    activeId: SYSTEM_THEME_ID,
+    accentHex: accentColor(),
+    defaultPreset: builtinPresetsSig()[0],
+    presets: allThemePresets(),
+  });
+  if (!effective) {
+    activeThemeIdSig.set(SYSTEM_THEME_ID);
+    if (persist) void Storage.setItem(STORAGE_KEY_THEME_ID, SYSTEM_THEME_ID);
+    return false;
+  }
+  return commitEffectiveTheme(SYSTEM_THEME_ID, effective, persist);
+}
+
 export function applyThemeById(id: string): boolean {
+  if (id === SYSTEM_THEME_ID) {
+    return applySystemTheme(true);
+  }
   const target = allThemePresets().find((p) => p.id === id);
   if (!target) {
     lastThemeErrorSig.set(`Unknown theme preset: ${id}`);
     return false;
   }
   return applyThemePreset(target);
+}
+
+/**
+ * Selects an independent syntax highlighting theme (matching `@ait/highlight`)
+ * and immediately re-applies the active theme so code blocks repaint in one frame.
+ */
+export function setSyntaxTheme(id: SyntaxThemeId, persist = true): boolean {
+  const resolved: SyntaxThemeId = isSyntaxThemeId(id) ? id : DEFAULT_SYNTAX_THEME_ID;
+  syntaxThemeIdSig.set(resolved);
+  if (persist) {
+    void Storage.setItem(STORAGE_KEY_SYNTAX_THEME, resolved);
+  }
+  const effective = resolveEffectivePreset({
+    activeId: activeThemeIdSig(),
+    accentHex: accentColor(),
+    defaultPreset: builtinPresetsSig()[0],
+    presets: allThemePresets(),
+  });
+  return effective ? commitEffectiveTheme(activeThemeIdSig(), effective, false) : false;
 }
 
 /**
@@ -319,30 +426,86 @@ export function setAppearance(mode: AppearanceMode): void {
   void Storage.setItem(STORAGE_KEY_APPEARANCE, mode);
 }
 
+let pendingReactiveApply = false;
+
+function wireReactiveSystemAccent(): void {
+  if (reactiveAccentWired) return;
+  reactiveAccentWired = true;
+  effect(() => {
+    const mode = colorScheme();
+    const accent = accentColor();
+    const activeId = activeThemeIdSig();
+    const syntax = syntaxThemeIdSig();
+    const nextKey = computeThemeApplyKey({ mode, accentHex: accent, activeId, syntaxThemeId: syntax });
+    if (nextKey === lastAppliedKey) return;
+    if (activeId !== SYSTEM_THEME_ID) {
+      lastAppliedKey = nextKey;
+      return;
+    }
+    if (pendingReactiveApply) return;
+    pendingReactiveApply = true;
+    queueMicrotask(() => {
+      pendingReactiveApply = false;
+      const curId = activeThemeIdSig();
+      if (curId !== SYSTEM_THEME_ID) return;
+      const curKey = computeThemeApplyKey({
+        mode: colorScheme(),
+        accentHex: accentColor(),
+        activeId: curId,
+        syntaxThemeId: syntaxThemeIdSig(),
+      });
+      if (curKey === lastAppliedKey) return;
+      const effective = resolveEffectivePreset({
+        activeId: curId,
+        accentHex: accentColor(),
+        defaultPreset: builtinPresetsSig()[0],
+        presets: allThemePresets(),
+      });
+      if (effective) {
+        commitEffectiveTheme(curId, effective, false);
+      }
+    });
+  });
+}
+
 /**
  * Initializes the theme bus before first frame render:
- * 1. Synchronously applies the default preset to prevent startup flash.
- * 2. Asynchronously restores persisted appearance, custom themes, and active theme ID.
+ * 1. Synchronously applies the platform default preset without overwriting Storage.
+ * 2. Reacts to runtime `accentColor()` and `colorScheme()` changes without loops or flash.
+ * 3. Asynchronously restores persisted appearance, syntax theme, custom themes, and active theme ID.
  */
 export function initThemeBus(builtinPresets: readonly RegisteredThemePreset[] = []): void {
   if (builtinPresets.length > 0) {
     builtinPresetsSig.set(builtinPresets);
   }
 
-  const fallback = builtinPresetsSig()[0];
-  if (fallback) {
-    applyThemePreset(fallback);
+  const initialId = resolveInitialThemeId(platform.os, null);
+  const initialEffective = resolveEffectivePreset({
+    activeId: initialId,
+    accentHex: accentColor(),
+    defaultPreset: builtinPresetsSig()[0],
+    presets: builtinPresetsSig(),
+  });
+  if (initialEffective) {
+    commitEffectiveTheme(initialId, initialEffective, false);
   }
+  wireReactiveSystemAccent();
 
   void (async () => {
-    const [savedMode, savedCustom, savedId] = await Promise.all([
+    const [savedMode, savedCustom, savedId, savedSyntax] = await Promise.all([
       Storage.getItem(STORAGE_KEY_APPEARANCE),
       Storage.getItem(STORAGE_KEY_CUSTOM_THEMES),
       Storage.getItem(STORAGE_KEY_THEME_ID),
+      Storage.getItem(STORAGE_KEY_SYNTAX_THEME),
     ]);
 
     if (savedMode === "light" || savedMode === "dark" || savedMode === "system") {
-      setAppearance(savedMode);
+      appearanceModeSig.set(savedMode);
+      setColorScheme(savedMode);
+    }
+
+    if (savedSyntax && isSyntaxThemeId(savedSyntax)) {
+      syntaxThemeIdSig.set(savedSyntax);
     }
 
     let customs: RegisteredThemePreset[] = [];
@@ -364,9 +527,15 @@ export function initThemeBus(builtinPresets: readonly RegisteredThemePreset[] = 
       }
     }
 
-    if (savedId) {
-      const target = [...builtinPresetsSig(), ...customs].find((p) => p.id === savedId);
-      if (target) applyThemePreset(target);
+    const resolvedId = resolveInitialThemeId(platform.os, savedId);
+    const effective = resolveEffectivePreset({
+      activeId: resolvedId,
+      accentHex: accentColor(),
+      defaultPreset: builtinPresetsSig()[0],
+      presets: [...builtinPresetsSig(), ...customs],
+    });
+    if (effective) {
+      commitEffectiveTheme(resolvedId, effective, false);
     }
   })();
 }

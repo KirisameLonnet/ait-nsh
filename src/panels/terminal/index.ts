@@ -1,0 +1,13 @@
+export { KeyBar, type KeyBarProps } from "./KeyBar";
+export {
+  linksIn,
+  newTerminalRequest,
+  resolveTerminalKeyCommand,
+  selectionAfter,
+  TERMINAL_KEY_BAR_ITEMS,
+  type TerminalKeyItem,
+} from "./logic";
+export { type TerminalRenamePort, TerminalRenamePortContext } from "./rename-port";
+export { RenameTerminalDialog, type RenameTerminalDialogProps } from "./RenameTerminalDialog";
+export { ScriptsMenu, type ScriptsMenuProps } from "./ScriptsMenu";
+export { TerminalPanel, terminalPanelRegistration } from "./TerminalPanel";

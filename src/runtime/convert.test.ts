@@ -1,0 +1,273 @@
+import { describe, expect, test } from "nsh/test";
+
+import { applyTimeline, applyTree } from "./bind";
+import { toSchedule } from "./convert/catalog";
+import { toDiffResult, turnDiff } from "./convert/diff";
+import { toPermission, toStreamState, toToolDetail } from "./convert/stream";
+import { toAgent, toAgentStatus, toFeatureFlags, toMetrics, toWorkspace } from "./convert/tree";
+import { gitRequest } from "./daemon-workspace";
+import { agentView, sampleTree } from "./testing";
+
+const row = (id: string, body: unknown, lane = "tail") =>
+  ({ id, lane, turnId: "t1", seq: 1, atMs: 1, body }) as never;
+const snapshot = (rows: never[]) => ({
+  revision: 1,
+  rows,
+  phase: "ready" as const,
+  hasOlder: false,
+  loadingOlder: false,
+  hasNewer: false,
+  error: null,
+});
+
+describe("conversions", () => {
+  test("ids are keys and statuses follow the table", () => {
+    const workspace = toWorkspace(sampleTree.workspaces[0]!);
+    expect(workspace.id).toBe("s1/w1");
+    expect(workspace.projectId).toBe("s1/p1");
+    expect(workspace.labelIds).toEqual(["s1/urgent"]);
+    expect(toAgent(agentView).workspaceId).toBe("s1/w1");
+    expect(toAgentStatus({ ...agentView, archived: true })).toBe("archived");
+    expect(toAgentStatus({ ...agentView, pendingPermissions: 1 })).toBe("waiting_permission");
+    expect(toAgentStatus({ ...agentView, status: "initializing" })).toBe("running");
+    expect(toAgentStatus({ ...agentView, status: "closed" })).toBe("idle");
+  });
+
+  test("codex cloud locks the model once it has a session", () => {
+    const cloud = { ...agentView, provider: "codex-cloud", status: "idle" as const, wire: {} };
+    expect(toAgent(cloud).modelLocked).toBe(false);
+    expect(toAgent({ ...cloud, wire: { persistence: { sessionId: "draft:1" } } }).modelLocked).toBe(false);
+    expect(toAgent({ ...cloud, wire: { runtimeInfo: { sessionId: "thread" } } }).modelLocked).toBe(true);
+    expect(toAgent({ ...cloud, status: "running" }).modelLocked).toBe(true);
+    expect(toAgent({ ...cloud, provider: "codex", status: "running" }).modelLocked).toBe(false);
+  });
+
+  test("tool details use the contract's field names", () => {
+    expect(toToolDetail({ type: "edit", filePath: "a", oldString: "x", newString: "y" })).toMatchObject({
+      kind: "edit",
+      path: "a",
+      oldText: "x",
+      newText: "y",
+    });
+    expect(toToolDetail({ type: "plan", text: "do" })).toEqual({ kind: "plain_text", text: "do" });
+    expect(toToolDetail({ type: "search", query: "q", filePaths: ["a"] })).toMatchObject({
+      matches: [{ path: "a" }],
+    });
+    expect(toToolDetail({ type: "sub_agent", subAgentType: "Explore", actions: [] })).toMatchObject({
+      title: "Explore",
+    });
+    expect(toToolDetail({ type: "mystery", input: 1 }, { name: "x" })).toMatchObject({ kind: "unknown", rawName: "x" });
+  });
+
+  test("rows keep their converted identity and the footer fills the last answer", () => {
+    const answer = row("r1", { kind: "assistant_message", text: "a", streaming: false });
+    const failed = row("r2", { kind: "error", message: "boom" }, "head");
+    const footer = row("r3", { kind: "turn_footer", startedAtMs: 10, endedAtMs: 25, running: false });
+    const first = toStreamState(snapshot([answer, failed]));
+    const second = toStreamState(snapshot([answer, failed, footer]));
+    expect(first.head[0]).toMatchObject({ kind: "notification", level: "error", title: "boom" });
+    expect(second.head[0] === first.head[0]).toBe(true);
+    expect(second.tail[0]).toMatchObject({ elapsedMs: 15, completedAt: 25 });
+    expect(toStreamState(snapshot([answer, failed, footer])).tail[0] === second.tail[0]).toBe(true);
+  });
+
+  test("a permission's actions become options that carry their id", () => {
+    const permission = toPermission(
+      {
+        requestId: "p",
+        kind: "tool",
+        title: "Run",
+        detail: { type: "shell", command: "ls" },
+        actions: [{ id: "no", label: "Deny", variant: "danger" }],
+        wire: {},
+      } as never,
+      "s1/a1",
+    );
+    expect(permission.kind).toBe("commandExecution");
+    expect(permission.options[0]).toEqual({
+      id: "no",
+      label: "Deny",
+      emphasis: "destructive",
+      payload: { actionId: "no" },
+    });
+  });
+
+  test("a permission keeps the core's phase and why the provider asks", () => {
+    const permission = toPermission(
+      {
+        requestId: "p",
+        kind: "tool",
+        title: "Run",
+        description: "Writes outside",
+        actions: [],
+        phase: "uncertain",
+        error: { message: "Connection lost" },
+        wire: { metadata: { decisionReason: "Safety check", bypassSafetyCheck: true } },
+      } as never,
+      "s1/a1",
+    );
+    expect(permission.phase).toBe("uncertain");
+    expect(permission.error).toBe("Connection lost");
+    expect(permission.reason).toBe("Writes outside\nSafety check");
+    expect(permission.bypassSafetyCheck).toBe(true);
+  });
+
+  test("a permission never hides what it asks for when the provider describes nothing", () => {
+    const ask = (wire: Record<string, unknown>) =>
+      toPermission({ requestId: "p", kind: "tool", title: "Bash", actions: [], wire } as never, "s1/a1");
+    const raw = ask({ name: "Bash", input: { command: "rm -rf build", timeout: 5 } });
+    expect(JSON.stringify(raw.toolDetail)).toContain("rm -rf build");
+    expect(JSON.stringify(raw.toolDetail)).toContain("timeout");
+
+    const command = ask({ name: "commandExecution", input: { command: "ls", cwd: "/w" } });
+    expect(command.kind).toBe("commandExecution");
+    expect(command.toolDetail).toEqual({ kind: "shell", command: "ls", cwd: "/w" });
+    // An argument the card has no place for: everything shows raw.
+    const more = ask({ name: "commandExecution", input: { command: "ls", sandbox: "off" } });
+    expect(JSON.stringify(more.toolDetail)).toContain("sandbox");
+  });
+
+  test("structured diffs and turn diffs become unified patches", () => {
+    const diff = toDiffResult([
+      {
+        path: "a",
+        isNew: false,
+        isDeleted: false,
+        additions: 1,
+        deletions: 0,
+        hunks: [{ oldStart: 1, oldCount: 0, newStart: 1, newCount: 1, lines: [{ type: "add", content: "x" }] }],
+      },
+    ]);
+    expect(diff.patch).toContain("@@ -1,0 +1,1 @@\n+x");
+    expect(diff.files[0]).toMatchObject({ path: "a", status: "modified", additions: 1 });
+    const turn = turnDiff([{ detail: { type: "edit", filePath: "b", oldString: "1", newString: "2\n3" } }]);
+    expect(turn.files[0]).toMatchObject({ additions: 2, deletions: 1 });
+  });
+
+  test("git actions name their checkout method", () => {
+    expect(gitRequest("merge_pr", "/r", "w", {})[1]).toEqual({ cwd: "/r", mergeMethod: "merge" });
+    expect(gitRequest("reset_workspace", "/r", "w", {})[0]).toBe("checkout.reset_workspace.request");
+  });
+
+  test("host stats convert availableBytes disks and feature flags", () => {
+    expect(toFeatureFlags(["hostStats"]).hostStats).toBe(true);
+    expect(toFeatureFlags([]).hostStats).toBe(false);
+    const metrics = toMetrics({
+      platform: "linux",
+      cpuCount: 8,
+      uptimeSeconds: 7200,
+      current: {
+        at: 1000,
+        cpuPercent: null,
+        memoryUsedBytes: 400,
+        memoryTotalBytes: 1000,
+        memoryPressurePercent: 25,
+        rxBytesPerSecond: 1024,
+        txBytesPerSecond: 512,
+      },
+      disks: [{ mount: "/", totalBytes: 1000, availableBytes: 250 }],
+    });
+    expect(metrics).toMatchObject({
+      platform: "linux",
+      cpuCount: 8,
+      uptimeSeconds: 7200,
+      cpuPercentRaw: null,
+      memoryPressurePercent: 25,
+      diskTotalBytes: 1000,
+      diskAvailableBytes: 250,
+      diskUsedBytes: 750,
+      netRxBytesPerSec: 1024,
+      netTxBytesPerSec: 512,
+    });
+  });
+
+  test("schedules convert once cadence, target agent config, limits, and runs", () => {
+    const converted = toSchedule("s1", {
+      id: "sch-1",
+      workspaceId: "w1",
+      name: "One-time run",
+      prompt: "Run check",
+      status: "active",
+      cadence: { type: "once", at: "2030-05-01T10:00:00.000Z" },
+      target: {
+        type: "new-agent",
+        config: {
+          provider: "claude",
+          model: "sonnet",
+          thinkingOptionId: "high",
+          modeId: "auto",
+          archiveOnFinish: true,
+        },
+      },
+      maxRuns: 3,
+      expiresAt: "2030-06-01T10:00:00.000Z",
+      runs: [
+        {
+          id: "run-1",
+          scheduledFor: "2030-05-01T10:00:00.000Z",
+          startedAt: "2030-05-01T10:00:01.000Z",
+          endedAt: "2030-05-01T10:00:05.000Z",
+          status: "succeeded",
+          agentId: "a-run-1",
+          workspaceId: "w1",
+          output: "All good",
+          error: null,
+        },
+      ],
+    });
+    expect(converted.cadence).toEqual({ kind: "once", at: "2030-05-01T10:00:00.000Z" });
+    expect(converted.targetType).toBe("new-agent");
+    expect(converted.archiveOnFinish).toBe(true);
+    expect(converted.thinkingOptionId).toBe("high");
+    expect(converted.modeId).toBe("auto");
+    expect(converted.maxRuns).toBe(3);
+    expect(converted.runs?.[0]).toMatchObject({
+      id: "run-1",
+      status: "succeeded",
+      agentId: "s1/a-run-1",
+      workspaceId: "s1/w1",
+      output: "All good",
+    });
+  });
+});
+
+describe("patches", () => {
+  test("a patch applies in order and a missed one asks for the snapshot", () => {
+    const answer = row("r1", { kind: "assistant_message", text: "a", streaming: true });
+    const other = row("r0", { kind: "error", message: "m" });
+    const state = snapshot([other, answer]);
+    const patch = {
+      baseRevision: 1,
+      revision: 2,
+      ops: [{ op: "append", index: 1, id: "r1", text: "b" }],
+      phase: "ready",
+      hasOlder: false,
+      loadingOlder: false,
+      hasNewer: false,
+      error: null,
+    } as never;
+    const next = applyTimeline(state as never, patch)!;
+    expect(next.rows[0] === state.rows[0]).toBe(true);
+    expect(next.rows[1]).toMatchObject({ body: { text: "ab" } });
+    expect(applyTimeline(next, patch)).toBeNull();
+  });
+
+  test("a tree patch replaces only the rows it names", () => {
+    const changed = { ...sampleTree.workspaces[0]!, pinned: true };
+    const patch = {
+      baseRevision: 1,
+      revision: 2,
+      projects: [],
+      workspaces: [changed],
+      agents: [],
+      removedProjects: [],
+      removedWorkspaces: [],
+      removedAgents: ["s1/a1"],
+    };
+    const next = applyTree(sampleTree, patch)!;
+    expect(next.projects === sampleTree.projects).toBe(true);
+    expect(next.workspaces[0]).toBe(changed);
+    expect(next.agents).toEqual([]);
+    expect(applyTree(next, patch)).toBeNull();
+  });
+});

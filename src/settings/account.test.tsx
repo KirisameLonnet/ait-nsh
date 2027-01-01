@@ -1,0 +1,116 @@
+import { describe, expect, open, test } from "nsh/test";
+
+import type { AccountPort } from "./account";
+import { startSync, stopSync, syncBuiltIn } from "./host-sync";
+
+const fixture = () => open("account.fixture.tsx", { width: 900, height: 1600, platform: "linux" });
+
+describe("account screens", () => {
+  test("cancel, refusal, sign-in, devices, deletion and sign-out", async () => {
+    const app = await fixture();
+    const shows = (text: string) => app.texts().join("\n").includes(text);
+    await app.waitUntil(() => shows("No system keyring is available."));
+
+    await app.press("Sign in / Register");
+    await app.waitFor("Waiting for browser sign-in…");
+    expect(app.openedUrls()).toEqual(["http://127.0.0.1:1/authorize"]);
+    await app.press("Cancel sign-in");
+    await app.waitFor("Sign in / Register");
+
+    await app.press("Sign in / Register");
+    await app.press("browser refuses");
+    await app.waitUntil(() => shows("temporarily unavailable"));
+
+    await app.press("Sign in / Register");
+    await app.press("browser returns");
+    await app.waitFor("Ada");
+    await app.waitUntil(() => shows("Login name: ada@example.invalid"));
+    await app.waitFor("Old phone");
+    await app.press("label:Remove Old phone");
+    expect(shows("remove b")).toBe(false);
+    await app.press("label:Confirm removing Old phone");
+    await app.waitUntil(() => shows("remove b") && !shows("Old phone"));
+
+    app.onDialog(() => "Delete account");
+    await app.press("Delete account");
+    await app.waitUntil(() => shows("Finish deleting your account in the browser."));
+    expect(app.openedUrls()).toContain("http://127.0.0.1:1/api/v1/auth/delete/authorize");
+    expect(shows("logout")).toBe(false);
+
+    await app.press("Sign out");
+    await app.waitUntil(() => shows("logout") && shows("Sign in to see your account's devices."));
+  });
+
+  test("the microphone test shows the level and releases; a refusal opens nothing", async () => {
+    const app = await fixture();
+    const shows = (text: string) => app.texts().join("\n").includes(text);
+    await app.waitFor("Not requested");
+    await app.press("Test");
+    await app.waitFor("Level 50%");
+    await app.press("Stop");
+    await app.waitUntil(() => shows("microphone released"));
+
+    await app.press("deny microphone");
+    await app.press("Test");
+    await app.waitFor("Microphone access was denied.");
+    expect(app.texts().join("\n").split("microphone open").length).toBe(2);
+  });
+});
+
+describe("Online Service sync of a host", () => {
+  const publication = (phase: string) => ({
+    serverId: "srv",
+    instanceId: "i",
+    platform: "linux",
+    management: { autonomous: true, phase },
+    hub: { status: { online: false, connecting: false, error: null } },
+  });
+  const account = (centerUrl: string, log: string[]) =>
+    ({
+      view: () => ({ phase: "online", userName: "Ada", centerUrl }),
+      request: async (method: string, path: string) => {
+        log.push(`${method} ${path}`);
+        return path.endsWith("authorize")
+          ? { device_code: "a".repeat(64), user_code: "abcd-abcd-abcd", expires_in: 600, interval: 5 }
+          : {};
+      },
+    }) as unknown as AccountPort;
+  const host = (phase: () => string, log: string[]) => async (_: string, method: string, params: Record<string, unknown>) => {
+    log.push(method);
+    if (method === "publication.authorize.request") {
+      log.push(String((params.authorization as { kind: string }).kind), String(params.mode));
+    }
+    return publication(phase());
+  };
+
+  test("authorizes through the official center and hands the code to the daemon", async () => {
+    const log: string[] = [];
+    await startSync(account("https://aitapp.cn/api", log), host(() => "unauthorized", log), "srv", "Box");
+    expect(log).toEqual([
+      "publication.status.request",
+      "POST /v1/auth/device/authorize",
+      "POST /v1/auth/device/approve",
+      "publication.authorize.request",
+      "device_code",
+      "explicit",
+    ]);
+  });
+
+  test("refuses another center, and a manual stop is not undone by default publication", async () => {
+    const log: string[] = [];
+    let refused = "";
+    try {
+      await startSync(account("http://127.0.0.1:1/api", log), host(() => "unauthorized", log), "srv", "Box");
+    } catch (error) {
+      refused = String(error);
+    }
+    expect(refused).toContain("official account service");
+
+    log.length = 0;
+    await stopSync(host(() => "connected", log), "srv");
+    expect(log).toEqual(["publication.status.request", "publication.stop.request"]);
+    log.length = 0;
+    await syncBuiltIn(account("https://aitapp.cn/api", log), host(() => "unauthorized", log), "srv", "Box");
+    expect(log).toEqual([]);
+  });
+});

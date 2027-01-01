@@ -1,0 +1,59 @@
+{
+  "name": "ait-claude",
+  "label": "Claude",
+  "cssVars": {
+    "theme": {
+      "radius": "10px",
+      "font-sans": "Inter",
+      "font-mono": "JetBrains Mono"
+    },
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#1a1a1e",
+      "card": "#fafafa",
+      "card-foreground": "#1a1a1e",
+      "popover": "#ffffff",
+      "popover-foreground": "#1a1a1e",
+      "primary": "#d97757",
+      "primary-foreground": "#1f1f1e",
+      "primary-ink": "#9c4628",
+      "secondary": "#f4f4f5",
+      "secondary-foreground": "#1a1a1e",
+      "muted": "#f4f4f5",
+      "muted-foreground": "#71717a",
+      "accent": "#f4f4f5",
+      "accent-foreground": "#1a1a1e",
+      "destructive": "#b04138",
+      "success": "#3e704a",
+      "warning": "#7b5d39",
+      "info": "#268ae0",
+      "border": "#e4e4e7",
+      "input": "#e4e4e7",
+      "ring": "#d97757"
+    },
+    "dark": {
+      "background": "#1f1f1e",
+      "foreground": "#fafafa",
+      "card": "#262523",
+      "card-foreground": "#fafafa",
+      "popover": "#2f2d2b",
+      "popover-foreground": "#fafafa",
+      "primary": "#d97757",
+      "primary-foreground": "#1f1f1e",
+      "primary-ink": "#e89a7f",
+      "secondary": "#2f2d2b",
+      "secondary-foreground": "#fafafa",
+      "muted": "#2f2d2b",
+      "muted-foreground": "#ada9a5",
+      "accent": "#2f2d2b",
+      "accent-foreground": "#fafafa",
+      "destructive": "#cf513e",
+      "success": "#6cb17b",
+      "warning": "#c09664",
+      "info": "#5caaf6",
+      "border": "#2c2a27",
+      "input": "#2f2d2b",
+      "ring": "#e89a7f"
+    }
+  }
+}

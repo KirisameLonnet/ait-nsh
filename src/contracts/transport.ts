@@ -1,13 +1,28 @@
-import type { TerminalConnect } from "tyray-nsh-ui";
+import type { TerminalSession } from "ait-client-core";
 
 import type {
   Agent,
+  AgentFeature,
+  AgentFeatureValues,
+  AgentHistoryPage,
+  AgentModeId,
   ComposerAttachment,
   DiffFileSummary,
   DiffMode,
   FileNodeEntry,
+  ForgeSearchItem,
+  ForgeSearchOptions,
+  ImportableSessionList,
+  PermissionStatusCheck,
+  ProjectDescriptor,
   RewindScope,
   ScheduleEntry,
+  TerminalProfile,
+  ScheduleRun,
+  TimelineExportFormat,
+  TimelineExportProgress,
+  TimelineExportResult,
+  TimelineExportScope,
   WorkspaceIsolationMode,
   WorkspaceRecoveryStatus,
 } from "./models";
@@ -15,8 +30,41 @@ import type {
 export interface SendPromptPayload {
   readonly text: string;
   readonly attachments?: readonly ComposerAttachment[];
+  /**
+   * Bytes of `file` and `image` attachments picked on this device, keyed by attachment id.
+   * The transport uploads them (binary chunk frames) before the prompt references them.
+   */
+  readonly attachmentFiles?: Readonly<Record<string, File>>;
   readonly mode?: "send" | "queue" | "steer" | "interrupt";
   readonly clientMessageId?: string;
+}
+
+export interface TerminalSummary {
+  readonly id: string;
+  readonly name: string;
+  /** The title its program set. */
+  readonly title?: string;
+}
+
+export interface WorkspaceTerminals {
+  /** Every live terminal of the workspace, again after each change and reconnect. */
+  watch(listener: (terminals: readonly TerminalSummary[]) => void, onError: (message: string) => void): () => void;
+  /** Resolves with the new terminal's id. */
+  create(profile?: TerminalProfile): Promise<string>;
+  kill(terminalId: string): Promise<void>;
+  /** The core's session: `AitTerminal` shows its `view().feed`. */
+  open(terminalId: string): TerminalSession;
+}
+
+export interface CreateAgentOptions {
+  readonly providerId?: string;
+  readonly modelId?: string;
+  readonly title?: string;
+  readonly modeId?: AgentModeId;
+  readonly thinkingOptionId?: string;
+  readonly speedOptionId?: string;
+  readonly featureValues?: AgentFeatureValues;
+  readonly profileId?: string;
 }
 
 export interface CreateWorkspacePayload {
@@ -24,8 +72,19 @@ export interface CreateWorkspacePayload {
   readonly projectId: string;
   readonly title?: string;
   readonly baseBranch?: string;
+  readonly branchName?: string;
   readonly isolation: WorkspaceIsolationMode;
   readonly initialPrompt?: string;
+  /** The members of a super workspace, as project ids of the UI. */
+  readonly superProjectIds?: readonly string[];
+}
+
+/** What the live status of a directory says about new workspaces cut from it. */
+export interface CheckoutProbe {
+  /** It can host a worktree, or (outside Git) an isolated copy. */
+  readonly worktree: boolean;
+  /** Outside Git: the worktree levels make a copy of the directory. */
+  readonly copies: boolean;
 }
 
 export interface FileReadResult {
@@ -59,13 +118,39 @@ export type GitActionKind =
   | "merge_branch"
   | "reset_workspace";
 
+/** The draft settings a provider's feature list depends on (`provider.features.list`). */
+export interface ProviderFeatureDraft {
+  readonly providerId: string;
+  readonly modelId?: string;
+  readonly modeId?: AgentModeId;
+  readonly thinkingOptionId?: string;
+  readonly featureValues?: AgentFeatureValues;
+  readonly cwd?: string;
+}
+
+export interface ImportSessionRequest {
+  readonly providerId: string;
+  readonly providerHandleId: string;
+  readonly sessionId?: string;
+  readonly cwd?: string;
+  /** Target workspace; the Host places the agent by `cwd` when absent. */
+  readonly workspaceId?: string;
+}
+
 /**
  * Daemon RPC / transport abstraction consumed by UI shards.
  * Shields UI layers from TCP / Unix socket / Named Pipe / SSH / Relay transport details.
+ *
+ * Host scoping: every method acts on the currently selected Host. Ids are unique only within a
+ * Host, so a view that knows its Host (`PanelRenderContext.serverId`, `Agent.serverId`) calls
+ * `client.forServer(serverId)` and uses the returned port, which routes every call to that Host.
  */
 export interface DaemonClientPort {
+  /** The same port bound to one Host. `forServer(id).forServer(other)` rebinds to `other`. */
+  forServer(serverId: string): DaemonClientPort;
+
   // Agent lifecycle & messaging
-  createAgent(workspaceId: string, opts?: { providerId?: string; modelId?: string; title?: string }): Promise<Agent>;
+  createAgent(workspaceId: string, opts?: CreateAgentOptions): Promise<Agent>;
   forkAgent(agentId: string, opts?: { turnId?: string; newWorkspace?: boolean }): Promise<Agent>;
   renameAgent(agentId: string, title: string): Promise<void>;
   archiveAgent(agentId: string): Promise<void>;
@@ -74,16 +159,44 @@ export interface DaemonClientPort {
   cancelAgent(agentId: string, opts?: { keepQueue?: boolean }): Promise<void>;
   rewindAgent(agentId: string, turnId: string, scope: RewindScope): Promise<void>;
   loadOlderStream(agentId: string): Promise<void>;
+  /** Exports the persisted timeline (not only the loaded window) as one document. */
+  exportTimeline(
+    agentId: string,
+    options: {
+      format: TimelineExportFormat;
+      scope: TimelineExportScope;
+      downloadId?: string;
+      onProgress?: (progress: TimelineExportProgress) => void;
+    },
+  ): Promise<TimelineExportResult>;
+  /** Cancels an in-flight timeline export download and releases its server artifact token. */
+  cancelTimelineExport?(agentId: string, token?: string, downloadId?: string): Promise<void>;
+  /** Lists agent history (including archived sessions) with optional search and pagination. */
+  listAgentHistory?(opts?: {
+    serverId?: string;
+    search?: string;
+    cursor?: string;
+    limit?: number;
+  }): Promise<AgentHistoryPage>;
 
   // Queue operations
   editQueuedMessage(agentId: string, queuedId: string, text: string): Promise<void>;
   steerQueuedMessage(agentId: string, queuedId: string): Promise<void>;
   removeQueuedMessage(agentId: string, queuedId: string): Promise<void>;
 
-  // Permissions, modes, models & /btw
+  // Permissions, modes, models, features & /btw
   respondPermission(agentId: string, requestId: string, response: Record<string, unknown>): Promise<void>;
+  /**
+   * Read-only: asks the Host whether a permission request is still pending. Never re-submits;
+   * used by "Check status" after an answer's outcome became uncertain.
+   */
+  checkPermissionStatus(agentId: string, requestId: string): Promise<PermissionStatusCheck>;
   setAgentMode(agentId: string, modeId: string): Promise<void>;
   setAgentModel(agentId: string, providerId: string, modelId: string, thinkingOptionId?: string): Promise<void>;
+  setAgentSpeed(agentId: string, speedOptionId: string): Promise<void>;
+  setAgentFeature(agentId: string, featureId: string, value: unknown): Promise<void>;
+  /** Features a draft would get with these settings (before an agent exists). */
+  listProviderFeatures(draft: ProviderFeatureDraft): Promise<readonly AgentFeature[]>;
   startBtw(agentId: string, prompt: string): Promise<string>;
   cancelBtw(agentId: string, btwId: string): Promise<void>;
 
@@ -93,18 +206,38 @@ export interface DaemonClientPort {
   detachSubagent(parentAgentId: string, subagentId: string): Promise<void>;
   archiveSubagent(parentAgentId: string, subagentId: string): Promise<void>;
 
-  // Workspaces & Git
+  // Projects, Workspaces, Sessions & Git
+  /** Registers a directory on the Host as a project. */
+  addProject(rootPath: string, opts?: { name?: string }): Promise<ProjectDescriptor>;
   createWorkspace(payload: CreateWorkspacePayload): Promise<{ workspaceId: string }>;
+  probeCheckout(serverId: string, path: string): Promise<CheckoutProbe>;
+  /** Removes the project from the Host; files stay. */
+  removeProject(serverId: string, projectId: string): Promise<void>;
+  editSuperMember(workspaceId: string, edit: "add" | "remove", projectId: string): Promise<void>;
   inspectWorkspaceRecovery(workspaceId: string): Promise<{ status: WorkspaceRecoveryStatus; reason?: string }>;
+  /** Native provider sessions (Claude Code, Codex, ...) on the Host that can be imported. */
+  listImportableSessions(opts?: {
+    cwd?: string;
+    providerIds?: readonly string[];
+    query?: string;
+    limit?: number;
+  }): Promise<ImportableSessionList>;
+  importSession(request: ImportSessionRequest): Promise<Agent>;
   getDiff(
     workspaceId: string,
     mode: DiffMode,
-    opts?: { ignoreWhitespace?: boolean; baseRef?: string },
+    opts?: { ignoreWhitespace?: boolean; baseRef?: string; staged?: boolean },
   ): Promise<DiffResult>;
-  getTurnDiff(workspaceId: string, turnId: string, path?: string): Promise<DiffResult>;
+  /**
+   * Reports that a workspace's changes moved, until the returned function is called. Every diff view
+   * of a workspace shares one subscription, and `onChange` of one of them is called per change.
+   */
+  watchDiff?(workspaceId: string, onChange: () => void): () => void;
+  getTurnDiff(workspaceId: string, turnId: string, path?: string, agentId?: string): Promise<DiffResult>;
   getCommitDiff(workspaceId: string, sha: string): Promise<DiffResult>;
   discardChanges(workspaceId: string, paths: readonly string[]): Promise<void>;
   runGitAction(workspaceId: string, action: GitActionKind, params?: Record<string, unknown>): Promise<void>;
+  searchForge(workspaceId: string, query: string, opts?: ForgeSearchOptions): Promise<readonly ForgeSearchItem[]>;
 
   // Files & Notepad
   listDirectory(workspaceId: string, dirPath: string): Promise<readonly FileNodeEntry[]>;
@@ -126,7 +259,7 @@ export interface DaemonClientPort {
   getWorkspaceNotepad(workspaceId: string): Promise<{ directory: string; path: string }>;
 
   // Terminal & Scripts
-  createTerminalConnect(workspaceId: string, terminalId: string, profileId?: string): TerminalConnect;
+  terminals(workspaceId: string): WorkspaceTerminals;
   runWorkspaceScript(workspaceId: string, scriptId: string, action: "start" | "stop" | "restart"): Promise<void>;
 
   // Usage & Schedules
@@ -134,4 +267,8 @@ export interface DaemonClientPort {
   saveSchedule(entry: ScheduleEntry): Promise<ScheduleEntry>;
   deleteSchedule(serverId: string, scheduleId: string): Promise<void>;
   runScheduleNow(serverId: string, scheduleId: string): Promise<void>;
+  pauseSchedule?(serverId: string, scheduleId: string): Promise<ScheduleEntry | null>;
+  resumeSchedule?(serverId: string, scheduleId: string): Promise<ScheduleEntry | null>;
+  inspectSchedule?(serverId: string, scheduleId: string): Promise<ScheduleEntry | null>;
+  getScheduleLogs?(serverId: string, scheduleId: string): Promise<readonly ScheduleRun[]>;
 }

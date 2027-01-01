@@ -5,6 +5,7 @@
   "build": 1,
   "nsh": ">=0.12",
   "entry": "App.tsx",
+  "resolve": { "alias": { "@": "./src" } },
   "theme": "src/theme/default-theme.json",
   "appearance": "system",
   "window": {
@@ -21,6 +22,7 @@
     "hidden": false
   },
   "singleInstance": true,
+  "schemes": ["ait"],
   "capabilities": {
     "network": { "hosts": ["*"] },
     "webview": {
@@ -44,10 +46,27 @@
   "dependencies": {
     "shadcn-nsh": { "github": "aningdev/shadcn-nsh" },
     "nsh-shadcn": { "github": "caoxing9/nsh-shadcn" },
-    "tyray-nsh-ui": { "github": "TyrayLabs/tyray-nsh-ui" }
+    "tyray-nsh-ui": { "github": "TyrayLabs/tyray-nsh-ui" },
+    "ait-client-core": { "path": "ext/ait-client-core" },
+    "ait-desktop-host": { "path": "ext/ait-desktop-host" },
+    "ait-browser-bridge": { "path": "ext/ait-browser-bridge" },
+    "ait-voice-pcm": { "path": "ext/ait-voice-pcm" },
+    "ait-heavy-render": { "path": "ext/ait-heavy-render" }
   },
   "macos": {
-    "activationPolicy": "regular"
+    "activationPolicy": "regular",
+    "assets": ["resources/bin/aitd"],
+    "infoPlist": {
+      "NSAccentColorName": "AccentColor"
+    }
+  },
+  "ios": {
+    "infoPlist": {
+      "NSAccentColorName": "AccentColor"
+    }
+  },
+  "linux": {
+    "assets": ["resources/bin/aitd"]
   },
   "android": {
     "minSdk": 26,

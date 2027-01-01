@@ -1,6 +1,10 @@
 import type { RegisteredThemePreset, StandardShadcnThemeJson } from "../theme-bus";
 
 import defaultThemeJson from "../default-theme.json";
+import claudeJson from "./ait/claude.json";
+import ghosttyJson from "./ait/ghostty.json";
+import midnightJson from "./ait/midnight.json";
+import pureBlackJson from "./ait/pure-black.json";
 import amberJson from "./ely/amber.json";
 import blueJson from "./ely/blue.json";
 import cyanJson from "./ely/cyan.json";
@@ -49,6 +53,46 @@ export const AIT_DEFAULT_PRESET: RegisteredThemePreset = {
   json: defaultThemeJson as StandardShadcnThemeJson,
 };
 
+export const AIT_MIDNIGHT_PRESET: RegisteredThemePreset = {
+  id: "ait-midnight",
+  label: "Midnight",
+  source: "builtin",
+  swatch: "#4A6BA8",
+  json: midnightJson as StandardShadcnThemeJson,
+};
+
+export const AIT_CLAUDE_PRESET: RegisteredThemePreset = {
+  id: "ait-claude",
+  label: "Claude",
+  source: "builtin",
+  swatch: "#D97757",
+  json: claudeJson as StandardShadcnThemeJson,
+};
+
+export const AIT_GHOSTTY_PRESET: RegisteredThemePreset = {
+  id: "ait-ghostty",
+  label: "Ghostty",
+  source: "builtin",
+  swatch: "#8caaee",
+  json: ghosttyJson as StandardShadcnThemeJson,
+};
+
+export const AIT_PURE_BLACK_PRESET: RegisteredThemePreset = {
+  id: "ait-pure-black",
+  label: "Pure black",
+  source: "builtin",
+  swatch: "#000000",
+  json: pureBlackJson as StandardShadcnThemeJson,
+};
+
+export const AIT_BUILTIN_PRESETS: readonly RegisteredThemePreset[] = [
+  AIT_DEFAULT_PRESET,
+  AIT_MIDNIGHT_PRESET,
+  AIT_CLAUDE_PRESET,
+  AIT_GHOSTTY_PRESET,
+  AIT_PURE_BLACK_PRESET,
+];
+
 export const ELY_THEME_PRESETS: readonly RegisteredThemePreset[] = [
   makeElyPreset("zinc", "Zinc", zincJson as StandardShadcnThemeJson),
   makeElyPreset("neutral", "Neutral", neutralJson as StandardShadcnThemeJson),
@@ -77,12 +121,16 @@ export const ELY_THEME_PRESETS: readonly RegisteredThemePreset[] = [
 ];
 
 export const BUILTIN_THEME_PRESETS: readonly RegisteredThemePreset[] = [
-  AIT_DEFAULT_PRESET,
+  ...AIT_BUILTIN_PRESETS,
   ...ELY_THEME_PRESETS,
 ];
 
 export type BuiltinThemePresetId =
   | "ait-quiet-default"
+  | "ait-midnight"
+  | "ait-claude"
+  | "ait-ghostty"
+  | "ait-pure-black"
   | "ely-zinc"
   | "ely-neutral"
   | "ely-stone"

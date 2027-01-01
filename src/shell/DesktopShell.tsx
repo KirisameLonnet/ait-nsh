@@ -1,0 +1,478 @@
+// Desktop: resizable sidebar, a `DockArea` with center / right / bottom panes, and the status bar.
+
+import type { JSX } from "nsh";
+import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
+import {
+  createNavStack,
+  TitleBar,
+  type DockAreaLayout,
+  type DockAreaRef,
+  type DockNode,
+} from "nsh/base";
+import { titleBar } from "nsh/desktop";
+
+import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
+import { SURFACE_TIER } from "@/theme";
+import {
+  IconPanelLeft,
+  IconPanelRight,
+  IconSettings,
+  LeftSidebar,
+  setNewWorkspaceOpen,
+} from "@/sidebar";
+import {
+  ActionCluster,
+  Button,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  DockArea,
+  IconButton,
+  NavStack,
+  SplitView,
+  SplitViewDetail,
+  SplitViewSidebar,
+  tooltipBubble,
+} from "@/ui";
+
+import { useShell } from "./actions";
+import { AppPanel, appPanel } from "./AppPanel";
+import { ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
+import {
+  closeDocks,
+  enforceAllowedZones,
+  keepDockOpenState,
+  pickedPanel,
+  reconcileLayout,
+} from "./dock-layout";
+import { PanelHost } from "./PanelHost";
+import {
+  anchorPanelId,
+  getDockLayout,
+  getRememberedActivePanel,
+  rememberActivePanel,
+  restoreActivePanel,
+  restoreDockLayout,
+  setDockLayout,
+  setSidebarVisible,
+  setSidebarWidth,
+  sidebarVisible,
+  sidebarWidth,
+} from "./state";
+import { StatusBar } from "./StatusBar";
+import { NewTabMenu, TabBarOverflowMenu, TabMenuItems } from "./TabMenu";
+import { TitleBarChrome } from "./TitleBarChrome";
+
+interface WorkspaceScope {
+  readonly key: string;
+  readonly serverId: string;
+  readonly workspaceId: string;
+}
+
+export function DesktopShell() {
+  const shell = useShell();
+  const { store } = shell;
+  const sidebarStack = createNavStack(["sidebar"]);
+  const detailStack = createNavStack(["workspace"]);
+  const focus = () => store.settings().focusMode;
+  const sidebarShown = () => !focus() && sidebarVisible();
+  const explorerOpenDesktop = computed(() => {
+    if (focus()) return false;
+    const workspaceId = store.activeWorkspaceId();
+    const serverId = store.activeServerId() ?? undefined;
+    if (!workspaceId) return false;
+    const saved = getDockLayout(workspaceId, serverId);
+    if (saved?.right) return saved.right.open ?? true;
+    return store.openPanels(workspaceId, serverId).some((p) => p.zone === "right");
+  });
+  const workspaceScopes = computed<readonly WorkspaceScope[]>(() => {
+    const workspaceId = store.activeWorkspaceId();
+    const serverId = store.activeServerId();
+    if (!workspaceId || !serverId) return [];
+    return [{ key: hostScopedKey(serverId, workspaceId), serverId, workspaceId }];
+  });
+
+  const sidebarToggle = () => (
+    <IconButton
+      size="md"
+      icon={IconPanelLeft}
+      accessibilityLabel="Toggle sidebar"
+      tooltip={tooltipBubble(sidebarShown() ? "Hide sidebar" : "Show sidebar")}
+      onPress={shell.toggleSidebar}
+    />
+  );
+
+  // With tabs on screen the strip is the window's top row; other pages keep a titled header.
+  const tabbed = () => !appPanel(store) && workspaceScopes().length > 0;
+
+  return (
+    <SplitView
+      sidebarWidth={{ min: 240, ideal: sidebarWidth(), max: 600 }}
+      columnVisibility={sidebarShown() ? "all" : "detailOnly"}
+      onColumnVisibilityChange={(visibility) => {
+        if (!focus()) setSidebarVisible(visibility !== "detailOnly");
+      }}
+      sidebar={
+        <NavStack state={sidebarStack}>
+          {() => (
+            <SplitViewSidebar
+              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
+              header={
+                <TitleBarChrome
+                  column="sidebar"
+                  title="Ait"
+                  leading={sidebarToggle()}
+                  class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar" : undefined}
+                />
+              }
+            >
+              <View
+                class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}
+                onLayout={(event) => {
+                  const width = Math.round(event.bounds.size.width);
+                  if (width >= 200 && width <= 600) setSidebarWidth(width);
+                }}
+              >
+                <LeftSidebar />
+              </View>
+            </SplitViewSidebar>
+          )}
+        </NavStack>
+      }
+      detail={
+        <NavStack state={detailStack}>
+          {() => (
+            <SplitViewDetail
+              header={
+                <If when={!tabbed()}>
+                  <TitleBarChrome
+                    column="content"
+                    title={store.activeWorkspace()?.title ?? "Ait"}
+                    leading={sidebarShown() ? undefined : sidebarToggle()}
+                  />
+                </If>
+              }
+            >
+              <View class="min-h-0 flex-1">
+                <If when={appPanel(store)} else={
+                  <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
+                    <Each of={workspaceScopes()} key={(scope) => scope.key}>
+                      {(scope) => (
+                        <DockWorkspace
+                          serverId={scope().serverId}
+                          workspaceId={scope().workspaceId}
+                          sidebarToggle={sidebarShown() ? undefined : sidebarToggle}
+                          explorerOpen={explorerOpenDesktop()}
+                        />
+                      )}
+                    </Each>
+                  </If>
+                }>
+                  <AppPanel />
+                </If>
+                <If when={!focus()}>
+                  <StatusBar />
+                </If>
+              </View>
+            </SplitViewDetail>
+          )}
+        </NavStack>
+      }
+    />
+  );
+}
+
+export function NoWorkspace() {
+  return (
+    <View class="flex-1 items-center justify-center gap-3 bg-background px-8">
+      <Text class="text-sm text-muted-foreground">Choose a workspace to start.</Text>
+      <Button size="md" variant="secondary" onPress={() => setNewWorkspaceOpen(true)}>
+        New workspace
+      </Button>
+    </View>
+  );
+}
+
+/** The groups whose tab bar is the window's top row, left to right. */
+function topGroups(node: DockNode): Extract<DockNode, { type: "tabs" }>[] {
+  if (node.type === "tabs") return [node];
+  const children = node.axis === "horizontal" ? node.children : node.children.slice(0, 1);
+  return children.flatMap(topGroups);
+}
+
+/** What a tab bar holds besides its tabs: the buttons after them and the room around them. */
+const STRIP_RESERVE = 150;
+
+/** One `DockArea` per (serverId, workspaceId); its arrangement is persisted in Storage. */
+function DockWorkspace(props: {
+  serverId: string;
+  workspaceId: string;
+  /** Set while the sidebar is hidden: the leftmost tab bar then starts with this. */
+  sidebarToggle?: () => JSX.Element;
+  explorerOpen: boolean;
+}) {
+  const shell = useShell();
+  const { store } = shell;
+  const serverId = untracked(() => props.serverId);
+  const workspaceId = untracked(() => props.workspaceId);
+  const panels = () => store.openPanels(workspaceId, serverId);
+  const byId = (panelId: string) => panels().find((p) => p.panelId === panelId);
+  const allowedZonesFor = (panelId: string) => {
+    const panel = byId(panelId);
+    return panel ? shell.registry.get(panel.target.kind)?.allowedZones : undefined;
+  };
+  let area: DockAreaRef | undefined;
+  let lastActive: string | null = null;
+
+  restoreDockLayout(workspaceId, serverId);
+  restoreActivePanel(workspaceId, serverId, (restoredPanelId) => {
+    if (panels().some((p) => p.panelId === restoredPanelId)) {
+      store.selectWorkspacePanel(workspaceId, restoredPanelId, serverId);
+    }
+  });
+
+  // Re-apply an out-of-tree remembered panel when switching back from compact mode.
+  const remembered = untracked(() => getRememberedActivePanel(workspaceId, serverId));
+  if (
+    remembered &&
+    untracked(() => store.activePanelId(workspaceId, serverId)) !== remembered &&
+    untracked(panels).some((p) => p.panelId === remembered)
+  ) {
+    store.selectWorkspacePanel(workspaceId, remembered, serverId);
+  }
+
+  const reconciled = (previous: DockAreaLayout | undefined, reveal: boolean) =>
+    reconcileLayout(previous, panels(), {
+      activeId: store.activePanelId(workspaceId, serverId),
+      anchorId: untracked(anchorPanelId),
+      reveal,
+      allowedZones: allowedZonesFor,
+    });
+
+  // Opening, closing and selecting come from the store; arranging comes from the user. Both land in
+  // one saved layout. `reconcileLayout` is idempotent and returns its input when nothing changes.
+  effect(() => {
+    const activeId = store.activePanelId(workspaceId, serverId);
+    const saved = getDockLayout(workspaceId, serverId);
+    const next = reconciled(saved, activeId !== lastActive);
+    lastActive = activeId;
+    if (next !== saved) untracked(() => setDockLayout(workspaceId, next, serverId));
+  });
+
+  const layout = computed(() => {
+    const saved = getDockLayout(workspaceId, serverId) ?? reconciled(undefined, false);
+    return store.settings().focusMode ? closeDocks(saved) : saved;
+  });
+
+  const onLayoutChange = (reported: DockAreaLayout) => {
+    const chosen = pickedPanel(layout(), reported);
+    const normalized = enforceAllowedZones(
+      reported,
+      allowedZonesFor,
+      (id) => byId(id)?.zone ?? "center",
+    );
+    batch(() => {
+      setDockLayout(
+        workspaceId,
+        store.settings().focusMode
+          ? keepDockOpenState(normalized, getDockLayout(workspaceId, serverId))
+          : normalized,
+        serverId,
+      );
+      if (chosen) {
+        store.selectWorkspacePanel(workspaceId, chosen, serverId);
+        rememberActivePanel(workspaceId, chosen, serverId);
+      }
+    });
+  };
+
+  // A press inside a pane, or on the tab it already shows, changes no layout: select it here.
+  const focusPanel = (panelId: string) => {
+    if (store.activePanelId(workspaceId, serverId) !== panelId) {
+      store.selectWorkspacePanel(workspaceId, panelId, serverId);
+      rememberActivePanel(workspaceId, panelId, serverId);
+    }
+  };
+
+  const groupOf = (panelId: string) => {
+    const find = (node: DockNode): Extract<DockNode, { type: "tabs" }> | null => {
+      if (node.type === "tabs") return node.panels.includes(panelId) ? node : null;
+      for (const child of node.children) {
+        const found = find(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    const current = layout();
+    return (
+      find(current.center) ??
+      (current.right && find(current.right.layout)) ??
+      (current.bottom && find(current.bottom.layout)) ??
+      null
+    );
+  };
+  const siblings = (panelId: string): readonly OpenWorkspacePanel[] =>
+    (groupOf(panelId)?.panels ?? []).flatMap((id) => byId(id) ?? []);
+
+  const rightOpen = () => {
+    const right = layout().right;
+    return right != null && (right.open ?? true);
+  };
+  const topRow = () => {
+    const current = layout();
+    const center = topGroups(current.center);
+    return rightOpen() ? [...center, ...topGroups(current.right!.layout)] : center;
+  };
+  const holds = (group: { panels: string[] } | undefined, panelId: string) =>
+    group?.panels.includes(panelId) ?? false;
+  const inTopRow = (panelId: string) => topRow().some((group) => holds(group, panelId));
+  const leftmost = (panelId: string) => holds(topRow()[0], panelId);
+  const rightmost = (panelId: string) => holds(topRow().at(-1), panelId);
+
+  // A group's tabs share its width equally, between the two limits. The width is read off the
+  // content under the strip.
+  const widths = signal<ReadonlyMap<string, number>>(new Map());
+  const hovered = signal<string | null>(null);
+  const tabWidth = (panelId: string) => {
+    const group = groupOf(panelId);
+    const shown = group?.panels[group.activeIndex ?? 0];
+    const width = shown ? widths().get(shown) : undefined;
+    if (!group || !width) return TAB_MAX_WIDTH;
+    const chrome = titleBar();
+    const reserve =
+      STRIP_RESERVE +
+      (rightmost(panelId) ? chrome.right : 0) +
+      (leftmost(panelId) && props.sidebarToggle ? chrome.left + 36 : 0);
+    const share = Math.floor((width - reserve) / group.panels.length);
+    return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, share));
+  };
+  const divided = (panelId: string) => {
+    const group = groupOf(panelId);
+    const index = group?.panels.indexOf(panelId) ?? 0;
+    if (!group || index < 1) return false;
+    const active = group.panels[group.activeIndex ?? 0];
+    const before = group.panels[index - 1]!;
+    const busy = (id: string) => id === active || id === hovered();
+    return !busy(panelId) && !busy(before);
+  };
+
+  return (
+    <DockArea
+      ref={(node) => (area = node)}
+      class="min-h-0 flex-1"
+      compact={false}
+      layout={layout()}
+      onLayoutChange={(event) => onLayoutChange(event.layout)}
+      panels={panels().map((p) => ({
+        id: p.panelId,
+        closable: shell.registry.get(p.target.kind)?.closable !== false,
+      }))}
+      // The strip: a shade darker than the content, with the shown tab joined to what is under it.
+      tabBarClass="h-10 items-end gap-0 border-b-0 bg-ait-hover"
+      tabBarStyle={{ borderBottomWidth: 0 }}
+      tabClass="ml-0 first:ml-1.5"
+      groupClass="bg-background"
+      renderPanel={(panel) => (
+        <View
+          class="min-h-0 min-w-0 flex-1"
+          onTouchStartCapture={() => focusPanel(panel.id)}
+          onLayout={(event) => {
+            const width = Math.round(event.bounds.size.width);
+            if (width > 0 && untracked(widths).get(panel.id) !== width) {
+              widths.set(new Map(untracked(widths)).set(panel.id, width));
+            }
+          }}
+        >
+          <PanelHost panel={byId(panel.id)} />
+        </View>
+      )}
+      renderTab={(tab) => (
+        <If when={byId(tab.panel)}>
+          {(entry) => (
+            <ContextMenu>
+              <ContextMenuTrigger
+                focusable={false}
+                onTouchStartCapture={() => {
+                  if (tab.active) focusPanel(tab.panel);
+                }}
+              >
+                <ChromeTab
+                  panel={entry()}
+                  active={tab.active}
+                  width={tabWidth(tab.panel)}
+                  divided={divided(tab.panel)}
+                  onHover={(over) => {
+                    if (over) hovered.set(tab.panel);
+                    else if (untracked(hovered) === tab.panel) hovered.set(null);
+                  }}
+                  onClose={
+                    // `tab.closable` is false for a lone tab, but closing goes through the store.
+                    shell.registry.get(entry().target.kind)?.closable !== false
+                      ? () => shell.requestClose([entry()])
+                      : undefined
+                  }
+                />
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <TabMenuItems
+                  panel={entry()}
+                  siblings={siblings(tab.panel)}
+                  onZoom={() => area?.toggleZoom(tab.group)}
+                />
+              </ContextMenuContent>
+            </ContextMenu>
+          )}
+        </If>
+      )}
+      renderTabBarPrefix={(tab) => (
+        <If when={leftmost(tab.panel) && props.sidebarToggle}>
+          <TitleBar class="h-10 items-center pr-1 pl-2">{props.sidebarToggle?.()}</TitleBar>
+        </If>
+      )}
+      renderToolbar={(tab) => {
+        const center = () => byId(tab.panel)?.zone === "center";
+        const buttons = () => (
+          <>
+            <If when={center()}>
+              <NewTabMenu anchorPanelId={tab.panel} />
+            </If>
+            <View class="h-full min-w-6 flex-1" />
+            <If when={center()}>
+              <TabBarOverflowMenu panel={byId(tab.panel)} />
+            </If>
+            <If when={rightmost(tab.panel)}>
+              <IconButton
+                size="md"
+                icon={IconPanelRight}
+                variant={props.explorerOpen ? "secondary" : "ghost"}
+                accessibilityLabel="Toggle explorer"
+                tooltip={tooltipBubble("Explorer")}
+                onPress={shell.toggleExplorer}
+              />
+            </If>
+          </>
+        );
+        // A bar in the window's top row drags the window and keeps clear of its buttons.
+        return (
+          <If
+            when={inTopRow(tab.panel)}
+            else={<View class="h-10 flex-row items-center gap-1 pr-2 pl-1">{buttons()}</View>}
+          >
+            <TitleBar class="h-10 items-center gap-1 pr-2 pl-1">{buttons()}</TitleBar>
+          </If>
+        );
+      }}
+      renderEmpty={() => (
+        <View class="flex-1 items-center justify-center gap-3 bg-background">
+          <TitleBar class="absolute top-0 right-0 left-0 h-10 items-center gap-1 px-2">
+            {props.sidebarToggle?.()}
+          </TitleBar>
+          <Text class="text-sm text-muted-foreground">No open tabs.</Text>
+          <Button size="md" variant="secondary" onPress={() => shell.newDraft()}>
+            New agent
+          </Button>
+        </View>
+      )}
+    />
+  );
+}

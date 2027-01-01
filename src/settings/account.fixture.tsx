@@ -1,0 +1,119 @@
+// The account screens and the microphone against fakes: no center, no real microphone.
+
+import type { AccountNode, AccountView } from "ait-client-core";
+import type { MicrophonePermission } from "ait-voice-pcm";
+import { mount, signal, Text, View } from "nsh";
+import { Window } from "nsh/desktop";
+
+import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import { MicrophoneContext, type MicrophonePort } from "@/voice/microphone";
+
+import { AccountContext, type AccountPort } from "./account";
+import { AccountDevices } from "./AccountDevices";
+import { AccountPanel } from "./AccountPanel";
+import { MicrophonePermissionRow, MicrophoneTestCard } from "./Microphone";
+
+initThemeBus(BUILTIN_THEME_PRESETS);
+
+const signedOut: AccountView = {
+  phase: "signedOut",
+  center: { kind: "auto" },
+  centerUrl: null,
+  userName: null,
+  deviceVerified: false,
+  credentialPersistenceUnavailable: true,
+  error: null,
+};
+const listeners = new Set<(view: AccountView) => void>();
+let current = signedOut;
+const calls = signal<string[]>([]);
+const asked = (call: string) => calls.update((list) => [...list, call]);
+
+function take(patch: Partial<AccountView>) {
+  current = { ...current, ...patch };
+  for (const listener of listeners) listener(current);
+}
+
+let nodes: AccountNode[] = [
+  { nodeId: "a", name: "This computer", platform: "linux", online: true, current: true },
+  { nodeId: "b", name: "Old phone", platform: "ios", online: false, current: false },
+];
+
+const port: AccountPort = {
+  view: () => current,
+  onChange: (listener) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  },
+  setCenter: async (center) => {
+    asked(`center ${center.kind}`);
+    take({ center });
+  },
+  beginLoopbackLogin: async () => {
+    asked("begin");
+    take({ phase: "signingIn", error: null });
+    return { url: "http://127.0.0.1:1/authorize", expiresAtMs: 0 };
+  },
+  beginLogin: async () => {
+    throw new Error("a desktop listens on loopback");
+  },
+  completeLogin: async () => {},
+  cancelLogin: () => {
+    asked("cancel");
+    take({ phase: "signedOut" });
+  },
+  logout: async () => {
+    asked("logout");
+    take(signedOut);
+  },
+  nodes: async () => nodes,
+  removeNode: async (nodeId) => {
+    asked(`remove ${nodeId}`);
+    nodes = nodes.filter((node) => node.nodeId !== nodeId);
+  },
+  request: async (method, path) => {
+    asked(`${method} ${path}`);
+    if (method === "DELETE") {
+      throw Object.assign(new Error("Confirm in the browser."), { code: "browser_confirmation_required" });
+    }
+    return { email: "ada@example.invalid", expires_at: null };
+  },
+};
+
+let permission: MicrophonePermission = "undetermined";
+const microphone: MicrophonePort = {
+  isSupported: () => true,
+  permission: async () => permission,
+  requestPermission: async () => (permission = permission === "denied" ? "denied" : "granted"),
+  test: () => {
+    asked("microphone open");
+    return { view: () => ({ level: 0.125, failure: null }), stop: () => asked("microphone released") };
+  },
+};
+
+mount(() => (
+  <Window id="main">
+    {() => (
+      <AccountContext.Provider value={port}>
+        <MicrophoneContext.Provider value={microphone}>
+          <View class="flex-1 gap-3 bg-background p-4">
+            <AccountPanel details />
+            <AccountDevices />
+            <MicrophonePermissionRow />
+            <MicrophoneTestCard />
+            <View class="flex-row gap-2">
+              <Text onPress={() => take({ phase: "online", userName: "Ada", centerUrl: "http://127.0.0.1:1/api" })}>
+                browser returns
+              </Text>
+              <Text onPress={() => take({ phase: "signedOut", error: { code: "authing_unavailable", message: "The sign-in service is temporarily unavailable.", retryable: false } })}>
+                browser refuses
+              </Text>
+              <Text onPress={() => (permission = "denied")}>deny microphone</Text>
+            </View>
+            <Text>calls: {calls().join(" | ")}</Text>
+          </View>
+        </MicrophoneContext.Provider>
+      </AccountContext.Provider>
+    )}
+  </Window>
+));

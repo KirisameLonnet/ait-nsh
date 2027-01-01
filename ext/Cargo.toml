@@ -1,0 +1,85 @@
+# The client's Rust: an independent workspace that never links a crate of vendor/ait.
+[workspace]
+resolver = "3"
+exclude = ["vendor"]
+members = ["ait-wire", "ait-client-core", "ait-desktop-host", "ait-browser-bridge", "ait-voice-pcm", "ait-heavy-render"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+[workspace.dependencies]
+ait-wire = { path = "ait-wire" }
+ait-client-core = { path = "ait-client-core" }
+
+# NSH. `wgpu` is only ever used through `nsh_gpu::wgpu`: a second copy would have other types.
+nsh-core = "0.12.0"
+nsh-base = { version = "0.12.0", default-features = false }
+nsh-gpu = "0.12.0"
+
+# Data and errors.
+anyhow = "1"
+base64 = "0.23"
+flate2 = "1.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+unicode-width = "0.2"
+url = "2.5"
+uuid = { version = "1", features = ["v4"] }
+
+# Async and network, native targets only.
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", default-features = false }
+# Both root sets: the platform's for private CAs, webpki's where the platform exposes none.
+tokio-tungstenite = { version = "0.30", default-features = false, features = [
+  "connect",
+  "handshake",
+  "rustls-tls-native-roots",
+  "rustls-tls-webpki-roots",
+] }
+
+# Keys. P-256 signs device proofs; the OS key store holds the private key.
+getrandom = "0.4"
+keyring-core = "1.1"
+android-native-keyring-store = { version = "2", default-features = false }
+apple-native-keyring-store = { version = "1", default-features = false }
+windows-native-keyring-store = { version = "1.1", default-features = false }
+zbus-secret-service-keyring-store = { version = "2.1", default-features = false, features = ["crypto-rust", "rt-tokio"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "getrandom", "std"] }
+sha2 = "0.11"
+
+# HTTPS to the account's center, native targets only. NSH has no public HTTP client.
+ureq = { version = "~3.5.2", default-features = false, features = ["rustls"] }
+
+# Browser. NSH ships the glue of exactly this wasm-bindgen; web-sys, js-sys and
+# wasm-bindgen-futures follow it through Cargo.lock.
+js-sys = "0.3"
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3"
+
+# Operating systems.
+rustix = { version = "1.1", default-features = false, features = ["std"] }
+windows-sys = "0.61"
+
+# Media and drawing.
+cpal = "0.18.2"
+libghostty-vt = "0.2.2"
+# Vendored: large graphs are too slow upstream (its Cargo.toml says what changed). A path rather
+# than `[patch]`: nsh builds the app in a workspace of its own, which reads no patch from here.
+mermaid-rs-renderer = { path = "vendor/mermaid-rs-renderer", default-features = false }
+rubato = "5.2"
+swash = "0.2"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

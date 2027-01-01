@@ -2,6 +2,36 @@
   "version": 2,
   "packages": [
     {
+      "name": "ait-browser-bridge",
+      "version": "0.1.0",
+      "path": "ext/ait-browser-bridge",
+      "module": "ait-browser-bridge"
+    },
+    {
+      "name": "ait-client-core",
+      "version": "0.1.0",
+      "path": "ext/ait-client-core",
+      "module": "ait-client-core"
+    },
+    {
+      "name": "ait-desktop-host",
+      "version": "0.1.0",
+      "path": "ext/ait-desktop-host",
+      "module": "ait-desktop-host"
+    },
+    {
+      "name": "ait-heavy-render",
+      "version": "0.1.0",
+      "path": "ext/ait-heavy-render",
+      "module": "ait-heavy-render"
+    },
+    {
+      "name": "ait-voice-pcm",
+      "version": "0.1.0",
+      "path": "ext/ait-voice-pcm",
+      "module": "ait-voice-pcm"
+    },
+    {
       "name": "nsh-shadcn",
       "version": "0.1.10",
       "source": "git+https://github.com/caoxing9/nsh-shadcn",

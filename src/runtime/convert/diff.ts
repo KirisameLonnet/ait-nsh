@@ -1,0 +1,91 @@
+// The Host's structured diffs as `DiffResult`: the patch is put back into the unified format.
+
+import type { DiffFileSummary } from "../../contracts/models";
+import type { DiffResult } from "../../contracts/transport";
+import { list, num, obj, str } from "../wire";
+
+function fileStatus(file: Record<string, unknown>): DiffFileSummary["status"] {
+  if (file.isNew === true) return "added";
+  if (file.isDeleted === true) return "deleted";
+  return str(file.oldPath) && file.oldPath !== file.path ? "renamed" : "modified";
+}
+
+const MARKS: Record<string, string> = { add: "+", remove: "-", context: " " };
+
+function patchOf(file: Record<string, unknown>): string {
+  const path = str(file.path) ?? "";
+  const old = str(file.oldPath) ?? path;
+  const lines = [
+    `diff --git a/${old} b/${path}`,
+    file.isNew === true ? "--- /dev/null" : `--- a/${old}`,
+    file.isDeleted === true ? "+++ /dev/null" : `+++ b/${path}`,
+  ];
+  for (const rawHunk of list(file.hunks)) {
+    const hunk = obj(rawHunk);
+    lines.push(`@@ -${num(hunk.oldStart)},${num(hunk.oldCount)} +${num(hunk.newStart)},${num(hunk.newCount)} @@`);
+    for (const rawLine of list(hunk.lines)) {
+      const line = obj(rawLine);
+      // A header line repeats the `@@` above.
+      if (line.type !== "header") lines.push(`${MARKS[str(line.type) ?? ""] ?? " "}${str(line.content) ?? ""}`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export function toDiffResult(files: readonly unknown[], baseRef?: string): DiffResult {
+  const parsed = files.map(obj);
+  return {
+    patch: parsed.map(patchOf).join(""),
+    files: parsed.map((file) => ({
+      path: str(file.path) ?? "",
+      status: fileStatus(file),
+      additions: num(file.additions) ?? 0,
+      deletions: num(file.deletions) ?? 0,
+      oldPath: str(file.oldPath),
+      binary: file.status === "binary" || undefined,
+    })),
+    baseRef,
+  };
+}
+
+/** The diff of a turn, from the edit and write calls of its timeline rows (the protocol has none). */
+export function turnDiff(
+  calls: readonly { detail: Record<string, unknown> }[],
+  path?: string,
+): DiffResult {
+  const files = new Map<string, { patch: string; additions: number; deletions: number; added: boolean }>();
+  for (const { detail } of calls) {
+    if (detail.type !== "edit" && detail.type !== "write") continue;
+    const file = str(detail.filePath) ?? "";
+    if (path !== undefined && file !== path && !file.endsWith(`/${path}`)) continue;
+    let body = str(detail.unifiedDiff);
+    if (body === undefined) {
+      const split = (text: string | undefined) => (text ? text.replace(/\n$/, "").split("\n") : []);
+      const before = split(str(detail.oldString));
+      const after = split(str(detail.newString) ?? str(detail.content));
+      body = [
+        `@@ -1,${before.length} +1,${after.length} @@`,
+        ...before.map((line) => `-${line}`),
+        ...after.map((line) => `+${line}`),
+      ].join("\n");
+    }
+    const lines = body.split("\n");
+    const entry = files.get(file) ?? { patch: "", additions: 0, deletions: 0, added: detail.type === "write" };
+    entry.additions += lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length;
+    entry.deletions += lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length;
+    const hunks = lines.filter((line) => !/^(diff |--- |\+\+\+ |index )/.test(line)).join("\n");
+    entry.patch += `${hunks.replace(/\n$/, "")}\n`;
+    files.set(file, entry);
+  }
+  return {
+    patch: [...files]
+      .map(([file, one]) => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n${one.patch}`)
+      .join(""),
+    files: [...files].map(([file, one]) => ({
+      path: file,
+      status: one.added ? "added" : "modified",
+      additions: one.additions,
+      deletions: one.deletions,
+    })),
+  };
+}

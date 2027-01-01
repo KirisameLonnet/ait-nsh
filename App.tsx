@@ -1,62 +1,186 @@
-import { ErrorBoundary, mount, Text, View } from "nsh";
-import { Window } from "nsh/desktop";
+import { DesktopHost } from "ait-desktop-host";
+import type { JSX } from "nsh";
+import { cleanup, ErrorBoundary, mount, Text, View } from "nsh";
+import { Application, Window } from "nsh/desktop";
 
 import {
   AitStoreContext,
+  type AitStorePort,
   CommandRegistryContext,
+  type CommandRegistryPort,
   createCommandRegistry,
-  createMockAitStore,
-  createMockDaemonClient,
   createPanelRegistry,
   DaemonClientContext,
+  type DaemonClientPort,
+  InteractionContext,
+  type InteractionPort,
+  type PanelRegistration,
   PanelRegistryContext,
+  type PanelRegistryPort,
 } from "@/contracts";
-import { AppShell } from "@/shell/AppShell";
+import { type BotPort, BotPortContext } from "@/panels/bots";
+import { type HostSettingsPort, HostSettingsPortContext } from "@/contracts/host-settings";
+import { BrowserResidency } from "@/panels/browser/automation";
+import { type AgentProfilesPort, AgentProfilesPortContext } from "@/settings/agent-profiles-port";
+import { type AgentSkillsPort, AgentSkillsPortContext } from "@/settings/agent-skills-port";
+import { type ProvidersPort, ProvidersPortContext } from "@/settings/providers-port";
+import { type GitPort, GitPortContext, type PullRequestPort, PullRequestPortContext } from "@/panels/diff";
+import { type FileWatchPort, FileWatchPortContext } from "@/panels/files";
+import { type WorkspaceSetupPort, WorkspaceSetupPortContext } from "@/panels/setup";
+import { type TerminalRenamePort, TerminalRenamePortContext } from "@/panels/terminal";
+import { type AgentStatisticsPort, AgentStatisticsPortContext } from "@/usage/agent-statistics-port";
+import { createRuntime } from "@/runtime/start";
+import { type ProjectSettingsPort, ProjectSettingsPortContext } from "@/settings";
+import { AppShell, registerAllPanels } from "@/shell";
+import {
+  type ImportSessionPreviewPort,
+  ImportSessionPreviewPortContext,
+  type ProjectCreatePort,
+  ProjectCreatePortContext,
+} from "@/sidebar";
+import { type AssistantImagePort, AssistantImagePortContext } from "@/stream";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import { VoiceControlsContext, type VoiceControlsPort } from "@/voice";
 
 // Synchronously initialize the theme bus before first frame render (zero startup flash).
 initThemeBus(BUILTIN_THEME_PRESETS);
 
-const store = createMockAitStore();
-const daemonClient = createMockDaemonClient();
-const commandRegistry = createCommandRegistry();
-const panelRegistry = createPanelRegistry();
-
-function Root() {
-  return (
-    <ErrorBoundary
-      fallback={(error, reset) => (
-        <View class="flex-1 items-center justify-center gap-3 bg-background p-6">
-          <Text class="text-base font-semibold text-destructive">
-            {error instanceof Error ? error.message : String(error)}
-          </Text>
-          <View
-            role="button"
-            onPress={reset}
-            class="rounded-(--radius) bg-primary px-4 py-2 active:opacity-80"
-          >
-            <Text class="text-sm font-medium text-primary-foreground">Retry</Text>
-          </View>
-        </View>
-      )}
-    >
-      <AitStoreContext.Provider value={store}>
-        <DaemonClientContext.Provider value={daemonClient}>
-          <CommandRegistryContext.Provider value={commandRegistry}>
-            <PanelRegistryContext.Provider value={panelRegistry}>
-              <View class="flex-1 bg-background">
-                <AppShell />
-              </View>
-            </PanelRegistryContext.Provider>
-          </CommandRegistryContext.Provider>
-        </DaemonClientContext.Provider>
-      </AitStoreContext.Provider>
-    </ErrorBoundary>
-  );
+export interface AitAppPorts {
+  readonly store: AitStorePort;
+  readonly daemonClient: DaemonClientPort;
+  readonly bots: BotPort;
+  readonly hostSettings?: HostSettingsPort;
+  readonly agentStatistics?: AgentStatisticsPort;
+  readonly agentSkills?: AgentSkillsPort;
+  readonly agentProfiles?: AgentProfilesPort;
+  readonly providers: ProvidersPort;
+  readonly git?: GitPort;
+  readonly pr?: PullRequestPort;
+  readonly projectCreate?: ProjectCreatePort;
+  readonly projectSettings?: ProjectSettingsPort;
+  readonly setup?: WorkspaceSetupPort;
+  readonly assistantImage?: AssistantImagePort;
+  readonly importPreview?: ImportSessionPreviewPort;
+  readonly fileWatch?: FileWatchPort;
+  readonly terminalRename?: TerminalRenamePort;
+  readonly interaction?: InteractionPort;
+  readonly commandRegistry?: CommandRegistryPort;
+  readonly panelRegistry?: PanelRegistryPort;
+  readonly voiceControls?: VoiceControlsPort;
+  readonly renderMermaidSvg?: (code: string) => JSX.Element;
+  readonly extraRegistrations?: readonly PanelRegistration[];
 }
 
-mount(() => (
-  <Window id="main">
-    {() => <Root />}
-  </Window>
-));
+export function createAitAppRoot(ports: AitAppPorts) {
+  const { store, daemonClient, bots, agentStatistics, agentSkills, agentProfiles, interaction, providers } = ports;
+  const commandRegistry = ports.commandRegistry ?? createCommandRegistry();
+  const panelRegistry = ports.panelRegistry ?? createPanelRegistry();
+
+  // Register every shard panel synchronously before first render.
+  registerAllPanels(panelRegistry, {
+    voice: ports.voiceControls,
+    renderMermaidSvg: ports.renderMermaidSvg,
+    extraRegistrations: ports.extraRegistrations,
+  });
+
+  return function AitAppRoot() {
+    return (
+      <ErrorBoundary
+        fallback={(error, reset) => (
+          <View class="flex-1 items-center justify-center gap-3 bg-background p-6">
+            <Text class="text-base font-semibold text-destructive">
+              {error instanceof Error ? error.message : String(error)}
+            </Text>
+            <View
+              role="button"
+              onPress={reset}
+              class="rounded-(--radius) bg-primary px-4 py-2 active:opacity-80"
+            >
+              <Text class="text-sm font-medium text-primary-foreground">Retry</Text>
+            </View>
+          </View>
+        )}
+      >
+        <AitStoreContext.Provider value={store}>
+          <DaemonClientContext.Provider value={daemonClient}>
+            <CommandRegistryContext.Provider value={commandRegistry}>
+              <PanelRegistryContext.Provider value={panelRegistry}>
+                <BotPortContext.Provider value={bots}>
+                  <HostSettingsPortContext.Provider value={ports.hostSettings}>
+                    <ProvidersPortContext.Provider value={providers}>
+                      <AgentSkillsPortContext.Provider value={agentSkills}>
+                        <AgentProfilesPortContext.Provider value={agentProfiles}>
+                          <AgentStatisticsPortContext.Provider value={agentStatistics}>
+                            <GitPortContext.Provider value={ports.git}>
+                              <PullRequestPortContext.Provider value={ports.pr}>
+                                <ProjectCreatePortContext.Provider value={ports.projectCreate}>
+                                  <ProjectSettingsPortContext.Provider value={ports.projectSettings}>
+                                    <WorkspaceSetupPortContext.Provider value={ports.setup}>
+                                      <AssistantImagePortContext.Provider value={ports.assistantImage}>
+                                        <ImportSessionPreviewPortContext.Provider value={ports.importPreview}>
+                                          <FileWatchPortContext.Provider value={ports.fileWatch}>
+                                            <TerminalRenamePortContext.Provider value={ports.terminalRename}>
+                                              <InteractionContext.Provider value={interaction ?? null}>
+                                                <VoiceControlsContext.Provider value={ports.voiceControls}>
+                                                  <View class="flex-1 bg-background selection:bg-primary/25">
+                                                    <AppShell />
+                                                    <BrowserResidency />
+                                                  </View>
+                                                </VoiceControlsContext.Provider>
+                                              </InteractionContext.Provider>
+                                            </TerminalRenamePortContext.Provider>
+                                          </FileWatchPortContext.Provider>
+                                        </ImportSessionPreviewPortContext.Provider>
+                                      </AssistantImagePortContext.Provider>
+                                    </WorkspaceSetupPortContext.Provider>
+                                  </ProjectSettingsPortContext.Provider>
+                                </ProjectCreatePortContext.Provider>
+                              </PullRequestPortContext.Provider>
+                            </GitPortContext.Provider>
+                          </AgentStatisticsPortContext.Provider>
+                        </AgentProfilesPortContext.Provider>
+                      </AgentSkillsPortContext.Provider>
+                    </ProvidersPortContext.Provider>
+                  </HostSettingsPortContext.Provider>
+                </BotPortContext.Provider>
+              </PanelRegistryContext.Provider>
+            </CommandRegistryContext.Provider>
+          </DaemonClientContext.Provider>
+        </AitStoreContext.Provider>
+      </ErrorBoundary>
+    );
+  };
+}
+
+const runtime = createRuntime();
+const DefaultRoot = createAitAppRoot({
+  store: runtime.store,
+  voiceControls: runtime.voice,
+  daemonClient: runtime.daemon,
+  bots: runtime.bots,
+  hostSettings: runtime.hostSettings,
+  agentStatistics: runtime.agentStatistics,
+  agentSkills: runtime.agentSkills,
+  agentProfiles: runtime.agentProfiles,
+  providers: runtime.providers,
+  git: runtime.git,
+  pr: runtime.pr,
+  projectCreate: runtime.projectCreate,
+  projectSettings: runtime.projectSettings,
+  setup: runtime.setup,
+  assistantImage: runtime.assistantImage,
+  importPreview: runtime.importPreview,
+  fileWatch: runtime.fileWatch,
+  terminalRename: runtime.terminalRename,
+  interaction: runtime.interaction,
+});
+
+mount(() => {
+  runtime.start("0.1.0");
+  // Starts the built-in daemon or adopts a running one, and reaches SSH Hosts.
+  if (DesktopHost.isSupported() || DesktopHost.supportsSsh()) {
+    void DesktopHost.install().catch((error: unknown) => console.error(String(error)));
+    cleanup(Application.on("quit", () => DesktopHost.prepareQuit()));
+  }
+  return <Window id="main">{() => <DefaultRoot />}</Window>;
+});

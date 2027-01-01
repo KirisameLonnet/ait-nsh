@@ -1,16 +1,23 @@
 import { batch, computed, context, signal } from "nsh";
-import type { TerminalConnect, TerminalLink, TerminalSession } from "tyray-nsh-ui";
+import type { TerminalSession } from "ait-client-core";
 
 import type { CommandDescriptor, CommandRegistryPort } from "./commands";
 import type {
   Agent,
+  AgentFeature,
   AgentModeOption,
+  AgentProfile,
   AppSettings,
   BtwSession,
   ComposerAttachment,
+  DraftAgentConfig,
+  ForgeSearchItem,
   HostProfile,
   HostRuntimeSnapshot,
+  ImportableSessionList,
+  ModelPreset,
   PermissionRequest,
+  PermissionStatusCheck,
   ProjectDescriptor,
   ProviderDescriptor,
   QueuedMessageItem,
@@ -21,6 +28,7 @@ import type {
   SlashCommandItem,
   StreamItem,
   TerminalProfile,
+  TimelineExportResult,
   UsageReport,
   VoiceDictationState,
   WorkspaceDescriptor,
@@ -35,16 +43,34 @@ import {
   type SheetStackEntry,
   type WorkspaceTabKind,
   type WorkspaceTabTarget,
+  isAppTarget,
   workspaceTabTargetKey,
 } from "./panels";
-import type { AgentStreamState, AitStorePort } from "./stores";
-import type { DaemonClientPort, SendPromptPayload } from "./transport";
+import { type AgentStreamState, type AitStorePort, APP_SCOPE } from "./stores";
+import type {
+  CreateAgentOptions,
+  DaemonClientPort,
+  ImportSessionRequest,
+  ProviderFeatureDraft,
+  SendPromptPayload,
+  TerminalSummary,
+  WorkspaceTerminals,
+} from "./transport";
 
 // ============================================================================
-// Default Seed Data (in-memory demo fixtures for Wave 0/1 independent checks)
+// Host-scoped key helper (prevents cross-Host workspaceId / agentId collisions)
+// ============================================================================
+
+export function hostScopedKey(serverId: string, localId: string): string {
+  return `${serverId}::${localId}`;
+}
+
+// ============================================================================
+// Default Seed Data (in-memory demo fixtures for Wave 0/1/2 checks)
 // ============================================================================
 
 const NOW = Date.now();
+const DEFAULT_HOST_ID = "host-local";
 
 const DEFAULT_SIDEBAR_PREFS: SidebarDisplayPrefs = {
   groupMode: "project",
@@ -65,8 +91,30 @@ const DEFAULT_SIDEBAR_PREFS: SidebarDisplayPrefs = {
 const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultSendBehavior: "queue",
   language: "en",
+  serviceUrlMode: "in-app",
+  browserIncognito: false,
+  panelDestinations: {
+    agent: "main",
+    file: "main",
+    diff: "side",
+    terminal: "side",
+    browser: "side",
+    changes: "explorer",
+  },
+  notifications: {
+    needsInput: true,
+    completed: true,
+    failed: true,
+    scheduleDone: false,
+    sound: true,
+  },
   toolDetailDensity: "overview",
   autoExpandReasoning: false,
+  chatOutlineEnabled: true,
+  syntaxTheme: "one",
+  uiFontFamily: "",
+  monoFontFamily: "",
+  sidebarNavItems: [],
   uiFontSize: 13,
   bodyFontSize: 14,
   codeFontSize: 13,
@@ -75,6 +123,8 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   experimentalFeatures: true,
   updateChannel: "stable",
   focusMode: false,
+  statusBarUsageMode: "auto",
+  usageSidebarHostId: null,
 };
 
 const DEFAULT_AGENT_MODES: readonly AgentModeOption[] = [
@@ -87,7 +137,7 @@ const DEFAULT_AGENT_MODES: readonly AgentModeOption[] = [
 
 const SEED_HOSTS: readonly HostProfile[] = [
   {
-    id: "host-local",
+    id: DEFAULT_HOST_ID,
     name: "Local Workstation",
     isLocal: true,
     preferredKind: "directSocket",
@@ -107,8 +157,8 @@ const SEED_HOSTS: readonly HostProfile[] = [
 ];
 
 const SEED_SNAPSHOTS: Record<string, HostRuntimeSnapshot> = {
-  "host-local": {
-    serverId: "host-local",
+  [DEFAULT_HOST_ID]: {
+    serverId: DEFAULT_HOST_ID,
     status: "online",
     activeEndpointId: "ep-local-sock",
     latencyMs: 2,
@@ -127,6 +177,7 @@ const SEED_SNAPSHOTS: Record<string, HostRuntimeSnapshot> = {
       schedules: true,
       terminalProfiles: true,
       scripts: true,
+      hostStats: true,
     },
   },
 };
@@ -134,7 +185,7 @@ const SEED_SNAPSHOTS: Record<string, HostRuntimeSnapshot> = {
 const SEED_PROJECTS: readonly ProjectDescriptor[] = [
   {
     id: "proj-ait-nsh",
-    serverId: "host-local",
+    serverId: DEFAULT_HOST_ID,
     name: "ait-nsh",
     rootPath: "/workspace/ait-nsh",
     pinned: true,
@@ -142,15 +193,17 @@ const SEED_PROJECTS: readonly ProjectDescriptor[] = [
   },
 ];
 
-const SEED_LABELS: readonly WorkspaceLabel[] = [
-  { id: "lbl-ui", name: "ui-foundation", colorToken: "chart-1" },
-  { id: "lbl-native", name: "nsh-0.12", colorToken: "chart-2" },
-];
+const SEED_LABELS: Record<string, readonly WorkspaceLabel[]> = {
+  [DEFAULT_HOST_ID]: [
+    { id: "lbl-ui", name: "ui-foundation", colorToken: "chart-1" },
+    { id: "lbl-native", name: "nsh-0.12", colorToken: "chart-2" },
+  ],
+};
 
 const SEED_WORKSPACES: readonly WorkspaceDescriptor[] = [
   {
     id: "wks-foundation",
-    serverId: "host-local",
+    serverId: DEFAULT_HOST_ID,
     projectId: "proj-ait-nsh",
     projectName: "ait-nsh",
     title: "NSH UI Foundation",
@@ -174,14 +227,56 @@ const SEED_WORKSPACES: readonly WorkspaceDescriptor[] = [
   },
 ];
 
+const SEED_PROVIDER_FEATURES: Record<string, readonly AgentFeature[]> = {
+  anthropic: [
+    {
+      type: "toggle",
+      id: "web_search",
+      label: "Web Search",
+      description: "Allow live documentation lookups",
+      value: true,
+    },
+    {
+      type: "select",
+      id: "output_style",
+      label: "Output Style",
+      value: "concise",
+      options: [
+        { id: "concise", label: "Concise" },
+        { id: "explanatory", label: "Explanatory" },
+      ],
+    },
+  ],
+  google: [
+    {
+      type: "toggle",
+      id: "google_search",
+      label: "Search Grounding",
+      description: "Ground answers with web search",
+      value: true,
+    },
+    {
+      type: "toggle",
+      id: "code_execution",
+      label: "Code Execution",
+      description: "Run verification snippets inline",
+      value: false,
+    },
+  ],
+};
+
 const SEED_PROVIDERS: Record<string, readonly ProviderDescriptor[]> = {
-  "host-local": [
+  [DEFAULT_HOST_ID]: [
     {
       id: "anthropic",
       name: "Anthropic",
       status: "available",
       enabled: true,
       authState: "authenticated",
+      supportsPromptSuggestions: true,
+      promptSuggestionsEnabled: true,
+      supportsSessionImport: true,
+      features: SEED_PROVIDER_FEATURES.anthropic,
       models: [
         {
           id: "claude-sonnet-4-6",
@@ -189,12 +284,18 @@ const SEED_PROVIDERS: Record<string, readonly ProviderDescriptor[]> = {
           label: "Claude Sonnet 4.6",
           contextWindow: 200_000,
           supportsVision: true,
+          supportsSpeedToggle: true,
           curated: true,
           thinkingOptions: [
             { id: "off", label: "Off" },
             { id: "medium", label: "Medium" },
             { id: "high", label: "High" },
           ],
+          speedOptions: [
+            { id: "normal", label: "Normal" },
+            { id: "fast", label: "Fast", description: "Prioritize lower latency" },
+          ],
+          defaultSpeedOptionId: "normal",
         },
       ],
     },
@@ -204,6 +305,10 @@ const SEED_PROVIDERS: Record<string, readonly ProviderDescriptor[]> = {
       status: "available",
       enabled: true,
       authState: "authenticated",
+      supportsPromptSuggestions: true,
+      promptSuggestionsEnabled: true,
+      supportsSessionImport: true,
+      features: SEED_PROVIDER_FEATURES.google,
       models: [
         {
           id: "gemini-2.5-pro",
@@ -218,8 +323,79 @@ const SEED_PROVIDERS: Record<string, readonly ProviderDescriptor[]> = {
             { id: "medium", label: "Medium" },
             { id: "high", label: "High" },
           ],
+          speedOptions: [
+            { id: "normal", label: "Normal" },
+            { id: "fast", label: "Fast", description: "Lower latency responses" },
+          ],
+          defaultSpeedOptionId: "normal",
         },
       ],
+    },
+  ],
+};
+
+const SEED_AGENT_PROFILES: Record<string, readonly AgentProfile[]> = {
+  [DEFAULT_HOST_ID]: [
+    {
+      id: "prof-architect",
+      name: "Architect",
+      icon: "plan",
+      color: "chart-1",
+      description: "Plan-first design reviews with high reasoning",
+      providerId: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      modeId: "plan",
+      thinkingOptionId: "high",
+      speedOptionId: "normal",
+    },
+    {
+      id: "prof-fast-builder",
+      name: "Fast Builder",
+      icon: "zap",
+      color: "chart-2",
+      description: "Rapid edits with auto-accepted file changes",
+      providerId: "google",
+      modelId: "gemini-2.5-pro",
+      modeId: "acceptEdits",
+      thinkingOptionId: "medium",
+      speedOptionId: "fast",
+    },
+    {
+      id: "prof-reviewer",
+      name: "Code Reviewer",
+      icon: "eye",
+      color: "chart-3",
+      description: "Read-only inspection for diffs and audits",
+      providerId: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      modeId: "read-only",
+      thinkingOptionId: "high",
+      speedOptionId: "normal",
+    },
+  ],
+};
+
+const SEED_MODEL_PRESETS: Record<string, readonly ModelPreset[]> = {
+  [DEFAULT_HOST_ID]: [
+    {
+      id: "preset-gemini-fast",
+      name: "Gemini Fast",
+      providerId: "google",
+      modelId: "gemini-2.5-pro",
+      thinkingOptionId: "low",
+      speedOptionId: "fast",
+      source: "ait",
+      editable: true,
+    },
+    {
+      id: "preset-sonnet-deep",
+      name: "Sonnet Deep",
+      providerId: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      thinkingOptionId: "high",
+      speedOptionId: "normal",
+      source: "ait",
+      editable: true,
     },
   ],
 };
@@ -227,13 +403,16 @@ const SEED_PROVIDERS: Record<string, readonly ProviderDescriptor[]> = {
 const SEED_AGENTS: readonly Agent[] = [
   {
     id: "agent-foundation",
-    serverId: "host-local",
+    serverId: DEFAULT_HOST_ID,
     workspaceId: "wks-foundation",
     title: "UI Foundation Bootstrap",
     status: "idle",
     providerId: "google",
     modelId: "gemini-2.5-pro",
     thinkingOptionId: "high",
+    speedOptionId: "normal",
+    features: SEED_PROVIDER_FEATURES.google,
+    featureValues: { google_search: true, code_execution: false },
     modeId: "acceptEdits",
     unread: false,
     contextUsage: { usedTokens: 24_800, maxTokens: 1_000_000, percent: 2.5 },
@@ -244,7 +423,7 @@ const SEED_AGENTS: readonly Agent[] = [
 ];
 
 const SEED_STREAMS: Record<string, AgentStreamState> = {
-  "agent-foundation": {
+  [hostScopedKey(DEFAULT_HOST_ID, "agent-foundation")]: {
     hasOlder: false,
     tail: [
       {
@@ -278,9 +457,9 @@ const SEED_SLASH_COMMANDS: readonly SlashCommandItem[] = [
 ];
 
 const SEED_USAGE: Record<string, readonly UsageReport[]> = {
-  "host-local": [
+  [DEFAULT_HOST_ID]: [
     {
-      serverId: "host-local",
+      serverId: DEFAULT_HOST_ID,
       providerId: "google",
       providerName: "Google Gemini",
       planBadge: "Pro",
@@ -315,18 +494,22 @@ export function createMockAitStore(): AitStorePort {
   const activeServerIdSig = signal<string | null>(SEED_HOSTS[0]?.id ?? null);
 
   const projectsSig = signal<readonly ProjectDescriptor[]>(SEED_PROJECTS);
-  const labelsSig = signal<readonly WorkspaceLabel[]>(SEED_LABELS);
+  const labelsByHostSig = signal<Record<string, readonly WorkspaceLabel[]>>(SEED_LABELS);
   const workspacesSig = signal<readonly WorkspaceDescriptor[]>(SEED_WORKSPACES);
   const activeWorkspaceIdSig = signal<string | null>(SEED_WORKSPACES[0]?.id ?? null);
   const sidebarPrefsSig = signal<SidebarDisplayPrefs>(DEFAULT_SIDEBAR_PREFS);
 
   const providersSig = signal<Record<string, readonly ProviderDescriptor[]>>(SEED_PROVIDERS);
+  const profilesByHostSig = signal<Record<string, readonly AgentProfile[]>>(SEED_AGENT_PROFILES);
+  const presetsByHostSig = signal<Record<string, readonly ModelPreset[]>>(SEED_MODEL_PRESETS);
+
   const agentsSig = signal<readonly Agent[]>(SEED_AGENTS);
   const streamsSig = signal<Record<string, AgentStreamState>>(SEED_STREAMS);
   const permissionsSig = signal<Record<string, readonly PermissionRequest[]>>({});
   const btwSig = signal<Record<string, readonly BtwSession[]>>({});
   const queuedSig = signal<Record<string, readonly QueuedMessageItem[]>>({});
   const attachmentsSig = signal<Record<string, readonly ComposerAttachment[]>>({});
+  const draftConfigSig = signal<Record<string, DraftAgentConfig>>({});
   const dictationSig = signal<VoiceDictationState>({
     active: false,
     elapsedMs: 0,
@@ -341,10 +524,10 @@ export function createMockAitStore(): AitStorePort {
   });
 
   const openPanelsSig = signal<Record<string, readonly OpenWorkspacePanel[]>>({
-    "wks-foundation": [
+    [hostScopedKey(DEFAULT_HOST_ID, "wks-foundation")]: [
       {
         panelId: "panel-agent-foundation",
-        serverId: "host-local",
+        serverId: DEFAULT_HOST_ID,
         workspaceId: "wks-foundation",
         zone: "center",
         target: { kind: "agent", agentId: "agent-foundation" },
@@ -353,22 +536,59 @@ export function createMockAitStore(): AitStorePort {
     ],
   });
   const activePanelByWksSig = signal<Record<string, string | null>>({
-    "wks-foundation": "panel-agent-foundation",
+    [hostScopedKey(DEFAULT_HOST_ID, "wks-foundation")]: "panel-agent-foundation",
   });
   const sheetStackSig = signal<readonly SheetStackEntry[]>([]);
 
   const reviewDraftsSig = signal<Record<string, readonly ReviewCommentDraft[]>>({});
   const scriptsSig = signal<Record<string, readonly WorkspaceScriptDescriptor[]>>({});
   const terminalProfilesSig = signal<Record<string, readonly TerminalProfile[]>>({
-    "host-local": [{ id: "term-default", name: "Default Shell" }],
+    [DEFAULT_HOST_ID]: [{ id: "term-default", name: "Default Shell" }],
   });
   const usageSig = signal<Record<string, readonly UsageReport[]>>(SEED_USAGE);
   const schedulesSig = signal<readonly ScheduleEntry[]>([]);
   const settingsSig = signal<AppSettings>(DEFAULT_APP_SETTINGS);
 
+  let labelSeq = 1;
+
+  const currentServerId = (explicit?: string): string =>
+    explicit ?? activeServerIdSig() ?? hostsSig()[0]?.id ?? DEFAULT_HOST_ID;
+
+  const findWorkspace = (workspaceId: string, serverId?: string): WorkspaceDescriptor | undefined => {
+    const list = workspacesSig();
+    if (serverId) return list.find((w) => w.serverId === serverId && w.id === workspaceId);
+    const active = activeServerIdSig();
+    return (
+      (active ? list.find((w) => w.serverId === active && w.id === workspaceId) : undefined) ??
+      list.find((w) => w.id === workspaceId)
+    );
+  };
+
+  const findAgent = (agentId: string, serverId?: string): Agent | undefined => {
+    const list = agentsSig();
+    if (serverId) return list.find((a) => a.serverId === serverId && a.id === agentId);
+    const active = activeServerIdSig();
+    return (
+      (active ? list.find((a) => a.serverId === active && a.id === agentId) : undefined) ??
+      list.find((a) => a.id === agentId)
+    );
+  };
+
+  const workspaceKey = (workspaceId: string, serverId?: string): string => {
+    if (workspaceId === APP_SCOPE) return APP_SCOPE;
+    const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
+    return hostScopedKey(sid, workspaceId);
+  };
+
+  const agentKey = (agentOrDraftId: string, serverId?: string): string => {
+    const sid = serverId ?? findAgent(agentOrDraftId)?.serverId ?? currentServerId();
+    return hostScopedKey(sid, agentOrDraftId);
+  };
+
   const activeWorkspace = computed(() => {
     const id = activeWorkspaceIdSig();
-    return workspacesSig().find((w) => w.id === id);
+    if (!id) return undefined;
+    return findWorkspace(id, activeServerIdSig() ?? undefined);
   });
 
   const emptyStream: AgentStreamState = { tail: [], head: [], hasOlder: false };
@@ -388,6 +608,10 @@ export function createMockAitStore(): AitStorePort {
         }
       });
     },
+    async addHost(host) {
+      this.upsertHost(host);
+      return host.id;
+    },
     removeHost(serverId) {
       batch(() => {
         hostsSig.update((list) => list.filter((h) => h.id !== serverId));
@@ -401,8 +625,71 @@ export function createMockAitStore(): AitStorePort {
       const list = projectsSig();
       return serverId ? list.filter((p) => p.serverId === serverId) : list;
     },
-    labels: () => labelsSig(),
+    dropProject(serverId, projectId) {
+      projectsSig.update((list) => list.filter((p) => p.serverId !== serverId || p.id !== projectId));
+    },
+    upsertProject(project) {
+      projectsSig.update((list) => [
+        ...list.filter((p) => !(p.serverId === project.serverId && p.id === project.id)),
+        project,
+      ]);
+    },
+
+    labels: (serverId) => labelsByHostSig()[currentServerId(serverId)] ?? [],
+    createLabel(label, serverId) {
+      const sid = currentServerId(serverId);
+      const created: WorkspaceLabel = {
+        ...label,
+        id: `lbl-${Date.now().toString(36)}-${labelSeq++}`,
+      };
+      labelsByHostSig.update((map) => ({
+        ...map,
+        [sid]: [...(map[sid] ?? []), created],
+      }));
+      return created;
+    },
+    updateLabel(labelId, patch, serverId) {
+      const sid = currentServerId(serverId);
+      labelsByHostSig.update((map) => ({
+        ...map,
+        [sid]: (map[sid] ?? []).map((item) =>
+          item.id === labelId ? { ...item, ...patch } : item,
+        ),
+      }));
+    },
+    deleteLabel(labelId, serverId) {
+      const sid = currentServerId(serverId);
+      batch(() => {
+        labelsByHostSig.update((map) => ({
+          ...map,
+          [sid]: (map[sid] ?? []).filter((item) => item.id !== labelId),
+        }));
+        workspacesSig.update((list) =>
+          list.map((w) =>
+            w.serverId === sid && w.labelIds.includes(labelId)
+              ? { ...w, labelIds: w.labelIds.filter((id) => id !== labelId) }
+              : w,
+          ),
+        );
+      });
+    },
+    setWorkspaceLabel(workspaceId, labelId, assigned, serverId) {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
+      workspacesSig.update((list) =>
+        list.map((w) => {
+          if (w.serverId !== sid || w.id !== workspaceId) return w;
+          const nextIds = assigned
+            ? w.labelIds.includes(labelId)
+              ? w.labelIds
+              : [...w.labelIds, labelId]
+            : w.labelIds.filter((id) => id !== labelId);
+          return { ...w, labelIds: nextIds };
+        }),
+      );
+    },
+
     workspaces: () => workspacesSig(),
+    workspaceById: (workspaceId, serverId) => findWorkspace(workspaceId, serverId),
     activeWorkspaceId: () => activeWorkspaceIdSig(),
     activeWorkspace: () => activeWorkspace(),
     sidebarPrefs: () => sidebarPrefsSig(),
@@ -410,109 +697,222 @@ export function createMockAitStore(): AitStorePort {
       batch(() => {
         activeServerIdSig.set(serverId);
         activeWorkspaceIdSig.set(workspaceId);
+        openPanelsSig.update((map) => ({ ...map, [APP_SCOPE]: [] }));
         workspacesSig.update((list) =>
-          list.map((w) => (w.id === workspaceId && w.unread ? { ...w, unread: false } : w)),
+          list.map((w) =>
+            w.serverId === serverId && w.id === workspaceId && w.unread
+              ? { ...w, unread: false }
+              : w,
+          ),
         );
       });
     },
     updateSidebarPrefs(patch) {
       sidebarPrefsSig.update((prev) => ({ ...prev, ...patch }));
     },
-    toggleWorkspacePin(workspaceId) {
+    toggleWorkspacePin(workspaceId, serverId) {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
       workspacesSig.update((list) =>
-        list.map((w) => (w.id === workspaceId ? { ...w, pinned: !w.pinned } : w)),
+        list.map((w) => (w.serverId === sid && w.id === workspaceId ? { ...w, pinned: !w.pinned } : w)),
       );
     },
-    markWorkspaceRead(workspaceId, unread) {
+    markWorkspaceRead(workspaceId, unread, serverId) {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
       workspacesSig.update((list) =>
-        list.map((w) => (w.id === workspaceId ? { ...w, unread } : w)),
+        list.map((w) => (w.serverId === sid && w.id === workspaceId ? { ...w, unread } : w)),
       );
     },
-    renameWorkspace(workspaceId, title) {
+    renameWorkspace(workspaceId, title, serverId) {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
       workspacesSig.update((list) =>
-        list.map((w) => (w.id === workspaceId ? { ...w, title } : w)),
+        list.map((w) => (w.serverId === sid && w.id === workspaceId ? { ...w, title } : w)),
       );
     },
-    archiveWorkspace(workspaceId) {
+    archiveWorkspace(workspaceId, serverId) {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
       workspacesSig.update((list) =>
-        list.map((w) => (w.id === workspaceId ? { ...w, archived: true } : w)),
+        list.map((w) => (w.serverId === sid && w.id === workspaceId ? { ...w, archived: true } : w)),
       );
     },
-    restoreWorkspace(workspaceId) {
+    restoreWorkspace(workspaceId, serverId) {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
       workspacesSig.update((list) =>
-        list.map((w) => (w.id === workspaceId ? { ...w, archived: false } : w)),
+        list.map((w) => (w.serverId === sid && w.id === workspaceId ? { ...w, archived: false } : w)),
       );
     },
 
     providers: (serverId) => providersSig()[serverId] ?? [],
     agentModes: () => DEFAULT_AGENT_MODES,
+    agentProfiles: (serverId) => profilesByHostSig()[currentServerId(serverId)] ?? [],
+    upsertAgentProfile(profile, serverId) {
+      const sid = currentServerId(serverId);
+      profilesByHostSig.update((map) => ({
+        ...map,
+        [sid]: [...(map[sid] ?? []).filter((p) => p.id !== profile.id), profile],
+      }));
+    },
+    removeAgentProfile(profileId, serverId) {
+      const sid = currentServerId(serverId);
+      profilesByHostSig.update((map) => ({
+        ...map,
+        [sid]: (map[sid] ?? []).filter((p) => p.id !== profileId),
+      }));
+    },
+    modelPresets: (serverId, providerId) => {
+      const list = presetsByHostSig()[currentServerId(serverId)] ?? [];
+      return providerId ? list.filter((p) => p.providerId === providerId) : list;
+    },
+    upsertModelPreset(preset, serverId) {
+      const sid = currentServerId(serverId);
+      presetsByHostSig.update((map) => ({
+        ...map,
+        [sid]: [...(map[sid] ?? []).filter((p) => p.id !== preset.id), preset],
+      }));
+    },
+    removeModelPreset(presetId, serverId) {
+      const sid = currentServerId(serverId);
+      presetsByHostSig.update((map) => ({
+        ...map,
+        [sid]: (map[sid] ?? []).filter((p) => p.id !== presetId),
+      }));
+    },
 
-    agentsForWorkspace: (workspaceId) =>
-      agentsSig().filter((a) => a.workspaceId === workspaceId && a.status !== "archived"),
-    agentById: (agentId) => agentsSig().find((a) => a.id === agentId),
-    streamForAgent: (agentId) => streamsSig()[agentId] ?? emptyStream,
-    pendingPermissions: (agentId) => permissionsSig()[agentId] ?? [],
-    btwSessions: (agentId) => btwSig()[agentId] ?? [],
+    agentsForWorkspace: (workspaceId, serverId) => {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId;
+      return agentsSig().filter(
+        (a) =>
+          a.workspaceId === workspaceId &&
+          (sid ? a.serverId === sid : true) &&
+          a.status !== "archived",
+      );
+    },
+    agentById: (agentId, serverId) => findAgent(agentId, serverId),
+    upsertAgent(agent) {
+      agentsSig.update((list) => [
+        ...list.filter((a) => !(a.serverId === agent.serverId && a.id === agent.id)),
+        agent,
+      ]);
+    },
+    streamForAgent: (agentId, serverId) =>
+      streamsSig()[agentKey(agentId, serverId)] ?? emptyStream,
+    pendingPermissions: (agentId, serverId) =>
+      permissionsSig()[agentKey(agentId, serverId)] ?? [],
+    btwSessions: (agentId, serverId) => btwSig()[agentKey(agentId, serverId)] ?? [],
     slashCommands: () => SEED_SLASH_COMMANDS,
 
-    queuedMessages: (agentId) => queuedSig()[agentId] ?? [],
-    composerAttachments: (agentOrDraftId) => attachmentsSig()[agentOrDraftId] ?? [],
-    addComposerAttachment(agentOrDraftId, attachment) {
-      attachmentsSig.update((map) => ({
+    draftConfig: (draftId) => draftConfigSig()[draftId] ?? {},
+    updateDraftConfig(draftId, patch) {
+      draftConfigSig.update((map) => ({
         ...map,
-        [agentOrDraftId]: [...(map[agentOrDraftId] ?? []), attachment],
+        [draftId]: { ...(map[draftId] ?? {}), ...patch },
       }));
     },
-    removeComposerAttachment(agentOrDraftId, attachmentId) {
+    clearDraftConfig(draftId) {
+      draftConfigSig.update((map) => {
+        if (!(draftId in map)) return map;
+        const next = { ...map };
+        delete next[draftId];
+        return next;
+      });
+    },
+
+    queuedMessages: (agentId, serverId) => queuedSig()[agentKey(agentId, serverId)] ?? [],
+    composerAttachments: (agentOrDraftId, serverId) =>
+      attachmentsSig()[agentKey(agentOrDraftId, serverId)] ?? [],
+    addComposerAttachment(agentOrDraftId, attachment, serverId) {
+      const key = agentKey(agentOrDraftId, serverId);
       attachmentsSig.update((map) => ({
         ...map,
-        [agentOrDraftId]: (map[agentOrDraftId] ?? []).filter((a) => a.id !== attachmentId),
+        [key]: [...(map[key] ?? []), attachment],
       }));
     },
-    clearComposerAttachments(agentOrDraftId) {
-      attachmentsSig.update((map) => ({ ...map, [agentOrDraftId]: [] }));
+    removeComposerAttachment(agentOrDraftId, attachmentId, serverId) {
+      const key = agentKey(agentOrDraftId, serverId);
+      attachmentsSig.update((map) => ({
+        ...map,
+        [key]: (map[key] ?? []).filter((a) => a.id !== attachmentId),
+      }));
+    },
+    clearComposerAttachments(agentOrDraftId, serverId) {
+      const key = agentKey(agentOrDraftId, serverId);
+      attachmentsSig.update((map) => ({ ...map, [key]: [] }));
+    },
+    moveComposerAttachments(fromId, toId, serverId) {
+      const fromKey = agentKey(fromId, serverId);
+      const toKey = agentKey(toId, serverId);
+      if (fromKey === toKey) return;
+      attachmentsSig.update((map) => {
+        const items = map[fromKey] ?? [];
+        if (items.length === 0) return map;
+        return {
+          ...map,
+          [fromKey]: [],
+          [toKey]: [...(map[toKey] ?? []), ...items],
+        };
+      });
     },
     dictationState: () => dictationSig(),
     realtimeVoiceState: () => realtimeVoiceSig(),
 
-    openPanels: (workspaceId) => openPanelsSig()[workspaceId] ?? [],
-    activePanelId: (workspaceId) => activePanelByWksSig()[workspaceId] ?? null,
+    openPanels: (workspaceId, serverId) =>
+      openPanelsSig()[workspaceKey(workspaceId, serverId)] ?? [],
+    activePanelId: (workspaceId, serverId) =>
+      activePanelByWksSig()[workspaceKey(workspaceId, serverId)] ?? null,
     sheetStack: () => sheetStackSig(),
-    openWorkspaceTarget(target, zone = "center") {
-      const workspaceId = activeWorkspaceIdSig();
-      const serverId = activeServerIdSig();
-      if (!workspaceId || !serverId) return;
+    openWorkspaceTarget(target, zone = "center", at) {
+      const workspaceId = at?.workspaceId ?? activeWorkspaceIdSig();
+      const serverId = at?.serverId ?? activeServerIdSig();
+      const app = (!workspaceId || !serverId) && isAppTarget(target);
+      if (!app && (!workspaceId || !serverId)) return;
+      const scope = app
+        ? { serverId: "", workspaceId: APP_SCOPE }
+        : { serverId: serverId!, workspaceId: workspaceId! };
+      const wKey = app ? APP_SCOPE : hostScopedKey(scope.serverId, scope.workspaceId);
       const key = workspaceTabTargetKey(target);
       const panelId = `panel-${key}`;
       batch(() => {
         openPanelsSig.update((map) => {
-          const existing = map[workspaceId] ?? [];
-          if (existing.some((p) => p.panelId === panelId)) return map;
-          return {
-            ...map,
-            [workspaceId]: [...existing, { panelId, serverId, workspaceId, zone, target }],
-          };
+          const existing = map[wKey] ?? [];
+          const found = existing.find((p) => p.panelId === panelId);
+          if (found && !app) return map;
+          const added = found ?? { panelId, ...scope, zone, target };
+          return { ...map, [wKey]: app ? [added] : [...existing, added] };
         });
-        activePanelByWksSig.update((map) => ({ ...map, [workspaceId]: panelId }));
+        if (!at?.background) activePanelByWksSig.update((map) => ({ ...map, [wKey]: panelId }));
       });
     },
-    closeWorkspacePanel(workspaceId, panelId) {
+    replaceWorkspacePanel(workspaceId, panelId, target, serverId) {
+      const wKey = workspaceKey(workspaceId, serverId);
+      const next = `panel-${workspaceTabTargetKey(target)}`;
       batch(() => {
         openPanelsSig.update((map) => ({
           ...map,
-          [workspaceId]: (map[workspaceId] ?? []).filter((p) => p.panelId !== panelId),
+          [wKey]: (map[wKey] ?? []).map((p) => (p.panelId === panelId ? { ...p, panelId: next, target } : p)),
         }));
-        const remaining = openPanelsSig()[workspaceId] ?? [];
-        if (activePanelByWksSig()[workspaceId] === panelId) {
+        if (activePanelByWksSig()[wKey] === panelId) {
+          activePanelByWksSig.update((map) => ({ ...map, [wKey]: next }));
+        }
+      });
+    },
+    closeWorkspacePanel(workspaceId, panelId, serverId) {
+      const wKey = workspaceKey(workspaceId, serverId);
+      batch(() => {
+        openPanelsSig.update((map) => ({
+          ...map,
+          [wKey]: (map[wKey] ?? []).filter((p) => p.panelId !== panelId),
+        }));
+        const remaining = openPanelsSig()[wKey] ?? [];
+        if (activePanelByWksSig()[wKey] === panelId) {
           activePanelByWksSig.update((map) => ({
             ...map,
-            [workspaceId]: remaining[remaining.length - 1]?.panelId ?? null,
+            [wKey]: remaining[remaining.length - 1]?.panelId ?? null,
           }));
         }
       });
     },
-    selectWorkspacePanel(workspaceId, panelId) {
-      activePanelByWksSig.update((map) => ({ ...map, [workspaceId]: panelId }));
+    selectWorkspacePanel(workspaceId, panelId, serverId) {
+      const wKey = workspaceKey(workspaceId, serverId);
+      activePanelByWksSig.update((map) => ({ ...map, [wKey]: panelId }));
     },
     pushCompactSheet(entry) {
       sheetStackSig.update((stack) => [...stack, { ...entry, id: `sheet-${Date.now()}` }]);
@@ -524,23 +924,30 @@ export function createMockAitStore(): AitStorePort {
       this.openWorkspaceTarget({ kind: "settings", section, serverId }, "center");
     },
 
-    reviewCommentDrafts: (workspaceId) => reviewDraftsSig()[workspaceId] ?? [],
-    addReviewCommentDraft(workspaceId, draft) {
+    reviewCommentDrafts: (workspaceId, serverId) =>
+      reviewDraftsSig()[workspaceKey(workspaceId, serverId)] ?? [],
+    addReviewCommentDraft(workspaceId, draft, serverId) {
+      const sid = serverId ?? findWorkspace(workspaceId)?.serverId ?? currentServerId();
+      const wKey = hostScopedKey(sid, workspaceId);
+      const stamped: ReviewCommentDraft = draft.serverId ? draft : { ...draft, serverId: sid };
       reviewDraftsSig.update((map) => ({
         ...map,
-        [workspaceId]: [...(map[workspaceId] ?? []), draft],
+        [wKey]: [...(map[wKey] ?? []), stamped],
       }));
     },
-    removeReviewCommentDraft(workspaceId, draftId) {
+    removeReviewCommentDraft(workspaceId, draftId, serverId) {
+      const wKey = workspaceKey(workspaceId, serverId);
       reviewDraftsSig.update((map) => ({
         ...map,
-        [workspaceId]: (map[workspaceId] ?? []).filter((d) => d.id !== draftId),
+        [wKey]: (map[wKey] ?? []).filter((d) => d.id !== draftId),
       }));
     },
-    clearReviewCommentDrafts(workspaceId) {
-      reviewDraftsSig.update((map) => ({ ...map, [workspaceId]: [] }));
+    clearReviewCommentDrafts(workspaceId, serverId) {
+      const wKey = workspaceKey(workspaceId, serverId);
+      reviewDraftsSig.update((map) => ({ ...map, [wKey]: [] }));
     },
-    workspaceScripts: (workspaceId) => scriptsSig()[workspaceId] ?? [],
+    workspaceScripts: (workspaceId, serverId) =>
+      scriptsSig()[workspaceKey(workspaceId, serverId)] ?? [],
     terminalProfiles: (serverId) => terminalProfilesSig()[serverId] ?? [],
 
     usageReports: (serverId) => usageSig()[serverId] ?? [],
@@ -580,33 +987,100 @@ export function createMockAitStore(): AitStorePort {
 // Mock Daemon Client, Command Registry & Panel Registry Factories
 // ============================================================================
 
-export function createMockDaemonClient(): DaemonClientPort {
-  const createStubConnect = (workspaceId: string, terminalId: string): TerminalConnect => {
-    return (link: TerminalLink): TerminalSession => {
-      link.write(`\r\n[Ait NSH mock terminal ${terminalId} @ ${workspaceId}]\r\n$ `);
-      return {
-        write(data: string) {
-          link.write(data === "\r" ? "\r\n$ " : data);
-        },
-        resize() {},
-        close() {
-          link.exit();
-        },
-      };
-    };
+const MOCK_FORGE_ITEMS: readonly ForgeSearchItem[] = [
+  {
+    kind: "issue",
+    forge: "github",
+    number: 142,
+    title: "Enforce ADR-005 remote localhost tunnel error state",
+    url: "https://github.com/ait-app/ait-nsh/issues/142",
+    state: "open",
+    labels: ["security", "browser"],
+    author: "kirisame",
+  },
+  {
+    kind: "change_request",
+    forge: "github",
+    number: 158,
+    title: "Wire Wave 2 UI panels and composer profiles",
+    url: "https://github.com/ait-app/ait-nsh/pull/158",
+    state: "open",
+    labels: ["ui", "wave-2"],
+    author: "kirisame",
+    additions: 612,
+    deletions: 84,
+    changedFiles: 19,
+  },
+];
+
+/** Terminals without a Host: a list that create and kill change, and sessions without output. */
+function createStubTerminals(): (workspaceId: string) => WorkspaceTerminals {
+  const lists = new Map<string, TerminalSummary[]>();
+  const listeners = new Map<string, Set<(terminals: readonly TerminalSummary[]) => void>>();
+  let sequence = 0;
+  const changed = (workspaceId: string, next: TerminalSummary[]) => {
+    lists.set(workspaceId, next);
+    listeners.get(workspaceId)?.forEach((listener) => listener(next));
   };
+  return (workspaceId) => ({
+    watch(listener) {
+      const all = listeners.get(workspaceId) ?? new Set();
+      listeners.set(workspaceId, all.add(listener));
+      listener(lists.get(workspaceId) ?? []);
+      return () => void all.delete(listener);
+    },
+    async create(profile) {
+      const id = `stub-terminal-${++sequence}`;
+      changed(workspaceId, [...(lists.get(workspaceId) ?? []), { id, name: profile?.name ?? `Terminal ${sequence}` }]);
+      return id;
+    },
+    async kill(terminalId) {
+      changed(workspaceId, (lists.get(workspaceId) ?? []).filter((one) => one.id !== terminalId));
+    },
+    open(terminalId) {
+      const view = {
+        terminalId,
+        feed: "",
+        phase: "live",
+        name: terminalId,
+        title: null,
+        cols: 80,
+        rows: 24,
+        ownsSize: true,
+        readOnly: false,
+        error: null,
+      };
+      const session = { view: () => view, onChange: () => () => {}, restore() {}, resize() {} };
+      return session as unknown as TerminalSession;
+    },
+  });
+}
+
+function createBoundMockDaemonClient(serverId: string): DaemonClientPort {
+  const terminals = createStubTerminals();
 
   return {
-    async createAgent(workspaceId, opts) {
+    forServer(nextServerId: string) {
+      return createBoundMockDaemonClient(nextServerId);
+    },
+    async createAgent(workspaceId: string, opts?: CreateAgentOptions) {
+      const providerId = opts?.providerId ?? "google";
+      const features = SEED_PROVIDER_FEATURES[providerId];
       return {
-        id: `agent-${Date.now()}`,
-        serverId: "host-local",
+        id: `agent-${Date.now().toString(36)}`,
+        serverId,
         workspaceId,
         title: opts?.title ?? "New Agent",
         status: "idle",
-        providerId: opts?.providerId ?? "google",
+        providerId,
         modelId: opts?.modelId ?? "gemini-2.5-pro",
-        modeId: "acceptEdits",
+        thinkingOptionId: opts?.thinkingOptionId,
+        speedOptionId: opts?.speedOptionId ?? "normal",
+        fastMode: opts?.speedOptionId === "fast",
+        features,
+        featureValues: opts?.featureValues,
+        profileId: opts?.profileId,
+        modeId: opts?.modeId ?? "acceptEdits",
         unread: false,
         subagents: [],
         createdAt: Date.now(),
@@ -615,8 +1089,8 @@ export function createMockDaemonClient(): DaemonClientPort {
     },
     async forkAgent(agentId) {
       return {
-        id: `${agentId}-fork-${Date.now()}`,
-        serverId: "host-local",
+        id: `${agentId}-fork-${Date.now().toString(36)}`,
+        serverId,
         workspaceId: "wks-foundation",
         title: "Forked Agent",
         status: "idle",
@@ -636,25 +1110,135 @@ export function createMockDaemonClient(): DaemonClientPort {
     async cancelAgent() {},
     async rewindAgent() {},
     async loadOlderStream() {},
+    async exportTimeline(agentId, options): Promise<TimelineExportResult> {
+      const ext = options.format === "html" ? "html" : "md";
+      const mimeType = options.format === "html" ? "text/html" : "text/markdown";
+      const content =
+        options.format === "html"
+          ? `<!doctype html><html><body><h1>Agent ${agentId}</h1><p>Scope: ${options.scope}</p></body></html>`
+          : `# Agent ${agentId}\n\n_Scope: ${options.scope}_\n`;
+      return {
+        format: options.format,
+        scope: options.scope,
+        fileName: `${agentId}-${options.scope}.${ext}`,
+        mimeType,
+        content,
+        size: content.length,
+        entries: 0,
+      };
+    },
+    async cancelTimelineExport() {},
+    async listAgentHistory() {
+      return { entries: [], hasMore: false };
+    },
     async editQueuedMessage() {},
     async steerQueuedMessage() {},
     async removeQueuedMessage() {},
     async respondPermission() {},
+    async checkPermissionStatus(): Promise<PermissionStatusCheck> {
+      return "resolved";
+    },
     async setAgentMode() {},
     async setAgentModel() {},
+    async setAgentSpeed() {},
+    async setAgentFeature() {},
+    async listProviderFeatures(draft: ProviderFeatureDraft): Promise<readonly AgentFeature[]> {
+      const base = SEED_PROVIDER_FEATURES[draft.providerId] ?? [];
+      if (!draft.featureValues) return base;
+      return base.map((feature) => {
+        const override = draft.featureValues?.[feature.id];
+        if (feature.type === "toggle" && typeof override === "boolean") {
+          return { ...feature, value: override };
+        }
+        if (feature.type === "select" && (typeof override === "string" || override === null)) {
+          return { ...feature, value: override };
+        }
+        return feature;
+      });
+    },
     async startBtw() {
-      return `btw-${Date.now()}`;
+      return `btw-${Date.now().toString(36)}`;
     },
     async cancelBtw() {},
     async guideSubagent() {},
     async stopSubagent() {},
     async detachSubagent() {},
     async archiveSubagent() {},
-    async createWorkspace() {
-      return { workspaceId: `wks-${Date.now()}` };
+    async addProject(rootPath, opts): Promise<ProjectDescriptor> {
+      const clean = rootPath.replace(/\/+$/, "");
+      const derivedName = clean.split("/").filter(Boolean).pop() ?? "Project";
+      return {
+        id: `proj-${Date.now().toString(36)}`,
+        serverId,
+        name: opts?.name?.trim() || derivedName,
+        rootPath: clean || rootPath,
+        defaultBranch: "main",
+      };
     },
+    async createWorkspace() {
+      return { workspaceId: `wks-${Date.now().toString(36)}` };
+    },
+    async probeCheckout() {
+      return { worktree: true, copies: false };
+    },
+    async removeProject() {},
+    async editSuperMember() {},
     async inspectWorkspaceRecovery() {
       return { status: "unarchive" };
+    },
+    async listImportableSessions(opts): Promise<ImportableSessionList> {
+      const query = opts?.query?.trim().toLowerCase() ?? "";
+      const providers = opts?.providerIds;
+      const samples = [
+        {
+          providerId: "anthropic",
+          providerLabel: "Claude Code",
+          providerHandleId: "claude-sess-01",
+          sessionId: "claude-sess-01",
+          cwd: opts?.cwd ?? "/workspace/ait-nsh",
+          title: "Refactor dock persistence & tunnel errors",
+          lastPrompt: "Make sure remote localhost errors never fall back locally",
+          updatedAt: NOW - 15 * 60_000,
+          messageCount: 14,
+        },
+        {
+          providerId: "openai",
+          providerLabel: "Codex",
+          providerHandleId: "codex-sess-02",
+          sessionId: "codex-sess-02",
+          cwd: opts?.cwd ?? "/workspace/ait-nsh",
+          title: "Implement ait-wire binary chunking",
+          lastPrompt: "Verify 0x30 chunk reassembly roundtrips",
+          updatedAt: NOW - 90 * 60_000,
+          messageCount: 8,
+        },
+      ];
+      const entries = samples.filter((entry) => {
+        if (providers && providers.length > 0 && !providers.includes(entry.providerId)) {
+          return false;
+        }
+        if (!query) return true;
+        return `${entry.title} ${entry.lastPrompt ?? ""} ${entry.cwd}`
+          .toLowerCase()
+          .includes(query);
+      });
+      return { entries };
+    },
+    async importSession(request: ImportSessionRequest): Promise<Agent> {
+      return {
+        id: `agent-import-${Date.now().toString(36)}`,
+        serverId,
+        workspaceId: request.workspaceId ?? "wks-foundation",
+        title: `Imported ${request.providerId} session`,
+        status: "idle",
+        providerId: request.providerId,
+        modelId: request.providerId === "anthropic" ? "claude-sonnet-4-6" : "gemini-2.5-pro",
+        modeId: "review",
+        unread: false,
+        subagents: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
     },
     async getDiff() {
       return { patch: "", files: [] };
@@ -667,6 +1251,16 @@ export function createMockDaemonClient(): DaemonClientPort {
     },
     async discardChanges() {},
     async runGitAction() {},
+    async searchForge(_workspaceId, query, opts) {
+      const q = query.trim().toLowerCase();
+      return MOCK_FORGE_ITEMS.filter((item) => {
+        if (opts?.kinds && opts.kinds.length > 0 && !opts.kinds.includes(item.kind)) return false;
+        if (!q) return true;
+        return `#${item.number} ${item.title} ${item.labels.join(" ")}`
+          .toLowerCase()
+          .includes(q);
+      }).slice(0, opts?.limit ?? 20);
+    },
     async listDirectory() {
       return [];
     },
@@ -685,9 +1279,7 @@ export function createMockDaemonClient(): DaemonClientPort {
     async getWorkspaceNotepad(workspaceId) {
       return { directory: `/tmp/ait-notepads/${workspaceId}`, path: "notepad.md" };
     },
-    createTerminalConnect(workspaceId, terminalId) {
-      return createStubConnect(workspaceId, terminalId);
-    },
+    terminals: (workspaceId) => terminals(workspaceId),
     async runWorkspaceScript() {},
     async refreshUsage() {},
     async saveSchedule(entry) {
@@ -695,7 +1287,23 @@ export function createMockDaemonClient(): DaemonClientPort {
     },
     async deleteSchedule() {},
     async runScheduleNow() {},
+    async pauseSchedule() {
+      return null;
+    },
+    async resumeSchedule() {
+      return null;
+    },
+    async inspectSchedule() {
+      return null;
+    },
+    async getScheduleLogs() {
+      return [];
+    },
   };
+}
+
+export function createMockDaemonClient(serverId = DEFAULT_HOST_ID): DaemonClientPort {
+  return createBoundMockDaemonClient(serverId);
 }
 
 export function createCommandRegistry(): CommandRegistryPort {

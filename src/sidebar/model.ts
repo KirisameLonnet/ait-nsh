@@ -1,0 +1,332 @@
+// Pure grouping / filtering / ordering rules of the workspace tree (no UI, no signals).
+
+import type {
+  HostProfile,
+  ProjectDescriptor,
+  SidebarDisplayPrefs,
+  WorkspaceDescriptor,
+  WorkspaceIsolationMode,
+  WorkspaceLabel,
+  WorkspaceStatus,
+} from "@/contracts";
+
+/** Section order of the "by status" grouping. */
+export const STATUS_ORDER: readonly WorkspaceStatus[] = [
+  "needs_input",
+  "failed",
+  "attention",
+  "running",
+  "done",
+];
+
+/** Which status a collapsed section reports: running outranks "ready to review" here. */
+export const BADGE_ORDER: readonly WorkspaceStatus[] = [
+  "needs_input",
+  "failed",
+  "running",
+  "attention",
+  "done",
+];
+
+export const STATUS_TITLES: Record<WorkspaceStatus, string> = {
+  needs_input: "Needs input",
+  failed: "Failed",
+  attention: "Ready to review",
+  running: "Working",
+  done: "Done",
+};
+
+export const ISOLATION_TITLES: Record<WorkspaceIsolationMode, string> = {
+  local: "Local checkout",
+  worktree: "Worktree",
+  "sandboxed-worktree": "Sandboxed worktree",
+  "super-workspace": "Super workspace",
+  readonly: "Read-only",
+};
+
+export interface SidebarSection {
+  readonly key: string;
+  readonly title: string;
+  readonly kind: "pinned" | "project" | "status";
+  readonly status?: WorkspaceStatus;
+  readonly workspaces: readonly WorkspaceDescriptor[];
+  /** The project of a project section. */
+  readonly project?: ProjectDescriptor;
+}
+
+/** One row of the virtualized tree: a section header or a workspace. */
+export type SidebarRow =
+  | {
+      readonly type: "section";
+      readonly key: string;
+      readonly section: SidebarSection;
+      readonly collapsed: boolean;
+      readonly badge: WorkspaceStatus | null;
+    }
+  | {
+      readonly type: "more";
+      readonly key: string;
+      readonly sectionKey: string;
+      /** Everything is shown: the row hides the rest again. */
+      readonly expanded: boolean;
+    }
+  | {
+      readonly type: "workspace";
+      readonly key: string;
+      readonly workspace: WorkspaceDescriptor;
+    };
+
+export function matchesFilters(ws: WorkspaceDescriptor, prefs: SidebarDisplayPrefs): boolean {
+  if (ws.archived) return false;
+  if (prefs.hostFilterId !== "all" && ws.serverId !== prefs.hostFilterId) return false;
+  if (prefs.projectFilterId !== "all" && ws.projectId !== prefs.projectFilterId) return false;
+  if (ws.labelIds.length === 0) return prefs.includeUnlabelled;
+  if (prefs.labelFilterIds.length === 0) return true;
+  return ws.labelIds.some((id) => prefs.labelFilterIds.includes(id));
+}
+
+export function hasActiveFilters(prefs: SidebarDisplayPrefs): boolean {
+  return (
+    prefs.hostFilterId !== "all" ||
+    prefs.projectFilterId !== "all" ||
+    prefs.labelFilterIds.length > 0 ||
+    !prefs.includeUnlabelled
+  );
+}
+
+const byRecency = (a: WorkspaceDescriptor, b: WorkspaceDescriptor) => b.updatedAt - a.updatedAt;
+
+export function buildSections(
+  workspaces: readonly WorkspaceDescriptor[],
+  projects: readonly ProjectDescriptor[],
+  prefs: SidebarDisplayPrefs,
+  pinnedProjects: ReadonlySet<string> = new Set(),
+): SidebarSection[] {
+  const visible = workspaces.filter((ws) => matchesFilters(ws, prefs)).sort(byRecency);
+  const sections: SidebarSection[] = [];
+
+  const pinned = visible.filter((ws) => ws.pinned);
+  if (pinned.length > 0) {
+    sections.push({ key: "pinned", title: "Pinned", kind: "pinned", workspaces: pinned });
+  }
+  const rest = visible.filter((ws) => !ws.pinned);
+
+  if (prefs.groupMode === "status") {
+    for (const status of STATUS_ORDER) {
+      const members = rest.filter((ws) => ws.status === status);
+      if (members.length === 0) continue;
+      sections.push({
+        key: `status:${status}`,
+        title: STATUS_TITLES[status],
+        kind: "status",
+        status,
+        workspaces: members,
+      });
+    }
+    return sections;
+  }
+
+  // `rest` is already newest-first, so insertion order is "most recently active project first".
+  const groups = new Map<string, WorkspaceDescriptor[]>();
+  for (const ws of rest) {
+    const key = `project:${ws.serverId}:${ws.projectId}`;
+    const members = groups.get(key);
+    if (members) members.push(ws);
+    else groups.set(key, [ws]);
+  }
+  const projectOf = (serverId: string, id: string) =>
+    projects.find((p) => p.serverId === serverId && p.id === id);
+  // A project without workspaces still has its menu; filters that look at workspaces hide it.
+  if (prefs.labelFilterIds.length === 0 && prefs.includeUnlabelled) {
+    for (const project of projects) {
+      if (project.superGroup) continue;
+      if (prefs.hostFilterId !== "all" && project.serverId !== prefs.hostFilterId) continue;
+      if (prefs.projectFilterId !== "all" && project.id !== prefs.projectFilterId) continue;
+      const key = `project:${project.serverId}:${project.id}`;
+      // One that only has pinned workspaces is already on screen under "Pinned".
+      if (!groups.has(key) && !visible.some((ws) => ws.projectId === project.id && ws.serverId === project.serverId)) {
+        groups.set(key, []);
+      }
+    }
+  }
+  const found = [...groups.entries()].map(([key, members]): SidebarSection => {
+    const first = members[0];
+    const serverId = first?.serverId ?? key.split(":")[1]!;
+    const id = first?.projectId ?? key.slice(`project:${serverId}:`.length);
+    const project = projectOf(serverId, id);
+    return {
+      key,
+      title: first?.projectName ?? project?.name ?? "Project",
+      kind: "project",
+      workspaces: members,
+      project: project ?? { id, serverId, name: first?.projectName ?? "Project", rootPath: "" },
+    };
+  });
+  // Super workspaces first, then pinned projects.
+  const rank = (section: SidebarSection) =>
+    section.workspaces.some((ws) => ws.isolation === "super-workspace")
+      ? 2
+      : section.project?.pinned || pinnedProjects.has(section.key)
+        ? 1
+        : 0;
+  return [...sections, ...found.sort((a, b) => rank(b) - rank(a))];
+}
+
+export function sectionBadge(
+  workspaces: readonly WorkspaceDescriptor[],
+): WorkspaceStatus | null {
+  return BADGE_ORDER.find((status) => workspaces.some((ws) => ws.status === status)) ?? null;
+}
+
+/** How many workspaces a project shows at first, and how many more each press adds. */
+export const PROJECT_PAGE = { initial: 5, step: 10 } as const;
+/** The same for the pinned and status groups, which show everything on the first press. */
+export const GROUP_INITIAL = 20;
+
+export function flattenSections(
+  sections: readonly SidebarSection[],
+  collapsed: ReadonlySet<string>,
+  limits: ReadonlyMap<string, number> = new Map(),
+): SidebarRow[] {
+  const rows: SidebarRow[] = [];
+  for (const section of sections) {
+    const isCollapsed = collapsed.has(section.key);
+    rows.push({
+      type: "section",
+      key: `section:${section.key}`,
+      section,
+      collapsed: isCollapsed,
+      badge: isCollapsed ? sectionBadge(section.workspaces) : null,
+    });
+    if (isCollapsed) continue;
+    const initial = section.kind === "project" ? PROJECT_PAGE.initial : GROUP_INITIAL;
+    const limit = limits.get(section.key) ?? initial;
+    for (const workspace of section.workspaces.slice(0, limit)) {
+      rows.push({ type: "workspace", key: `workspace:${workspace.id}`, workspace });
+    }
+    const hidden = section.workspaces.length > limit;
+    const expanded = section.kind !== "project" && !hidden && section.workspaces.length > initial;
+    if (hidden || expanded) {
+      rows.push({ type: "more", key: `more:${section.key}`, sectionKey: section.key, expanded });
+    }
+  }
+  return rows;
+}
+
+export function workspaceHeading(
+  ws: WorkspaceDescriptor,
+  source: SidebarDisplayPrefs["titleSource"],
+): string {
+  return source === "branch" ? (ws.branch ?? ws.title) : ws.title;
+}
+
+export type MetaItem =
+  | { readonly kind: "text"; readonly key: string; readonly text: string }
+  | {
+      readonly kind: "pr";
+      readonly key: string;
+      readonly text: string;
+      readonly url: string;
+    }
+  | {
+      readonly kind: "checks";
+      readonly key: string;
+      readonly text: string;
+      readonly tone: "success" | "warning" | "destructive";
+    }
+  | {
+      readonly kind: "label";
+      readonly key: string;
+      readonly text: string;
+      readonly colorToken: WorkspaceLabel["colorToken"];
+    };
+
+/** The dot-separated second line of a row, limited to what the display preferences ask for. */
+export function metaItems(
+  ws: WorkspaceDescriptor,
+  prefs: SidebarDisplayPrefs,
+  hosts: readonly HostProfile[],
+  labels: readonly WorkspaceLabel[],
+): MetaItem[] {
+  const items: MetaItem[] = [];
+  // Whatever the heading does not show is the useful second line.
+  if (prefs.showBranch) {
+    const text = prefs.titleSource === "branch" ? (ws.branch ? ws.title : undefined) : ws.branch;
+    if (text) items.push({ kind: "text", key: "branch", text });
+  }
+  if (prefs.showProject) items.push({ kind: "text", key: "project", text: ws.projectName });
+  if (prefs.showHost) {
+    const host = hosts.find((h) => h.id === ws.serverId);
+    if (host) items.push({ kind: "text", key: "host", text: host.name });
+  }
+  if (ws.pr) {
+    if (prefs.showPr) {
+      items.push({ kind: "pr", key: "pr", text: `#${ws.pr.number}`, url: ws.pr.url });
+    }
+    const checks = ws.pr.checksStatus;
+    if (prefs.showChecks && checks && checks !== "none") {
+      const tone =
+        checks === "passing" ? "success" : checks === "pending" ? "warning" : "destructive";
+      items.push({ kind: "checks", key: "checks", text: ws.pr.checksSummary ?? checks, tone });
+    }
+  }
+  if (prefs.showServices && ws.runningServicesSummary) {
+    items.push({ kind: "text", key: "services", text: ws.runningServicesSummary });
+  }
+  if (prefs.showLabels) {
+    for (const id of ws.labelIds) {
+      const label = labels.find((l) => l.id === id);
+      if (label) {
+        items.push({
+          kind: "label",
+          key: `label:${id}`,
+          text: label.name,
+          colorToken: label.colorToken,
+        });
+      }
+    }
+  }
+  return items;
+}
+
+export function relativeTime(timestamp: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - timestamp) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+function formatDiffStatLabel(additions: number, deletions: number): string | null {
+  const parts: string[] = [];
+  if (additions > 0) parts.push(`${additions} added ${additions === 1 ? "line" : "lines"}`);
+  if (deletions > 0) parts.push(`${deletions} deleted ${deletions === 1 ? "line" : "lines"}`);
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+export function archiveWarning(ws: WorkspaceDescriptor): string | null {
+  if (ws.isolation === "super-workspace") {
+    const names = (ws.members ?? []).map((m) => m.name).filter(Boolean).join(", ");
+    return `The worktrees of these projects are removed from disk, together with any uncommitted changes: ${names}\n\nCommits already on their branches stay in each repository.`;
+  }
+  if (ws.isolatedSourceDirectory) {
+    return `This isolated copy is removed from disk. Changes that were not applied to ${ws.isolatedSourceDirectory} are lost.`;
+  }
+  const stats = ws.diffStats;
+  if (!stats) return null;
+  const parts: string[] = [];
+  const hasDiffChanges = stats.additions > 0 || stats.deletions > 0;
+  if (stats.isDirty || hasDiffChanges) {
+    if (stats.filesChanged > 0) {
+      parts.push(`${stats.filesChanged} file${stats.filesChanged === 1 ? "" : "s"} with uncommitted changes`);
+    } else {
+      const diffLabel = formatDiffStatLabel(stats.additions, stats.deletions);
+      parts.push(diffLabel ? `uncommitted changes (${diffLabel})` : "uncommitted changes");
+    }
+  }
+  if (stats.aheadOfOrigin > 0) {
+    parts.push(`${stats.aheadOfOrigin} unpushed commit${stats.aheadOfOrigin === 1 ? "" : "s"}`);
+  }
+  return parts.length > 0 ? `This workspace has ${parts.join(" and ")}.` : null;
+}

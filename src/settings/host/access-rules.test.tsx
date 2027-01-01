@@ -1,0 +1,52 @@
+import { describe, expect, test } from "nsh/test";
+
+import { start } from "./test-support";
+
+describe("access rules", () => {
+  test("shows the Host's rules, adds one and removes it", async () => {
+    const { app, log, logged } = await start("ready", "access-rules");
+    await app.waitFor("Demo project");
+    // Nothing is made up: a Host without rules lists none.
+    expect(app.shows("text:Remove")).toBe(false);
+    await app.press("text:Add rule");
+    await logged("rules [");
+    expect(log()).toContain('"subject":"everyone"');
+    expect(log()).toContain('"operation":"write"');
+    expect(log()).toContain('"shareId":null');
+    expect(log()).toContain('"when":"night"');
+    expect(log()).toContain('"allow":false');
+    await app.waitFor("All guests write in all shares");
+    await app.press("label:Remove · All guests write in all shares");
+    await logged("rules []");
+    await app.waitUntil(() => !app.shows("All guests write in all shares"));
+    app.dispose();
+  });
+
+  test("offline and unreadable Hosts say so", async () => {
+    const offline = await start("offline", "access-rules");
+    await offline.app.waitFor("This Host is unavailable. Connect to it to manage sharing.");
+    offline.app.dispose();
+    const unreadable = await start("unreadable", "access-rules");
+    await unreadable.app.waitFor("Could not load sharing settings. the Host refused the read");
+    unreadable.app.dispose();
+  });
+
+  test("a refused change says why and lists no new rule; a lost one is unknown and sent once", async () => {
+    const refused = await start("refused", "access-rules");
+    await refused.app.waitFor("Demo project");
+    await refused.app.press("text:Add rule");
+    await refused.app.waitFor("Could not update sharing: disk is full");
+    expect(refused.app.shows("All guests write in all shares")).toBe(false);
+    refused.app.dispose();
+
+    const lost = await start("lost", "access-rules");
+    await lost.app.waitFor("Demo project");
+    await lost.app.press("text:Add rule");
+    await lost.logged("rules [");
+    await lost.app.waitFor("text:Reload");
+    expect(lost.log().split("rules [").length).toBe(2);
+    await lost.app.press("text:Reload");
+    await lost.app.waitUntil(() => !lost.app.shows("text:Reload"));
+    lost.app.dispose();
+  });
+});

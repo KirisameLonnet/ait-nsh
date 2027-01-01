@@ -1,0 +1,509 @@
+// Form-factor-aware shared UI wrappers and layout primitives over `shadcn-nsh`.
+// Enforces separate mobile (touch / compact) and desktop (pointer / regular) specifications from
+// `src/theme/design-tokens.ts` so neither layout leaks dimensions into the other.
+
+import type { InputStyle, JSX, ViewProps, ViewStyle } from "nsh";
+import { split, Text, token, View } from "nsh";
+import {
+  Button as BaseButton,
+  type ButtonProps as BaseButtonProps,
+  DialogContent as BaseDialogContent,
+  type DialogContentProps,
+  IconButton as BaseIconButton,
+  type IconButtonProps as BaseIconButtonProps,
+  Input as BaseInput,
+  type InputProps,
+  MenuTrigger as BaseMenuTrigger,
+  type MenuTriggerProps as BaseMenuTriggerProps,
+  PasswordInput as BasePasswordInput,
+  type PasswordInputProps,
+  PopoverTrigger as BasePopoverTrigger,
+  type PopoverTriggerProps as BasePopoverTriggerProps,
+  RoundButton as BaseRoundButton,
+  type RoundButtonProps,
+  SegmentedControl as BaseSegmentedControl,
+  type SegmentedControlProps,
+  SelectTrigger as BaseSelectTrigger,
+  type SelectTriggerProps,
+  Separator as BaseSeparator,
+  type SeparatorProps,
+  SheetContent as BaseSheetContent,
+  type SheetContentProps,
+} from "shadcn-nsh";
+
+import {
+  type ControlStep,
+  designTokens,
+  hitSlopFor,
+  isMobileLayout,
+  IS_APPLE_PLATFORM,
+} from "@/theme";
+
+import { SpringPress } from "./surface-frame";
+
+export type ButtonProps = BaseButtonProps & {
+  /** Full pill corner radius (`999pt`), e.g. for primary confirmation actions on mobile cards. */
+  readonly pill?: boolean;
+};
+
+export type IconButtonProps = BaseIconButtonProps & {
+  /** Circular outline/surface radius (`999pt`). */
+  readonly round?: boolean;
+};
+
+export type MenuTriggerProps = BaseMenuTriggerProps & {
+  readonly round?: boolean;
+};
+
+export type PopoverTriggerProps = BasePopoverTriggerProps & {
+  readonly round?: boolean;
+};
+
+export function Button(props: ButtonProps) {
+  const [own, rest] = split(props, ["pill", "size", "class", "style", "hitSlop"]);
+  const step = (): ControlStep => own.size ?? "md";
+  const surfaceClass = () => {
+    const v = rest.variant ?? "default";
+    if (v === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (v === "ghost") return "hover:bg-ait-hover";
+    return "";
+  };
+  const boxStyle = (): ViewStyle | null => {
+    if (!isMobileLayout()) {
+      return own.pill ? { borderRadius: designTokens().buttonRadius.pill } : null;
+    }
+    const t = designTokens("mobile");
+    const h = t.buttonHeight[step()];
+    const radius = own.pill ? t.buttonRadius.pill : t.buttonRadius[step()];
+    return {
+      minHeight: h,
+      height: h,
+      paddingHorizontal: t.buttonPaddingX[step()],
+      borderRadius: radius,
+    };
+  };
+  const resolvedHitSlop = () => {
+    if (own.hitSlop != null) return own.hitSlop;
+    if (!isMobileLayout()) return undefined;
+    const t = designTokens("mobile");
+    return hitSlopFor(t.buttonHeight[step()], t.minHitTarget);
+  };
+  return (
+    <BaseButton
+      {...rest}
+      size={own.size}
+      hitSlop={resolvedHitSlop()}
+      class={`${surfaceClass()} ${own.class ?? ""}`.trim() || undefined}
+      style={[boxStyle(), own.style ?? null]}
+    />
+  );
+}
+
+export function IconButton(props: IconButtonProps) {
+  const [own, rest] = split(props, ["round", "size", "class", "style", "hitSlop"]);
+  const step = (): ControlStep => own.size ?? "md";
+  const surfaceClass = () => {
+    const v = rest.variant ?? "ghost";
+    if (v === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (v === "ghost") return "hover:bg-ait-hover";
+    return "";
+  };
+  const boxStyle = (): ViewStyle | null => {
+    if (!isMobileLayout()) {
+      return own.round ? { borderRadius: designTokens().buttonRadius.pill } : null;
+    }
+    const t = designTokens("mobile");
+    const side = t.iconButtonSize[step()];
+    const radius = own.round ? t.buttonRadius.pill : t.buttonRadius[step()];
+    return {
+      width: side,
+      height: side,
+      minWidth: side,
+      minHeight: side,
+      borderRadius: radius,
+    };
+  };
+  const resolvedHitSlop = () => {
+    if (own.hitSlop != null) return own.hitSlop;
+    if (!isMobileLayout()) return undefined;
+    const t = designTokens("mobile");
+    return hitSlopFor(t.iconButtonSize[step()], t.minHitTarget);
+  };
+  return (
+    <BaseIconButton
+      {...rest}
+      size={own.size}
+      hitSlop={resolvedHitSlop()}
+      class={`${surfaceClass()} ${own.class ?? ""}`.trim() || undefined}
+      style={[boxStyle(), own.style ?? null]}
+    />
+  );
+}
+
+export function RoundButton(props: RoundButtonProps) {
+  const [own, rest] = split(props, ["diameter", "class", "hitSlop"]);
+  const diameter = () =>
+    own.diameter ?? (isMobileLayout() ? designTokens("mobile").roundActionDiameter : undefined);
+  const surfaceClass = () => {
+    const v = rest.variant ?? "default";
+    if (v === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    return "";
+  };
+  const resolvedHitSlop = () => {
+    if (own.hitSlop != null) return own.hitSlop;
+    if (!isMobileLayout()) return undefined;
+    const d = diameter() ?? designTokens("mobile").roundActionDiameter;
+    return hitSlopFor(d, designTokens("mobile").minHitTarget);
+  };
+  return (
+    <BaseRoundButton
+      {...rest}
+      diameter={diameter()}
+      hitSlop={resolvedHitSlop()}
+      class={`${surfaceClass()} ${own.class ?? ""}`.trim() || undefined}
+    />
+  );
+}
+
+export function MenuTrigger(props: MenuTriggerProps) {
+  const [own, rest] = split(props, ["class", "style", "size", "round", "hitSlop"]);
+  const step = (): ControlStep => own.size ?? "md";
+  const iconOnly = () => rest.icon != null && rest.children == null;
+  const iconOnlyGhost = () => !rest.disabled && rest.variant === "ghost" && iconOnly();
+  const surfaceClass = () => {
+    if (rest.variant === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (rest.variant === "ghost") return "hover:bg-ait-hover";
+    return "";
+  };
+  const boxStyle = (): ViewStyle | null => {
+    if (!isMobileLayout()) {
+      return own.round && iconOnly() ? { borderRadius: designTokens().buttonRadius.pill } : null;
+    }
+    const t = designTokens("mobile");
+    if (iconOnly()) {
+      const side = t.iconButtonSize[step()];
+      return {
+        width: side,
+        height: side,
+        minWidth: side,
+        minHeight: side,
+        paddingHorizontal: 0,
+        borderRadius: own.round ? t.buttonRadius.pill : t.buttonRadius[step()],
+      };
+    }
+    if (typeof rest.children === "string") {
+      const h = t.buttonHeight[step()];
+      return {
+        minHeight: h,
+        height: h,
+        paddingHorizontal: t.buttonPaddingX[step()],
+        borderRadius: t.buttonRadius[step()],
+      };
+    }
+    return null;
+  };
+  const resolvedHitSlop = () => {
+    if (own.hitSlop != null) return own.hitSlop;
+    if (!isMobileLayout()) return undefined;
+    if (!iconOnly() && typeof rest.children !== "string") return undefined;
+    const t = designTokens("mobile");
+    const side = iconOnly() ? t.iconButtonSize[step()] : t.buttonHeight[step()];
+    return hitSlopFor(side, t.minHitTarget);
+  };
+  const combinedClass = () =>
+    [iconOnlyGhost() ? "tint-muted-foreground" : "", surfaceClass(), own.class ?? ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  return (
+    <BaseMenuTrigger
+      {...rest}
+      size={own.size}
+      hitSlop={resolvedHitSlop()}
+      class={combinedClass()}
+      style={[boxStyle(), own.style ?? null]}
+    />
+  );
+}
+
+export function PopoverTrigger(props: PopoverTriggerProps) {
+  const [own, rest] = split(props, ["class", "style", "size", "round", "hitSlop"]);
+  const step = (): ControlStep => own.size ?? "md";
+  const iconOnly = () => rest.icon != null && rest.children == null;
+  const iconOnlyGhost = () => !rest.disabled && rest.variant === "ghost" && iconOnly();
+  const surfaceClass = () => {
+    if (rest.variant === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (rest.variant === "ghost") return "hover:bg-ait-hover";
+    return "";
+  };
+  const boxStyle = (): ViewStyle | null => {
+    if (!isMobileLayout()) {
+      return own.round && iconOnly() ? { borderRadius: designTokens().buttonRadius.pill } : null;
+    }
+    const t = designTokens("mobile");
+    if (iconOnly()) {
+      const side = t.iconButtonSize[step()];
+      return {
+        width: side,
+        height: side,
+        minWidth: side,
+        minHeight: side,
+        paddingHorizontal: 0,
+        borderRadius: own.round ? t.buttonRadius.pill : t.buttonRadius[step()],
+      };
+    }
+    if (typeof rest.children === "string") {
+      const h = t.buttonHeight[step()];
+      return {
+        minHeight: h,
+        height: h,
+        paddingHorizontal: t.buttonPaddingX[step()],
+        borderRadius: t.buttonRadius[step()],
+      };
+    }
+    return null;
+  };
+  const resolvedHitSlop = () => {
+    if (own.hitSlop != null) return own.hitSlop;
+    if (!isMobileLayout()) return undefined;
+    if (!iconOnly() && typeof rest.children !== "string") return undefined;
+    const t = designTokens("mobile");
+    const side = iconOnly() ? t.iconButtonSize[step()] : t.buttonHeight[step()];
+    return hitSlopFor(side, t.minHitTarget);
+  };
+  const combinedClass = () =>
+    [iconOnlyGhost() ? "tint-muted-foreground" : "", surfaceClass(), own.class ?? ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  return (
+    <BasePopoverTrigger
+      {...rest}
+      size={own.size}
+      hitSlop={resolvedHitSlop()}
+      class={combinedClass()}
+      style={[boxStyle(), own.style ?? null]}
+    />
+  );
+}
+
+export function SelectTrigger(props: SelectTriggerProps) {
+  const [own, rest] = split(props, ["size", "style"]);
+  const step = (): ControlStep => own.size ?? "md";
+  const boxStyle = (): ViewStyle => {
+    if (!isMobileLayout()) return { minWidth: 0 };
+    const t = designTokens("mobile");
+    return {
+      minWidth: 0,
+      minHeight: t.inputHeight[step()],
+      borderRadius: t.inputRadius,
+    };
+  };
+  return <BaseSelectTrigger {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
+}
+
+export function Input(props: InputProps) {
+  const [own, rest] = split(props, ["size", "style"]);
+  const step = (): ControlStep => own.size ?? "md";
+  const boxStyle = (): InputStyle => {
+    const placeholder: InputStyle = { placeholderColor: token("ait-placeholder") };
+    if (!isMobileLayout()) return placeholder;
+    const t = designTokens("mobile");
+    if (rest.multiline) return { ...placeholder, borderRadius: t.inputRadius };
+    return { ...placeholder, minHeight: t.inputHeight[step()], borderRadius: t.inputRadius };
+  };
+  return <BaseInput {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
+}
+
+export function PasswordInput(props: PasswordInputProps) {
+  const [own, rest] = split(props, ["size", "style"]);
+  const step = (): ControlStep => own.size ?? "md";
+  const boxStyle = (): InputStyle => {
+    const placeholder: InputStyle = { placeholderColor: token("ait-placeholder") };
+    if (!isMobileLayout()) return placeholder;
+    const t = designTokens("mobile");
+    return { ...placeholder, minHeight: t.inputHeight[step()], borderRadius: t.inputRadius };
+  };
+  return <BasePasswordInput {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
+}
+
+export function Separator(props: SeparatorProps) {
+  const [own, rest] = split(props, ["class"]);
+  return <BaseSeparator {...rest} class={`bg-ait-divider ${own.class ?? ""}`.trim()} />;
+}
+
+export function SegmentedControl(props: SegmentedControlProps) {
+  const [own, rest] = split(props, ["size", "style"]);
+  const effectiveSize = (): "sm" | "md" | "lg" => {
+    const raw = (typeof own.size === "function" ? own.size() : own.size) ?? "md";
+    return isMobileLayout() && raw === "sm" ? "md" : raw;
+  };
+  return (
+    <BaseSegmentedControl
+      {...rest}
+      size={effectiveSize}
+      style={[isMobileLayout() ? { minHeight: 40 } : null, own.style ?? null]}
+    />
+  );
+}
+
+export function SheetContent(props: SheetContentProps) {
+  const [own, rest] = split(props, ["side", "style"]);
+  const sheetStyle = (): ViewStyle | null => {
+    if (!isMobileLayout()) return null;
+    const side = own.side ?? "bottom";
+    const t = designTokens("mobile");
+    const curve: ViewStyle = IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {};
+    if (side === "bottom") {
+      return {
+        borderTopLeftRadius: t.sheetTopRadius,
+        borderTopRightRadius: t.sheetTopRadius,
+        ...curve,
+      };
+    }
+    return curve;
+  };
+  return <BaseSheetContent {...rest} side={own.side} style={[sheetStyle(), own.style ?? null]} />;
+}
+
+export function DialogContent(props: DialogContentProps) {
+  const [own, rest] = split(props, ["style"]);
+  const dialogStyle = (): ViewStyle => ({
+    borderRadius: designTokens().dialogRadius,
+    ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+  });
+  return <BaseDialogContent {...rest} style={[dialogStyle(), own.style ?? null]} />;
+}
+
+// ============================================================================
+// Shared Form-Factor Layout Primitives
+// ============================================================================
+
+export interface ActionClusterProps extends ViewProps {
+  readonly children?: JSX.Element;
+}
+
+/** Adjacent toolbar buttons with guaranteed form-factor separation (8pt mobile / 6pt desktop). */
+export function ActionCluster(props: ActionClusterProps) {
+  const [own, rest] = split(props, ["class", "style", "children"]);
+  return (
+    <View
+      {...rest}
+      class={`flex-row items-center ${own.class ?? ""}`.trim()}
+      style={[{ gap: designTokens().toolbarGap }, own.style ?? null]}
+    >
+      {own.children}
+    </View>
+  );
+}
+
+export interface ActionBarProps extends ViewProps {
+  readonly children?: JSX.Element;
+}
+
+/** Bottom button bar for cards, approvals, and dialogs with thumb-friendly mobile rhythm. */
+export function ActionBar(props: ActionBarProps) {
+  const [own, rest] = split(props, ["class", "style", "children"]);
+  const barStyle = (): ViewStyle =>
+    isMobileLayout()
+      ? { gap: 10, paddingTop: 8 }
+      : { gap: 12, paddingTop: 4 };
+  return (
+    <View
+      {...rest}
+      class={`flex-row flex-wrap items-center justify-end ${own.class ?? ""}`.trim()}
+      style={[barStyle(), own.style ?? null]}
+    >
+      {own.children}
+    </View>
+  );
+}
+
+export interface ListRowProps extends ViewProps {
+  readonly active?: boolean;
+  readonly twoLine?: boolean;
+  readonly spring?: boolean;
+  readonly disabled?: boolean;
+  readonly onPress?: () => void;
+  readonly children?: JSX.Element;
+}
+
+/** Shared list item container with separate mobile (48/64pt) and desktop (34/48pt) rhythm. */
+export function ListRow(props: ListRowProps) {
+  const [own, rest] = split(props, [
+    "active",
+    "twoLine",
+    "spring",
+    "disabled",
+    "onPress",
+    "class",
+    "style",
+    "children",
+  ]);
+  const rowStyle = (): ViewStyle => {
+    const t = designTokens();
+    return {
+      minHeight: own.twoLine ? t.listRowTwoLineMinHeight : t.listRowMinHeight,
+      paddingHorizontal: t.listRowPaddingX,
+      paddingVertical: t.listRowPaddingY,
+      borderRadius: t.listRowRadius,
+    };
+  };
+  const cls = () =>
+    `flex-row items-center ${own.active ? "bg-ait-selected" : "hover:bg-ait-hover active:bg-ait-hover"} ${own.class ?? ""}`.trim();
+
+  return (
+    <If
+      when={own.spring}
+      else={
+        <View
+          {...rest}
+          role={rest.role ?? (own.onPress ? "button" : undefined)}
+          disabled={own.disabled}
+          onPress={own.onPress}
+          class={cls()}
+          style={[rowStyle(), own.style ?? null]}
+        >
+          {own.children}
+        </View>
+      }
+    >
+      <SpringPress
+        {...rest}
+        compact
+        disabled={own.disabled}
+        onPress={own.onPress}
+        class={cls()}
+        style={[rowStyle(), own.style ?? null]}
+      >
+        {own.children}
+      </SpringPress>
+    </If>
+  );
+}
+
+export interface SectionHeaderProps extends ViewProps {
+  readonly title: string;
+  readonly trailing?: JSX.Element;
+}
+
+/** Quiet section heading separated by whitespace (20/8pt mobile, 16/6pt desktop). */
+export function SectionHeader(props: SectionHeaderProps) {
+  const [own, rest] = split(props, ["title", "trailing", "class", "style"]);
+  const headerStyle = (): ViewStyle => {
+    const t = designTokens();
+    return {
+      paddingTop: t.sectionHeaderTop,
+      paddingBottom: t.sectionHeaderBottom,
+      paddingHorizontal: t.listRowPaddingX,
+    };
+  };
+  return (
+    <View
+      {...rest}
+      class={`flex-row items-center justify-between gap-2 ${own.class ?? ""}`.trim()}
+      style={[headerStyle(), own.style ?? null]}
+    >
+      <Text class="text-xs font-medium text-muted-foreground">{own.title}</Text>
+      <If when={own.trailing}>{(el) => el()}</If>
+    </View>
+  );
+}

@@ -1,0 +1,15 @@
+{
+  "name": "ait-nsh",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify": "node scripts/verify.mjs",
+    "check:docs": "node --test scripts/check-docs.test.mjs && node scripts/check-docs.mjs",
+    "check:conventions": "node --test scripts/check-conventions.test.mjs && node scripts/check-conventions.mjs",
+    "check:nsh": "node scripts/toolchain.mjs nsh check",
+    "build:aitd": "node scripts/toolchain.mjs bash scripts/build-aitd.sh"
+  },
+  "devDependencies": {
+    "zod": "4.4.3"
+  }
+}

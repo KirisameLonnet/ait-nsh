@@ -1,0 +1,162 @@
+// Tablet (regular width, no desktop): workspace list, one tabbed pane, a collapsible explorer.
+
+import { Scroll, Text, View } from "nsh";
+import { createNavStack } from "nsh/base";
+
+import { IconFocus, IconPanelRight, IconSettings, IconX, LeftSidebar } from "@/sidebar";
+import { SURFACE_TIER } from "@/theme";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  IconButton,
+  NavStack,
+  SplitView,
+  SplitViewDetail,
+  SplitViewSidebar,
+} from "@/ui";
+
+import { useShell } from "./actions";
+import { AppPanel, appPanel } from "./AppPanel";
+import { NoWorkspace } from "./DesktopShell";
+import { Explorer } from "./Explorer";
+import { panelTitle } from "./PanelHost";
+import { TabDeck } from "./TabDeck";
+import { NewTabMenu, TabMenuItems } from "./TabMenu";
+import {
+  explorerOpen,
+  setSidebarVisible,
+  setSidebarWidth,
+  sidebarVisible,
+  sidebarWidth,
+} from "./state";
+
+export function TabletShell() {
+  const shell = useShell();
+  const { store } = shell;
+  const sidebarStack = createNavStack(["sidebar"]);
+  const detailStack = createNavStack(["workspace"]);
+  const focus = () => store.settings().focusMode;
+
+  return (
+    <SplitView
+      sidebarWidth={{ min: 240, ideal: Math.min(400, Math.max(240, sidebarWidth())), max: 400 }}
+      columnVisibility={!focus() && sidebarVisible() ? "all" : "detailOnly"}
+      onColumnVisibilityChange={(visibility) => {
+        if (!focus()) setSidebarVisible(visibility !== "detailOnly");
+      }}
+      sidebar={
+        <NavStack state={sidebarStack}>
+          {() => (
+            <SplitViewSidebar
+              title="Ait"
+              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
+            >
+              <View
+                class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}
+                onLayout={(event) => {
+                  const width = Math.round(event.bounds.size.width);
+                  if (width >= 240 && width <= 400) setSidebarWidth(width);
+                }}
+              >
+                <LeftSidebar />
+              </View>
+            </SplitViewSidebar>
+          )}
+        </NavStack>
+      }
+      detail={
+        <NavStack state={detailStack}>
+          {() => (
+            <SplitViewDetail
+              title={store.activeWorkspace()?.title ?? "Ait"}
+              trailing={
+                <View class="flex-row items-center gap-1">
+                  <If when={focus()}>
+                    <IconButton
+                      icon={IconFocus}
+                      variant="secondary"
+                      accessibilityLabel="Exit focus mode"
+                      onPress={shell.toggleFocusMode}
+                    />
+                  </If>
+                  <IconButton
+                    icon={IconPanelRight}
+                    variant={explorerOpen() && !focus() ? "secondary" : "ghost"}
+                    accessibilityLabel="Toggle explorer"
+                    onPress={shell.toggleExplorer}
+                  />
+                  <IconButton
+                    icon={IconSettings}
+                    accessibilityLabel="Settings"
+                    onPress={() => store.openSettings()}
+                  />
+                </View>
+              }
+            >
+              <If when={appPanel(store)} else={
+                <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
+                  <View class="min-h-0 flex-1 flex-row">
+                    <View class="min-w-0 flex-1">
+                      <TabStrip />
+                      <TabDeck />
+                    </View>
+                    <If when={explorerOpen() && !focus()}>
+                      <View class="w-[320px] border-l border-ait-divider">
+                        <Explorer />
+                      </View>
+                    </If>
+                  </View>
+                </If>
+              }>
+                <AppPanel />
+              </If>
+            </SplitViewDetail>
+          )}
+        </NavStack>
+      }
+    />
+  );
+}
+
+function TabStrip() {
+  const shell = useShell();
+  const currentId = () => shell.currentPanel()?.panelId;
+
+  return (
+    <View class="flex-row items-center gap-1 px-2 py-1">
+      <View class="min-w-0 flex-1">
+        <Scroll horizontal contentStyle={{ gap: 4 }}>
+          <Each of={shell.centerPanels()} key={(p) => p.panelId}>
+            {(panel) => (
+              <View
+                class="flex-row items-center gap-1 rounded-md pr-1 hover:bg-ait-hover"
+                classList={{ "bg-ait-selected": panel().panelId === currentId() }}
+              >
+                <ContextMenu>
+                  <ContextMenuTrigger class="px-3 py-2" onPress={() => shell.selectPanel(panel())}>
+                    <Text class="truncate max-w-[180px] text-sm text-foreground">
+                      {panelTitle(shell, panel())}
+                    </Text>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <TabMenuItems panel={panel()} siblings={shell.centerPanels()} />
+                  </ContextMenuContent>
+                </ContextMenu>
+                <If when={panel().panelId === currentId()}>
+                  <IconButton
+                    size="sm"
+                    icon={IconX}
+                    accessibilityLabel="Close tab"
+                    onPress={() => shell.requestClose([panel()])}
+                  />
+                </If>
+              </View>
+            )}
+          </Each>
+        </Scroll>
+      </View>
+      <NewTabMenu />
+    </View>
+  );
+}

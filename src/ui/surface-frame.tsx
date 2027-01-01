@@ -1,6 +1,8 @@
 import type { JSX, SpringConfig, ViewProps, ViewStyle } from "nsh";
-import { Animated, computed, createAnimatedValue, effect, reduceMotion, split, View } from "nsh";
+import { Animated, computed, createAnimatedValue, effect, reduceMotion, split, token, View } from "nsh";
+import { Icon, type IconSource } from "shadcn-nsh";
 
+import { MOTION_TOKENS } from "@/theme/design-tokens";
 import {
   type FloatingChromeRole,
   floatingChromeSurface,
@@ -78,17 +80,10 @@ export function ReadingCanvas(props: ReadingCanvasProps) {
   );
 }
 
-export const AIT_SPRING_SNAPPY: Omit<SpringConfig, "toValue"> = {
-  stiffness: 380,
-  damping: 30,
-  mass: 0.9,
-};
-
-export const AIT_SPRING_GENTLE: Omit<SpringConfig, "toValue"> = {
-  stiffness: 260,
-  damping: 26,
-  mass: 1.0,
-};
+export const AIT_SPRING_PRESS: Omit<SpringConfig, "toValue"> = MOTION_TOKENS.springPress;
+export const AIT_SPRING_SNAPPY: Omit<SpringConfig, "toValue"> = MOTION_TOKENS.springSnappy;
+export const AIT_SPRING_SMOOTH: Omit<SpringConfig, "toValue"> = MOTION_TOKENS.springSmooth;
+export const AIT_SPRING_GENTLE: Omit<SpringConfig, "toValue"> = MOTION_TOKENS.springGentle;
 
 export interface SpringRevealProps extends ViewProps {
   /** Controls animated enter/exit state (defaults to `true`, animating in on mount). */
@@ -104,7 +99,7 @@ export interface SpringRevealProps extends ViewProps {
 
 /**
  * Native spring-driven enter/reveal container built on NSH `Animated` + `createAnimatedValue`.
- * Respects `reduceMotion()` automatically.
+ * Respects `reduceMotion()` automatically. Never wrap per-token streaming markdown output.
  */
 export function SpringReveal(props: SpringRevealProps) {
   const [own, rest] = split(props, ["active", "from", "distance", "spring", "style", "children"]);
@@ -117,7 +112,7 @@ export function SpringReveal(props: SpringRevealProps) {
       return;
     }
     const anim = Animated.spring(progress, {
-      ...(own.spring ?? AIT_SPRING_SNAPPY),
+      ...(own.spring ?? AIT_SPRING_SMOOTH),
       toValue: target,
     });
     anim.start();
@@ -127,7 +122,7 @@ export function SpringReveal(props: SpringRevealProps) {
   });
 
   const animatedStyle = computed<ViewStyle>(() => {
-    const dist = own.distance ?? 8;
+    const dist = own.distance ?? MOTION_TOKENS.revealDistance.standard;
     const dir = own.from ?? "up";
     const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] });
     if (dir === "none" || dist === 0) {
@@ -154,6 +149,57 @@ export function SpringReveal(props: SpringRevealProps) {
 
   return (
     <View {...rest} style={[animatedStyle(), own.style ?? null]}>
+      {own.children}
+    </View>
+  );
+}
+
+export interface TabFadeProps extends ViewProps {
+  /** Whether this tab pane is currently visible. Animates in lightly when activated. */
+  readonly active: boolean;
+  readonly children?: JSX.Element;
+}
+
+/**
+ * Lightweight opacity + subtle vertical lift for switching active tabs without tearing down state.
+ * Respects `reduceMotion()` and stays completely idle while a tab remains active (streaming-safe).
+ */
+export function TabFade(props: TabFadeProps) {
+  const [own, rest] = split(props, ["active", "style", "children"]);
+  const opacity = createAnimatedValue(own.active ? 1 : 0);
+  let wasActive = own.active;
+
+  effect(() => {
+    const nowActive = own.active;
+    if (nowActive === wasActive) return;
+    wasActive = nowActive;
+    if (!nowActive) {
+      opacity.set(0);
+      return;
+    }
+    if (reduceMotion()) {
+      opacity.set(1);
+      return;
+    }
+    opacity.set(0.7);
+    const anim = Animated.spring(opacity, {
+      ...AIT_SPRING_SNAPPY,
+      toValue: 1,
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  });
+
+  return (
+    <View
+      {...rest}
+      style={[
+        { display: own.active ? "flex" : "none", opacity },
+        own.style ?? null,
+      ]}
+    >
       {own.children}
     </View>
   );
@@ -221,6 +267,49 @@ export function SpringPress(props: SpringPressProps) {
       <PressStretchContent stretch={stretch} host={own.style} hostClass={own.class}>
         {own.children}
       </PressStretchContent>
+    </View>
+  );
+}
+
+export interface AnimatedChevronProps {
+  /** Rotates smoothly from 0deg (collapsed, pointing right) to 90deg (expanded, pointing down). */
+  readonly expanded: boolean;
+  readonly icon: IconSource;
+  readonly size?: number;
+  readonly tint?: string;
+}
+
+/**
+ * Reusable 60ms 90-degree disclosure chevron rotation (SPEC.md measured timing).
+ * Skips animation immediately when `reduceMotion()` is active.
+ */
+export function AnimatedChevron(props: AnimatedChevronProps) {
+  const progress = createAnimatedValue(props.expanded ? 1 : 0);
+
+  effect(() => {
+    const target = props.expanded ? 1 : 0;
+    if (reduceMotion()) {
+      progress.set(target);
+      return;
+    }
+    const anim = Animated.timing(progress, {
+      toValue: target,
+      duration: MOTION_TOKENS.chevronRotateMs,
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  });
+
+  const rotate = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "90deg"],
+  });
+
+  return (
+    <View style={{ transform: [{ rotate }] }}>
+      <Icon icon={props.icon} size={props.size ?? 12} tint={props.tint ?? token("muted-foreground")} />
     </View>
   );
 }

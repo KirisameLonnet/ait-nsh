@@ -1,6 +1,28 @@
 import { describe, expect, test } from "nsh/test";
 
 import {
+  AIT_THEME_METRICS,
+  DESKTOP_TOKENS,
+  designTokens,
+  hitSlopFor,
+  MOBILE_TOKENS,
+  MOTION_TOKENS,
+  resolveFormFactor,
+} from "./design-tokens";
+import {
+  AIT_GRAYSCALE_TOKENS,
+  auditCompiledThemeContrast,
+  compositeOver,
+  contrastRatio,
+  GRAYSCALE_CONTRAST_TARGETS,
+  lastThemeContrastWarning,
+  MIN_BODY_TEXT_CONTRAST,
+  MIN_PLACEHOLDER_TEXT_CONTRAST,
+  MIN_SECONDARY_TEXT_CONTRAST,
+  parseThemeColor,
+  themeContrastWarnings,
+} from "./grayscale-hierarchy";
+import {
   AIT_DEFAULT_PRESET,
   BUILTIN_THEME_PRESETS,
   ELY_THEME_PRESETS,
@@ -99,7 +121,7 @@ describe("surface-gate six-platform hard material split", () => {
       const composer = computeFloatingChromeSurface({ os, version: "14.0", dark: true }, "composer");
       expect(composer.tier).toBe("flat-crisp");
       expect(composer.class).toContain("glass-none");
-      expect(composer.class).toContain("border-border");
+      expect(composer.class).toContain("border-ait-divider");
       expect(composer.style.glassEffect).toBe("none");
       expect(composer.style.backdropFilter).toBeUndefined();
       expect(composer.platformProps.macos).toBeUndefined();
@@ -130,10 +152,14 @@ describe("surface-gate six-platform hard material split", () => {
 });
 
 describe("theme-bus presets, syntax passthrough, and hot switching", () => {
-  test("registers Ait Quiet Default plus all 24 ELY palettes", () => {
+  test("registers Ait Quiet Default, 4 upstream Ait dark presets, plus all 24 ELY palettes", () => {
     expect(AIT_DEFAULT_PRESET.id).toBe("ait-quiet-default");
     expect(ELY_THEME_PRESETS.length).toBe(24);
-    expect(BUILTIN_THEME_PRESETS.length).toBe(25);
+    expect(BUILTIN_THEME_PRESETS.length).toBe(29);
+    expect(findBuiltinThemePreset("ait-midnight")?.label).toBe("Midnight");
+    expect(findBuiltinThemePreset("ait-claude")?.label).toBe("Claude");
+    expect(findBuiltinThemePreset("ait-ghostty")?.label).toBe("Ghostty");
+    expect(findBuiltinThemePreset("ait-pure-black")?.label).toBe("Pure black");
     expect(findBuiltinThemePreset("ely-zinc")?.label).toBe("Zinc");
     expect(findBuiltinThemePreset("ely-emerald")?.label).toBe("Emerald");
   });
@@ -211,5 +237,202 @@ describe("theme-bus presets, syntax passthrough, and hot switching", () => {
     expect(customThemePresets().some((p) => p.id === "custom-tweakcn-test")).toBe(false);
     expect(applyThemePreset(AIT_DEFAULT_PRESET)).toBe(true);
     expect(activeThemeId()).toBe("ait-quiet-default");
+  });
+});
+
+describe("dual-form-factor design tokens", () => {
+  test("keeps mobile and desktop specifications strictly separated and within bounds", () => {
+    expect(resolveFormFactor("compact")).toBe("mobile");
+    expect(resolveFormFactor("regular")).toBe("desktop");
+    expect(designTokens("mobile")).toBe(MOBILE_TOKENS);
+    expect(designTokens("desktop")).toBe(DESKTOP_TOKENS);
+
+    // Mobile touch minimums (>= 44pt hit target, >= 8pt control gap).
+    expect(MOBILE_TOKENS.minHitTarget).toBeGreaterThanOrEqual(44);
+    expect(MOBILE_TOKENS.buttonHeight.md).toBeGreaterThanOrEqual(44);
+    expect(MOBILE_TOKENS.listRowMinHeight).toBeGreaterThanOrEqual(48);
+    expect(MOBILE_TOKENS.controlGap).toBeGreaterThanOrEqual(8);
+
+    // Desktop measured values (Claude Desktop 20.12914.0 SPEC.md), decoupled from mobile.
+    expect(DESKTOP_TOKENS.iconButtonSize.md).toBe(28);
+    expect(DESKTOP_TOKENS.iconButtonSize.sm).toBe(24);
+    expect(DESKTOP_TOKENS.buttonHeight.md).toBe(28);
+    expect(DESKTOP_TOKENS.listRowMinHeight).toBe(32);
+    expect(DESKTOP_TOKENS.toolbarGap).toBe(4);
+    expect(DESKTOP_TOKENS.composerRadius).toBe(14);
+    expect(DESKTOP_TOKENS.dialogRadius).toBe(16);
+
+    // Hit-slop padding reaches minimum target for compact visual controls.
+    expect(hitSlopFor(36, 44)).toBe(4);
+    expect(hitSlopFor(38, 44)).toBe(3);
+    expect(hitSlopFor(44, 44)).toBeUndefined();
+    expect(hitSlopFor(28, 24)).toBeUndefined();
+
+    // Pointer and touch theme metrics remain cleanly separated.
+    expect(AIT_THEME_METRICS?.height?.pointer?.md).toBe(DESKTOP_TOKENS.buttonHeight.md);
+    expect(AIT_THEME_METRICS?.height?.touch?.md).toBe(MOBILE_TOKENS.buttonHeight.md);
+    expect(MOTION_TOKENS.springPress.stiffness).toBeGreaterThan(0);
+    expect(MOTION_TOKENS.pressScale).toBeLessThan(1);
+  });
+});
+
+describe("derived grayscale hierarchy and palette contrast audit", () => {
+  test("every built-in palette (light & dark) meets text, placeholder, and surface hierarchy rules", () => {
+    expect(BUILTIN_THEME_PRESETS.length).toBeGreaterThanOrEqual(25);
+
+    for (const preset of BUILTIN_THEME_PRESETS) {
+      const compiled = compileThemeJson(preset.id, preset.label, preset.json);
+      const cssVars = compiled.theme.cssVars as {
+        light: Record<string, string>;
+        dark: Record<string, string>;
+      };
+
+      expect(auditCompiledThemeContrast(compiled)).toEqual([]);
+
+      for (const mode of ["light", "dark"] as const) {
+        const rawVars = preset.json.cssVars[mode] as Record<string, string>;
+        const outVars = cssVars[mode];
+        const bg = parseThemeColor(outVars.background);
+        const fg = parseThemeColor(outVars.foreground);
+        const mutedFg = parseThemeColor(outVars["muted-foreground"]);
+        expect(bg).not.toBeNull();
+        expect(fg).not.toBeNull();
+        expect(mutedFg).not.toBeNull();
+
+        // User-selected base palette entries are never mutated.
+        expect(outVars.background).toBe(rawVars.background);
+        expect(outVars.foreground).toBe(rawVars.foreground);
+        expect(outVars.primary).toBe(rawVars.primary);
+        expect(outVars["muted-foreground"]).toBe(rawVars["muted-foreground"]);
+
+        const ratioOf = (key: string) => {
+          const parsed = parseThemeColor(outVars[key]!);
+          expect(parsed).not.toBeNull();
+          return contrastRatio(compositeOver(parsed!, bg!), bg!);
+        };
+
+        // Text contrast: body >= 13, secondary >= 4.5 (default >= 5.5), placeholder >= 4.5.
+        expect(ratioOf("foreground")).toBeGreaterThanOrEqual(MIN_BODY_TEXT_CONTRAST);
+        expect(ratioOf("muted-foreground")).toBeGreaterThanOrEqual(MIN_SECONDARY_TEXT_CONTRAST);
+        if (preset.id === "ait-quiet-default") {
+          expect(ratioOf("muted-foreground")).toBeGreaterThanOrEqual(5);
+        }
+        expect(ratioOf("ait-placeholder")).toBeGreaterThanOrEqual(MIN_PLACEHOLDER_TEXT_CONTRAST);
+
+        // Derived neutral surface tokens exist and hit their mode targets.
+        for (const key of AIT_GRAYSCALE_TOKENS) {
+          expect(typeof outVars[key]).toBe("string");
+          const target = GRAYSCALE_CONTRAST_TARGETS[mode][key];
+          if (key !== "ait-placeholder") {
+            expect(Math.abs(ratioOf(key) - target)).toBeLessThanOrEqual(0.06);
+          }
+        }
+
+        // Selected row must be clearly stronger than hover row in both light and dark.
+        const hoverRatio = ratioOf("ait-hover");
+        const selectedRatio = ratioOf("ait-selected");
+        expect(selectedRatio).toBeGreaterThan(hoverRatio);
+        expect(selectedRatio - hoverRatio).toBeGreaterThanOrEqual(mode === "dark" ? 0.25 : 0.1);
+      }
+    }
+  });
+
+  test("preserves explicit ait-* overrides from a theme JSON verbatim", () => {
+    const custom = {
+      id: "custom-explicit-ait",
+      label: "Explicit AIT Tokens",
+      cssVars: {
+        light: {
+          background: "#ffffff",
+          foreground: "#141416",
+          primary: "#2563eb",
+          "primary-foreground": "#ffffff",
+          "muted-foreground": "#555560",
+          border: "#e4e4e7",
+          "ait-hover": "#edf2ff",
+          "ait-selected": "#dbe4ff",
+        },
+        dark: {
+          background: "#111113",
+          foreground: "#ececef",
+          primary: "#60a5fa",
+          "primary-foreground": "#111113",
+          "muted-foreground": "#9898a6",
+          border: "#ffffff14",
+          "ait-hover": "#1d2230",
+          "ait-selected": "#2a3348",
+        },
+      },
+    };
+    const compiled = compileThemeJson(custom.id, custom.label, custom);
+    const cssVars = compiled.theme.cssVars as {
+      light: Record<string, string>;
+      dark: Record<string, string>;
+    };
+    expect(cssVars.light["ait-hover"]).toBe("#edf2ff");
+    expect(cssVars.light["ait-selected"]).toBe("#dbe4ff");
+    expect(cssVars.dark["ait-hover"]).toBe("#1d2230");
+    expect(cssVars.dark["ait-selected"]).toBe("#2a3348");
+    // Unspecified ait-* variables are still derived.
+    expect(cssVars.light["ait-sidebar"]).toBeTruthy();
+    expect(cssVars.light["ait-placeholder"]).toBeTruthy();
+  });
+
+  test("warns on a deliberately low-contrast custom theme without mutating its colors", () => {
+    initThemeBus(BUILTIN_THEME_PRESETS);
+    expect(themeContrastWarnings()).toEqual([]);
+    expect(lastThemeContrastWarning()).toBeNull();
+
+    const lowContrastJson = JSON.stringify({
+      id: "custom-low-contrast",
+      label: "Deliberately Low Contrast",
+      cssVars: {
+        light: {
+          background: "#ffffff",
+          foreground: "#141416",
+          primary: "#18181b",
+          "primary-foreground": "#ffffff",
+          "muted-foreground": "#b8b8c0",
+          "ait-placeholder": "#c8c8d0",
+          border: "#e4e4e7",
+        },
+        dark: {
+          background: "#111113",
+          foreground: "#ececef",
+          primary: "#e8e8ec",
+          "primary-foreground": "#111113",
+          "muted-foreground": "#45454c",
+          "ait-placeholder": "#3a3a42",
+          border: "#ffffff14",
+        },
+      },
+    });
+
+    const imported = importCustomThemeJson(lowContrastJson);
+    const compiled = compileThemeJson(imported.id, imported.label, imported.json);
+    const cssVars = compiled.theme.cssVars as {
+      light: Record<string, string>;
+      dark: Record<string, string>;
+    };
+
+    // Colors MUST remain untouched (warn only, never auto-rewrite user palette).
+    expect(cssVars.light["muted-foreground"]).toBe("#b8b8c0");
+    expect(cssVars.light["ait-placeholder"]).toBe("#c8c8d0");
+    expect(cssVars.dark["muted-foreground"]).toBe("#45454c");
+    expect(cssVars.dark["ait-placeholder"]).toBe("#3a3a42");
+
+    // Low-contrast warnings are published for both secondary text and placeholder.
+    const warnings = themeContrastWarnings();
+    expect(warnings.some((w) => w.mode === "light" && w.token === "muted-foreground")).toBe(true);
+    expect(warnings.some((w) => w.mode === "light" && w.token === "ait-placeholder")).toBe(true);
+    expect(warnings.some((w) => w.mode === "dark" && w.token === "muted-foreground")).toBe(true);
+    expect(warnings.some((w) => w.mode === "dark" && w.token === "ait-placeholder")).toBe(true);
+    expect(lastThemeContrastWarning()).toContain("Low contrast detected");
+
+    // Restoring a compliant built-in palette clears the warning.
+    removeCustomTheme("custom-low-contrast");
+    expect(applyThemePreset(AIT_DEFAULT_PRESET)).toBe(true);
+    expect(themeContrastWarnings()).toEqual([]);
+    expect(lastThemeContrastWarning()).toBeNull();
   });
 });

@@ -1,80 +1,114 @@
-import { Scroll, Text, View } from "nsh";
+// The adaptive frame: desktop (dock), tablet (split) or phone (drawer), plus the dialogs, toasts and
+// shortcuts every frame shares.
 
-import { AitStoreContext } from "@/contracts";
+import { cleanup, computed, horizontalSizeClass, platform, View } from "nsh";
+import { isAvailable as desktopAvailable, Window } from "nsh/desktop";
+
 import {
-  activeThemeId,
-  allThemePresets,
-  appearanceMode,
-  applyThemePreset,
-  setAppearance,
-  SURFACE_TIER,
-} from "@/theme";
-import { Button, FloatingChrome, ReadingCanvas, SpringReveal } from "@/ui";
+  AitStoreContext,
+  CommandRegistryContext,
+  DaemonClientContext,
+  InteractionContext,
+  PanelRegistryContext,
+} from "@/contracts";
+import { NoHost } from "@/hosts";
+import { BotPortContext } from "@/panels/bots";
+import { QuickOpenModal } from "@/panels/files";
+import { setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
+import { Toaster, toast } from "@/ui";
+import { VoiceControlsContext } from "@/voice";
 
-/**
- * Quiet, low-text Wave 0 placeholder shell demonstrating surface gating,
- * single-frame theme hot-switching, and frozen store contracts.
- * Shard A will replace this file with the full adaptive AppShell.
- */
+import { createShellActions, ShellContext, type ShellMode } from "./actions";
+import { useShellCommands } from "./commands";
+import { CompactShell } from "./CompactShell";
+import { DesktopShell } from "./DesktopShell";
+import { ShortcutsDialog } from "./ShortcutsDialog";
+import { restoreShellState } from "./state";
+import { TabDialogs } from "./TabMenu";
+import { TabletShell } from "./TabletShell";
+
+export function shellMode(): ShellMode {
+  if (horizontalSizeClass() === "compact") return "compact";
+  return platform.desktop ? "desktop" : "tablet";
+}
+
 export function AppShell() {
+  restoreShellState();
   const store = AitStoreContext();
+  const daemon = DaemonClientContext();
+  const commands = CommandRegistryContext();
+  const panels = PanelRegistryContext();
+  const voice = VoiceControlsContext();
+  const bots = BotPortContext();
+  const interaction = InteractionContext();
+  const mode = computed(shellMode);
+  const shell = createShellActions(store, daemon, panels, () => mode());
+  useShellCommands(commands, shell);
+
+  if (desktopAvailable) {
+    const openWorkspaceWindow = (ws: { id: string; serverId: string; title: string }) => {
+      try {
+        store.selectWorkspace(ws.serverId, ws.id);
+        Window.open(
+          () => (
+            <AitStoreContext.Provider value={store}>
+              <DaemonClientContext.Provider value={daemon}>
+                <CommandRegistryContext.Provider value={commands}>
+                  <PanelRegistryContext.Provider value={panels}>
+                    <VoiceControlsContext.Provider value={voice}>
+                      <BotPortContext.Provider value={bots}>
+                        <InteractionContext.Provider value={interaction}>
+                          <View class="flex-1 bg-background">
+                            <AppShell />
+                          </View>
+                        </InteractionContext.Provider>
+                      </BotPortContext.Provider>
+                    </VoiceControlsContext.Provider>
+                  </PanelRegistryContext.Provider>
+                </CommandRegistryContext.Provider>
+              </DaemonClientContext.Provider>
+            </AitStoreContext.Provider>
+          ),
+          {
+            id: `workspace-${ws.id}-${Date.now()}`,
+            title: ws.title,
+            defaultSize: { width: 1200, height: 800 },
+          },
+        );
+      } catch (error) {
+        toast.error("Could not open new window", {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+    setOpenNewWindowHandler(openWorkspaceWindow);
+    cleanup(() => setOpenNewWindowHandler(null));
+  }
 
   return (
-    <ReadingCanvas class="flex-1 flex-col">
-      <FloatingChrome
-        chromeRole="header"
-        class="flex-row items-center justify-between px-5 py-2.5"
-      >
-        <View class="flex-row items-center gap-3">
-          <Text class="text-sm font-medium text-foreground">Ait</Text>
-          <Text class="text-xs text-muted-foreground">{SURFACE_TIER}</Text>
-        </View>
-        <View class="flex-row items-center gap-1">
-          <Button
-            size="sm"
-            variant={appearanceMode() === "system" ? "secondary" : "ghost"}
-            onPress={() => setAppearance("system")}
+    <ShellContext.Provider value={shell}>
+      <View class="flex-1 bg-background">
+        <If
+          when={store.hosts().length > 0 || store.hostsReady?.() === false}
+          else={<NoHost />}
+        >
+          <If
+            when={mode() === "compact"}
+            else={
+              <If when={mode() === "desktop"} else={<TabletShell />}>
+                <DesktopShell />
+              </If>
+            }
           >
-            System
-          </Button>
-          <Button
-            size="sm"
-            variant={appearanceMode() === "light" ? "secondary" : "ghost"}
-            onPress={() => setAppearance("light")}
-          >
-            Light
-          </Button>
-          <Button
-            size="sm"
-            variant={appearanceMode() === "dark" ? "secondary" : "ghost"}
-            onPress={() => setAppearance("dark")}
-          >
-            Dark
-          </Button>
-        </View>
-      </FloatingChrome>
-
-      <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 32, paddingVertical: 36 }}>
-        <SpringReveal from="up" distance={6} class="w-full max-w-[760px] self-center gap-6">
-          <Text class="text-lg font-medium text-foreground">
-            {store.activeWorkspace()?.title ?? "Workspace"}
-          </Text>
-
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={allThemePresets()} key={(preset) => preset.id}>
-              {(preset) => (
-                <Button
-                  size="sm"
-                  variant={activeThemeId() === preset().id ? "default" : "ghost"}
-                  onPress={() => applyThemePreset(preset())}
-                >
-                  {preset().label}
-                </Button>
-              )}
-            </Each>
-          </View>
-        </SpringReveal>
-      </Scroll>
-    </ReadingCanvas>
+            <CompactShell />
+          </If>
+        </If>
+        <TabDialogs />
+        <SidebarDialogs />
+        <QuickOpenModal />
+        <ShortcutsDialog />
+        <Toaster />
+      </View>
+    </ShellContext.Provider>
   );
 }

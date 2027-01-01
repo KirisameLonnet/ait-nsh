@@ -1,10 +1,36 @@
 // Unified UI export hub for Ait NSH client.
-// - Primary components: verified exports from `shadcn-nsh`
+// - Primary components: verified exports from `shadcn-nsh`, harmonized via `./controls`
 // - Multi-step Questionnaire: `nsh-shadcn` via `./questionnaire`
 // - TerminalTabs & Mentions: selectively re-exported from `tyray-nsh-ui` (NEVER `applyTheme`)
 // - Surface gating & spring motion: `./surface-frame`, `./lib/haptics`, `./lib/press-stretch`
 
 export * from "shadcn-nsh";
+export {
+  ActionBar,
+  type ActionBarProps,
+  ActionCluster,
+  type ActionClusterProps,
+  Button,
+  type ButtonProps,
+  DialogContent,
+  IconButton,
+  type IconButtonProps,
+  Input,
+  ListRow,
+  type ListRowProps,
+  MenuTrigger,
+  type MenuTriggerProps,
+  PasswordInput,
+  PopoverTrigger,
+  type PopoverTriggerProps,
+  RoundButton,
+  SectionHeader,
+  type SectionHeaderProps,
+  SegmentedControl,
+  SelectTrigger,
+  Separator,
+  SheetContent,
+} from "./controls";
 
 // Selective exports from `tyray-nsh-ui` (strictly excluding its `applyTheme` / theme state).
 export {
@@ -24,8 +50,12 @@ export {
   type TerminalTabsRef,
 } from "tyray-nsh-ui";
 
+export * from "./icons";
 export * from "./questionnaire";
 export * from "./surface-frame";
 export * from "./lib/haptics";
 export * from "./lib/measure";
 export * from "./lib/press-stretch";
+export * from "./provider-icon";
+export * from "./capsule";
+export * from "./icon-action";

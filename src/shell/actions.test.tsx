@@ -1,0 +1,75 @@
+import { describe, expect, test } from "nsh/test";
+
+import { APP_SCOPE, createMockAitStore, createMockDaemonClient, createPanelRegistry } from "@/contracts";
+
+import { createShellActions } from "./actions";
+import { reconcileLayout } from "./dock-layout";
+import { setDockLayout } from "./state";
+
+const AGENT = "panel-agent-foundation";
+
+function setUp() {
+  const store = createMockAitStore();
+  const shell = createShellActions(
+    store,
+    createMockDaemonClient(),
+    createPanelRegistry(),
+    () => "desktop",
+  );
+  const workspaceId = store.activeWorkspaceId()!;
+  const arrange = () =>
+    setDockLayout(
+      workspaceId,
+      reconcileLayout(undefined, store.openPanels(workspaceId), {
+        activeId: store.activePanelId(workspaceId),
+      }),
+    );
+  return { store, shell, workspaceId, arrange };
+}
+
+describe("shell actions", () => {
+  test("close tab acts on the selected dock panel, not the agent beside it", () => {
+    const { store, shell, arrange } = setUp();
+    shell.open({ kind: "files" }, "right");
+    arrange();
+    expect(shell.focusedPanel()?.target.kind).toBe("files");
+    expect(shell.currentPanel()?.panelId).toBe(AGENT);
+  });
+
+  test("closing the selected tab selects its neighbor, not a dock panel", () => {
+    const { store, shell, workspaceId, arrange } = setUp();
+    shell.open({ kind: "files" }, "right");
+    shell.open({ kind: "draft", draftId: "1" });
+    arrange();
+    const draft = shell.currentPanel()!;
+    // The mock store alone would select the last open panel; put the dock panel last.
+    shell.open({ kind: "changes_tree" }, "right");
+    arrange();
+    store.selectWorkspacePanel(workspaceId, draft.panelId);
+    shell.closeNow([draft]);
+    expect(store.activePanelId(workspaceId)).toBe(AGENT);
+  });
+});
+
+describe("app pages without a workspace", () => {
+  test("open under APP_SCOPE one at a time, and picking a workspace closes them", () => {
+    const { store, shell, workspaceId } = setUp();
+    const serverId = store.activeServerId()!;
+    store.selectWorkspace(serverId, "");
+    const shown = () => store.openPanels(APP_SCOPE).map((panel) => panel.target.kind);
+
+    shell.open({ kind: "files" });
+    expect(shown()).toEqual([]);
+    for (const kind of ["taskboard", "sessions", "schedule", "bots"] as const) {
+      shell.open({ kind }, "center");
+      expect(shown()).toEqual([kind]);
+    }
+    // A workspace's Bot is a tab of that workspace, not an app page.
+    shell.open({ kind: "bots", workspaceId }, "center");
+    expect(shown()).toEqual(["bots"]);
+    expect(store.activePanelId(APP_SCOPE)).toBe("panel-bots");
+
+    store.selectWorkspace(serverId, workspaceId);
+    expect(shown()).toEqual([]);
+  });
+});

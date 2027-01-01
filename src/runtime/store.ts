@@ -1,0 +1,671 @@
+// `AitStorePort` on the real core. What the core pushes (Hosts, the tree, timelines) is converted
+// row by row; what it does not push is loaded on first read; the rest is this device's own.
+
+import type { AgentView, HostInput, HostView, PermissionView, TreeSnapshot, WorkspaceView } from "ait-client-core";
+import { batch, computed, signal, untracked } from "nsh";
+
+import type {
+  Agent,
+  AgentModeOption,
+  HostProfile,
+  HostRuntimeSnapshot,
+  HostSystemMetrics,
+  PermissionRequest,
+  ProjectDescriptor,
+  QueuedMessageItem,
+  SubagentSummary,
+  UsageReport,
+  WorkspaceDescriptor,
+  WorkspaceLabel,
+} from "../contracts/models";
+import { type AitStorePort, APP_SCOPE, type LoadState } from "../contracts/stores";
+import { applyTree } from "./bind";
+import { createClientState, type StoragePort } from "./client-state";
+import {
+  fromAgentProfile,
+  fromModelPreset,
+  labelColor,
+  toAgentProfiles,
+  toBtwSessions,
+  toCommands,
+  toLabels,
+  toModelPresets,
+  toProviders,
+  toSchedule,
+  toScripts,
+  toTerminalProfiles,
+  toUsage,
+} from "./convert/catalog";
+import { toPermission } from "./convert/stream";
+import { toAgent, toHostProfile, toHostSnapshot, toMetrics, toProject, toSubagent, toWorkspace } from "./convert/tree";
+import { type CorePort, failure, request } from "./host";
+import { bareId, key, splitKey } from "./keys";
+import { createLiveAgents } from "./live";
+import { createResources } from "./resources";
+import { list, obj, str } from "./wire";
+import type { createVoice } from "./voice";
+
+/** A converted row per core row: the core keeps the object of a row that did not change. */
+function memo<In extends object, Out>(convert: (value: In) => Out): (value: In) => Out {
+  const cache = new WeakMap<In, Out>();
+  return (value) => {
+    let out = cache.get(value);
+    if (out === undefined) {
+      out = convert(value);
+      cache.set(value, out);
+    }
+    return out;
+  };
+}
+
+const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((one, at) => one === b[at]);
+
+/** `tcp://[password@]host:port` carries the password typed into the add-Host dialog. */
+export function toHostInput(host: HostProfile): HostInput {
+  const endpoint = host.endpoints.find((one) => one.active) ?? host.endpoints[0];
+  if (!endpoint) throw failure("core_invalid_input", "The Host has no address.");
+  const inUri = endpoint.kind === "remoteSsh" ? undefined : endpoint.uri?.match(/^\w+:\/\/([^@/]+)@/)?.[1];
+  const secret = endpoint.token ?? (inUri ? decodeURIComponent(inUri) : null);
+  switch (endpoint.kind) {
+    case "directTcp":
+      if (!endpoint.host || !endpoint.port) throw failure("core_invalid_input", "A TCP Host needs host and port.");
+      return { kind: "directTcp", host: endpoint.host, port: endpoint.port, tls: endpoint.tls ?? false, token: secret };
+    case "directSocket":
+      return { kind: "directSocket", path: (endpoint.uri ?? "").replace(/^unix:\/\//, ""), token: secret };
+    case "directPipe":
+      return { kind: "directPipe", path: (endpoint.uri ?? "").replace(/^pipe:\/\//, ""), token: secret };
+    case "remoteSsh":
+      return {
+        kind: "remoteSsh",
+        target: (endpoint.uri ?? "").replace(/^ssh:\/\//, "").replace(/[?/].*$/, "").replace(/:\d+$/, ""),
+        sshPort: endpoint.port,
+        daemonPort: Number(endpoint.uri?.match(/[?&]daemonPort=(\d+)/)?.[1]) || null,
+        token: secret ?? "",
+      };
+    default:
+      throw failure("core_unsupported", "This kind of Host is added by signing in to the account.");
+  }
+}
+
+export interface StoreDeps {
+  readonly core: CorePort;
+  readonly storage: StoragePort;
+  /** The voice states; without them the store reports none. */
+  readonly voice?: Pick<ReturnType<typeof createVoice>, "dictationState" | "realtimeVoiceState">;
+}
+
+export function createAitStore(deps: StoreDeps) {
+  const { core, storage } = deps;
+  const voice = deps.voice ?? {
+    dictationState: () => ({ active: false, elapsedMs: 0, level: 0, transcript: "" }),
+    realtimeVoiceState: () => ({ active: false, muted: false, speaking: "idle" as const, level: 0 }),
+  };
+  const hostViews = signal<HostView[]>([]);
+  const tree = signal<TreeSnapshot>({ revision: 0, projects: [], workspaces: [], agents: [] });
+  const ready = signal(false);
+  const activeServerId = signal<string | null>(null);
+  const activeWorkspaceId = signal<string | null>(null);
+  const metrics = signal<Readonly<Record<string, HostSystemMetrics>>>({});
+  const hostStatsStates = signal<Readonly<Record<string, LoadState>>>({});
+  const actionError = signal<string | null>(null);
+  // Added by an action before the tree has it.
+  const provisionalProjects = signal<readonly ProjectDescriptor[]>([]);
+  const provisionalAgents = signal<readonly Agent[]>([]);
+  const newLabels = signal<readonly (WorkspaceLabel & { serverId: string })[]>([]);
+  const pins = signal<ReadonlySet<string>>(new Set<string>());
+
+  const hostView = (serverId: string) => hostViews().find((one) => one.serverId === serverId);
+  const online = (serverId: string) => untracked(() => hostView(serverId)?.status === "online");
+  const resources = createResources(online);
+  const live = createLiveAgents(core);
+  const client = createClientState(storage, () => {
+    const serverId = activeServerId();
+    const workspaceId = activeWorkspaceId();
+    return serverId && workspaceId ? { serverId, workspaceId } : null;
+  });
+
+  const currentServer = (explicit?: string): string =>
+    explicit ?? activeServerId() ?? hostViews()[0]?.serverId ?? "";
+
+  const send = (serverId: string, method: string, params: Record<string, unknown>) =>
+    request(core, serverId, method, params);
+
+  /** An action nobody awaits: its failure is kept, not swallowed. */
+  const run = (action: Promise<unknown>) => {
+    actionError.set(null);
+    action.catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(message);
+      actionError.set(message);
+    });
+  };
+
+  // ---- Hosts and the tree ----
+
+  const known = new Map<string, string>();
+  function setHosts(next: HostView[]): void {
+    batch(() => {
+      hostViews.set(next);
+      if (!untracked(activeServerId) || !next.some((one) => one.serverId === untracked(activeServerId))) {
+        activeServerId.set(next[0]?.serverId ?? null);
+      }
+    });
+    for (const host of next) {
+      const before = known.get(host.serverId);
+      known.set(host.serverId, host.status);
+      if (before === host.status) continue;
+      // Also marks them offline when the Host went away.
+      resources.reload(host.serverId);
+      if (host.status === "online") {
+        void refreshMetrics(host.serverId);
+      } else {
+        hostStatsStates.update((map) => ({ ...map, [host.serverId]: { status: "offline" } }));
+      }
+    }
+  }
+
+  const metricsInFlight = new Set<string>();
+  async function refreshMetrics(serverId: string, manual = false): Promise<void> {
+    const view = untracked(() => hostView(serverId));
+    if (!view || view.status !== "online") {
+      hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "offline" } }));
+      return;
+    }
+    if (!view.features.includes("hostStats")) {
+      return;
+    }
+    if (metricsInFlight.has(serverId)) return;
+    metricsInFlight.add(serverId);
+    const prev = untracked(hostStatsStates)[serverId];
+    if (!prev || manual || prev.status === "offline") {
+      hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "loading" } }));
+    }
+    try {
+      const value = toMetrics(await send(serverId, "daemon.host_stats.request", {}));
+      if (value) {
+        metrics.update((map) => ({ ...map, [serverId]: value }));
+        hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "ready" } }));
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "error", error: message } }));
+    } finally {
+      metricsInFlight.delete(serverId);
+    }
+  }
+
+  function setTree(next: TreeSnapshot): void {
+    tree.set(next);
+    live.prune(new Set(next.agents.map((one) => one.key)));
+  }
+
+  /** Listens to the core. Called once, after `Core.start` was called. */
+  function connect(): void {
+    core.onHosts(setHosts);
+    core.onTree((patch) => setTree(applyTree(untracked(tree), patch) ?? core.tree()));
+  }
+
+  /** Reads what the started core already has. */
+  function started(): void {
+    batch(() => {
+      setHosts(core.hosts());
+      setTree(core.tree());
+      ready.set(true);
+    });
+  }
+
+  const hostOf = memo(toHostProfile);
+  const hosts = computed(() => hostViews().map(hostOf));
+  const workspaceOf = memo(toWorkspace);
+  const workspaces = computed(() => tree().workspaces.map(workspaceOf), {
+    equals: same<WorkspaceDescriptor>,
+  });
+  const workspaceById = computed(() => new Map(workspaces().map((one) => [one.id, one])));
+  const projectOf = memo(toProject);
+  const projects = computed(() => {
+    const real = tree().projects.map(projectOf);
+    const ids = new Set(real.map((one) => one.id));
+    return [...real, ...provisionalProjects().filter((one) => !ids.has(one.id))];
+  });
+
+  const agentCache = new WeakMap<AgentView, { children: readonly AgentView[]; agent: Agent }>();
+  const subagentOf = memo(toSubagent);
+  const agentById = computed(() => {
+    const views = tree().agents;
+    const children = new Map<string, AgentView[]>();
+    for (const view of views) {
+      if (!view.parentAgentId) continue;
+      const parent = key(view.serverId, view.parentAgentId);
+      children.set(parent, [...(children.get(parent) ?? []), view]);
+    }
+    const out = new Map<string, Agent>(provisionalAgents().map((one) => [one.id, one]));
+    for (const view of views) {
+      const mine = children.get(view.key) ?? [];
+      let hit = agentCache.get(view);
+      if (!hit || !same(hit.children, mine)) {
+        const subagents: SubagentSummary[] = mine.map(subagentOf);
+        hit = { children: mine, agent: toAgent(view, subagents) };
+        agentCache.set(view, hit);
+      }
+      out.set(view.key, hit.agent);
+    }
+    return out;
+  });
+  const agentViews = computed(() => new Map(tree().agents.map((one) => [one.key, one])));
+  const workspaceViews = computed(() => new Map<string, WorkspaceView>(tree().workspaces.map((one) => [one.key, one])));
+
+  const activeWorkspace = computed(() => workspaceById().get(activeWorkspaceId() ?? ""));
+  const permissionOf = new WeakMap<PermissionView, PermissionRequest>();
+
+  // ---- Loaded on first read ----
+
+  const providersOf = (serverId: string) =>
+    resources.entry(
+      serverId,
+      "providers",
+      [] as ReturnType<typeof toProviders>,
+      async () => {
+        subscribeProviders(serverId);
+        const [snapshot, cfg] = await Promise.all([
+          send(serverId, "provider.snapshot.get.request", {}),
+          send(serverId, "daemon.config.get.request", {}).catch(() => ({})),
+        ]);
+        return toProviders(snapshot, cfg);
+      },
+      // A Host still probing answers `loading`; its push may be lost, so it is asked again.
+      { retry: true, pollWhile: (all) => all.some((one) => one.loading === true) },
+    );
+  const subscribed = new Set<string>();
+  function subscribeProviders(serverId: string): void {
+    if (subscribed.has(serverId)) return;
+    subscribed.add(serverId);
+    queueMicrotask(() =>
+      core.host(serverId).onEvent("provider.snapshot.update", () => resources.reload(serverId, "providers")),
+    );
+  }
+  const config = (serverId: string) =>
+    resources.entry<unknown>(serverId, "config", {}, () => send(serverId, "daemon.config.get.request", {}));
+  const setConfig = (serverId: string, patch: Record<string, unknown>) =>
+    run(send(serverId, "daemon.config.set.request", { config: patch }).then(() => resources.reload(serverId, "config")));
+
+  const labelList = (serverId: string) =>
+    resources.entry<WorkspaceLabel[]>(serverId, "labels", [], async () =>
+      toLabels(serverId, await send(serverId, "workspace.label.list.request", {})),
+    );
+  const labels = (serverId: string): readonly WorkspaceLabel[] => {
+    const real = serverId ? labelList(serverId).value() : [];
+    const ids = new Set(real.map((one) => one.id));
+    return [...real, ...newLabels().filter((one) => one.serverId === serverId && !ids.has(one.id))];
+  };
+  const reloadLabels = (serverId: string) => () => resources.reload(serverId, "labels");
+
+  // What an action changed shows at once, until a list read after it arrives.
+  const localSchedules = signal<readonly ReturnType<typeof toSchedule>[]>([]);
+  const removedSchedules = signal<ReadonlySet<string>>(new Set<string>());
+  const scheduleList = (serverId: string) =>
+    resources.entry(serverId, "schedules", [], async () => {
+      const local = untracked(localSchedules);
+      const removed = untracked(removedSchedules);
+      const rows = list((await send(serverId, "schedule.list.request", {})).schedules);
+      batch(() => {
+        localSchedules.update((all) => all.filter((one) => one.serverId !== serverId || !local.includes(one)));
+        removedSchedules.update(
+          (all) => new Set([...all].filter((id) => splitKey(id)[0] !== serverId || !removed.has(id))),
+        );
+      });
+      return rows.map((one) => toSchedule(serverId, one));
+    });
+
+  const usage = (serverId: string) =>
+    resources.entry(serverId, "usage", [] as UsageReport[], async () => {
+      const report = await send(serverId, "provider.usage.list.request", {});
+      const now = Date.now();
+      // Hosts without a ledger still report their quotas.
+      const history = await send(serverId, "provider.usage.ledger.request", {
+        from: now - 30 * 86_400_000,
+        to: now,
+        groupBy: ["day", "provider", "model"],
+      }).catch(() => ({}));
+      return toUsage(serverId, report, history, untracked(pins));
+    });
+
+  const commands = (agentId: string) => {
+    const [serverId, id] = splitKey(agentId);
+    return resources.entry(serverId, `commands:${id}`, [], async () =>
+      toCommands(await send(serverId, "agent.commands.list.v2.request", { agentId: id })),
+    );
+  };
+
+  const scripts = (workspaceId: string) => {
+    const [serverId, id] = splitKey(workspaceId);
+    return resources.entry(serverId, `scripts:${id}`, [], async () =>
+      toScripts(await send(serverId, "workspace.script.list.request", { workspaceId: id })),
+    );
+  };
+
+  /** A workspace mutation; the Host pushes the changed row. */
+  const onWorkspace = (workspaceId: string, method: string, params: Record<string, unknown> = {}) => {
+    const [serverId, id] = splitKey(workspaceId);
+    run(send(serverId, method, { workspaceId: id, ...params }));
+  };
+
+  /** Tells the core what is on screen; run in an effect so it follows the selection and the tabs. */
+  function presence(): void {
+    const serverId = activeServerId();
+    const workspaceId = activeWorkspaceId();
+    const panelId = workspaceId ? client.members.activePanelId(workspaceId) : null;
+    const panel = workspaceId
+      ? client.members.openPanels(workspaceId).find((one) => one.panelId === panelId)
+      : undefined;
+    const target = panel?.target;
+    core.setPresence({
+      visible: true,
+      serverId,
+      agentId: target?.kind === "agent" ? bareId(target.agentId) : null,
+      terminalId: target?.kind === "terminal" ? bareId(target.terminalId) : null,
+    });
+  }
+
+  function agentModes(): readonly AgentModeOption[] {
+    const workspaceId = activeWorkspaceId();
+    const panelId = workspaceId ? client.members.activePanelId(workspaceId) : null;
+    const target = workspaceId
+      ? client.members.openPanels(workspaceId).find((one) => one.panelId === panelId)?.target
+      : undefined;
+    const wire = target?.kind === "agent" ? agentViews().get(target.agentId)?.wire : undefined;
+    let modes = list(obj(wire).availableModes).map(obj);
+    if (modes.length === 0) {
+      const serverId = currentServer();
+      if (serverId) providersOf(serverId).value();
+      modes = [];
+    }
+    return modes.map((mode) => ({
+      id: str(mode.id) ?? "",
+      label: str(mode.label) ?? str(mode.id) ?? "",
+      description: str(mode.description),
+    }));
+  }
+
+  const store: AitStorePort = {
+    ...client.members,
+    hosts: () => hosts(),
+    hostsReady: () => ready(),
+    hostSnapshot: (serverId): HostRuntimeSnapshot | undefined => {
+      const view = hostView(serverId);
+      return view ? toHostSnapshot(view, metrics()[serverId]) : undefined;
+    },
+    activeServerId: () => activeServerId(),
+    selectHost(serverId) {
+      activeServerId.set(serverId);
+    },
+    async addHost(host) {
+      const added = await core.addHost(toHostInput(host));
+      if (host.name && host.name !== `${host.endpoints[0]?.host}:${host.endpoints[0]?.port}`) {
+        await core.renameHost(added.serverId, host.name);
+      }
+      batch(() => {
+        setHosts(core.hosts());
+        activeServerId.set(added.serverId);
+      });
+      return added.serverId;
+    },
+    upsertHost(host) {
+      if (untracked(() => hostView(host.id))) run(core.renameHost(host.id, host.name));
+      else run(store.addHost(host));
+    },
+    removeHost(serverId) {
+      run(core.removeHost(serverId).then(() => setHosts(core.hosts())));
+    },
+
+    projects: (serverId) => (serverId ? projects().filter((one) => one.serverId === serverId) : projects()),
+    upsertProject(project) {
+      provisionalProjects.update((all) => [...all.filter((one) => one.id !== project.id), project]);
+    },
+    dropProject(serverId, projectId) {
+      provisionalProjects.update((all) =>
+        all.filter((one) => one.serverId !== serverId || one.id !== projectId),
+      );
+    },
+
+    labels: (serverId) => labels(currentServer(serverId)),
+    createLabel(label, serverId) {
+      const sid = currentServer(serverId);
+      // A Host has no label until a workspace carries it.
+      const created = { ...label, id: key(sid, label.name), serverId: sid };
+      newLabels.update((all) => [...all.filter((one) => one.id !== created.id), created]);
+      return created;
+    },
+    updateLabel(labelId, patch, serverId) {
+      const [sid, name] = splitKey(labelId.includes("/") ? labelId : key(currentServer(serverId), labelId));
+      newLabels.update((all) => all.map((one) => (one.id === labelId ? { ...one, ...patch } : one)));
+      run(
+        send(sid, "workspace.label.update.request", {
+          name,
+          newName: patch.name,
+          color: patch.colorToken ? labelColor(patch.colorToken) : undefined,
+        }).then(reloadLabels(sid)),
+      );
+    },
+    deleteLabel(labelId, serverId) {
+      const [sid, name] = splitKey(labelId.includes("/") ? labelId : key(currentServer(serverId), labelId));
+      newLabels.update((all) => all.filter((one) => one.id !== labelId));
+      run(send(sid, "workspace.label.delete.request", { name }).then(reloadLabels(sid)));
+    },
+    setWorkspaceLabel(workspaceId, labelId, assigned) {
+      const [sid, id] = splitKey(workspaceId);
+      const label = untracked(() => labels(sid)).find((one) => one.id === labelId);
+      run(
+        send(sid, "workspace.label.assignment.set.request", {
+          workspaceId: id,
+          label: { name: bareId(labelId), color: labelColor(label?.colorToken ?? "primary") },
+          assigned,
+        }).then(reloadLabels(sid)),
+      );
+    },
+
+    workspaces: () => workspaces(),
+    workspaceById: (workspaceId) => workspaceById().get(workspaceId),
+    activeWorkspaceId: () => activeWorkspaceId(),
+    activeWorkspace: () => activeWorkspace(),
+    selectWorkspace(serverId, workspaceId) {
+      batch(() => {
+        for (const panel of untracked(() => client.members.openPanels(APP_SCOPE))) {
+          client.members.closeWorkspacePanel(APP_SCOPE, panel.panelId);
+        }
+        activeServerId.set(serverId);
+        activeWorkspaceId.set(workspaceId);
+      });
+      client.save("ait.selection", { serverId, workspaceId });
+      if (untracked(workspaceById).get(workspaceId)?.unread) onWorkspace(workspaceId, "workspace.clear_attention.request");
+    },
+    toggleWorkspacePin(workspaceId) {
+      const pinned = untracked(workspaceById).get(workspaceId)?.pinned ?? false;
+      onWorkspace(workspaceId, "workspace.pin.set.request", { pinned: !pinned });
+    },
+    markWorkspaceRead(workspaceId, unread) {
+      onWorkspace(workspaceId, unread ? "workspace.mark_unread.request" : "workspace.clear_attention.request");
+    },
+    renameWorkspace(workspaceId, title) {
+      onWorkspace(workspaceId, "workspace.title.set.request", { title: title.trim() || null });
+    },
+    archiveWorkspace(workspaceId) {
+      onWorkspace(workspaceId, "workspace.archive.request");
+    },
+    restoreWorkspace(workspaceId) {
+      onWorkspace(workspaceId, "workspace.recovery.restore.request");
+    },
+
+    providers: (serverId) => (serverId ? providersOf(serverId).value() : []),
+    agentModes,
+    agentProfiles: (serverId) => {
+      const sid = currentServer(serverId);
+      return sid ? toAgentProfiles(config(sid).value()) : [];
+    },
+    upsertAgentProfile(profile, serverId) {
+      const sid = currentServer(serverId);
+      const others = untracked(() => toAgentProfiles(config(sid).value())).filter((one) => one.id !== profile.id);
+      setConfig(sid, { agentProfiles: [...others, profile].map(fromAgentProfile) });
+    },
+    removeAgentProfile(profileId, serverId) {
+      const sid = currentServer(serverId);
+      const others = untracked(() => toAgentProfiles(config(sid).value())).filter((one) => one.id !== profileId);
+      setConfig(sid, { agentProfiles: others.map(fromAgentProfile) });
+    },
+    modelPresets: (serverId, providerId) => {
+      const sid = currentServer(serverId);
+      const all = sid ? toModelPresets(config(sid).value()) : [];
+      return providerId ? all.filter((one) => one.providerId === providerId) : all;
+    },
+    upsertModelPreset(preset, serverId) {
+      const sid = currentServer(serverId);
+      const others = untracked(() => toModelPresets(config(sid).value())).filter(
+        (one) => one.providerId === preset.providerId && one.id !== preset.id,
+      );
+      setConfig(sid, { providers: { [preset.providerId]: { modelPresets: [...others, preset].map(fromModelPreset) } } });
+    },
+    removeModelPreset(presetId, serverId) {
+      const sid = currentServer(serverId);
+      const all = untracked(() => toModelPresets(config(sid).value()));
+      const removed = all.find((one) => one.id === presetId);
+      if (!removed) return;
+      const others = all.filter((one) => one.providerId === removed.providerId && one.id !== presetId);
+      setConfig(sid, { providers: { [removed.providerId]: { modelPresets: others.map(fromModelPreset) } } });
+    },
+
+    agentsForWorkspace: (workspaceId) =>
+      [...agentById().values()].filter((one) => one.workspaceId === workspaceId && one.status !== "archived"),
+    agentById: (agentId) => agentById().get(agentId),
+    upsertAgent(agent) {
+      provisionalAgents.update((all) => [...all.filter((one) => one.id !== agent.id), agent]);
+    },
+    streamForAgent: (agentId) => live.stream(agentId),
+    pendingPermissions(agentId) {
+      // No listener for the many agents that wait for nothing.
+      if (!agentViews().get(agentId)?.pendingPermissions) return [];
+      return (live.screen(agentId)?.permissions ?? []).map((view) => {
+        let found = permissionOf.get(view);
+        if (!found) {
+          found = toPermission(view, agentId);
+          permissionOf.set(view, found);
+        }
+        return found;
+      });
+    },
+    queuedMessages(agentId): readonly QueuedMessageItem[] {
+      const queue = live.screen(agentId)?.queue;
+      return (queue?.items ?? []).map((one) => ({
+        id: one.messageId,
+        agentId,
+        text: one.editing ?? one.text,
+        attachments: [],
+        source: queue?.owner === "host" ? "host" : "client",
+        createdAt: 0,
+        retryError: one.retry ?? undefined,
+      }));
+    },
+    btwSessions: (agentId) => toBtwSessions(agentViews().get(agentId)?.wire, agentId),
+    slashCommands: (agentId) => (agentViews().has(agentId) ? commands(agentId).value() : []),
+
+    dictationState: voice.dictationState,
+    realtimeVoiceState: voice.realtimeVoiceState,
+
+    workspaceScripts: (workspaceId) => (workspaceViews().has(workspaceId) ? scripts(workspaceId).value() : []),
+    terminalProfiles: (serverId) => (serverId ? toTerminalProfiles(config(serverId).value()) : []),
+
+    usageReports: (serverId) => {
+      if (!serverId) return [];
+      const marked = pins();
+      return usage(serverId)
+        .value()
+        .map((report) => ({
+          ...report,
+          windows: report.windows.map((one) => ({
+            ...one,
+            pinned: marked.has(`${serverId}/${report.providerId}/${one.id}`),
+          })),
+        }));
+    },
+    toggleUsageWindowPin(serverId, providerId, windowId) {
+      const id = `${serverId}/${providerId}/${windowId}`;
+      pins.update((all) => {
+        const next = new Set(all);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+      client.save("ait.usagePins", [...untracked(pins)]);
+    },
+    schedules: (serverId) => {
+      const servers = serverId ? [serverId] : hostViews().map((one) => one.serverId);
+      const local = localSchedules();
+      const removed = removedSchedules();
+      const out = new Map(servers.flatMap((id) => scheduleList(id).value()).map((one) => [one.id, one]));
+      for (const one of local) if (servers.includes(one.serverId)) out.set(one.id, one);
+      return [...out.values()].filter((one) => !removed.has(one.id));
+    },
+    upsertSchedule(entry) {
+      localSchedules.update((all) => [...all.filter((one) => one.id !== entry.id), entry]);
+      resources.reload(entry.serverId, "schedules");
+    },
+    removeSchedule(scheduleId) {
+      removedSchedules.update((all) => new Set([...all, scheduleId]));
+      resources.reload(splitKey(scheduleId)[0], "schedules");
+    },
+
+    actionError: () => actionError(),
+    resourceState(name, scopeId): LoadState | undefined {
+      if (name === "hostStats") return hostStatsStates()[scopeId];
+      if (name === "scripts" || name === "commands") {
+        const [serverId, id] = splitKey(scopeId);
+        return resources.state(serverId, `${name}:${id}`);
+      }
+      return resources.state(scopeId, name);
+    },
+    retryHostStats(serverId) {
+      void refreshMetrics(serverId, true);
+    },
+    reloadResource(name, scopeId) {
+      if (name === "hostStats") {
+        void refreshMetrics(scopeId, true);
+        return;
+      }
+      resources.reload(scopeId, name);
+    },
+  };
+
+  return {
+    store,
+    presence,
+    connect,
+    started,
+    tree: () => untracked(tree),
+    activeServerId: () => untracked(activeServerId),
+    refreshMetrics: () => {
+      for (const host of untracked(hostViews)) if (host.status === "online") void refreshMetrics(host.serverId);
+    },
+    /** Loads again what an action changed on a Host. */
+    reload: (serverId: string, name: string) => {
+      resources.reload(serverId, name);
+    },
+    async restore(): Promise<void> {
+      await client.restore();
+      try {
+        const saved = JSON.parse((await storage.getItem("ait.selection")) ?? "null") as unknown;
+        const { serverId, workspaceId } = obj(saved);
+        if (typeof serverId === "string" && typeof workspaceId === "string") {
+          batch(() => {
+            activeServerId.set(serverId);
+            activeWorkspaceId.set(workspaceId);
+          });
+        }
+        const marked = JSON.parse((await storage.getItem("ait.usagePins")) ?? "[]") as unknown;
+        pins.set(new Set(list(marked).map(String)));
+      } catch (error) {
+        console.warn(`Cannot restore the selection: ${String(error)}`);
+      }
+    },
+    resources,
+    liveAgents: live.size,
+  };
+}
+
+export type StoreRuntime = ReturnType<typeof createAitStore>;

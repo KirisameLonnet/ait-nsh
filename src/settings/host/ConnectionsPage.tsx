@@ -1,0 +1,147 @@
+import { computed, signal, Text, View } from "nsh";
+
+import { AitStoreContext } from "@/contracts";
+import { changeDaemonSettings, useLocalDaemon } from "@/hosts";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  Separator,
+} from "@/ui";
+
+import { HostSync } from "../HostSync";
+import { HostCard, HostRow } from "./common";
+
+export function HostConnectionsSettingsPage(props: { readonly serverId: string }) {
+  const store = AitStoreContext();
+  const host = computed(() => store.hosts().find((h) => h.id === props.serverId));
+  const removeConfirmSig = signal(false);
+
+  const daemon = useLocalDaemon();
+  const removeError = signal<string | null>(null);
+  const isBuiltIn = () => daemon.status()?.serverId === props.serverId;
+  const stopsDaemon = () => isBuiltIn() && daemon.status()?.owned === true;
+
+  const remove = async (serverId: string) => {
+    removeError.set(null);
+    try {
+      // Turning management off first stops the daemon this app launched.
+      if (isBuiltIn()) daemon.take(await changeDaemonSettings({ enabled: false }));
+      if (store.hosts().some((one) => one.id === serverId)) store.removeHost(serverId);
+    } catch (error) {
+      removeError.set(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return (
+    <View class="gap-7">
+      <If when={host()}>
+        {(h) => (
+          <View class="gap-5">
+            <HostCard class="gap-4 p-5">
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-sm font-semibold text-foreground">
+                  Endpoints ({h().endpoints.length})
+                </Text>
+              </View>
+
+              <Each of={h().endpoints} key={(ep) => ep.id}>
+                {(ep) => (
+                  <View class="flex-row items-center justify-between gap-2 py-1">
+                    <View class="min-w-0 flex-1">
+                      <Text class="truncate text-xs font-medium text-foreground">{ep().label}</Text>
+                      <Text class="truncate text-xs text-muted-foreground">
+                        {ep().uri ?? ep().kind}
+                      </Text>
+                    </View>
+                    <View class="flex-row items-center gap-1.5">
+                      <If when={ep().latencyMs != null}>
+                        <Badge size="sm" variant="outline">
+                          {`${ep().latencyMs}ms`}
+                        </Badge>
+                      </If>
+                      <If when={ep().active}>
+                        <Badge size="sm" variant="outline">
+                          Active
+                        </Badge>
+                      </If>
+                    </View>
+                  </View>
+                )}
+              </Each>
+            </HostCard>
+
+            <HostCard class="px-5 py-2">
+              <HostSync
+                serverId={props.serverId}
+                name={h().name}
+                online={store.hostSnapshot(props.serverId)?.status === "online"}
+              />
+              <Separator />
+              <HostRow
+                title="Host sharing"
+                trailing={
+                  <Badge size="sm" variant="outline">
+                    {`${h().shareGrants?.length ?? 0} shared`}
+                  </Badge>
+                }
+              />
+            </HostCard>
+
+            <HostCard class="gap-2 p-5">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-sm font-medium text-destructive">
+                  {isBuiltIn() ? "Remove localhost connection" : "Remove host"}
+                </Text>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onPress={() => removeConfirmSig.set(true)}
+                >
+                  Remove
+                </Button>
+              </View>
+              <If when={removeError()}>
+                {(message) => <Text class="text-sm text-destructive">{message()}</Text>}
+              </If>
+            </HostCard>
+
+            <AlertDialog
+              open={removeConfirmSig()}
+              onOpenChange={(o) => removeConfirmSig.set(o)}
+              onAction={(id) => {
+                if (id === "remove-host") {
+                  void remove(h().id);
+                }
+              }}
+            >
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Remove host?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {stopsDaemon()
+                      ? "This removes the localhost connection, turns off built-in daemon management and stops the managed daemon. Remote hosts stay connected."
+                      : `This removes ${h().name} from your client. The daemon itself is not modified.`}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction id="remove-host" role="destructive">
+                    Remove Host
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}

@@ -1,0 +1,81 @@
+import type {
+  AgentSession,
+  AttachmentInput,
+  ComposerModel,
+  DraftConfig,
+  FollowController,
+  FollowOptions,
+  QuestionFlow,
+  TimelineHits,
+} from "ait-client-core";
+import { context } from "nsh";
+
+import type { ComposerAttachment } from "./models";
+
+/** What a new agent is started with; `provider` and `cwd` are required. */
+export interface AgentConfig {
+  readonly provider: string;
+  readonly cwd: string;
+  readonly model?: string;
+  readonly modeId?: string;
+  readonly thinkingOptionId?: string;
+  readonly featureValues?: Readonly<Record<string, unknown>>;
+}
+
+/** The parts of a composer a view uses; a mock implements it as a plain object. */
+export type ComposerPort = Pick<
+  ComposerModel,
+  | "view"
+  | "onChange"
+  | "input"
+  | "key"
+  | "highlight"
+  | "accept"
+  | "dismissSuggestions"
+  | "attach"
+  | "detach"
+  | "setText"
+  | "submit"
+  | "retryAttachment"
+>;
+
+/** Whether a list follows its end. */
+export type FollowPort = Pick<FollowController, "view" | "scrolled" | "request" | "setHistory">;
+
+/** What an agent's screen does beyond `DaemonClientPort`. */
+export type SessionPort = Pick<
+  AgentSession,
+  | "beginQueueEdit"
+  | "setQueueEdit"
+  | "endQueueEdit"
+  | "withdrawQueued"
+  | "steerQueued"
+  | "setExpanded"
+  | "setAllExpanded"
+  | "reveal"
+  | "loadLatest"
+  | "checkPermission"
+  | "question"
+> & { search(query: string, cursor?: string | null): Promise<TimelineHits> };
+
+/** The steps of a `question` permission. */
+export type QuestionPort = Pick<
+  QuestionFlow,
+  "view" | "onChange" | "toggle" | "setOther" | "goTo" | "next" | "dismiss"
+>;
+
+/** The state machines of the core, for the views that drive them. */
+export interface InteractionPort {
+  composer(agentId: string): ComposerPort;
+  /** The same composer at every call; a changed `config` is taken over. */
+  draft(serverId: string, draftId: string, config: DraftConfig): ComposerPort;
+  /** Creates the agent with the draft's text and attachments; resolves with its id. */
+  createFromDraft(serverId: string, draftId: string, workspaceId: string, config: AgentConfig): Promise<string>;
+  /** What the composer's `attach` takes for an attachment of the UI; `file` holds picked bytes. */
+  attachment(attachment: ComposerAttachment, file?: File): Promise<AttachmentInput | null>;
+  follow(options?: FollowOptions): FollowPort;
+  session(agentId: string): SessionPort;
+}
+
+/** Provided by the app entry; `null` in tests that mock no interaction. */
+export const InteractionContext = context<InteractionPort | null>(null);

@@ -1,0 +1,1112 @@
+import type { JSX } from "nsh";
+import { cleanup, Clipboard, computed, Image, openUrl, Scroll, signal, Text, token, View } from "nsh";
+import type { TextViewCodeBlock, TextViewLinkPressEvent, TextViewRange, TextViewRef } from "nsh/base";
+
+import {
+  AitStoreContext,
+  DaemonClientContext,
+  type ComposerAttachment,
+  type PanelHostZone,
+  type RewindScope,
+  type StreamItem,
+  type WorkspaceTabTarget,
+} from "@/contracts";
+import { isMobileLayout } from "@/theme";
+import {
+  Attachment,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentGroup,
+  AttachmentMedia,
+  AttachmentTitle,
+  Badge,
+  Button,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockHeader,
+  CodeBlockTitle,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  IconAction,
+  iconActionGap,
+  Menu,
+  MenuContent,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  ReadingCanvas,
+  Separator,
+  Spinner,
+  TextView,
+  toast,
+  type IconNode,
+} from "@/ui";
+
+const ICON_COPY: IconNode = [
+  ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }],
+  ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
+];
+const ICON_CHECK: IconNode = [["path", { d: "M20 6 9 17l-5-5" }]];
+const ICON_REWIND: IconNode = [
+  ["path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }],
+  ["path", { d: "M3 3v5h5" }],
+];
+
+import {
+  formatDurationMs,
+  ThinkingGroup,
+  ToolCallGroup,
+  type ThoughtStreamItem,
+  type ToolCallStreamItem,
+} from "./ThinkingTrace";
+import { formatClockTime, TurnChangesCard, TurnFooter } from "./TurnChangesFooter";
+import { MermaidDiagram } from "./MermaidDiagram";
+import { QuotaFailureNotice } from "./QuotaResumeCard";
+import { AssistantReplyImage } from "./AssistantImage";
+import { SelectionActionBar } from "./SelectionActionBar";
+import { buildQuoteAttachment, fenceCode, fitsInQuote } from "./selection-quote";
+
+// ============================================================================
+// Timeline Grouping & Search Helpers
+// ============================================================================
+
+export type TimelineRow =
+  | { readonly id: string; readonly turnId: string; readonly kind: "thought_group"; readonly thoughts: readonly ThoughtStreamItem[] }
+  | { readonly id: string; readonly turnId: string; readonly kind: "tool_group"; readonly tools: readonly ToolCallStreamItem[] }
+  | { readonly id: string; readonly turnId: string; readonly kind: "item"; readonly item: StreamItem };
+
+/**
+ * Groups consecutive `thought` items within the same `turnId` into a single `thought_group`,
+ * and consecutive `tool_call` items within the same `turnId` into a `tool_group` (for overview folding).
+ */
+export function groupStreamItemsToRows(items: readonly StreamItem[]): readonly TimelineRow[] {
+  const rows: TimelineRow[] = [];
+
+  for (const item of items) {
+    const prev = rows[rows.length - 1];
+    if (item.kind === "thought") {
+      if (prev && prev.kind === "thought_group" && prev.turnId === item.turnId) {
+        rows[rows.length - 1] = {
+          ...prev,
+          thoughts: [...prev.thoughts, item],
+        };
+      } else {
+        rows.push({
+          id: `thought-group-${item.turnId}-${item.id}`,
+          turnId: item.turnId,
+          kind: "thought_group",
+          thoughts: [item],
+        });
+      }
+      continue;
+    }
+
+    if (item.kind === "tool_call") {
+      if (prev && prev.kind === "tool_group" && prev.turnId === item.turnId) {
+        rows[rows.length - 1] = {
+          ...prev,
+          tools: [...prev.tools, item],
+        };
+      } else {
+        rows.push({
+          id: `tool-group-${item.turnId}-${item.id}`,
+          turnId: item.turnId,
+          kind: "tool_group",
+          tools: [item],
+        });
+      }
+      continue;
+    }
+
+    rows.push({
+      id: item.id,
+      turnId: item.turnId,
+      kind: "item",
+      item,
+    });
+  }
+
+  return rows;
+}
+
+/** Finds all case-insensitive UTF-16 ranges of `query` inside `text`. */
+export function findSearchRanges(text: string, query: string): TextViewRange[] {
+  const q = query.trim().toLowerCase();
+  if (!q || !text) return [];
+  const hay = text.toLowerCase();
+  const ranges: TextViewRange[] = [];
+  let start = 0;
+  while (start < hay.length) {
+    const idx = hay.indexOf(q, start);
+    if (idx < 0) break;
+    ranges.push({ start: idx, end: idx + q.length });
+    start = idx + q.length;
+  }
+  return ranges;
+}
+
+/** Parses file path links (`src/a.ts:12`, `./b.tsx#L10-L20`, `file:///abs/c.rs`). */
+function parseFileLinkTarget(
+  rawUrl: string,
+): { readonly path: string; readonly lineStart?: number; readonly lineEnd?: number } | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("#")) return null;
+  if (/^(https?:|mailto:|tel:)/i.test(trimmed)) return null;
+
+  let pathPart = trimmed.startsWith("file://") ? trimmed.slice("file://".length) : trimmed;
+  let lineStart: number | undefined;
+  let lineEnd: number | undefined;
+
+  const hashMatch = /#L(\d+)(?:-L?(\d+))?$/i.exec(pathPart);
+  if (hashMatch) {
+    lineStart = Number.parseInt(hashMatch[1]!, 10);
+    if (hashMatch[2]) lineEnd = Number.parseInt(hashMatch[2], 10);
+    pathPart = pathPart.slice(0, hashMatch.index);
+  } else {
+    const colonMatch = /:(\d+)(?:-(\d+))?$/.exec(pathPart);
+    if (colonMatch) {
+      lineStart = Number.parseInt(colonMatch[1]!, 10);
+      if (colonMatch[2]) lineEnd = Number.parseInt(colonMatch[2], 10);
+      pathPart = pathPart.slice(0, colonMatch.index);
+    }
+  }
+
+  if (!pathPart) return null;
+  // Require path-like structure (contains `/` or file extension) so arbitrary non-file tokens aren't hijacked.
+  if (!pathPart.includes("/") && !/\.[a-zA-Z0-9]{1,8}$/.test(pathPart)) return null;
+  return { path: pathPart, lineStart, lineEnd };
+}
+
+function rewindScopeLabel(scope: RewindScope): string {
+  switch (scope) {
+    case "conversation":
+      return "Rewind conversation";
+    case "files":
+      return "Rewind files";
+    case "both":
+      return "Rewind conversation and files";
+  }
+}
+
+// ============================================================================
+// Code Block (1.5s Copy Feedback) & Mermaid Slot
+// ============================================================================
+
+function CopyButton1500ms(props: { readonly value: string }) {
+  const copiedSig = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  cleanup(() => {
+    if (timer != null) clearTimeout(timer);
+  });
+
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      accessibilityLabel={copiedSig() ? "Copied" : "Copy code"}
+      onPress={() => {
+        void Clipboard.writeText(props.value).finally(() => {
+          copiedSig.set(true);
+          if (timer != null) clearTimeout(timer);
+          timer = setTimeout(() => {
+            copiedSig.set(false);
+          }, 1500);
+        });
+      }}
+    >
+      {copiedSig() ? "Copied" : "Copy code"}
+    </Button>
+  );
+}
+
+function MermaidCodeBlock(props: {
+  readonly code: string;
+  readonly renderMermaidSvg?: (code: string) => JSX.Element;
+  readonly streaming?: boolean;
+}) {
+  const showSourceSig = signal(false);
+  const fullscreenSig = signal(false);
+  const diagram = (expanded: boolean) =>
+    props.renderMermaidSvg ? (
+      props.renderMermaidSvg(props.code)
+    ) : (
+      <MermaidDiagram code={props.code} streaming={props.streaming} expanded={expanded} />
+    );
+
+  return (
+    <View class="my-2">
+      <CodeBlock size="sm" class={isMobileLayout() ? "border-0 bg-ait-card-header" : undefined}>
+        <CodeBlockHeader class={isMobileLayout() ? "border-b border-ait-divider/60 bg-transparent" : undefined}>
+          <CodeBlockTitle>mermaid</CodeBlockTitle>
+          <CodeBlockActions>
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => showSourceSig.update((v) => !v)}
+            >
+              {showSourceSig() ? "Diagram" : "Source"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => fullscreenSig.set(true)}
+            >
+              Expand
+            </Button>
+            <CopyButton1500ms value={props.code} />
+          </CodeBlockActions>
+        </CodeBlockHeader>
+        <If
+          when={!showSourceSig()}
+          else={
+            <CodeBlockContent language="mermaid">
+              {props.code}
+            </CodeBlockContent>
+          }
+        >
+          <ReadingCanvas variant="canvas" class="p-3">
+            {diagram(false)}
+          </ReadingCanvas>
+        </If>
+      </CodeBlock>
+
+      <Dialog open={fullscreenSig()} onOpenChange={(open) => fullscreenSig.set(open)}>
+        <DialogContent width={760}>
+          <DialogHeader>
+            <DialogTitle>Mermaid Diagram</DialogTitle>
+          </DialogHeader>
+          <Scroll style={{ maxHeight: 520 }}>
+            <ReadingCanvas variant="canvas" class="p-4">
+              {diagram(true)}
+            </ReadingCanvas>
+          </Scroll>
+        </DialogContent>
+      </Dialog>
+    </View>
+  );
+}
+
+function StreamCodeBlock(props: {
+  readonly block: TextViewCodeBlock;
+  readonly renderMermaidSvg?: (code: string) => JSX.Element;
+  readonly streaming?: boolean;
+  readonly onQuoteCode?: (code: string, language?: string | null) => void;
+}) {
+  const isMermaid = computed(
+    () => (props.block.language ?? "").trim().toLowerCase() === "mermaid",
+  );
+
+  return (
+    <If
+      when={isMermaid()}
+      else={
+        <View class="my-2">
+          <CodeBlock size="sm" class={isMobileLayout() ? "border-0 bg-ait-card-header" : undefined}>
+            <CodeBlockHeader class={isMobileLayout() ? "border-b border-ait-divider/60 bg-transparent" : undefined}>
+              <CodeBlockTitle>{props.block.language || "code"}</CodeBlockTitle>
+              <CodeBlockActions>
+                <If when={props.onQuoteCode != null}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!fitsInQuote(props.block.code)}
+                    accessibilityLabel="Quote code"
+                    onPress={() => props.onQuoteCode?.(props.block.code, props.block.language)}
+                  >
+                    Quote
+                  </Button>
+                </If>
+                <CopyButton1500ms value={props.block.code} />
+              </CodeBlockActions>
+            </CodeBlockHeader>
+            <CodeBlockContent
+              language={props.block.language || undefined}
+              wrap={props.block.wrap}
+            >
+              {props.block.code}
+            </CodeBlockContent>
+          </CodeBlock>
+        </View>
+      }
+    >
+      <MermaidCodeBlock
+        code={props.block.code}
+        renderMermaidSvg={props.renderMermaidSvg}
+        streaming={props.streaming}
+      />
+    </If>
+  );
+}
+
+// ============================================================================
+// Attachment Chips for User Messages
+// ============================================================================
+
+function UserAttachmentStrip(props: {
+  readonly attachments: readonly ComposerAttachment[];
+  readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
+}) {
+  function attachmentTitle(att: ComposerAttachment): string {
+    switch (att.kind) {
+      case "image":
+      case "file":
+        return att.name;
+      case "forge_item":
+        return `${att.item.kind === "change_request" ? "PR" : "Issue"} #${att.item.number}`;
+      case "quote":
+        return att.sourceLabel;
+      case "review":
+        return `${att.comments.length} review comments`;
+      case "browser_element":
+        return `<${att.annotation.tagName}> ${att.annotation.selector}`;
+    }
+  }
+
+  function attachmentDescription(att: ComposerAttachment): string {
+    switch (att.kind) {
+      case "image":
+        return att.mimeType ?? "Image";
+      case "file":
+        return att.lineStart != null
+          ? `${att.path}:${att.lineStart}${att.lineEnd ? `-${att.lineEnd}` : ""}`
+          : att.path;
+      case "forge_item":
+        return att.item.title;
+      case "quote":
+        return att.text;
+      case "review":
+        return att.comments[0]?.path ?? "Diff review";
+      case "browser_element":
+        return att.annotation.note ?? att.annotation.textExcerpt ?? "Browser element";
+    }
+  }
+
+  return (
+    <If when={props.attachments.length > 0}>
+      <AttachmentGroup>
+        <Each of={props.attachments} key={(a) => a.id}>
+          {(att) => (
+            <View
+              role="button"
+              onPress={() => {
+                const a = att();
+                if (a.kind === "file") {
+                  props.onOpenTarget?.(
+                    {
+                      kind: "file",
+                      path: a.path,
+                      lineStart: a.lineStart,
+                      lineEnd: a.lineEnd,
+                    },
+                    "center",
+                  );
+                } else if (a.kind === "forge_item") {
+                  void openUrl(a.item.url).catch(() => {});
+                }
+              }}
+            >
+              <Attachment size="sm">
+                <If when={att().kind === "image"}>
+                  <AttachmentMedia>
+                    <Image
+                      src={(att() as Extract<ComposerAttachment, { kind: "image" }>).uri}
+                      style={{ width: 32, height: 32, borderRadius: 4 }}
+                    />
+                  </AttachmentMedia>
+                </If>
+                <AttachmentContent>
+                  <AttachmentTitle>{attachmentTitle(att())}</AttachmentTitle>
+                  <AttachmentDescription>
+                    {attachmentDescription(att())}
+                  </AttachmentDescription>
+                </AttachmentContent>
+              </Attachment>
+            </View>
+          )}
+        </Each>
+      </AttachmentGroup>
+    </If>
+  );
+}
+
+// ============================================================================
+// Stream Item Renderers (All 9 StreamItem Kinds)
+// ============================================================================
+
+export interface MessageTurnRowProps {
+  readonly agentId: string;
+  readonly row: TimelineRow;
+  readonly searchQuery?: string;
+  readonly activeSearchMatchIndex?: number | null;
+  readonly waitingApproval?: boolean;
+  readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
+  readonly onRestoreDraft?: (text: string) => void;
+  readonly renderMermaidSvg?: (code: string) => JSX.Element;
+}
+
+function UserMessageView(props: {
+  readonly agentId: string;
+  readonly item: Extract<StreamItem, { kind: "user_message" }>;
+  readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
+  readonly onRestoreDraft?: (text: string) => void;
+}) {
+  const daemon = DaemonClientContext();
+  const copiedSig = signal(false);
+  const rewindingSig = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  cleanup(() => {
+    if (timer != null) clearTimeout(timer);
+  });
+
+  const rewindScopes = computed(() => props.item.rewindScopes ?? []);
+
+  function handleCopy() {
+    void Clipboard.writeText(props.item.text).finally(() => {
+      copiedSig.set(true);
+      if (timer != null) clearTimeout(timer);
+      timer = setTimeout(() => copiedSig.set(false), 1500);
+    });
+  }
+
+  async function handleRewind(scope: RewindScope) {
+    if (rewindingSig()) return;
+    rewindingSig.set(true);
+    try {
+      await daemon.rewindAgent(props.agentId, props.item.turnId || props.item.id, scope);
+      props.onRestoreDraft?.(props.item.text);
+    } catch (err) {
+      toast.error("Failed to rewind agent", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      rewindingSig.set(false);
+    }
+  }
+
+  return (
+    <View class="items-end gap-1.5">
+      <View
+        class={`${
+          isMobileLayout()
+            ? "max-w-[85%] rounded-[20px] bg-ait-card-header px-4 py-3 gap-2"
+            : "max-w-[85%] rounded-xl bg-ait-card-header px-4 py-3 gap-2"
+        } ${props.item.optimistic ? "opacity-75" : ""}`}
+      >
+        <If when={props.item.sourceLabel || props.item.optimistic}>
+          <View class="flex-row items-center gap-2">
+            <If when={props.item.sourceLabel}>
+              {(src) => (
+                <Text class="text-xs text-muted-foreground">{src()}</Text>
+              )}
+            </If>
+            <If when={props.item.optimistic}>
+              <Spinner diameter={10} tint={token("muted-foreground")} />
+            </If>
+          </View>
+        </If>
+
+        <Text
+          class={isMobileLayout() ? "text-[15px] leading-[22px] text-foreground" : "text-[15px] leading-[21px] text-foreground"}
+          style={{ userSelect: "text" }}
+        >
+          {props.item.text}
+        </Text>
+
+        <If when={props.item.transcript}>
+          {(tr) => (
+            <View class="border-t border-border/60 pt-1.5">
+              <Text
+                class="text-xs text-muted-foreground"
+                style={{ userSelect: "text" }}
+              >
+                {tr()}
+              </Text>
+            </View>
+          )}
+        </If>
+
+        <If when={props.item.attachments && props.item.attachments.length > 0}>
+          <UserAttachmentStrip
+            attachments={props.item.attachments ?? []}
+            onOpenTarget={props.onOpenTarget}
+          />
+        </If>
+      </View>
+
+      {/* Quiet icon-driven tail row: short clock, rewind menu icon, copy icon */}
+      <View class={`flex-row items-center ${iconActionGap()}`}>
+        <Text class="text-xs font-mono text-muted-foreground">
+          {formatClockTime(props.item.createdAt)}
+        </Text>
+        <If when={rewindScopes().length > 0}>
+          <Menu>
+            <MenuTrigger>
+              <IconAction
+                icon={ICON_REWIND}
+                label="Rewind to this message"
+                classList={{ "opacity-50": rewindingSig() }}
+              />
+            </MenuTrigger>
+            <MenuContent>
+              <MenuGroupLabel>This action cannot be undone</MenuGroupLabel>
+              <MenuSeparator />
+              <Each of={rewindScopes()} key={(s) => s}>
+                {(scope) => (
+                  <MenuItem
+                    onSelect={() => {
+                      void handleRewind(scope());
+                    }}
+                  >
+                    {rewindScopeLabel(scope())}
+                  </MenuItem>
+                )}
+              </Each>
+            </MenuContent>
+          </Menu>
+        </If>
+        <IconAction
+          icon={copiedSig() ? ICON_CHECK : ICON_COPY}
+          label={copiedSig() ? "Copied" : "Copy prompt"}
+          onPress={handleCopy}
+        />
+      </View>
+    </View>
+  );
+}
+
+function AssistantMessageView(props: {
+  readonly agentId: string;
+  readonly item: Extract<StreamItem, { kind: "assistant_message" }>;
+  readonly searchQuery?: string;
+  readonly activeSearchMatchIndex?: number | null;
+  readonly waitingApproval?: boolean;
+  readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
+  readonly renderMermaidSvg?: (code: string) => JSX.Element;
+}) {
+  const store = AitStoreContext();
+  const selectedSig = signal("");
+  let textRef: TextViewRef | undefined;
+
+  const agentInfo = computed(() => store.agentById(props.agentId));
+  const workspaceRoot = computed(() => {
+    const ag = agentInfo();
+    if (!ag?.workspaceId) return undefined;
+    return store.workspaces().find((w) => w.id === ag.workspaceId)?.path;
+  });
+
+  const plainText = computed(() => {
+    try {
+      const doc = TextView.parse(props.item.markdown);
+      return TextView.plainText(doc);
+    } catch {
+      return props.item.markdown;
+    }
+  });
+
+  const searchMatches = computed<TextViewRange[] | undefined>(() => {
+    const q = props.searchQuery?.trim();
+    if (!q) return undefined;
+    const matches = findSearchRanges(plainText(), q);
+    return matches.length > 0 ? matches : undefined;
+  });
+
+  function quotePassage(passage: string, preview?: string) {
+    const attachment = buildQuoteAttachment(passage, preview);
+    if (!attachment) {
+      toast.error("Nothing selected to quote");
+      return;
+    }
+    store.addComposerAttachment(props.agentId, attachment);
+    toast.success("Added quote to prompt");
+  }
+
+  function handleQuoteSelection(fallbackText?: string) {
+    const raw = (fallbackText ?? selectedSig()).trim();
+    if (!raw) return;
+    if (textRef) {
+      void textRef
+        .selectedText({ format: "markdown" })
+        .then((md) => {
+          const text = md.trim() || raw;
+          if (!fitsInQuote(text)) {
+            toast.error("Selection is too long to quote");
+            return;
+          }
+          quotePassage(text, raw);
+        })
+        .catch(() => quotePassage(raw));
+      return;
+    }
+    if (!fitsInQuote(raw)) {
+      toast.error("Selection is too long to quote");
+      return;
+    }
+    quotePassage(raw);
+  }
+
+  function handleLinkPress(e: TextViewLinkPressEvent) {
+    const fileTarget = parseFileLinkTarget(e.url);
+    if (fileTarget) {
+      props.onOpenTarget?.(
+        {
+          kind: "file",
+          path: fileTarget.path,
+          lineStart: fileTarget.lineStart,
+          lineEnd: fileTarget.lineEnd,
+        },
+        "center",
+      );
+      return;
+    }
+    if (/^(https?:|mailto:|tel:)/i.test(e.url)) {
+      void openUrl(e.url).catch(() => {});
+    }
+  }
+
+  return (
+    <ReadingCanvas variant="canvas" class="gap-2">
+      <TextView
+        ref={textRef}
+        markdown={props.item.markdown}
+        selectable
+        links="report"
+        options={{ streaming: props.item.streaming }}
+        streamingCaret={props.item.streaming ? true : undefined}
+        searchMatches={searchMatches()}
+        currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
+        contextMenu={[
+          { id: "openLink" },
+          { id: "copyLink" },
+          { id: "quote", label: "Quote" },
+          { id: "copy", label: "Copy" },
+        ]}
+        onSelectionChange={(event) => selectedSig.set(event.text)}
+        onContextMenuSelect={(event) => {
+          if (event.id === "quote") handleQuoteSelection();
+        }}
+        onLinkPress={handleLinkPress}
+        renderImage={(image, ctx) => (
+          <AssistantReplyImage
+            src={image.src}
+            alt={image.alt ?? undefined}
+            title={image.title ?? undefined}
+            serverId={agentInfo()?.serverId}
+            workspaceRoot={workspaceRoot()}
+            width={typeof image.width === "number" ? image.width : undefined}
+            height={typeof image.height === "number" ? image.height : undefined}
+            inLink={ctx.link != null}
+          />
+        )}
+        renderCodeBlock={(block) => (
+          <StreamCodeBlock
+            block={block}
+            streaming={props.item.streaming}
+            renderMermaidSvg={props.renderMermaidSvg}
+            onQuoteCode={(code, language) =>
+              quotePassage(fenceCode(code, language), code)
+            }
+          />
+        )}
+      />
+
+      <SelectionActionBar
+        text={selectedSig()}
+        onQuote={(text) => handleQuoteSelection(text)}
+        onClear={() => selectedSig.set("")}
+      />
+
+      <If when={props.item.changes && props.item.changes.files.length > 0}>
+        <TurnChangesCard
+          agentId={props.agentId}
+          changes={props.item.changes!}
+          onOpenTarget={props.onOpenTarget}
+        />
+      </If>
+
+      <TurnFooter
+        agentId={props.agentId}
+        turnId={props.item.turnId}
+        markdown={props.item.markdown}
+        streaming={props.item.streaming}
+        startedAt={props.item.createdAt}
+        elapsedMs={props.item.elapsedMs}
+        completedAt={props.item.completedAt}
+        outcome={props.item.outcome}
+        waitingApproval={props.waitingApproval}
+        onOpenTarget={props.onOpenTarget}
+      />
+    </ReadingCanvas>
+  );
+}
+
+function TodoListItemView(props: {
+  readonly item: Extract<StreamItem, { kind: "todo_list" }>;
+}) {
+  const completedCount = computed(
+    () => props.item.items.filter((t) => t.status === "completed").length,
+  );
+
+  return (
+    <ReadingCanvas
+      variant="elevated"
+      class={
+        isMobileLayout()
+          ? "rounded-2xl px-4 py-3.5 gap-2.5"
+          : "rounded-(--radius) px-3.5 py-3 gap-2"
+      }
+    >
+      <View class="flex-row items-center justify-between gap-2">
+        <Text class="text-xs font-medium text-foreground">Tasks</Text>
+        <Text class="text-xs font-mono text-muted-foreground">
+          {`${completedCount()}/${props.item.items.length}`}
+        </Text>
+      </View>
+      <View class="gap-1.5">
+        <Each of={props.item.items} key={(t) => t.id}>
+          {(todo) => (
+            <View class="flex-row items-center gap-2">
+              <If
+                when={todo().status === "in_progress"}
+                else={
+                  <View
+                    class={`h-2 w-2 rounded-full ${
+                      todo().status === "completed"
+                        ? "bg-success"
+                        : "bg-muted-foreground/40"
+                    }`}
+                  />
+                }
+              >
+                <Spinner diameter={10} tint={token("muted-foreground")} />
+              </If>
+              <Text
+                class={`flex-1 text-xs ${
+                  todo().status === "completed"
+                    ? "text-muted-foreground line-through"
+                    : "text-foreground"
+                }`}
+              >
+                {todo().text}
+              </Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </ReadingCanvas>
+  );
+}
+
+function NotificationItemView(props: {
+  readonly item: Extract<StreamItem, { kind: "notification" }>;
+}) {
+  const dotClass = computed(() => {
+    switch (props.item.level) {
+      case "error":
+        return "bg-destructive";
+      case "warning":
+        return "bg-primary";
+      case "success":
+        return "bg-primary";
+      default:
+        return "bg-muted-foreground";
+    }
+  });
+
+  const titleClass = computed(() =>
+    props.item.level === "error"
+      ? "text-xs font-medium text-destructive"
+      : "text-xs font-medium text-foreground",
+  );
+
+  return (
+    <If
+      when={props.item.quotaFailureId}
+      else={
+        <View class="rounded-(--radius) bg-muted/40 px-3.5 py-2.5 gap-1">
+          <View class="flex-row items-center justify-between gap-2">
+            <View class="flex-row items-center gap-2 flex-1 min-w-0">
+              <View class={`h-1.5 w-1.5 rounded-full ${dotClass()}`} />
+              <Text class={titleClass()} style={{ numberOfLines: 1 }}>
+                {props.item.title}
+              </Text>
+            </View>
+            <If when={props.item.handoffGroupId}>
+              <Text class="text-xs text-muted-foreground">Handoff</Text>
+            </If>
+          </View>
+          <If when={props.item.body}>
+            {(body) => (
+              <Text
+                class="text-xs text-muted-foreground pl-3.5"
+                style={{ userSelect: "text" }}
+              >
+                {body()}
+              </Text>
+            )}
+          </If>
+        </View>
+      }
+    >
+      <QuotaFailureNotice
+        message={props.item.body ? `${props.item.title}\n${props.item.body}` : props.item.title}
+      />
+    </If>
+  );
+}
+
+function CompactionItemView(props: {
+  readonly item: Extract<StreamItem, { kind: "compaction" }>;
+}) {
+  const expandedSig = signal(false);
+
+  const label = computed(() => {
+    const before = props.item.tokensBefore;
+    const after = props.item.tokensAfter;
+    if (before != null && after != null) {
+      const fmt = (n: number) =>
+        n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+      return `Context compacted · ${fmt(before)} → ${fmt(after)} tokens`;
+    }
+    return "Context compacted";
+  });
+
+  return (
+    <View class="py-2 gap-2">
+      <View
+        role="button"
+        onPress={() => {
+          if (props.item.summary) expandedSig.update((v) => !v);
+        }}
+        class="flex-row items-center gap-3"
+      >
+        <View class="flex-1">
+          <Separator />
+        </View>
+        <Text class="text-xs text-muted-foreground">{label()}</Text>
+        <View class="flex-1">
+          <Separator />
+        </View>
+      </View>
+      <If when={expandedSig() && props.item.summary}>
+        <View class="rounded-md bg-muted/40 px-3 py-2">
+          <Text class="text-xs text-muted-foreground" style={{ userSelect: "text" }}>
+            {props.item.summary ?? ""}
+          </Text>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function VoiceItemView(props: {
+  readonly item: Extract<StreamItem, { kind: "voice" }>;
+}) {
+  const isUser = computed(() => props.item.direction === "user");
+  const statusLabel = computed(() => {
+    switch (props.item.status) {
+      case "recording":
+        return "Recording...";
+      case "transcribing":
+        return "Transcribing...";
+      case "playing":
+        return "Playing";
+      case "error":
+        return "Audio error";
+      default:
+        return "Voice note";
+    }
+  });
+
+  return (
+    <View class={isUser() ? "items-end" : "items-start"}>
+      <ReadingCanvas
+        variant="elevated"
+        class="max-w-[80%] rounded-(--radius) px-3.5 py-2.5 gap-1.5"
+      >
+        <View class="flex-row items-center gap-2">
+          <If
+            when={
+              props.item.status === "recording" ||
+              props.item.status === "transcribing"
+            }
+            else={
+              <View
+                class={`h-2 w-2 rounded-full ${
+                  props.item.status === "error"
+                    ? "bg-destructive"
+                    : "bg-primary"
+                }`}
+              />
+            }
+          >
+            <Spinner diameter={12} tint={token("muted-foreground")} />
+          </If>
+          <Text class="text-xs font-medium text-foreground">
+            {isUser() ? "Voice" : "Spoke"}
+          </Text>
+          <Text class="text-xs font-mono text-muted-foreground">
+            {formatDurationMs(props.item.durationMs)}
+          </Text>
+          <Badge
+            size="sm"
+            tone={props.item.status === "error" ? "destructive" : "neutral"}
+          >
+            {statusLabel()}
+          </Badge>
+        </View>
+        <If when={props.item.transcript}>
+          {(tr) => (
+            <Text
+              class="text-xs text-muted-foreground"
+              style={{ userSelect: "text" }}
+            >
+              {tr()}
+            </Text>
+          )}
+        </If>
+      </ReadingCanvas>
+    </View>
+  );
+}
+
+function PluginItemView(props: {
+  readonly item: Extract<StreamItem, { kind: "plugin" }>;
+}) {
+  const expandedSig = signal(false);
+  const payloadJson = computed(() => {
+    try {
+      return JSON.stringify(props.item.payload, null, 2);
+    } catch {
+      return String(props.item.payload);
+    }
+  });
+
+  return (
+    <ReadingCanvas variant="elevated" class="rounded-(--radius) overflow-hidden">
+      <View
+        role="button"
+        onPress={() => expandedSig.update((v) => !v)}
+        class="flex-row items-center justify-between gap-2 px-3.5 py-2.5 active:opacity-80"
+      >
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text
+            class="text-xs font-medium text-foreground"
+            style={{ numberOfLines: 1 }}
+          >
+            {props.item.title}
+          </Text>
+          <If when={props.item.subtitle}>
+            {(sub) => (
+              <Text
+                class="text-xs text-muted-foreground"
+                style={{ numberOfLines: 1 }}
+              >
+                {sub()}
+              </Text>
+            )}
+          </If>
+        </View>
+        <View class="flex-row items-center gap-2">
+          <If when={props.item.pluginId && props.item.pluginId !== props.item.title}>
+            <Badge size="sm" tone="neutral">
+              {props.item.pluginId}
+            </Badge>
+          </If>
+          <Text class="text-xs text-muted-foreground">
+            {expandedSig() ? "Hide" : "Details"}
+          </Text>
+        </View>
+      </View>
+      <If when={expandedSig()}>
+        <View class="border-t border-border p-2.5">
+          <CodeBlock size="sm">
+            <CodeBlockContent language="json" style={{ maxHeight: 240 }}>
+              {payloadJson()}
+            </CodeBlockContent>
+          </CodeBlock>
+        </View>
+      </If>
+    </ReadingCanvas>
+  );
+}
+
+/**
+ * Renders one grouped timeline row inside the reading column.
+ */
+export function MessageTurnRow(props: MessageTurnRowProps) {
+  const store = AitStoreContext();
+  const maxWidth = computed(() => store.settings().readingMaxWidth || 820);
+
+  return (
+    <View
+      class="w-full self-center"
+      style={{ maxWidth: maxWidth() }}
+    >
+      {(() => {
+        const row = props.row;
+        if (row.kind === "thought_group") {
+          return <ThinkingGroup thoughts={row.thoughts} />;
+        }
+        if (row.kind === "tool_group") {
+          return (
+            <ToolCallGroup
+              agentId={props.agentId}
+              tools={row.tools}
+              onOpenTarget={props.onOpenTarget}
+            />
+          );
+        }
+        const item = row.item;
+        switch (item.kind) {
+          case "user_message":
+            return (
+              <UserMessageView
+                agentId={props.agentId}
+                item={item}
+                onOpenTarget={props.onOpenTarget}
+                onRestoreDraft={props.onRestoreDraft}
+              />
+            );
+          case "assistant_message":
+            return (
+              <AssistantMessageView
+                agentId={props.agentId}
+                item={item}
+                searchQuery={props.searchQuery}
+                activeSearchMatchIndex={props.activeSearchMatchIndex}
+                waitingApproval={props.waitingApproval}
+                onOpenTarget={props.onOpenTarget}
+                renderMermaidSvg={props.renderMermaidSvg}
+              />
+            );
+          case "thought":
+            return <ThinkingGroup thoughts={[item]} />;
+          case "tool_call":
+            return (
+              <ToolCallGroup
+                agentId={props.agentId}
+                tools={[item]}
+                onOpenTarget={props.onOpenTarget}
+              />
+            );
+          case "todo_list":
+            return <TodoListItemView item={item} />;
+          case "notification":
+            return <NotificationItemView item={item} />;
+          case "compaction":
+            return <CompactionItemView item={item} />;
+          case "voice":
+            return <VoiceItemView item={item} />;
+          case "plugin":
+            return <PluginItemView item={item} />;
+        }
+      })()}
+    </View>
+  );
+}
