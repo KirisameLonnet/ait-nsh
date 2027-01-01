@@ -72,6 +72,22 @@ pub enum SharePermission {
     Edit,
 }
 
+/// The grant a shared host is reached through.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct HostShare {
+    /// `node`, `project`, `workspace` or `agent`.
+    pub resource_kind: String,
+    /// The shared resource on its host; empty for a whole node.
+    pub resource_key: String,
+    /// What the sharer calls it.
+    pub display_name: String,
+    /// The role the handshake of the connection in use told, or `custom`; none without one.
+    #[prop(nullable)]
+    pub role: Option<String>,
+    /// Whether that handshake lets the guest send messages.
+    pub can_send_message: bool,
+}
+
 /// A host.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct HostView {
@@ -88,6 +104,9 @@ pub struct HostView {
     /// Set when it is shared with the user.
     #[prop(nullable)]
     pub share_permission: Option<SharePermission>,
+    /// The grant, while the host is reached as a guest.
+    #[prop(nullable)]
+    pub share: Option<HostShare>,
     /// The daemon's version, once known.
     #[prop(nullable)]
     pub version: Option<String>,

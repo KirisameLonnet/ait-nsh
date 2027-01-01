@@ -8,6 +8,7 @@ use ait_wire::hub::{HubLane, SessionKind};
 
 use super::runtime::{AccountRuntime, signed_out};
 use super::service::AccountTickets;
+use crate::HostShare;
 use crate::bridge::LocalFuture;
 use crate::core::runtime::RelayHost;
 use crate::host::route::Route;
@@ -56,6 +57,21 @@ async fn ready(account: &AccountRuntime, link: &Link, timeout: Duration) -> bool
     true
 }
 
+/// What the account says a share is; the role waits for a handshake.
+fn announced(share: &HubShare) -> HostShare {
+    HostShare {
+        resource_kind: share.resource_kind.clone(),
+        resource_key: share.resource_key.clone(),
+        display_name: share
+            .display_name
+            .clone()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| share.host_name.clone()),
+        role: None,
+        can_send_message: false,
+    }
+}
+
 impl AccountRuntime {
     /// Makes the core's relay connections match what the link reports.
     fn reconcile(self: &Rc<Self>) {
@@ -94,6 +110,7 @@ impl AccountRuntime {
                         node_id: node_id.clone(),
                         share: None,
                     },
+                    share: None,
                 });
             }
         }
@@ -111,6 +128,7 @@ impl AccountRuntime {
                 .share_servers
                 .get(&share.share_id)
                 .cloned();
+            let grant = announced(&share);
             match server {
                 Some(server_id) => desired.push(RelayHost {
                     server_id,
@@ -120,6 +138,7 @@ impl AccountRuntime {
                         node_id: share.node_id,
                         share: Some(share.share_id),
                     },
+                    share: Some(grant),
                 }),
                 None => self.identify(share),
             }

@@ -104,6 +104,12 @@ pub(crate) struct HubShare {
     pub(crate) host_name: String,
     /// `node`, `project`, `workspace` or `agent`.
     pub(crate) resource_kind: String,
+    /// The shared resource on its host; empty for a whole node.
+    #[serde(default)]
+    pub(crate) resource_key: String,
+    /// What the sharer calls it.
+    #[serde(default)]
+    pub(crate) display_name: Option<String>,
 }
 
 /// The shares of a `share_presence` payload; unreadable ones are left out.

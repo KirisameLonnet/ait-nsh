@@ -30,8 +30,8 @@ use crate::time::{self, format_rfc3339, now_ms};
 use crate::tree::{parse_agent_view, parse_project_view, parse_workspace_view};
 use crate::{
     AgentSession, AgentView, ComposerModel, CoreError, CorePreferences, DownloadedArtifact,
-    DraftConfig, HostConnectionView, HostFile, HostStatus, HostView, Presence, SharePermission,
-    TerminalSession, TransferProgress, UploadInput,
+    DraftConfig, HostConnectionView, HostFile, HostShare, HostStatus, HostView, Presence,
+    SharePermission, TerminalSession, TransferProgress, UploadInput,
 };
 
 mod events;
@@ -151,6 +151,10 @@ struct State {
     share_permission: Option<SharePermission>,
     /// The saved share of the host, which direct connections have.
     base_share: Option<SharePermission>,
+    /// The grant the account announced, if the host is shared with it.
+    shared: Option<HostShare>,
+    /// The role and send right of the last guest handshake.
+    grant: (Option<String>, bool),
     ways: Vec<Way>,
     last_success: Option<String>,
     status: HostStatus,
@@ -283,6 +287,8 @@ impl HostRuntime {
                 label,
                 share_permission: effective,
                 base_share: share_permission,
+                shared: None,
+                grant: (None, false),
                 ways,
                 last_success,
                 status: HostStatus::Idle,
@@ -434,6 +440,21 @@ impl HostRuntime {
             status: state.status,
             connections,
             share_permission: state.share_permission,
+            share: state
+                .share_permission
+                .and(state.shared.clone())
+                .map(|share| {
+                    // Without a live handshake nothing is known about the role.
+                    let (role, can_send_message) = match state.status {
+                        HostStatus::Online => state.grant.clone(),
+                        _ => (None, false),
+                    };
+                    HostShare {
+                        role,
+                        can_send_message,
+                        ..share
+                    }
+                }),
             version: info.and_then(|info| info.version.clone()),
             instance_id: info.and_then(|info| info.instance_id.clone()),
             features: state.features.clone(),
@@ -464,6 +485,15 @@ impl HostRuntime {
     /// Its name on this device.
     pub(crate) fn set_label(&self, label: String) {
         self.state.borrow_mut().label = label;
+        self.publish();
+    }
+
+    /// Keeps what the account says is shared.
+    pub(crate) fn set_share(&self, share: HostShare) {
+        if self.state.borrow().shared.as_ref() == Some(&share) {
+            return;
+        }
+        self.state.borrow_mut().shared = Some(share);
         self.publish();
     }
 
@@ -1268,6 +1298,11 @@ impl HostRuntime {
                 Some(conn.guest_permission())
             } else {
                 state.base_share
+            };
+            state.grant = if guest {
+                conn.guest_role()
+            } else {
+                (None, false)
             };
             state.features = features::derive(&info, state.share_permission.is_some());
             state.info = Some(info);

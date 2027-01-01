@@ -571,11 +571,6 @@ impl DaemonConnection {
     /// What the guest of a shared host may do, as the handshake told.
     pub(crate) fn guest_permission(&self) -> SharePermission {
         let state = self.inner.borrow();
-        let preset = state
-            .hello
-            .share_permission
-            .as_ref()
-            .and_then(Value::as_str);
         let may = |name: &str| {
             state
                 .hello
@@ -586,12 +581,34 @@ impl DaemonConnection {
                 .and_then(Value::as_bool)
                 == Some(true)
         };
-        match preset {
-            Some("submitter" | "collaborator" | "operate") => SharePermission::Edit,
-            Some("viewer") | None => SharePermission::View,
+        let granted = state.hello.share_permission.as_ref();
+        // A custom grant is an object; only its capabilities say what it allows.
+        match granted.map(|grant| grant.as_str()) {
+            Some(Some("submitter" | "collaborator" | "operate")) => SharePermission::Edit,
+            Some(Some("viewer")) | None => SharePermission::View,
             Some(_) if may("sendMessage") || may("submitTask") => SharePermission::Edit,
             Some(_) => SharePermission::View,
         }
+    }
+
+    /// The role of a guest as the handshake told it (`custom` for a custom grant), and whether
+    /// it may send messages.
+    pub(crate) fn guest_role(&self) -> (Option<String>, bool) {
+        let state = self.inner.borrow();
+        let role = state
+            .hello
+            .share_permission
+            .as_ref()
+            .map(|grant| grant.as_str().unwrap_or("custom").to_owned());
+        let may_send = state
+            .hello
+            .info
+            .extra
+            .get("shareCapabilities")
+            .and_then(|capabilities| capabilities.get("sendMessage"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        (role, may_send)
     }
 
     /// Whether this connection negotiated 5-channel split mode.

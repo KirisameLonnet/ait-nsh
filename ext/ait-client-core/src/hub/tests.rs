@@ -9,10 +9,10 @@ use crate::bridge::open_link;
 use crate::core::runtime::CoreRuntime;
 use crate::hub::{HubSocket, LinkPhase};
 use crate::net::transport::{Incoming, Outgoing, Socket};
-use crate::testkit::FakeDaemon;
 use crate::testkit::fake_hub::{deflated, host};
 use crate::testkit::harness::{World, input, local, online, until};
-use crate::{AccountPhase, HostStatus, HostTransport, Presence, SharePermission};
+use crate::testkit::{FakeDaemon, FakeDaemonConfig};
+use crate::{AccountPhase, HostStatus, HostTransport, HostView, Presence, SharePermission};
 
 const CODE: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -202,6 +202,9 @@ async fn a_shared_host_appears_with_its_permission() {
         let view = online(&core, "srv_shared").await;
         assert_eq!(view.label, "Their box");
         assert_eq!(view.share_permission, Some(SharePermission::View));
+        let share = view.share.expect("the grant");
+        assert_eq!(share.resource_kind, "node");
+        assert_eq!(share.display_name, "Their box");
         assert_eq!(view.connections[0].connection_id, "hub://share/share-1");
         let open = world.hub.frames_of("open");
         assert!(open.iter().all(|f| f.header["share"] == "share-1"));
@@ -209,6 +212,48 @@ async fn a_shared_host_appears_with_its_permission() {
         until("revoked", || core.hosts().is_empty()).await;
     })
     .await;
+}
+
+/// The view of an agent share whose handshake grants a custom role with `capabilities`.
+async fn custom_guest(capabilities: Option<Value>) -> HostView {
+    local(async move {
+        let world = World::new();
+        let daemon = FakeDaemon::new(FakeDaemonConfig {
+            server_id: "srv_shared".to_owned(),
+            guest: Some((json!({ "custom": {} }), capabilities)),
+            ..FakeDaemonConfig::default()
+        });
+        world.serve("unused:1", daemon.clone());
+        world.hub.serve("node-9", &daemon);
+        let (core, _account) = signed_in(&world).await;
+        world.hub.set_shares(vec![json!({
+            "shareId": "share-1", "hostId": "h-9", "nodeId": "node-9",
+            "hostName": "Their box", "resourceKind": "agent", "resourceKey": "agent-7",
+            "displayName": "Fix the build",
+        })]);
+        online(&core, "srv_shared").await
+    })
+    .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_custom_grant_is_named_custom_and_may_send_when_its_capabilities_say_so() {
+    let view = custom_guest(Some(json!({ "sendMessage": true }))).await;
+    assert_eq!(view.share_permission, Some(SharePermission::Edit));
+    let share = view.share.expect("the grant");
+    assert_eq!(share.resource_key, "agent-7");
+    assert_eq!(share.display_name, "Fix the build");
+    assert_eq!(share.role.as_deref(), Some("custom"));
+    assert!(share.can_send_message);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_custom_grant_without_capabilities_is_read_only_and_not_called_viewer() {
+    let view = custom_guest(None).await;
+    assert_eq!(view.share_permission, Some(SharePermission::View));
+    let share = view.share.expect("the grant");
+    assert_eq!(share.role.as_deref(), Some("custom"));
+    assert!(!share.can_send_message);
 }
 
 #[tokio::test(start_paused = true)]
