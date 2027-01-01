@@ -26,7 +26,7 @@ use nsh_core::image::AssetBase;
 use nsh_core::prelude::*;
 use tokio::sync::watch;
 
-use self::environment::UserEnvironment;
+use self::environment::{BINARY_VARIABLE, Environment, UserEnvironment};
 use self::manager::{ActiveDaemon, DaemonManager, ManagerConfig, ManagerError, StatusUpdate};
 use self::paths::DataDir;
 use self::settings::SettingsStore;
@@ -51,6 +51,8 @@ pub struct HostRuntime {
 }
 
 struct Initialized {
+    /// Whether this build has an `aitd` of its own to manage.
+    builtin: bool,
     environment: Arc<UserEnvironment>,
     manager: Arc<DaemonManager>,
 }
@@ -89,6 +91,7 @@ impl HostRuntime {
             .or_else(|| Some(root.join(settings::FILE_NAME)));
         let settings_store = SettingsStore::load(settings_path);
         let bundled = bundled_candidates(sys);
+        let builtin = has_builtin(&inherited, &bundled);
         let environment = Arc::new(UserEnvironment::new(inherited));
         let manager = DaemonManager::new(
             data_dir,
@@ -98,6 +101,7 @@ impl HostRuntime {
             ManagerConfig::default(),
         );
         *slot = Some(Initialized {
+            builtin,
             environment,
             manager,
         });
@@ -123,6 +127,17 @@ impl HostRuntime {
                 .expect("HostRuntime is initialized before use")
                 .environment,
         )
+    }
+
+    /// Whether this app manages a daemon: the platform runs one and the build has one. Without
+    /// one it only connects to a daemon something else already runs.
+    pub fn is_supported(&self) -> bool {
+        DAEMON_SUPPORTED
+            && self
+                .state
+                .borrow()
+                .as_ref()
+                .is_some_and(|state| state.builtin)
     }
 
     fn stop_pump(&self) {
@@ -174,7 +189,8 @@ impl HostRuntime {
     fn sync_core_bridge(&self, active: Option<ActiveDaemon>) {
         // A managed daemon that is down stays a known host, offline: its settings, where it is
         // started again, hang on it. Turning management off or quitting forgets it.
-        let managed = self.installed.get()
+        let managed = self.is_supported()
+            && self.installed.get()
             && self
                 .state
                 .borrow()
@@ -196,7 +212,9 @@ impl HostRuntime {
         set_local_daemon(bridged);
     }
 
-    /// Registers the SSH connector and starts/adopts the local daemon when supported and enabled.
+    /// Registers the SSH connector and starts or adopts the local daemon. A build without an
+    /// `aitd` starts none: it only adopts one that is already running, now and on each
+    /// maintenance interval.
     pub fn install(self: &Rc<Self>, cx: &CallCx<'_>) -> Later<()> {
         if !self.ssh_registered.replace(true) {
             let connector = Rc::new(SshConnector::new(self.environment()));
@@ -208,10 +226,14 @@ impl HostRuntime {
         self.installed.set(true);
         self.ensure_pump(cx);
         let manager = self.manager();
+        let builtin = self.is_supported();
         let weak = Rc::downgrade(self);
         Later::new(async move {
+            if !builtin {
+                manager.connect_only().await;
+            }
             manager.start_maintenance().await;
-            if manager.settings().enabled {
+            if builtin && manager.settings().enabled {
                 // Initial boot failures are surfaced via `status()` so the UI still renders.
                 let _ = manager.start().await;
             }
@@ -224,7 +246,7 @@ impl HostRuntime {
 
     /// Current daemon status.
     pub fn status(&self) -> DaemonStatus {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return unsupported_status(self.manager().data_dir().root());
         }
         self.manager().status()
@@ -232,7 +254,7 @@ impl HostRuntime {
 
     /// Registers a status listener; never fires immediately (push rule P1).
     pub fn on_status(self: &Rc<Self>, listener: Callback<DaemonStatus>, cx: &CallCx<'_>) -> Stop {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return Stop::new(|| {});
         }
         let id = self.next_listener.get();
@@ -255,7 +277,7 @@ impl HostRuntime {
 
     /// Locates the `aitd` binary on this machine.
     pub async fn locate_binary(&self) -> Option<DaemonBinary> {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return None;
         }
         self.manager().locate_binary().await
@@ -263,7 +285,7 @@ impl HostRuntime {
 
     /// Current daemon settings.
     pub fn settings(&self) -> DaemonSettings {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return DaemonSettings {
                 enabled: false,
                 ..DaemonSettings::default()
@@ -277,7 +299,7 @@ impl HostRuntime {
         self: &Rc<Self>,
         next: DaemonSettings,
     ) -> Result<DaemonStatus, JsError> {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return Err(unsupported_error());
         }
         let manager = self.manager();
@@ -291,7 +313,7 @@ impl HostRuntime {
 
     /// Starts or adopts the local daemon.
     pub async fn start(self: &Rc<Self>) -> Result<DaemonStatus, JsError> {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return Err(unsupported_error());
         }
         let manager = self.manager();
@@ -305,7 +327,7 @@ impl HostRuntime {
         self: &Rc<Self>,
         confirmation: StopConfirmation,
     ) -> Result<DaemonStatus, JsError> {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return Err(unsupported_error());
         }
         let manager = self.manager();
@@ -322,7 +344,7 @@ impl HostRuntime {
         self: &Rc<Self>,
         confirmation: StopConfirmation,
     ) -> Result<DaemonStatus, JsError> {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return Err(unsupported_error());
         }
         let manager = self.manager();
@@ -336,7 +358,7 @@ impl HostRuntime {
 
     /// Reads the tail of `daemon.log`.
     pub async fn read_log(&self, max_bytes: Option<u32>) -> Result<String, JsError> {
-        if !DAEMON_SUPPORTED {
+        if !self.is_supported() {
             return Err(unsupported_error());
         }
         self.manager()
@@ -369,6 +391,13 @@ fn home_dir(sys: &System, env: &environment::Environment) -> PathBuf {
         return PathBuf::from(home);
     }
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+/// A build has a daemon when one of its bundled places holds a program, or a developer names
+/// one by variable.
+fn has_builtin(environment: &Environment, bundled: &[PathBuf]) -> bool {
+    environment.get(BINARY_VARIABLE).is_some()
+        || bundled.iter().any(|path| process::is_executable(path))
 }
 
 fn bundled_candidates(sys: &System) -> Vec<PathBuf> {

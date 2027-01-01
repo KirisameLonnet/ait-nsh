@@ -212,6 +212,8 @@ impl PendingReattach {
 
 /// Mutable state protected by the serialized operation lock.
 struct Inner {
+    /// Set for a build without a daemon of its own; see [`DaemonManager::connect_only`].
+    connect_only: bool,
     generation: u64,
     handle: Option<ProcessHandle>,
     token: Option<Token>,
@@ -231,6 +233,7 @@ struct Inner {
 impl Inner {
     const fn new() -> Self {
         Self {
+            connect_only: false,
             generation: 0,
             handle: None,
             token: None,
@@ -360,6 +363,24 @@ impl DaemonManager {
             .map_err(io::Error::other)?
     }
 
+    /// Makes this manager one that only connects: it never starts, stops or upgrades a daemon,
+    /// and adopts the one that holds the data directory as somebody else's. Tries to adopt at
+    /// once; [`Self::maintenance_tick`] tries again.
+    pub async fn connect_only(self: &Arc<Self>) {
+        let mut inner = self.inner.lock().await;
+        inner.connect_only = true;
+        self.adopt_running(&mut inner).await;
+    }
+
+    async fn adopt_running(self: &Arc<Self>, inner: &mut Inner) {
+        self.reap_dead_handle(inner).await;
+        if inner.handle.is_none() {
+            let configured = self.effective_listen(&self.settings.get());
+            // A daemon that does not answer yet is asked again on the next tick.
+            let _ = self.try_reattach(inner, configured).await;
+        }
+    }
+
     /// Starts the periodic background maintenance task (reattach retries and deferred upgrades).
     pub async fn start_maintenance(self: &Arc<Self>) {
         let mut inner = self.inner.lock().await;
@@ -386,6 +407,11 @@ impl DaemonManager {
     /// Runs one maintenance pass: retries pending reattachment or upgrades an idle older daemon.
     pub async fn maintenance_tick(self: &Arc<Self>) {
         let mut inner = self.inner.lock().await;
+        if inner.connect_only {
+            // The setting is not shown without a built-in daemon, so it does not apply.
+            self.adopt_running(&mut inner).await;
+            return;
+        }
         if !self.settings.get().enabled {
             return;
         }
@@ -663,7 +689,8 @@ impl DaemonManager {
         inner: &mut Inner,
         configured: SocketAddr,
     ) -> Option<Result<DaemonStatus, ManagerError>> {
-        if let Some(record) = Record::read(&self.data_dir) {
+        if let Some(mut record) = Record::read(&self.data_dir) {
+            record.ours &= !inner.connect_only;
             return self.reattach_from_record(inner, record, configured).await;
         }
         if self.data_dir.is_held() {

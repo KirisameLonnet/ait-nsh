@@ -717,6 +717,54 @@ async fn adopts_foreign_ait_desktop_daemon_without_stopping_or_overwriting_it() 
 
 #[cfg(unix)]
 #[tokio::test]
+async fn connect_only_adopts_a_running_daemon_and_never_starts_or_stops_one() {
+    let mut sb = TestSandbox::new("connect-only");
+    let connect_only = sb.manager(
+        DaemonSettings {
+            enabled: false,
+            ..DaemonSettings::default()
+        },
+        &[],
+        vec![sb.fake_aitd.clone()],
+        TestSandbox::fast_config(),
+    );
+
+    // Nothing runs: nothing is started, now or on a tick.
+    connect_only.connect_only().await;
+    connect_only.maintenance_tick().await;
+    assert_eq!(connect_only.status().pid, None);
+    assert_eq!(connect_only.active_daemon(), None);
+    assert!(Record::read(&sb.data_dir).is_none());
+
+    let owner = sb.manager(
+        DaemonSettings {
+            keep_running_after_quit: true,
+            binary_path: Some(sb.fake_aitd.to_string_lossy().into_owned()),
+            ..DaemonSettings::default()
+        },
+        &[("FAKE_SERVER_ID", "srv_other")],
+        Vec::new(),
+        TestSandbox::fast_config(),
+    );
+    let pid = owner.start().await.expect("start").pid.expect("pid");
+    sb.track_pid(Some(pid));
+    owner.prepare_quit().await;
+
+    // The next tick adopts it as somebody else's, even if the record carries our marker.
+    connect_only.maintenance_tick().await;
+    let adopted = connect_only.status();
+    assert_eq!(adopted.phase, DaemonPhase::Running);
+    assert_eq!(adopted.pid, Some(pid));
+    assert!(!adopted.owned);
+    assert!(connect_only.active_daemon().is_some());
+
+    connect_only.prepare_quit().await;
+    assert!(process::is_alive(pid).await);
+    assert!(Record::still_ours(&sb.data_dir, pid));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn defers_upgrade_until_adopted_daemon_is_idle() {
     let mut sb = TestSandbox::new("upgrade");
     let busy_file = sb.root.join("agent-busy");

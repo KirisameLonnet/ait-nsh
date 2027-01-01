@@ -55,7 +55,6 @@
   },
   "macos": {
     "activationPolicy": "regular",
-    "assets": ["resources/bin/aitd"],
     "infoPlist": {
       "NSAccentColorName": "AccentColor"
     }
@@ -65,9 +64,7 @@
       "NSAccentColorName": "AccentColor"
     }
   },
-  "linux": {
-    "assets": ["resources/bin/aitd"]
-  },
+  "linux": {},
   "android": {
     "minSdk": 26,
     "targetSdk": 36

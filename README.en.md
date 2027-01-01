@@ -75,7 +75,9 @@ cd ait-nsh
 
 The repository scripts use only Node built-ins, so running the app needs no `npm install`.
 
-### 3. Build `aitd`
+### 3. Build `aitd` (optional)
+
+The app package does not ship `aitd`. A debug build run from the repository manages `resources/bin/aitd` if it exists; otherwise the client only connects to a daemon that is already running.
 
 ```bash
 npm run build:aitd -- --release   # writes resources/bin/aitd

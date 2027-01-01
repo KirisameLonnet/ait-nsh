@@ -4,8 +4,8 @@ use nsh_core::image::AssetBase;
 use nsh_core::prelude::System;
 
 use super::{
-    bundled_candidates, home_dir, manager::ManagerError, manager_error_to_js, unsupported_error,
-    unsupported_status,
+    bundled_candidates, has_builtin, home_dir, manager::ManagerError, manager_error_to_js,
+    unsupported_error, unsupported_status,
 };
 use crate::DaemonPhase;
 use crate::desktop::environment::Environment;
@@ -65,4 +65,18 @@ fn formats_unsupported_and_manager_errors_with_contract_codes() {
     });
     assert_eq!(js.code(), Some("pid_mismatch"));
     assert_eq!(js.message(), "wrong pid");
+}
+
+#[test]
+fn a_daemon_is_built_in_only_when_bundled_or_named_by_variable() {
+    let mut environment = Environment::default();
+    let missing = [PathBuf::from("/nonexistent/resources/bin/aitd")];
+    let present = [std::env::current_exe().expect("test binary")];
+
+    assert!(!has_builtin(&environment, &[]));
+    assert!(!has_builtin(&environment, &missing));
+    assert!(has_builtin(&environment, &present));
+
+    environment.set("AITD_BIN", "/opt/aitd");
+    assert!(has_builtin(&environment, &missing));
 }
