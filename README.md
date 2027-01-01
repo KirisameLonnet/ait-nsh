@@ -137,6 +137,8 @@ node scripts/e2e.mjs shell                              # 一组端到端测试
 
 ## 许可证与致谢
 
-本项目基于 [Ait](https://github.com/ait-app/ait)。上游采用 [Apache License 2.0](https://github.com/ait-app/ait/blob/main/LICENSE)，其客户端最初基于 [Paseo](https://github.com/ait-app/ait/blob/main/paseo/README.md)。
+本项目采用 [Apache License 2.0](LICENSE)，来源与署名见 [NOTICE](NOTICE)。
+
+代码和图标部分来自 [Ait](https://github.com/ait-app/ait)。上游同样采用 [Apache License 2.0](https://github.com/ait-app/ait/blob/main/LICENSE)，其客户端最初基于 [Paseo](https://github.com/ait-app/ait/blob/main/paseo/README.md)。
 
 感谢 [nsh](https://github.com/longbridge/nsh)、[shadcn-nsh](https://github.com/aningdev/shadcn-nsh)、[nsh-shadcn](https://github.com/caoxing9/nsh-shadcn)、[tyray-nsh-ui](https://github.com/TyrayLabs/tyray-nsh-ui) 和 [libghostty](https://github.com/ghostty-org/ghostty)。第三方代码保留各自的许可证与版权声明。

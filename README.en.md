@@ -139,6 +139,8 @@ Most project documentation is written in Simplified Chinese.
 
 ## License and acknowledgements
 
-This project is based on [Ait](https://github.com/ait-app/ait). Upstream is licensed under the [Apache License 2.0](https://github.com/ait-app/ait/blob/main/LICENSE), and its client was originally based on [Paseo](https://github.com/ait-app/ait/blob/main/paseo/README.md).
+This project is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) for origins and attribution.
+
+Parts of the code and the logo come from [Ait](https://github.com/ait-app/ait), which is also licensed under the [Apache License 2.0](https://github.com/ait-app/ait/blob/main/LICENSE), and its client was originally based on [Paseo](https://github.com/ait-app/ait/blob/main/paseo/README.md).
 
 Thanks to [nsh](https://github.com/longbridge/nsh), [shadcn-nsh](https://github.com/aningdev/shadcn-nsh), [nsh-shadcn](https://github.com/caoxing9/nsh-shadcn), [tyray-nsh-ui](https://github.com/TyrayLabs/tyray-nsh-ui), and [libghostty](https://github.com/ghostty-org/ghostty). Third-party code keeps its own licenses and copyright notices.
