@@ -122,28 +122,20 @@ export function createAitAppRoot(ports: AitAppPorts) {
                                         <ImportSessionPreviewPortContext.Provider value={ports.importPreview}>
                                           <FileWatchPortContext.Provider value={ports.fileWatch}>
                                             <TerminalRenamePortContext.Provider value={ports.terminalRename}>
-                                              <InteractionContext.Provider value={interaction ?? null}>
-                                                <VoiceControlsContext.Provider value={ports.voiceControls}>
-                                                  <View class="flex-1 bg-background selection:bg-primary/25">
-                                                    <AppShell />
-                                                    <BrowserResidency />
-                                                  </View>
-                                                </VoiceControlsContext.Provider>
-                                              </InteractionContext.Provider>
+                                              <SharingPortContext.Provider value={ports.sharing}>
+                                                <InteractionContext.Provider value={interaction ?? null}>
+                                                  <VoiceControlsContext.Provider value={ports.voiceControls}>
+                                                    <View class="flex-1 bg-background selection:bg-primary/25">
+                                                      <AppShell />
+                                                      <BrowserResidency />
+                                                    </View>
+                                                  </VoiceControlsContext.Provider>
+                                                </InteractionContext.Provider>
+                                              </SharingPortContext.Provider>
                                             </TerminalRenamePortContext.Provider>
                                           </FileWatchPortContext.Provider>
                                         </ImportSessionPreviewPortContext.Provider>
                                       </AssistantImagePortContext.Provider>
-                                      <SharingPortContext.Provider value={ports.sharing}>
-                                        <InteractionContext.Provider value={interaction ?? null}>
-                                          <VoiceControlsContext.Provider value={ports.voiceControls}>
-                                            <View class="flex-1 bg-background selection:bg-primary/25">
-                                              <AppShell />
-                                              <BrowserResidency />
-                                            </View>
-                                          </VoiceControlsContext.Provider>
-                                        </InteractionContext.Provider>
-                                      </SharingPortContext.Provider>
                                     </WorkspaceSetupPortContext.Provider>
                                   </ProjectSettingsPortContext.Provider>
                                 </ProjectCreatePortContext.Provider>
