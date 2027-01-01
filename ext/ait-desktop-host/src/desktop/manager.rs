@@ -212,8 +212,8 @@ impl PendingReattach {
 
 /// Mutable state protected by the serialized operation lock.
 struct Inner {
-    /// Set for a build without a daemon of its own; see [`DaemonManager::connect_only`].
-    connect_only: bool,
+    /// The app opened without a daemon program of its own; see [`DaemonManager::boot`].
+    adopt_only: bool,
     generation: u64,
     handle: Option<ProcessHandle>,
     token: Option<Token>,
@@ -233,7 +233,7 @@ struct Inner {
 impl Inner {
     const fn new() -> Self {
         Self {
-            connect_only: false,
+            adopt_only: false,
             generation: 0,
             handle: None,
             token: None,
@@ -363,21 +363,29 @@ impl DaemonManager {
             .map_err(io::Error::other)?
     }
 
-    /// Makes this manager one that only connects: it never starts, stops or upgrades a daemon,
-    /// and adopts the one that holds the data directory as somebody else's. Tries to adopt at
-    /// once; [`Self::maintenance_tick`] tries again.
-    pub async fn connect_only(self: &Arc<Self>) {
+    /// Starts or adopts the daemon as the app opens, when management is enabled. Without a
+    /// program of this app's own (bundled, or named in the settings or by variable) it starts
+    /// none and only adopts a running one, here and again on each maintenance tick.
+    pub async fn boot(self: &Arc<Self>) {
         let mut inner = self.inner.lock().await;
-        inner.connect_only = true;
-        self.adopt_running(&mut inner).await;
-    }
-
-    async fn adopt_running(self: &Arc<Self>, inner: &mut Inner) {
-        self.reap_dead_handle(inner).await;
-        if inner.handle.is_none() {
-            let configured = self.effective_listen(&self.settings.get());
-            // A daemon that does not answer yet is asked again on the next tick.
-            let _ = self.try_reattach(inner, configured).await;
+        let current = self.settings.get();
+        if !current.enabled {
+            return;
+        }
+        inner.adopt_only = current.binary_path.is_none()
+            && self
+                .environment
+                .inherited()
+                .get(super::environment::BINARY_VARIABLE)
+                .is_none()
+            && !self.bundled.iter().any(|path| process::is_executable(path));
+        // Failures reach the views through `status()`.
+        if inner.adopt_only {
+            let _ = self
+                .try_reattach(&mut inner, self.effective_listen(&current))
+                .await;
+        } else {
+            let _ = self.launch_locked(&mut inner).await;
         }
     }
 
@@ -407,13 +415,16 @@ impl DaemonManager {
     /// Runs one maintenance pass: retries pending reattachment or upgrades an idle older daemon.
     pub async fn maintenance_tick(self: &Arc<Self>) {
         let mut inner = self.inner.lock().await;
-        if inner.connect_only {
-            // The setting is not shown without a built-in daemon, so it does not apply.
-            self.adopt_running(&mut inner).await;
-            return;
-        }
         if !self.settings.get().enabled {
             return;
+        }
+        if inner.adopt_only {
+            self.reap_dead_handle(&mut inner).await;
+            if inner.handle.is_none() {
+                let configured = self.effective_listen(&self.settings.get());
+                let _ = self.try_reattach(&mut inner, configured).await;
+                return;
+            }
         }
         if inner.pending_reattach.is_pending() {
             let configured = self.effective_listen(&self.settings.get());
@@ -689,8 +700,7 @@ impl DaemonManager {
         inner: &mut Inner,
         configured: SocketAddr,
     ) -> Option<Result<DaemonStatus, ManagerError>> {
-        if let Some(mut record) = Record::read(&self.data_dir) {
-            record.ours &= !inner.connect_only;
+        if let Some(record) = Record::read(&self.data_dir) {
             return self.reattach_from_record(inner, record, configured).await;
         }
         if self.data_dir.is_held() {

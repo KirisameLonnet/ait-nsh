@@ -206,18 +206,9 @@ pub struct DesktopHost;
 
 #[module]
 impl DesktopHost {
-    /// Whether this app manages a daemon: on macOS and Linux (Windows once its daemon ships),
-    /// in a build that bundles `aitd` or with `AITD_BIN` set.
-    pub fn is_supported(sys: System) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-        {
-            desktop::HostRuntime::from_system(&sys).is_supported()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-        {
-            let _ = sys;
-            false
-        }
+    /// Whether this platform can run a daemon: macOS, Linux, and Windows once its daemon ships.
+    pub fn is_supported() -> bool {
+        cfg!(any(target_os = "macos", target_os = "linux"))
     }
 
     /// Whether this platform can reach hosts over SSH: macOS, Linux and Windows.

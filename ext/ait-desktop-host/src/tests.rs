@@ -3,11 +3,13 @@ use nsh_core::prelude::System;
 
 #[test]
 fn platform_flags_match_target() {
+    let expected_daemon = cfg!(any(target_os = "macos", target_os = "linux"));
     let expected_ssh = cfg!(any(
         target_os = "macos",
         target_os = "linux",
         target_os = "windows"
     ));
+    assert_eq!(DesktopHost::is_supported(), expected_daemon);
     assert_eq!(DesktopHost::supports_ssh(), expected_ssh);
 }
 
@@ -39,7 +41,7 @@ fn fresh_system_reports_initial_status_and_shell_env() {
     sys.data_dir = Some(temp.clone());
 
     let status = DesktopHost::status(sys.clone());
-    if DesktopHost::is_supported(sys.clone()) {
+    if DesktopHost::is_supported() {
         assert_eq!(status.phase, DaemonPhase::Stopped);
         assert!(!status.data_dir.is_empty());
     } else {

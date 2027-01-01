@@ -75,9 +75,7 @@ cd ait-nsh
 
 仓库脚本只用 Node 内置模块，运行应用不需要 `npm install`。
 
-### 3. 构建 `aitd`（可选）
-
-应用包不带 `aitd`。从仓库运行调试构建时，若 `resources/bin/aitd` 存在，客户端会管理它；否则只连接已在运行的 daemon。
+### 3. 构建 `aitd`
 
 ```bash
 npm run build:aitd -- --release   # 输出到 resources/bin/aitd

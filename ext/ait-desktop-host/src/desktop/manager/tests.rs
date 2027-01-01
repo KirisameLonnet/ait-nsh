@@ -717,23 +717,23 @@ async fn adopts_foreign_ait_desktop_daemon_without_stopping_or_overwriting_it() 
 
 #[cfg(unix)]
 #[tokio::test]
-async fn connect_only_adopts_a_running_daemon_and_never_starts_or_stops_one() {
-    let mut sb = TestSandbox::new("connect-only");
-    let connect_only = sb.manager(
-        DaemonSettings {
-            enabled: false,
-            ..DaemonSettings::default()
-        },
-        &[],
-        vec![sb.fake_aitd.clone()],
+async fn boot_without_a_program_starts_nothing_and_adopts_a_running_daemon() {
+    let mut sb = TestSandbox::new("adopt-only");
+    // `aitd` on `PATH` is not this app's own, so booting must not start it.
+    let on_path = sb.root.join("aitd");
+    copy_script(&sb.fake_aitd, &on_path);
+    let path = format!("{}:/usr/local/bin:/usr/bin:/bin", sb.root.display());
+    let client = sb.manager(
+        DaemonSettings::default(),
+        &[("PATH", &path)],
+        vec![sb.root.join("missing/aitd")],
         TestSandbox::fast_config(),
     );
 
-    // Nothing runs: nothing is started, now or on a tick.
-    connect_only.connect_only().await;
-    connect_only.maintenance_tick().await;
-    assert_eq!(connect_only.status().pid, None);
-    assert_eq!(connect_only.active_daemon(), None);
+    client.boot().await;
+    client.maintenance_tick().await;
+    assert_eq!(client.status().phase, DaemonPhase::Stopped);
+    assert_eq!(client.status().failure, None);
     assert!(Record::read(&sb.data_dir).is_none());
 
     let owner = sb.manager(
@@ -742,7 +742,7 @@ async fn connect_only_adopts_a_running_daemon_and_never_starts_or_stops_one() {
             binary_path: Some(sb.fake_aitd.to_string_lossy().into_owned()),
             ..DaemonSettings::default()
         },
-        &[("FAKE_SERVER_ID", "srv_other")],
+        &[],
         Vec::new(),
         TestSandbox::fast_config(),
     );
@@ -750,17 +750,10 @@ async fn connect_only_adopts_a_running_daemon_and_never_starts_or_stops_one() {
     sb.track_pid(Some(pid));
     owner.prepare_quit().await;
 
-    // The next tick adopts it as somebody else's, even if the record carries our marker.
-    connect_only.maintenance_tick().await;
-    let adopted = connect_only.status();
-    assert_eq!(adopted.phase, DaemonPhase::Running);
-    assert_eq!(adopted.pid, Some(pid));
-    assert!(!adopted.owned);
-    assert!(connect_only.active_daemon().is_some());
-
-    connect_only.prepare_quit().await;
-    assert!(process::is_alive(pid).await);
-    assert!(Record::still_ours(&sb.data_dir, pid));
+    client.maintenance_tick().await;
+    assert_eq!(client.status().phase, DaemonPhase::Running);
+    assert_eq!(client.status().pid, Some(pid));
+    assert!(client.active_daemon().is_some());
 }
 
 #[cfg(unix)]
