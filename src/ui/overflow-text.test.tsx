@@ -29,12 +29,12 @@ describe("overflow-text helpers", () => {
   });
 
   test("builds alpha mask and flat edge fade gradients", () => {
-    expect(overflowMaskGradient(18, false, false)).toBe("none");
-    expect(overflowMaskGradient(18, false, true)).toBe(
-      "linear-gradient(to right, black 0px, black calc(100% - 18px), transparent 100%)",
+    expect(overflowMaskGradient(18, false, false, 200)).toBe("none");
+    expect(overflowMaskGradient(18, false, true, 200)).toBe(
+      "linear-gradient(to right, black 0px, black 182px, transparent 200px)",
     );
-    expect(overflowMaskGradient(18, true, true)).toBe(
-      "linear-gradient(to right, transparent 0px, black 18px, black calc(100% - 18px), transparent 100%)",
+    expect(overflowMaskGradient(18, true, true, 200)).toBe(
+      "linear-gradient(to right, transparent 0px, black 18px, black 182px, transparent 200px)",
     );
     expect(overflowEdgeGradient("#18181bff", "end")).toBe(
       "linear-gradient(to left, #18181bff 0px, #18181b00 100%)",

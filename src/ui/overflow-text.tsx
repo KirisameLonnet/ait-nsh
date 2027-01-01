@@ -73,13 +73,18 @@ export function shouldRunMarquee(
 }
 
 /** True alpha mask gradient for Apple platforms (keeps Liquid Glass transparent). */
-export function overflowMaskGradient(fadeWidth: number, fadeLeft: boolean, fadeRight: boolean): string {
+export function overflowMaskGradient(
+  fadeWidth: number,
+  fadeLeft: boolean,
+  fadeRight: boolean,
+  width: number,
+): string {
   if (!fadeLeft && !fadeRight) return "none";
   const left = fadeLeft
     ? `transparent 0px, black ${fadeWidth}px`
     : "black 0px";
   const right = fadeRight
-    ? `black calc(100% - ${fadeWidth}px), transparent 100%`
+    ? `black ${Math.max(0, width - fadeWidth)}px, transparent ${width}px`
     : "black 100%";
   return `linear-gradient(to right, ${left}, ${right})`;
 }
@@ -169,7 +174,12 @@ export function OverflowText(props: OverflowTextProps) {
         minWidth: 0,
         justifyContent: "center",
         ...(useMask() && overflows()
-          ? { maskImage: overflowMaskGradient(fadeWidth(), marqueeActive() && overflows(), true) }
+          ? { maskImage: overflowMaskGradient(
+                fadeWidth(),
+                marqueeActive() && overflows(),
+                true,
+                containerWidth(),
+              ) }
           : {}),
       }}
       onMouseEnter={triggerMode() === "hover" ? () => engaged.set(true) : undefined}
