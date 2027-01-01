@@ -30,7 +30,8 @@ describe("the shell against a real daemon", () => {
       await app.press(selector);
     };
     const addProject = async (path: string, name: string) => {
-      await press("label:Add project");
+      // The one over the workspaces; the sidebar's bottom row has another.
+      await press("label:Add project >> nth=0");
       await app.waitFor("label:Project directory path", slow);
       await app.type("label:Project directory path", path);
       await app.submit("label:Project directory path");

@@ -37,6 +37,16 @@ describe("scrolling and what survives a restart", () => {
       visit(app.accessibility()!);
       return names;
     };
+    // Which of the side pane's two "Changes" tabs is chosen: the list first, then the working diff.
+    const changesTabs = () => {
+      const chosen: boolean[] = [];
+      const visit = (node: AccessibilityNode) => {
+        if (node.role === "tab" && node.name === "Changes") chosen.push(Boolean(node.selected));
+        for (const child of node.children ?? []) visit(child);
+      };
+      visit(app.accessibility()!);
+      return chosen;
+    };
     const addHost = async () => {
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
@@ -50,9 +60,11 @@ describe("scrolling and what survives a restart", () => {
       await addHost();
       await app.waitFor("Seeded space", slow);
       await app.press("Seeded space");
-      await app.press("New agent");
+      // Opening the workspace shows its agent; leave it for the board and come back from there.
+      await app.waitFor("label:New tab", slow);
       await app.press("label:New tab");
-      await app.press("Task Board");
+      // The menu's item: the sidebar has a row of the same name before it.
+      await app.press("Task Board >> nth=1");
       await app.press("label:Open conversation");
       await see(`Claude: turn ${turns}`);
       expect(app.shows(JUMP)).toBe(false);
@@ -108,14 +120,16 @@ describe("scrolling and what survives a restart", () => {
     });
 
     await step("tabs, the selection and the draft are back after a restart", async () => {
+      expect(changesTabs()).toEqual([false, true]);
       const storage = app.storage();
       app.dispose();
       app = await open("../App.tsx", { ...OPEN, storage });
       // No system key store here, so the saved host asks for its password again.
       await app.waitUntil(() => shown().includes("HTTP 401"), slow);
       // The tabs are there before the Host answers, the working diff still the chosen one.
-      expect(selectedTabs()).toContain("Changes ×");
-      expect(selectedTabs()).not.toContain("Agent ×");
+      expect(changesTabs()).toEqual([false, true]);
+      // The conversation has the other pane to itself, named by its kind until the Host answers.
+      expect(selectedTabs()).toContain("Agent");
       await app.press("label:Settings");
       await app.waitFor("role:combobox >> nth=0", slow);
       await app.press("role:combobox >> nth=0");
@@ -129,7 +143,8 @@ describe("scrolling and what survives a restart", () => {
       await app.press("text:hello agent");
       await see("Claude: after reconnect");
       await app.waitUntil(() => app.shows("text:Claude: after reconnect") && !app.shows(JUMP), slow);
-      await app.press("text:Changes >> nth=0");
+      // The working diff is the second of the two.
+      await app.press("text:Changes >> nth=1");
       await see(REVIEW);
       await app.waitUntil(() => shown().includes("a second line"), slow);
     });

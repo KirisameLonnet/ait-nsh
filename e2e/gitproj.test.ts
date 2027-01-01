@@ -82,7 +82,8 @@ describe("git and project flows against a real daemon", () => {
     });
 
     await step("create directory project", async () => {
-      await press("label:Add project");
+      // The one over the workspaces; the sidebar's bottom row has another.
+      await press("label:Add project >> nth=0");
       await press("text:New folder");
       await app.waitFor("label:Parent directory", slow);
       await app.type("label:Parent directory", projectsParent);

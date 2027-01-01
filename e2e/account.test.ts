@@ -31,6 +31,13 @@ describe("the account against a local center", () => {
         return authorizations()[before]!;
       };
 
+      // Signed in, the settings are an item of the account's menu.
+      const openSettings = async () => {
+        await app.press("text:Ada E2E >> nth=0");
+        await app.waitFor("text:Settings", slow);
+        await app.press("text:Settings");
+      };
+
       await step("open the account sign-in", async () => {
         await app.waitFor("Welcome to Ait", slow);
         await app.press("Direct connection");
@@ -68,7 +75,7 @@ describe("the account against a local center", () => {
       });
       await step("the account in Online Service", async () => {
         await app.press("Seeded space");
-        await app.press("label:Settings");
+        await openSettings();
         await app.waitFor("Online Service", slow);
         await app.press("Online Service");
         await app.waitFor("Ada E2E", slow);
@@ -96,7 +103,7 @@ describe("the account against a local center", () => {
         await app.waitFor("After refresh", slow);
       });
       await step("sign out", async () => {
-        await app.press("label:Settings");
+        await openSettings();
         await app.waitFor("Online Service", slow);
         await app.press("Online Service");
         await app.press("Sign out");
