@@ -59,15 +59,10 @@ import {
   SpringReveal,
   TextView,
   toast,
-  type IconNode,
+  ChevronUpIcon,
+  ChevronDownIcon,
+  XIcon,
 } from "@/ui";
-
-const ICON_CHEVRON_UP: IconNode = [["path", { d: "m18 15-6-6-6 6" }]];
-const ICON_CHEVRON_DOWN: IconNode = [["path", { d: "m6 9 6 6 6-6" }]];
-const ICON_CLOSE: IconNode = [
-  ["path", { d: "M18 6 6 18" }],
-  ["path", { d: "m6 6 12 12" }],
-];
 
 import {
   findSearchRanges,
@@ -565,7 +560,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               <IconButton
                 size="sm"
                 variant="ghost"
-                icon={ICON_CHEVRON_UP}
+                icon={ChevronUpIcon}
                 disabled={searchHits().length === 0}
                 accessibilityLabel="Previous match"
                 onPress={() => stepSearch(-1)}
@@ -573,7 +568,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               <IconButton
                 size="sm"
                 variant="ghost"
-                icon={ICON_CHEVRON_DOWN}
+                icon={ChevronDownIcon}
                 disabled={searchHits().length === 0}
                 accessibilityLabel="Next match"
                 onPress={() => stepSearch(1)}
@@ -581,7 +576,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               <IconButton
                 size="sm"
                 variant="ghost"
-                icon={ICON_CLOSE}
+                icon={XIcon}
                 accessibilityLabel="Close find"
                 onPress={() => {
                   findOpenSig.set(false);
@@ -636,7 +631,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                         <IconButton
                           size="sm"
                           variant="ghost"
-                          icon={ICON_CLOSE}
+                          icon={XIcon}
                           accessibilityLabel="Close turn outline"
                           onPress={() => outlineOpenSig.set(false)}
                         />
@@ -930,7 +925,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                 <IconButton
                   size="sm"
                   variant="ghost"
-                  icon={ICON_CHEVRON_DOWN}
+                  icon={ChevronDownIcon}
                   accessibilityLabel="Scroll to bottom"
                   onPress={() => void jumpToBottom()}
                 />

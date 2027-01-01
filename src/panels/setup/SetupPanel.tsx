@@ -19,6 +19,12 @@ import {
   SegmentedControlItem,
   Spinner,
   toast,
+  Icon,
+  CircleCheckIcon,
+  CircleAlertIcon,
+  SquareTerminalIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
 } from "@/ui";
 
 import {
@@ -79,16 +85,11 @@ function statusToneClass(status: SetupSnapshot["status"]): string {
   return "text-foreground";
 }
 
-function commandGlyph(status: SetupCommandSnapshot["status"]): string {
-  if (status === "completed") return "✓";
-  if (status === "failed") return "!";
-  return "";
-}
-
-function commandGlyphClass(status: SetupCommandSnapshot["status"]): string {
-  if (status === "completed") return "text-success";
-  if (status === "failed") return "text-destructive";
-  return "text-muted-foreground";
+// The original's marks for a setup command: done, failed, or not run yet.
+function commandIcon(status: SetupCommandSnapshot["status"]) {
+  if (status === "completed") return { icon: CircleCheckIcon, tint: "success" } as const;
+  if (status === "failed") return { icon: CircleAlertIcon, tint: "destructive" } as const;
+  return { icon: SquareTerminalIcon, tint: "muted-foreground" } as const;
 }
 
 export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
@@ -461,9 +462,13 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                                       <If
                                         when={cmd().status === "running"}
                                         else={
-                                          <Text class={`w-4 text-center text-xs font-semibold ${commandGlyphClass(cmd().status)}`}>
-                                            {commandGlyph(cmd().status)}
-                                          </Text>
+                                          <View class="w-4 items-center">
+                                            <Icon
+                                              icon={commandIcon(cmd().status).icon}
+                                              size={14}
+                                              tint={token(commandIcon(cmd().status).tint)}
+                                            />
+                                          </View>
                                         }
                                       >
                                         <Spinner size="sm" tint={token("muted-foreground")} />
@@ -476,9 +481,11 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                                           {formatDuration(cmd().durationMs)}
                                         </Text>
                                       </If>
-                                      <Text class="text-xs text-muted-foreground">
-                                        {showDetail() ? "▾" : "▸"}
-                                      </Text>
+                                      <Icon
+                                        icon={showDetail() ? ChevronDownIcon : ChevronRightIcon}
+                                        size={14}
+                                        tint={token("muted-foreground")}
+                                      />
                                     </View>
                                     <If when={showDetail()}>
                                       <View class="gap-2 border-t border-border bg-muted p-3">

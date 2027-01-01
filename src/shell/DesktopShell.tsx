@@ -13,6 +13,7 @@ import {
 import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
+import { SettingsNav, SettingsPage, settingsSection } from "@/settings";
 import { transparentOf } from "@/theme";
 import {
   IconPanelLeft,
@@ -30,6 +31,7 @@ import {
   DockArea,
   DockDragPreview,
   FloatingChrome,
+  Icon,
   IconButton,
   NavStack,
   SplitView,
@@ -76,6 +78,9 @@ export function DesktopShell() {
   const sidebarStack = createNavStack(["sidebar"]);
   const detailStack = createNavStack(["workspace"]);
   const focus = () => store.settings().focusMode;
+  // Settings is a page: its directory takes the sidebar's place and the workspace waits behind it,
+  // hidden but mounted, so coming back finds the same tab at the same scroll position.
+  const settingsOpen = () => store.settingsRoute() != null;
   const sidebarShown = () => !focus() && sidebarVisible();
   const explorerOpenDesktop = computed(() => {
     if (focus()) return false;
@@ -109,9 +114,9 @@ export function DesktopShell() {
   return (
     <SplitView
       sidebarWidth={{ min: 240, ideal: sidebarWidth(), max: 600 }}
-      columnVisibility={sidebarShown() ? "all" : "detailOnly"}
+      columnVisibility={settingsOpen() || sidebarShown() ? "all" : "detailOnly"}
       onColumnVisibilityChange={(visibility) => {
-        if (!focus()) setSidebarVisible(visibility !== "detailOnly");
+        if (!focus() && !settingsOpen()) setSidebarVisible(visibility !== "detailOnly");
       }}
       sidebar={
         <NavStack state={sidebarStack}>
@@ -127,11 +132,16 @@ export function DesktopShell() {
                   if (width >= 200 && width <= 600) setSidebarWidth(width);
                 }}
               >
-                <LeftSidebar
-                  titleBar={() => (
-                    <TitleBarChrome column="sidebar" title="Ait" leading={sidebarToggle()} />
-                  )}
-                />
+                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
+                  <LeftSidebar
+                    titleBar={() => (
+                      <TitleBarChrome column="sidebar" title="Ait" leading={sidebarToggle()} />
+                    )}
+                  />
+                </View>
+                <If when={settingsOpen()}>
+                  <SettingsNav titleBar={() => <TitleBarChrome column="sidebar" title="" />} />
+                </If>
               </FloatingChrome>
             </NavPage>
           )}
@@ -142,16 +152,35 @@ export function DesktopShell() {
           {() => (
             <SplitViewDetail
               header={
-                <If when={!tabbed()}>
+                <If
+                  when={settingsOpen()}
+                  else={
+                    <If when={!tabbed()}>
+                      <TitleBarChrome
+                        column="content"
+                        title={store.activeWorkspace()?.title ?? "Ait"}
+                        leading={sidebarShown() ? undefined : sidebarToggle()}
+                      />
+                    </If>
+                  }
+                >
                   <TitleBarChrome
                     column="content"
-                    title={store.activeWorkspace()?.title ?? "Ait"}
-                    leading={sidebarShown() ? undefined : sidebarToggle()}
+                    class="border-b-0 bg-background"
+                    title={settingsSection(store).label}
+                    leading={
+                      <View class="pl-2 pr-1.5">
+                        <Icon icon={settingsSection(store).icon} size={16} tint={token("muted-foreground")} />
+                      </View>
+                    }
                   />
                 </If>
               }
             >
-              <View class="min-h-0 flex-1">
+              <If when={settingsOpen()}>
+                <SettingsPage />
+              </If>
+              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
                 <If when={appPanel(store)} else={
                   <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
                     <Each of={workspaceScopes()} key={(scope) => scope.key}>

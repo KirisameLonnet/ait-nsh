@@ -13,11 +13,11 @@ import {
   AlertDialogTitle,
   Badge,
   Button,
-  Separator,
 } from "@/ui";
 
 import { HostSync } from "../HostSync";
 import { HostCard, HostRow } from "./common";
+import { SettingsDivider } from "../settings-ui";
 
 export function HostConnectionsSettingsPage(props: { readonly serverId: string }) {
   const store = AitStoreContext();
@@ -84,7 +84,7 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
                 name={h().name}
                 online={store.hostSnapshot(props.serverId)?.status === "online"}
               />
-              <Separator />
+              <SettingsDivider />
               <HostRow
                 title="Host sharing"
                 trailing={

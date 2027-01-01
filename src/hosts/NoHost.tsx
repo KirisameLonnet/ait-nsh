@@ -14,7 +14,7 @@ import {
   GlobeIcon,
   IconButton,
   type IconNode,
-  LinkIcon,
+  Link2Icon,
   SettingsIcon,
   TerminalIcon,
   TitleBar,
@@ -98,7 +98,7 @@ function WelcomeScreen() {
             </If>
           </View>
           <View class="w-full max-w-[420px] gap-3">
-            <WelcomeAction icon={LinkIcon} label="Direct connection" onPress={() => add("direct-tcp")} />
+            <WelcomeAction icon={Link2Icon} label="Direct connection" onPress={() => add("direct-tcp")} />
             <WelcomeAction icon={GlobeIcon} label="Online Service" primary onPress={() => add("account-relay")} />
             <If when={platform.desktop}>
               <WelcomeAction icon={TerminalIcon} label="Remote SSH" onPress={() => add("remote-ssh")} />

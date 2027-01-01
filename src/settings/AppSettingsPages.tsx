@@ -51,7 +51,6 @@ import {
   Input,
   SegmentedControl,
   SegmentedControlItem,
-  Separator,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -102,6 +101,7 @@ import {
   SettingsChoiceRow,
   SettingsRow,
   SettingsSegmentedRow,
+  SettingsDivider,
 } from "./settings-ui";
 
 export type AppSettingsSectionId =
@@ -168,7 +168,7 @@ export function GeneralSettingsPage() {
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsChoiceRow
           title="Language"
@@ -181,7 +181,7 @@ export function GeneralSettingsPage() {
           onChange={(val) => store.updateSettings({ language: val })}
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsSegmentedRow
           title="Service URLs"
@@ -195,7 +195,7 @@ export function GeneralSettingsPage() {
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsChoiceRow
           title="Terminal scrollback"
@@ -209,7 +209,7 @@ export function GeneralSettingsPage() {
           onChange={(val) => store.updateSettings({ terminalScrollback: Number.parseInt(val, 10) })}
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Private browser sessions"
@@ -222,7 +222,7 @@ export function GeneralSettingsPage() {
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Browsing data"
@@ -527,7 +527,7 @@ export function AppearanceSettingsPage() {
         </View>
 
         <If when={customThemePresets().length > 0}>
-          <Separator />
+          <SettingsDivider />
           <View class="gap-2">
             <Text class="text-xs font-medium text-muted-foreground">Custom Imported Themes</Text>
             <View class="gap-1.5">
@@ -587,7 +587,7 @@ export function AppearanceSettingsPage() {
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Auto-expand reasoning"
@@ -600,7 +600,7 @@ export function AppearanceSettingsPage() {
         />
 
         <If when={platform.desktop}>
-          <Separator />
+          <SettingsDivider />
 
           <SettingsRow
             title="Chat outline"
@@ -779,7 +779,7 @@ export function LayoutSettingsPage() {
         <Each of={LAYOUT_SOURCES} key={(s) => s.id}>
           {(src) => (
             <View>
-              <Separator />
+              <SettingsDivider />
               <SettingsSegmentedRow
                 title={src().label}
                 size="sm"
@@ -890,7 +890,7 @@ export function ShortcutsSettingsPage() {
             {(group) => (
               <View class="gap-2">
                 <Text class="text-xs font-semibold text-muted-foreground">{group().label}</Text>
-                <SettingsCard class="gap-1 px-4 py-1.5">
+                <SettingsCard class="gap-1 px-5 py-1.5">
                   <Each of={group().items} key={(item) => item.id}>
                     {(cmd) => {
                       const activeBinding = computed(
@@ -1004,7 +1004,7 @@ export function NotificationsSettingsPage() {
             </Button>
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Approval & question prompts"
           trailing={
@@ -1014,7 +1014,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Turn completed"
           trailing={
@@ -1024,7 +1024,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Errors & failures"
           trailing={
@@ -1034,7 +1034,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Scheduled runs"
           trailing={
@@ -1044,7 +1044,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Notification sound"
           trailing={
@@ -1054,7 +1054,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Test notification"
           trailing={
@@ -1226,7 +1226,7 @@ export function AboutSettingsPage() {
           )}
         </If>
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsSegmentedRow
           title="Update channel"
@@ -1241,7 +1241,7 @@ export function AboutSettingsPage() {
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Experimental features"

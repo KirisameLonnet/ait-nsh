@@ -4,7 +4,13 @@
 import { batch, computed, effect, Scroll, signal, Text, token, View } from "nsh";
 
 import { diffRevision } from "@/panels/files";
-import { Button, Spinner } from "@/ui";
+import {
+  Button,
+  Spinner,
+  Icon,
+  ChevronRightIcon,
+  ChevronDownIcon,
+} from "@/ui";
 
 import { type CommitEntry, formatGitError, useGitPort } from "./git-port";
 
@@ -89,7 +95,11 @@ export function CommitsSection(props: {
           onPress={toggle}
           class="flex-row items-center gap-2 px-3 py-2 active:bg-muted"
         >
-          <Text class="text-xs text-muted-foreground">{collapsed() ? "▸" : "▾"}</Text>
+          <Icon
+            icon={collapsed() ? ChevronRightIcon : ChevronDownIcon}
+            size={14}
+            tint={token("muted-foreground")}
+          />
           <Text class="text-xs font-medium text-foreground">Commits</Text>
           <If when={loaded()}>
             <Text class="text-xs text-muted-foreground">{workspaceCommits().length}</Text>

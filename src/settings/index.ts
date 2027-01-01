@@ -56,6 +56,7 @@ export {
 } from "./project-port";
 export { ProjectSettingsSection } from "./ProjectSettingsPage";
 
+export { SettingsNav, SettingsPage, settingsSection } from "./SettingsPage";
 export {
   resolveInitialSettingsSelection,
   type SettingsSelection,

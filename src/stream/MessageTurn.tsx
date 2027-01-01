@@ -46,18 +46,10 @@ import {
   Spinner,
   TextView,
   toast,
-  type IconNode,
+  CopyIcon,
+  CheckIcon,
+  Undo2Icon,
 } from "@/ui";
-
-const ICON_COPY: IconNode = [
-  ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }],
-  ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
-];
-const ICON_CHECK: IconNode = [["path", { d: "M20 6 9 17l-5-5" }]];
-const ICON_REWIND: IconNode = [
-  ["path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }],
-  ["path", { d: "M3 3v5h5" }],
-];
 
 import {
   formatDurationMs,
@@ -614,7 +606,7 @@ function UserMessageView(props: {
           <Menu>
             <MenuTrigger>
               <IconAction
-                icon={ICON_REWIND}
+                icon={Undo2Icon}
                 label="Rewind to this message"
                 classList={{ "opacity-50": rewindingSig() }}
               />
@@ -637,7 +629,7 @@ function UserMessageView(props: {
           </Menu>
         </If>
         <IconAction
-          icon={copiedSig() ? ICON_CHECK : ICON_COPY}
+          icon={copiedSig() ? CheckIcon : CopyIcon}
           label={copiedSig() ? "Copied" : "Copy prompt"}
           onPress={handleCopy}
         />
