@@ -491,12 +491,18 @@ const SEED_USAGE: Record<string, readonly UsageReport[]> = {
 export function createMockAitStore(): AitStorePort {
   const hostsSig = signal<readonly HostProfile[]>(SEED_HOSTS);
   const snapshotsSig = signal<Record<string, HostRuntimeSnapshot>>(SEED_SNAPSHOTS);
-  const activeServerIdSig = signal<string | null>(SEED_HOSTS[0]?.id ?? null);
+  // The Host the user picked; it counts only while no workspace is open.
+  const chosenServerIdSig = signal<string | null>(SEED_HOSTS[0]?.id ?? null);
 
   const projectsSig = signal<readonly ProjectDescriptor[]>(SEED_PROJECTS);
   const labelsByHostSig = signal<Record<string, readonly WorkspaceLabel[]>>(SEED_LABELS);
   const workspacesSig = signal<readonly WorkspaceDescriptor[]>(SEED_WORKSPACES);
   const activeWorkspaceIdSig = signal<string | null>(SEED_WORKSPACES[0]?.id ?? null);
+  // The open workspace's Host, which is the one in use.
+  const workspaceServerIdSig = signal<string | null>(SEED_WORKSPACES[0]?.serverId ?? null);
+  const activeServerIdSig = computed(
+    () => (activeWorkspaceIdSig() ? workspaceServerIdSig() : null) ?? chosenServerIdSig(),
+  );
   const sidebarPrefsSig = signal<SidebarDisplayPrefs>(DEFAULT_SIDEBAR_PREFS);
 
   const providersSig = signal<Record<string, readonly ProviderDescriptor[]>>(SEED_PROVIDERS);
@@ -598,7 +604,10 @@ export function createMockAitStore(): AitStorePort {
     hostSnapshot: (serverId) => snapshotsSig()[serverId],
     activeServerId: () => activeServerIdSig(),
     selectHost(serverId) {
-      activeServerIdSig.set(serverId);
+      batch(() => {
+        if (workspaceServerIdSig() !== serverId) activeWorkspaceIdSig.set(null);
+        chosenServerIdSig.set(serverId);
+      });
     },
     upsertHost(host, snapshot) {
       batch(() => {
@@ -615,8 +624,9 @@ export function createMockAitStore(): AitStorePort {
     removeHost(serverId) {
       batch(() => {
         hostsSig.update((list) => list.filter((h) => h.id !== serverId));
-        if (activeServerIdSig() === serverId) {
-          activeServerIdSig.set(hostsSig()[0]?.id ?? null);
+        if (activeWorkspaceIdSig() && workspaceServerIdSig() === serverId) activeWorkspaceIdSig.set(null);
+        if (chosenServerIdSig() === serverId) {
+          chosenServerIdSig.set(hostsSig().find((h) => h.id !== serverId)?.id ?? null);
         }
       });
     },
@@ -695,7 +705,8 @@ export function createMockAitStore(): AitStorePort {
     sidebarPrefs: () => sidebarPrefsSig(),
     selectWorkspace(serverId, workspaceId) {
       batch(() => {
-        activeServerIdSig.set(serverId);
+        chosenServerIdSig.set(serverId);
+        workspaceServerIdSig.set(serverId);
         activeWorkspaceIdSig.set(workspaceId);
         openPanelsSig.update((map) => ({ ...map, [APP_SCOPE]: [] }));
         workspacesSig.update((list) =>

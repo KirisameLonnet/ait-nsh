@@ -14,3 +14,9 @@ export function splitKey(value: string): [serverId: string, id: string] {
 export function bareId(value: string): string {
   return value.slice(value.indexOf("/") + 1);
 }
+
+/** The Host a workspace key names; `undefined` for none, or for an id that carries no Host. */
+export function hostOfKey(value: string | null): string | undefined {
+  const at = value?.indexOf("/") ?? -1;
+  return at < 1 ? undefined : value?.slice(0, at);
+}

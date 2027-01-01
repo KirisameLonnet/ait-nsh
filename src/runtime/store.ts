@@ -37,9 +37,18 @@ import {
   toUsage,
 } from "./convert/catalog";
 import { toPermission } from "./convert/stream";
-import { toAgent, toHostProfile, toHostSnapshot, toMetrics, toProject, toSubagent, toWorkspace } from "./convert/tree";
+import {
+  toAgent,
+  toFeatureFlags,
+  toHostProfile,
+  toHostSnapshot,
+  toMetrics,
+  toProject,
+  toSubagent,
+  toWorkspace,
+} from "./convert/tree";
 import { type CorePort, failure, request } from "./host";
-import { bareId, key, splitKey } from "./keys";
+import { bareId, hostOfKey, key, splitKey } from "./keys";
 import { createLiveAgents } from "./live";
 import { createResources } from "./resources";
 import { list, obj, str } from "./wire";
@@ -103,8 +112,11 @@ export function createAitStore(deps: StoreDeps) {
   const hostViews = signal<HostView[]>([]);
   const tree = signal<TreeSnapshot>({ revision: 0, projects: [], workspaces: [], agents: [], listed: [] });
   const ready = signal(false);
-  const activeServerId = signal<string | null>(null);
+  // The Host the user picked; it counts only while no workspace is open.
+  const chosenServerId = signal<string | null>(null);
   const activeWorkspaceId = signal<string | null>(null);
+  // An open workspace says which Host is in use, so the two cannot disagree.
+  const activeServerId = computed(() => hostOfKey(activeWorkspaceId()) ?? chosenServerId());
   const metrics = signal<Readonly<Record<string, HostSystemMetrics>>>({});
   const hostStatsStates = signal<Readonly<Record<string, LoadState>>>({});
   const actionError = signal<string | null>(null);
@@ -144,11 +156,19 @@ export function createAitStore(deps: StoreDeps) {
 
   const known = new Map<string, string>();
   function setHosts(next: HostView[]): void {
+    const listed = new Set(next.map((one) => one.serverId));
+    // Removed, not merely unreachable or still to come: one that was never listed stays selected.
+    const gone = new Set(
+      untracked(hostViews)
+        .map((one) => one.serverId)
+        .filter((serverId) => !listed.has(serverId)),
+    );
     batch(() => {
       hostViews.set(next);
-      if (!untracked(activeServerId) || !next.some((one) => one.serverId === untracked(activeServerId))) {
-        activeServerId.set(next[0]?.serverId ?? null);
-      }
+      const open = hostOfKey(untracked(activeWorkspaceId));
+      if (open && gone.has(open)) activeWorkspaceId.set(null);
+      const chosen = untracked(chosenServerId);
+      if (!chosen || gone.has(chosen)) chosenServerId.set(next[0]?.serverId ?? null);
     });
     for (const host of next) {
       const before = known.get(host.serverId);
@@ -421,11 +441,21 @@ export function createAitStore(deps: StoreDeps) {
     hostsReady: () => ready(),
     hostSnapshot: (serverId): HostRuntimeSnapshot | undefined => {
       const view = hostView(serverId);
-      return view ? toHostSnapshot(view, metrics()[serverId]) : undefined;
+      if (view) return toHostSnapshot(view, metrics()[serverId]);
+      // The Host in use that the core does not list (yet) is shown as offline, not replaced.
+      return ready() && serverId === activeServerId()
+        ? { serverId, status: "offline", features: toFeatureFlags([]) }
+        : undefined;
     },
     activeServerId: () => activeServerId(),
     selectHost(serverId) {
-      activeServerId.set(serverId);
+      // As the original: picking another Host leaves the workspace.
+      const open = hostOfKey(untracked(activeWorkspaceId));
+      batch(() => {
+        chosenServerId.set(serverId);
+        if (open && open !== serverId) activeWorkspaceId.set(null);
+      });
+      if (open && open !== serverId) client.save("ait.selection", null);
     },
     async addHost(host) {
       const added = await core.addHost(toHostInput(host));
@@ -434,7 +464,8 @@ export function createAitStore(deps: StoreDeps) {
       }
       batch(() => {
         setHosts(core.hosts());
-        activeServerId.set(added.serverId);
+        // Taken up once no workspace is open.
+        chosenServerId.set(added.serverId);
       });
       return added.serverId;
     },
@@ -443,7 +474,18 @@ export function createAitStore(deps: StoreDeps) {
       else run(store.addHost(host));
     },
     removeHost(serverId) {
-      run(core.removeHost(serverId).then(() => setHosts(core.hosts())));
+      run(
+        core.removeHost(serverId).then(() => {
+          batch(() => {
+            setHosts(core.hosts());
+            if (hostOfKey(untracked(activeWorkspaceId)) === serverId) activeWorkspaceId.set(null);
+            if (untracked(chosenServerId) === serverId) {
+              chosenServerId.set(untracked(hostViews)[0]?.serverId ?? null);
+            }
+          });
+          if (!untracked(activeWorkspaceId)) client.save("ait.selection", null);
+        }),
+      );
     },
 
     projects: (serverId) => (serverId ? projects().filter((one) => one.serverId === serverId) : projects()),
@@ -501,7 +543,7 @@ export function createAitStore(deps: StoreDeps) {
         for (const panel of untracked(() => client.members.openPanels(APP_SCOPE))) {
           client.members.closeWorkspacePanel(APP_SCOPE, panel.panelId);
         }
-        activeServerId.set(serverId);
+        chosenServerId.set(serverId);
         activeWorkspaceId.set(workspaceId);
       });
       client.save("ait.selection", { serverId, workspaceId });
@@ -684,7 +726,7 @@ export function createAitStore(deps: StoreDeps) {
         const { serverId, workspaceId } = obj(saved);
         if (typeof serverId === "string" && typeof workspaceId === "string") {
           batch(() => {
-            activeServerId.set(serverId);
+            chosenServerId.set(serverId);
             activeWorkspaceId.set(workspaceId);
           });
         }

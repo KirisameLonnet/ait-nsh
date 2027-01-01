@@ -230,7 +230,6 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
       };
       // Connecting is the probe: it fails for an address that does not answer.
       const id = await store.addHost(newHost);
-      store.selectHost(id);
       tcpProbeSuccessSig.set(`Connected to ${newHost.name}`);
       props.onHostAdded?.({ ...newHost, id });
       props.onOpenChange(false);
@@ -282,7 +281,6 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
     store
       .addHost(host)
       .then((id) => {
-        store.selectHost(id);
         props.onHostAdded?.({ ...host, id });
         props.onOpenChange(false);
       })
