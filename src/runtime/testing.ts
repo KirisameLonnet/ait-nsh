@@ -21,6 +21,7 @@ import type { ProjectCreatePort } from "../sidebar/project-create-port";
 import type { ImportSessionPreviewPort } from "../sidebar/import-preview-port";
 import type { FileWatchPort } from "../panels/files/watch-port";
 import type { TerminalRenamePort } from "../panels/terminal/rename-port";
+import type { SharingPort } from "../sharing/port";
 import type { CorePort } from "./host";
 
 export interface Sent {
@@ -231,6 +232,28 @@ const ANSWERS: Record<string, unknown> = {
     setupTerminalId: null,
   },
   "workspace.worktree.archive.request": { success: true, error: null },
+  "share.list.request": { shares: [], groups: [], verifiedClients: true, timelineVisits: [], recentDevices: [] },
+  "share.groups.list.request": { groups: [] },
+  "share.set.request": {
+    share: {
+      settingId: "00000000-0000-4000-8000-000000000010",
+      shareId: "00000000-0000-4000-8000-000000000011",
+      resourceKind: "workspace",
+      resourceKey: "w1",
+      permission: "viewer",
+      audience: "people",
+      recipients: [],
+      state: "accepted",
+      missingRecipients: [],
+    },
+  },
+  "share.remove.request": {
+    resourceKind: "workspace",
+    resourceKey: "w1",
+    removed: true,
+  },
+  "share.task.list.request": { tasks: [] },
+  "share.task.submit.request": { id: "task-1" },
 };
 
 /** A core whose Host answers from a table and keeps every request. */
@@ -890,5 +913,40 @@ export async function exerciseTerminalRename(port: TerminalRenamePort): Promise<
   const used = new Set<string>();
   await port.rename("s1", "s1/term-1", "Dev shell");
   used.add("rename");
+/** Calls every Host RPC member of the sharing port once, for the protocol check. */
+export async function exerciseSharing(port: SharingPort): Promise<Set<string>> {
+  const used = new Set<string>();
+  const calls: Record<string, () => unknown> = {
+    host: () => port.host("s1"),
+    account: () => port.account(),
+    listShares: () => port.listShares("s1"),
+    listGroups: () => port.listGroups("s1"),
+    setShare: () =>
+      port.setShare("s1", {
+        resourceKind: "workspace",
+        resourceKey: "w1",
+        audience: "people",
+        permission: "viewer",
+        recipients: [],
+        displayName: "Main",
+        projectName: "demo",
+      }),
+    removeShare: () =>
+      port.removeShare("s1", {
+        resourceKind: "workspace",
+        resourceKey: "w1",
+      }),
+    listTasks: () => port.listTasks("s1"),
+    submitTask: () =>
+      port.submitTask("s1", {
+        prompt: "Review the diff",
+        provider: "codex",
+        workspaceId: "w1",
+      }),
+  };
+  for (const name of Object.keys(calls)) {
+    await calls[name]!();
+    used.add(name);
+  }
   return used;
 }

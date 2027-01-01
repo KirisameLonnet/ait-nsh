@@ -235,6 +235,13 @@ export type MetaItem =
       readonly tone: "success" | "warning" | "destructive";
     }
   | {
+      readonly kind: "hostBadge";
+      readonly key: string;
+      readonly text: string;
+      readonly serverId: string;
+      readonly isLocal: boolean;
+    }
+  | {
       readonly kind: "label";
       readonly key: string;
       readonly text: string;
@@ -257,7 +264,15 @@ export function metaItems(
   if (prefs.showProject) items.push({ kind: "text", key: "project", text: ws.projectName });
   if (prefs.showHost) {
     const host = hosts.find((h) => h.id === ws.serverId);
-    if (host) items.push({ kind: "text", key: "host", text: host.name });
+    if (host) {
+      items.push({
+        kind: "hostBadge",
+        key: "host",
+        text: host.name,
+        serverId: host.id,
+        isLocal: host.isLocal,
+      });
+    }
   }
   if (ws.pr) {
     if (prefs.showPr) {

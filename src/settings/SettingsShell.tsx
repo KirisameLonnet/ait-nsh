@@ -2,6 +2,7 @@ import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
 
 import { AitStoreContext, type PanelRegistration } from "@/contracts";
 import { AddHostMethodModal, HostPicker } from "@/hosts";
+import { SharedWithMePage } from "@/sharing";
 import { SURFACE_TIER } from "@/theme";
 import {
   createNavStack,
@@ -33,17 +34,22 @@ import { setSettingsPaneWidth } from "./settings-ui";
 
 export type SettingsSelection =
   | { readonly scope: "app"; readonly section: AppSettingsSectionId }
+  | { readonly scope: "sharing" }
   | { readonly scope: "host"; readonly section: HostSettingsSectionId };
 
 type CompactSettingsRoute =
   | { readonly kind: "index" }
   | { readonly kind: "app"; readonly section: AppSettingsSectionId }
+  | { readonly kind: "sharing" }
   | { readonly kind: "host"; readonly section: HostSettingsSectionId };
 
 const APP_SECTION_IDS = new Set<string>(APP_SETTINGS_SECTIONS.map((s) => s.id));
 const HOST_SECTION_IDS = new Set<string>(HOST_SETTINGS_SECTIONS.map((s) => s.id));
 
 export function resolveInitialSettingsSelection(section?: string): SettingsSelection {
+  if (section === "sharing") {
+    return { scope: "sharing" };
+  }
   if (section && HOST_SECTION_IDS.has(section)) {
     return { scope: "host", section: section as HostSettingsSectionId };
   }
@@ -54,6 +60,9 @@ export function resolveInitialSettingsSelection(section?: string): SettingsSelec
 }
 
 function sectionTitleFor(selection: SettingsSelection): string {
+  if (selection.scope === "sharing") {
+    return "Shared";
+  }
   if (selection.scope === "app") {
     return APP_SETTINGS_SECTIONS.find((s) => s.id === selection.section)?.label ?? "Settings";
   }
@@ -92,9 +101,11 @@ export function SettingsShell(props: SettingsShellProps) {
           const initial = resolveInitialSettingsSelection(props.initialSection);
           return [
             { kind: "index" },
-            initial.scope === "app"
-              ? { kind: "app", section: initial.section }
-              : { kind: "host", section: initial.section },
+            initial.scope === "sharing"
+              ? { kind: "sharing" }
+              : initial.scope === "app"
+                ? { kind: "app", section: initial.section }
+                : { kind: "host", section: initial.section },
           ];
         })()
       : [{ kind: "index" }],
@@ -117,6 +128,13 @@ export function SettingsShell(props: SettingsShellProps) {
     }
   };
 
+  const selectSharingSection = () => {
+    selectionSig.set({ scope: "sharing" });
+    if (isCompact()) {
+      compactStack.push({ kind: "sharing" });
+    }
+  };
+
   const selectHostSection = (section: HostSettingsSectionId) => {
     selectionSig.set({ scope: "host", section });
     if (isCompact()) {
@@ -132,12 +150,10 @@ export function SettingsShell(props: SettingsShellProps) {
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">App</Text>
           <Each of={APP_SETTINGS_SECTIONS} key={(s) => s.id}>
             {(item) => {
-              const active = computed(
-                () =>
-                  !isCompact() &&
-                  selectionSig().scope === "app" &&
-                  selectionSig().section === item().id,
-              );
+              const active = computed(() => {
+                const sel = selectionSig();
+                return !isCompact() && sel.scope === "app" && sel.section === item().id;
+              });
               return (
                 <SpringPress
                   compact
@@ -162,6 +178,32 @@ export function SettingsShell(props: SettingsShellProps) {
               );
             }}
           </Each>
+          <SpringPress
+            compact
+            onPress={() => selectSharingSection()}
+            class={`${
+              isCompact()
+                ? "min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3"
+                : "min-h-[32px] flex-row items-center justify-between rounded-lg px-2.5 py-1.5"
+            } ${
+              !isCompact() && selectionSig().scope === "sharing"
+                ? "bg-ait-selected"
+                : "hover:bg-ait-hover active:bg-ait-hover"
+            }`}
+          >
+            <Text
+              class={`${isCompact() ? "text-[15px]" : "text-sm"} ${
+                !isCompact() && selectionSig().scope === "sharing"
+                  ? "font-semibold text-foreground"
+                  : "font-medium text-foreground"
+              }`}
+            >
+              Shared
+            </Text>
+            <If when={isCompact()}>
+              <Text class="text-sm text-muted-foreground">›</Text>
+            </If>
+          </SpringPress>
         </View>
 
         <Separator />
@@ -183,12 +225,10 @@ export function SettingsShell(props: SettingsShellProps) {
           <View class="gap-0.5 pt-1">
             <Each of={HOST_SETTINGS_SECTIONS} key={(s) => s.id}>
               {(item) => {
-                const active = computed(
-                  () =>
-                    !isCompact() &&
-                    selectionSig().scope === "host" &&
-                    selectionSig().section === item().id,
-                );
+                const active = computed(() => {
+                  const sel = selectionSig();
+                  return !isCompact() && sel.scope === "host" && sel.section === item().id;
+                });
                 return (
                   <SpringPress
                     compact
@@ -230,6 +270,9 @@ export function SettingsShell(props: SettingsShellProps) {
             <AppSettingsPageRouter
               section={(sel as { scope: "app"; section: AppSettingsSectionId }).section}
             />
+          </If>
+          <If when={sel.scope === "sharing"}>
+            <SharedWithMePage />
           </If>
           <If when={sel.scope === "host"}>
             <HostSettingsPageRouter
@@ -280,6 +323,13 @@ export function SettingsShell(props: SettingsShellProps) {
           {(route) => {
             if (route.kind === "index") {
               return <NavPage title="Settings">{renderSidebarNavContent()}</NavPage>;
+            }
+            if (route.kind === "sharing") {
+              return (
+                <NavPage title="Shared">
+                  {renderDetailPage({ scope: "sharing" })}
+                </NavPage>
+              );
             }
             if (route.kind === "app") {
               return (

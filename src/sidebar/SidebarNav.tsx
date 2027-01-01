@@ -1,7 +1,7 @@
 // The rows above the tree and the footer below it. Navigation goes through the command registry, so
 // the sidebar does not depend on the shell.
 
-import { computed, openUrl, signal, Text, token, View } from "nsh";
+import { openUrl, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext, CommandRegistryContext } from "@/contracts";
 import { isMobileLayout } from "@/theme";
@@ -32,8 +32,6 @@ export function SidebarNavRows(props: { onNavigate?: () => void }) {
     props.onNavigate?.();
     void registry.execute(command);
   };
-  const shared = computed(() => store.hosts().some((host) => (host.shareGrants?.length ?? 0) > 0));
-
   const rows = () => {
     const byId: Record<
       BuiltinSidebarNavId,
@@ -43,9 +41,7 @@ export function SidebarNavRows(props: { onNavigate?: () => void }) {
       tasks: { id: "tasks", title: "Task Board", icon: IconList, disabled: false, press: () => run("shell.taskboard") },
       history: { id: "sessions", title: "History", icon: IconHistory, disabled: false, press: () => run("shell.sessions") },
       search: { id: "search", title: "Search", icon: IconSearch, disabled: false, press: () => run("files.quickOpen") },
-      shared: shared()
-        ? { id: "shared", title: "Shared", icon: IconUsers, disabled: false, press: () => store.openSettings("sharing") }
-        : null,
+      shared: { id: "shared", title: "Shared", icon: IconUsers, disabled: false, press: () => store.openSettings("sharing") },
       schedules: { id: "schedules", title: "Schedules", icon: IconClock, disabled: false, press: () => run("shell.schedules") },
       bots: { id: "bots", title: "Bots", icon: IconBot, disabled: false, press: () => run("shell.bots") },
     };

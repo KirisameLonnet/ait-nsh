@@ -25,6 +25,7 @@ import { createPullRequestPort } from "./pr";
 import { createProjectCreatePort } from "./project-create";
 import { createProjectSettingsPort } from "./project-settings";
 import { createWorkspaceSetupPort } from "./setup";
+import { createSharingPort } from "./sharing";
 import { createAitStore } from "./store";
 import { createTerminalRenamePort } from "./terminal-rename";
 import { createVoice } from "./voice";
@@ -54,6 +55,7 @@ export function createRuntime() {
   const importPreview = createImportSessionPreviewPort(Core);
   const fileWatch = createFileWatchPort(Core);
   const terminalRename = createTerminalRenamePort(Core);
+  const sharing = createSharingPort(Core, Account);
 
   /** Schedules and usage are lists the Host does not push: load them again after a change. */
   const after = <T>(action: Promise<T>, serverId: string, name: string): Promise<T> =>
@@ -167,6 +169,7 @@ export function createRuntime() {
     importPreview,
     fileWatch,
     terminalRename,
+    sharing,
     interaction: createInteraction(Core, createDraftStorage(Storage)),
     start,
   };

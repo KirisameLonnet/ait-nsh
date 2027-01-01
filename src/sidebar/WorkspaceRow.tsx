@@ -2,6 +2,7 @@ import { computed, openUrl, platform, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/contracts";
+import { HostBadgeChip, isGuestHost } from "@/hosts";
 import { isMobileLayout } from "@/theme";
 import {
   ContextMenu,
@@ -316,25 +317,38 @@ function MetaValue(props: { item: MetaItem }) {
     if (props.item.kind === "pr") void openUrl(props.item.url);
   };
   return (
-    <View class="min-w-0 flex-row items-center gap-1">
-      <If when={labelColor()}>
-        {(color) => <View class={labelDotClass(color())} />}
-      </If>
-      <If
-        when={props.item.kind === "pr"}
-        else={
-          <Text class={`truncate ${textClass()}`}>
-            {props.item.text}
-          </Text>
-        }
-      >
-        <View role="link" hitSlop={6} onPress={open}>
-          <Text class={`truncate ${textClass()}`}>
-            {props.item.text}
-          </Text>
+    <If
+      when={props.item.kind === "hostBadge" ? props.item : null}
+      else={
+        <View class="min-w-0 flex-row items-center gap-1">
+          <If when={labelColor()}>
+            {(color) => <View class={labelDotClass(color())} />}
+          </If>
+          <If
+            when={props.item.kind === "pr"}
+            else={
+              <Text class={`truncate ${textClass()}`}>
+                {props.item.text}
+              </Text>
+            }
+          >
+            <View role="link" hitSlop={6} onPress={open}>
+              <Text class={`truncate ${textClass()}`}>
+                {props.item.text}
+              </Text>
+            </View>
+          </If>
         </View>
-      </If>
-    </View>
+      }
+    >
+      {(badge) => (
+        <HostBadgeChip
+          serverId={badge().serverId}
+          label={badge().text}
+          isLocal={badge().isLocal}
+        />
+      )}
+    </If>
   );
 }
 
@@ -389,7 +403,9 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
       <If when={ws().members}>
         <MenuItem onSelect={() => setMembersTarget(ws())}>Projects…</MenuItem>
       </If>
-      <MenuItem onSelect={() => setShareTarget(ws())}>Share…</MenuItem>
+      <If when={!ws().viewerOnly && !isGuestHost(host())}>
+        <MenuItem onSelect={() => setShareTarget(ws())}>Share…</MenuItem>
+      </If>
       <MenuItem
         disabled={ws().viewerOnly}
         onSelect={() =>

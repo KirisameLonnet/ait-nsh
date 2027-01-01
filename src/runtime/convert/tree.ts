@@ -34,6 +34,7 @@ export function toHostProfile(view: HostView): HostProfile {
     name: view.label,
     isLocal: view.isLocal,
     preferredKind: view.sharePermission ? "shared" : (active?.kind ?? "directTcp"),
+    sharePermission: view.sharePermission ?? undefined,
     endpoints,
     daemonVersion: view.version ?? undefined,
   };

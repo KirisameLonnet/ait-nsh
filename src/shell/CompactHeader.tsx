@@ -2,6 +2,7 @@
 
 import { Scroll, Text, token, View } from "nsh";
 
+import { HostColorDot } from "@/hosts";
 import { copyText, IconChevronDown, IconEllipsis, IconMenu, IconMonitor, IconPanelRight, IconX } from "@/sidebar";
 import {
   ActionCluster,
@@ -42,8 +43,9 @@ export function CompactHeader() {
     return panel ? panelTitle(shell, panel) : "No open tabs";
   };
   const workspace = () => store.activeWorkspace();
+  const hostId = () => workspace()?.serverId ?? store.activeServerId();
   const hostName = () => {
-    const sid = workspace()?.serverId ?? store.activeServerId();
+    const sid = hostId();
     return sid ? store.hosts().find((h) => h.id === sid)?.name : undefined;
   };
 
@@ -75,6 +77,9 @@ export function CompactHeader() {
               {(name) => (
                 <>
                   <Text class="text-xs text-muted-foreground">·</Text>
+                  <If when={hostId()}>
+                    {(sid) => <HostColorDot serverId={sid()} size={6} />}
+                  </If>
                   <Icon icon={IconMonitor} size={11} tint={token("muted-foreground")} />
                   <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">
                     {name()}

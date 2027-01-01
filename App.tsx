@@ -31,6 +31,7 @@ import { type TerminalRenamePort, TerminalRenamePortContext } from "@/panels/ter
 import { type AgentStatisticsPort, AgentStatisticsPortContext } from "@/usage/agent-statistics-port";
 import { createRuntime } from "@/runtime/start";
 import { type ProjectSettingsPort, ProjectSettingsPortContext } from "@/settings";
+import { type SharingPort, SharingPortContext } from "@/sharing";
 import { AppShell, registerAllPanels } from "@/shell";
 import {
   type ImportSessionPreviewPort,
@@ -63,6 +64,7 @@ export interface AitAppPorts {
   readonly importPreview?: ImportSessionPreviewPort;
   readonly fileWatch?: FileWatchPort;
   readonly terminalRename?: TerminalRenamePort;
+  readonly sharing?: SharingPort;
   readonly interaction?: InteractionPort;
   readonly commandRegistry?: CommandRegistryPort;
   readonly panelRegistry?: PanelRegistryPort;
@@ -132,6 +134,16 @@ export function createAitAppRoot(ports: AitAppPorts) {
                                           </FileWatchPortContext.Provider>
                                         </ImportSessionPreviewPortContext.Provider>
                                       </AssistantImagePortContext.Provider>
+                                      <SharingPortContext.Provider value={ports.sharing}>
+                                        <InteractionContext.Provider value={interaction ?? null}>
+                                          <VoiceControlsContext.Provider value={ports.voiceControls}>
+                                            <View class="flex-1 bg-background selection:bg-primary/25">
+                                              <AppShell />
+                                              <BrowserResidency />
+                                            </View>
+                                          </VoiceControlsContext.Provider>
+                                        </InteractionContext.Provider>
+                                      </SharingPortContext.Provider>
                                     </WorkspaceSetupPortContext.Provider>
                                   </ProjectSettingsPortContext.Provider>
                                 </ProjectCreatePortContext.Provider>
@@ -172,6 +184,7 @@ const DefaultRoot = createAitAppRoot({
   importPreview: runtime.importPreview,
   fileWatch: runtime.fileWatch,
   terminalRename: runtime.terminalRename,
+  sharing: runtime.sharing,
   interaction: runtime.interaction,
 });
 

@@ -44,6 +44,8 @@ export interface HostProfile {
   readonly isLocal: boolean;
   readonly preferredKind: HostConnectionKind;
   readonly endpoints: readonly HostEndpoint[];
+  /** Real permission reported by `ait-client-core` for a shared Host (`"view"` | `"edit"`). */
+  readonly sharePermission?: "view" | "edit";
   readonly shareGrants?: readonly HostShareGrant[];
   readonly daemonVersion?: string;
   readonly platformOs?: string;

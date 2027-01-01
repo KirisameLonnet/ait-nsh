@@ -12,6 +12,7 @@ import {
   type StorageWorkspace,
   type WorkspaceStorage,
 } from "@/contracts/host-settings";
+import { type SharingPort, SharingPortContext } from "@/sharing";
 import { BUILTIN_THEME_PRESETS } from "@/theme/presets";
 import { initThemeBus } from "@/theme/theme-bus";
 import { Button } from "@/ui";
@@ -193,6 +194,34 @@ function Fixture() {
   );
 }
 
+const sharingPort: SharingPort = {
+  host: () => ({ online: world.online, isGuest: false, supportsSharing: world.online }),
+  account: () => ({ signedIn: false, centerUrl: null, userName: null }),
+  listShares: () => read(() => ({ shares: [], groups: [] })),
+  listGroups: () => read(() => []),
+  setShare: async (_serverId, input) => ({
+    settingId: SHARE,
+    shareId: SHARE,
+    resourceKind: input.resourceKind,
+    resourceKey: input.resourceKey,
+    groupId: input.groupId ?? null,
+    permission: input.permission,
+    audience: input.audience,
+    recipients: input.recipients ?? [],
+    displayName: input.displayName ?? null,
+    projectName: input.projectName ?? null,
+    state: "accepted",
+    missingRecipients: [],
+  }),
+  removeShare: async () => ({ removed: true }),
+  listTasks: () => read(() => []),
+  submitTask: async () => ({ id: "task-1" }),
+  createInvitation: async () => {
+    throw new Error("Sign in to AIT to generate an invitation link.");
+  },
+  soleRecipient: async () => null,
+};
+
 // The mock store's first Host, under the id the port answers for.
 const mock = createMockAitStore();
 const store = { ...mock, hosts: () => mock.hosts().slice(0, 1).map((one) => ({ ...one, id: "s1", isLocal: false })) };
@@ -200,7 +229,9 @@ const store = { ...mock, hosts: () => mock.hosts().slice(0, 1).map((one) => ({ .
 mount(() => (
   <AitStoreContext.Provider value={store}>
     <HostSettingsPortContext.Provider value={port}>
-      <Fixture />
+      <SharingPortContext.Provider value={sharingPort}>
+        <Fixture />
+      </SharingPortContext.Provider>
     </HostSettingsPortContext.Provider>
   </AitStoreContext.Provider>
 ));

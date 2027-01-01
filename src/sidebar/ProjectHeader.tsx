@@ -4,7 +4,9 @@ import { platform, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable, openPath } from "nsh/desktop";
 
 import { AitStoreContext, type ProjectDescriptor } from "@/contracts";
+import { isGuestHost } from "@/hosts";
 import { openProjectSettings } from "@/settings";
+import { openShareSheet } from "@/sharing";
 import { isMobileLayout } from "@/theme";
 import { AnimatedChevron, Icon, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, toast } from "@/ui";
 
@@ -28,7 +30,9 @@ export function ProjectHeader(props: {
 }) {
   const store = AitStoreContext();
   const pinned = () => pinnedProjects().has(props.sectionKey);
-  const local = () => store.hosts().find((h) => h.id === props.project.serverId)?.isLocal === true;
+  const host = () => store.hosts().find((h) => h.id === props.project.serverId);
+  const local = () => host()?.isLocal === true;
+  const canShare = () => !isGuestHost(host());
   const canRemove = () =>
     store.hostSnapshot(props.project.serverId)?.features.projectRemove === true;
 
@@ -112,6 +116,20 @@ export function ProjectHeader(props: {
               >
                 Open project settings
               </MenuItem>
+              <If when={canShare()}>
+                <MenuItem
+                  onSelect={() =>
+                    openShareSheet({
+                      serverId: props.project.serverId,
+                      resourceKind: "project",
+                      resourceKey: props.project.id,
+                      displayName: props.project.name,
+                    })
+                  }
+                >
+                  Share…
+                </MenuItem>
+              </If>
               <If when={desktopAvailable && local() && props.project.rootPath}>
                 <MenuItem onSelect={openFolder}>Open in file manager</MenuItem>
               </If>

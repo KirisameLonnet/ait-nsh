@@ -1,7 +1,8 @@
 import { computed, signal, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { changeDaemonSettings, useLocalDaemon } from "@/hosts";
+import { changeDaemonSettings, isGuestHost, useLocalDaemon } from "@/hosts";
+import { HostSharingSheet } from "@/sharing";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,6 +24,7 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
   const store = AitStoreContext();
   const host = computed(() => store.hosts().find((h) => h.id === props.serverId));
   const removeConfirmSig = signal(false);
+  const sharingOpenSig = signal(false);
 
   const daemon = useLocalDaemon();
   const removeError = signal<string | null>(null);
@@ -84,16 +86,37 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
                 name={h().name}
                 online={store.hostSnapshot(props.serverId)?.status === "online"}
               />
-              <Separator />
-              <HostRow
-                title="Host sharing"
-                trailing={
-                  <Badge size="sm" variant="outline">
-                    {`${h().shareGrants?.length ?? 0} shared`}
-                  </Badge>
-                }
-              />
+              <If when={!isGuestHost(h())}>
+                <Separator />
+                <HostRow
+                  title="Host sharing"
+                  trailing={
+                    <View class="flex-row items-center gap-2">
+                      <Badge size="sm" variant="outline">
+                        {`${h().shareGrants?.length ?? 0} shared`}
+                      </Badge>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        accessibilityLabel="Manage host sharing"
+                        onPress={() => sharingOpenSig.set(true)}
+                      >
+                        Manage
+                      </Button>
+                    </View>
+                  }
+                />
+              </If>
             </HostCard>
+
+            <If when={!isGuestHost(h())}>
+              <HostSharingSheet
+                open={sharingOpenSig()}
+                serverId={props.serverId}
+                hostName={h().name}
+                onClose={() => sharingOpenSig.set(false)}
+              />
+            </If>
 
             <HostCard class="gap-2 p-5">
               <View class="flex-row items-center justify-between">

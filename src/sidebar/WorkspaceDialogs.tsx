@@ -5,6 +5,7 @@ import { batch, computed, effect, linkedSignal, resource, Scroll, signal, Text, 
 import { FileDialog, isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, DaemonClientContext, type ImportableSession, type WorkspaceLabel } from "@/contracts";
+import { closeShareSheet, ShareResourceSheet, shareSheetTarget, type ShareResourceTarget } from "@/sharing";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -844,77 +845,31 @@ function ImportSessionDialog() {
 }
 
 function ShareWorkspaceDialog() {
-  const store = AitStoreContext();
   const ws = () => shareTarget();
-  const host = computed(() => store.hosts().find((h) => h.id === ws()?.serverId) ?? null);
-  const shareRef = computed(() => {
+  const target = computed<ShareResourceTarget | null>(() => {
     const current = ws();
-    if (!current) return "";
-    return `ait://share/${current.serverId}/${current.id}`;
+    if (!current) return null;
+    return {
+      serverId: current.serverId,
+      resourceKind: "workspace",
+      resourceKey: current.id,
+      displayName: current.title,
+      projectName: current.projectName,
+    };
   });
 
   return (
-    <Dialog
-      open={ws() != null}
-      onOpenChange={(open) => {
-        if (!open) setShareTarget(null);
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{`Share ${ws()?.title ?? "workspace"}`}</DialogTitle>
-          <DialogDescription>
-            Share read-only or collaborator access through your Ait Host relay.
-          </DialogDescription>
-        </DialogHeader>
-        <If when={ws()}>
-          {(current) => (
-            <View class="gap-3">
-              <View class="gap-1 rounded-md bg-muted px-3 py-2">
-                <Text class="text-xs font-medium text-foreground">{host()?.name ?? current().serverId}</Text>
-                <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {shareRef()}
-                </Text>
-              </View>
-              <If when={(host()?.shareGrants?.length ?? 0) > 0}>
-                <View class="gap-1">
-                  <Text class="text-xs text-muted-foreground">Active grants</Text>
-                  <Each of={host()?.shareGrants ?? []} key={(g) => g.shareId}>
-                    {(grant) => (
-                      <View class="flex-row items-center justify-between py-1">
-                        <Text class="text-xs text-foreground">{grant().center}</Text>
-                        <Text class="text-xs text-muted-foreground">
-                          {`${grant().scope}${grant().readonly ? " · read-only" : ""}`}
-                        </Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </If>
-            </View>
-          )}
-        </If>
-        <DialogFooter>
-          <Button
-            variant="ghost"
-            onPress={() => {
-              const current = ws();
-              setShareTarget(null);
-              if (current) store.openSettings("sharing", current.serverId);
-            }}
-          >
-            Sharing settings
-          </Button>
-          <Button
-            onPress={() => {
-              copyText(shareRef(), "share link");
-              setShareTarget(null);
-            }}
-          >
-            Copy link
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <ShareResourceSheet
+        open={target() != null}
+        target={target()}
+        onClose={() => setShareTarget(null)}
+      />
+      <ShareResourceSheet
+        open={shareSheetTarget() != null}
+        target={shareSheetTarget()}
+        onClose={() => closeShareSheet()}
+      />
+    </>
   );
 }

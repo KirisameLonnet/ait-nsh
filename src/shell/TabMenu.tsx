@@ -3,6 +3,8 @@
 import { linkedSignal, View } from "nsh";
 
 import type { OpenWorkspacePanel } from "@/contracts";
+import { isGuestHost } from "@/hosts";
+import { openShareSheet } from "@/sharing";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
 import { getAgentStreamController } from "@/stream";
 import {
@@ -141,6 +143,13 @@ export function TabMenuItems(props: {
     props.panel.target.kind === "agent"
       ? shell.store.agentById(props.panel.target.agentId, props.panel.serverId)
       : undefined;
+  const host = () => shell.store.hosts().find((h) => h.id === props.panel.serverId);
+  const canShareAgent = () => {
+    const current = agent();
+    if (!current || isGuestHost(host())) return false;
+    const ws = shell.store.workspaceById(current.workspaceId, props.panel.serverId);
+    return ws?.viewerOnly !== true;
+  };
   const index = () => props.siblings.findIndex((p) => p.panelId === props.panel.panelId);
 
   const reload = (agentId: string) => {
@@ -179,6 +188,20 @@ export function TabMenuItems(props: {
               Rename…
             </MenuItem>
             <MenuItem onSelect={() => reload(current().id)}>Reload agent</MenuItem>
+            <If when={canShareAgent()}>
+              <MenuItem
+                onSelect={() =>
+                  openShareSheet({
+                    serverId: props.panel.serverId,
+                    resourceKind: "agent",
+                    resourceKey: current().id,
+                    displayName: current().title,
+                  })
+                }
+              >
+                Share…
+              </MenuItem>
+            </If>
             <MenuSeparator />
             <StreamOverflowItems agentId={current().id} />
             <MenuSeparator />
