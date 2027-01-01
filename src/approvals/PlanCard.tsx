@@ -7,6 +7,7 @@ import {
   AIT_SPRING_SNAPPY,
   Badge,
   Button,
+  OverflowText,
   ReadingCanvas,
   SpringReveal,
   TextView,
@@ -147,12 +148,14 @@ export function PlanCard(props: PlanCardProps) {
         >
           <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
             <View class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-            <Text
-              class="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
-              style={{ numberOfLines: 1 }}
-            >
-              {props.request.title || "Plan"}
-            </Text>
+            <OverflowText
+              text={props.request.title || "Plan"}
+              align="start"
+              trigger="hover"
+              class="text-sm font-medium text-foreground"
+              fadeWidth={16}
+              surfaceToken="ait-card-header"
+            />
           </View>
           <View class="shrink-0 flex-row items-center gap-2">
             <Badge size="sm" tone={planBadgeTone(status())}>

@@ -30,6 +30,7 @@ import {
   MenuSubTrigger,
   OverflowText,
   PlayIcon,
+  ScrollEdgeFade,
   SettingsIcon,
   Sheet,
   SheetContent,
@@ -323,53 +324,61 @@ function TabSwitcherSheet() {
           <SheetTitle>Tabs</SheetTitle>
           <Text class="text-xs text-muted-foreground">{context()}</Text>
         </SheetHeader>
-        <View class="gap-3 px-5 pb-5">
-          <Scroll class="max-h-[360px]">
-            <SwipeGroupProvider group={swipeGroup}>
-              <ItemGroup
-                class="gap-1"
-                onReorder={(event) => reorderCenterTabs(shell.centerPanels(), event.from, event.to)}
-              >
-                <Each of={shell.centerPanels()} key={(p) => p.panelId}>
-                  {(panel) => (
-                    <SwipeActions>
-                      <SwipeActionsTrailing>
-                        <SwipeAction
-                          tone="destructive"
-                          onPress={() => shell.requestClose([panel()])}
-                        >
-                          Close
-                        </SwipeAction>
-                      </SwipeActionsTrailing>
-                      <Item
-                        size="sm"
-                        selectable={false}
-                        class="rounded-xl px-0 py-0"
-                        classList={{ "bg-ait-selected": panel().panelId === currentId() }}
-                      >
-                        <ContextMenu>
-                          <ContextMenuTrigger
-                            class="min-h-[44px] min-w-0 flex-1 justify-center px-3.5 py-2.5"
-                            onPress={() => {
-                              shell.selectPanel(panel());
-                              done();
-                            }}
+        <View class="gap-3 pb-2">
+          <View class="relative">
+            <Scroll class="max-h-[360px]" contentStyle={{ paddingVertical: 8 }}>
+              <SwipeGroupProvider group={swipeGroup}>
+                <ItemGroup
+                  class="gap-1"
+                  onReorder={(event) => reorderCenterTabs(shell.centerPanels(), event.from, event.to)}
+                >
+                  <Each of={shell.centerPanels()} key={(p) => p.panelId}>
+                    {(panel) => (
+                      <SwipeActions>
+                        <SwipeActionsTrailing>
+                          <SwipeAction
+                            tone="destructive"
+                            onPress={() => shell.requestClose([panel()])}
                           >
-                            <Text class="truncate text-[15px] text-foreground">
-                              {panelTitle(shell, panel())}
-                            </Text>
-                          </ContextMenuTrigger>
-                          <ContextMenuContent>
-                            <TabMenuItems panel={panel()} siblings={shell.centerPanels()} vertical />
-                          </ContextMenuContent>
-                        </ContextMenu>
-                      </Item>
-                    </SwipeActions>
-                  )}
-                </Each>
-              </ItemGroup>
-            </SwipeGroupProvider>
-          </Scroll>
+                            Close
+                          </SwipeAction>
+                        </SwipeActionsTrailing>
+                        <Item
+                          size="sm"
+                          selectable={false}
+                          class="rounded-xl px-0 py-0"
+                          classList={{ "bg-ait-selected": panel().panelId === currentId() }}
+                        >
+                          <ContextMenu>
+                            <ContextMenuTrigger
+                              class="min-h-[44px] min-w-0 flex-1 justify-center px-3.5 py-2.5"
+                              onPress={() => {
+                                shell.selectPanel(panel());
+                                done();
+                              }}
+                            >
+                              <OverflowText
+                                text={panelTitle(shell, panel())}
+                                align="start"
+                                trigger="hover"
+                                class="text-[15px] text-foreground"
+                                surfaceToken={panel().panelId === currentId() ? "ait-selected" : "popover"}
+                              />
+                            </ContextMenuTrigger>
+                            <ContextMenuContent>
+                              <TabMenuItems panel={panel()} siblings={shell.centerPanels()} vertical />
+                            </ContextMenuContent>
+                          </ContextMenu>
+                        </Item>
+                      </SwipeActions>
+                    )}
+                  </Each>
+                </ItemGroup>
+              </SwipeGroupProvider>
+            </Scroll>
+            <ScrollEdgeFade edge="top" surfaceToken="popover" />
+            <ScrollEdgeFade edge="bottom" surfaceToken="popover" />
+          </View>
           <View class="flex-row flex-wrap gap-2.5 pt-1">
             <Button
               variant="secondary"

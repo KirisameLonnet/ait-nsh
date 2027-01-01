@@ -11,7 +11,7 @@ import {
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { desktopLine, isMobileLayout, SURFACE_TIER, transparentOf } from "@/theme";
+import { desktopLine, isMobileLayout, SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme";
 import {
   Attachment,
   AttachmentContent,
@@ -327,7 +327,14 @@ function StreamCodeBlock(props: {
                 <CopyButton1500ms value={props.block.code} />
               </CodeBlockActions>
             </CodeBlockHeader>
-            <View class="relative">
+            <View
+              class="relative"
+              style={
+                isMobileLayout() && !props.block.wrap && SUPPORTS_MASK_IMAGE
+                  ? { maskImage: "linear-gradient(to right, black 0px, black calc(100% - 28px), transparent 100%)" }
+                  : undefined
+              }
+            >
               <CodeBlockContent
                 language={props.block.language || undefined}
                 wrap={props.block.wrap}
@@ -336,7 +343,7 @@ function StreamCodeBlock(props: {
               >
                 {props.block.code}
               </CodeBlockContent>
-              <If when={isMobileLayout() && !props.block.wrap && SURFACE_TIER === "flat-crisp"}>
+              <If when={isMobileLayout() && !props.block.wrap && !SUPPORTS_MASK_IMAGE}>
                 <View
                   style={{
                     position: "absolute",

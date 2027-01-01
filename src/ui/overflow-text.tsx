@@ -11,7 +11,7 @@
 import type { TextStyle } from "nsh";
 import { Animated, createAnimatedValue, effect, reduceMotion, signal, Text, token, View } from "nsh";
 
-import { SURFACE_TIER, transparentOf } from "@/theme/surface-gate";
+import { SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme/surface-gate";
 
 export interface OverflowTextProps {
   readonly text: string;
@@ -19,7 +19,17 @@ export interface OverflowTextProps {
   readonly style?: TextStyle;
   /** Plays one gentle scroll pass when text overflows and `reduceMotion()` is false. Default `true`. */
   readonly marquee?: boolean;
-  /** Initial pause before scrolling starts (ms). Default `1500`. */
+  /**
+   * When to start the single marquee pass:
+   * - `"auto"` (default): starts after `holdMs` when mounted or text changes (floating phone title).
+   * - `"hover"`: starts once when hovered or focused (desktop sidebar rows, tabs, headings).
+   */
+  readonly trigger?: "auto" | "hover";
+  /** Alignment when the text fits inside its container. Default `"center"`. */
+  readonly align?: "center" | "start";
+  /** Use shrink-to-fit sizing (`flex-shrink: 1`) instead of expanding (`flex-1`). */
+  readonly shrink?: boolean;
+  /** Initial pause before scrolling starts (ms). Default `1500` (`250` for `"hover"`). */
   readonly holdMs?: number;
   /** Pause at the far end before returning to start (ms). Default `1000`. */
   readonly endHoldMs?: number;
@@ -27,8 +37,15 @@ export interface OverflowTextProps {
   readonly speedPxPerSec?: number;
   /** Edge fade width in points. Default `18`. */
   readonly fadeWidth?: number;
-  /** Background token name used by the flat-crisp fallback fade. Default `"card"`. */
-  readonly surfaceToken?: "card" | "background" | "popover" | "ait-card-header";
+  /** Background token name used by the Linux GPUI fallback fade. Default `"card"`. */
+  readonly surfaceToken?:
+    | "card"
+    | "background"
+    | "popover"
+    | "ait-card-header"
+    | "ait-sidebar"
+    | "ait-hover"
+    | "ait-selected";
 }
 
 /** How many points the text extends past the container width (0 when it fits). */
@@ -77,6 +94,7 @@ export function OverflowText(props: OverflowTextProps) {
   const containerWidth = signal(0);
   const contentWidth = signal(0);
   const marqueeActive = signal(false);
+  const engaged = signal(false);
   const translateX = createAnimatedValue(0);
   const leftFadeOpacity = translateX.interpolate({
     inputRange: [-12, 0],
@@ -87,8 +105,10 @@ export function OverflowText(props: OverflowTextProps) {
   const fadeWidth = () => props.fadeWidth ?? 18;
   const distance = () => overflowDistance(contentWidth(), containerWidth());
   const overflows = () => distance() > 1;
-  const useMask = () => SURFACE_TIER !== "flat-crisp";
+  const useMask = () => SUPPORTS_MASK_IMAGE;
   const fadeBg = () => String(token(props.surfaceToken ?? "card"));
+  const triggerMode = () => props.trigger ?? "auto";
+  const align = () => props.align ?? "center";
 
   let lastKey = "";
   effect(() => {
@@ -96,11 +116,16 @@ export function OverflowText(props: OverflowTextProps) {
     const dist = distance();
     const enabled = props.marquee !== false;
     const reduced = reduceMotion();
-    const key = `${text}::${dist}`;
+    const mode = triggerMode();
+    const activeTrigger = mode === "auto" ? true : engaged();
+    const key = `${text}::${dist}::${mode === "hover" ? (activeTrigger ? "1" : "0") : "a"}`;
 
-    if (dist <= 1) {
+    if (dist <= 1 || !activeTrigger) {
       lastKey = key;
       translateX.set(0);
+      queueMicrotask(() => {
+        if (lastKey === key) marqueeActive.set(false);
+      });
       return;
     }
 
@@ -110,7 +135,7 @@ export function OverflowText(props: OverflowTextProps) {
 
     if (!shouldRunMarquee(dist, enabled, reduced)) return;
 
-    const holdMs = props.holdMs ?? 1500;
+    const holdMs = props.holdMs ?? (mode === "hover" ? 250 : 1500);
     const endHoldMs = props.endHoldMs ?? 1000;
     const travelMs = marqueeDurationMs(dist, props.speedPxPerSec);
     const returnMs = Math.max(500, Math.round(travelMs * 0.65));
@@ -138,7 +163,7 @@ export function OverflowText(props: OverflowTextProps) {
 
   return (
     <View
-      class="relative min-w-0 flex-1 overflow-hidden"
+      class={props.shrink ? "relative min-w-0 shrink overflow-hidden" : "relative min-w-0 flex-1 overflow-hidden"}
       style={{
         flexShrink: 1,
         minWidth: 0,
@@ -147,6 +172,10 @@ export function OverflowText(props: OverflowTextProps) {
           ? { maskImage: overflowMaskGradient(fadeWidth(), marqueeActive() && overflows(), true) }
           : {}),
       }}
+      onMouseEnter={triggerMode() === "hover" ? () => engaged.set(true) : undefined}
+      onMouseLeave={triggerMode() === "hover" ? () => engaged.set(false) : undefined}
+      onFocus={triggerMode() === "hover" ? () => engaged.set(true) : undefined}
+      onBlur={triggerMode() === "hover" ? () => engaged.set(false) : undefined}
       onLayout={(e) => {
         const w = Math.round(e.bounds.size.width);
         if (w > 0 && w !== containerWidth()) containerWidth.set(w);
@@ -157,7 +186,7 @@ export function OverflowText(props: OverflowTextProps) {
           flexDirection: "row",
           flexWrap: "nowrap",
           alignItems: "center",
-          justifyContent: overflows() ? "flex-start" : "center",
+          justifyContent: overflows() || align() === "start" ? "flex-start" : "center",
           transform: [{ translateX }],
         }}
       >

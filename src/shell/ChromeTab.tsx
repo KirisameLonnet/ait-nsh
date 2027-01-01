@@ -2,17 +2,26 @@
 // the content's colour joined to what is below it, the others have no fill until the pointer is on
 // them and are told apart by short vertical rules.
 
-import { Text, token, View } from "nsh";
+import { signal, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 
 import type { OpenWorkspacePanel } from "@/contracts";
-import { CloseIcon, hasProviderIcon, Icon, ProviderIcon, Spinner, type IconNode } from "@/ui";
+import {
+  CloseIcon,
+  hasProviderIcon,
+  Icon,
+  OverflowText,
+  ProviderIcon,
+  Spinner,
+  type IconNode,
+} from "@/ui";
 
 import { useShell } from "./actions";
 import { panelTitle } from "./PanelHost";
 
-/** The narrowest and widest a tab gets; past the narrowest, the strip scrolls. */
-export const TAB_MIN_WIDTH = 84;
+/** Minimum width of inactive tabs, active tab, and maximum tab width; past these the strip scrolls. */
+export const TAB_MIN_WIDTH = 72;
+export const ACTIVE_TAB_MIN_WIDTH = 140;
 export const TAB_MAX_WIDTH = 220;
 
 const path = (d: string): IconNode[number] => ["path", { d }];
@@ -72,7 +81,7 @@ function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
     return hasProviderIcon(id) ? id : undefined;
   };
   return (
-    <View class="h-4 w-4 items-center justify-center">
+    <View class="h-4 w-4 shrink-0 items-center justify-center">
       <If
         when={agent()?.status === "running"}
         else={
@@ -110,18 +119,21 @@ export function ChromeTab(props: {
   onClose?: () => void;
 }) {
   const shell = useShell();
+  const hovered = signal(false);
   const title = () => panelTitle(shell, props.panel);
-  // The fade under the title's end takes the colour of whatever the tab is filled with.
-  const fade = () =>
-    props.active
-      ? "from-background/0 to-background"
-      : "from-ait-hover/0 to-ait-hover group-hover:from-ait-selected/0 group-hover:to-ait-selected";
+
   return (
     <View
-      class="h-[34px] flex-row items-center"
-      style={{ width: props.width }}
-      onMouseEnter={() => props.onHover(true)}
-      onMouseLeave={() => props.onHover(false)}
+      class="h-[34px] shrink-0 flex-row items-center"
+      style={{ width: props.width, minWidth: props.width, flexShrink: 0 }}
+      onMouseEnter={() => {
+        hovered.set(true);
+        props.onHover(true);
+      }}
+      onMouseLeave={() => {
+        hovered.set(false);
+        props.onHover(false);
+      }}
       onAuxClick={(event) => {
         if (event.button === "middle") props.onClose?.();
       }}
@@ -138,25 +150,19 @@ export function ChromeTab(props: {
         }`}
       >
         <TabIcon panel={props.panel} active={props.active} />
-        <View class="min-w-0 flex-1 flex-row overflow-hidden">
-          <Text
-            class={`text-[13px] whitespace-nowrap ${
-              props.active ? "text-foreground" : "text-muted-foreground"
-            }`}
-            style={{ numberOfLines: 1, textOverflow: "clip" }}
-          >
-            {title()}
-          </Text>
-          <View
-            style={{ pointerEvents: "none" }}
-            class={`absolute top-0 right-0 bottom-0 w-5 bg-linear-to-r ${fade()}`}
-          />
-        </View>
+        <OverflowText
+          text={title()}
+          align="start"
+          trigger="hover"
+          class={`text-[13px] ${props.active ? "text-foreground" : "text-muted-foreground"}`}
+          fadeWidth={18}
+          surfaceToken={props.active ? "background" : hovered() ? "ait-selected" : "ait-hover"}
+        />
         <If when={props.onClose != null}>
           <BaseButton
             accessibilityLabel={`Close ${title()}`}
             hitSlop={5}
-            class={`h-[18px] w-[18px] items-center justify-center rounded-full hover:bg-ait-selected ${
+            class={`h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full hover:bg-ait-selected ${
               // An inactive tab's title has the button's room until the pointer is on the tab.
               props.active ? "" : "hidden group-hover:flex"
             }`}

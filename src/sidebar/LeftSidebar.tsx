@@ -3,8 +3,8 @@
 import { cleanup, computed, List, platform, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { isMobileLayout } from "@/theme";
-import { ActionCluster, AnimatedChevron, Button, IconButton, ItemGroup } from "@/ui";
+import { isMobileLayout, SURFACE_TIER } from "@/theme";
+import { ActionCluster, AnimatedChevron, Button, IconButton, ItemGroup, ScrollEdgeFade } from "@/ui";
 
 import { DisplayPrefsMenu } from "./DisplayPrefsMenu";
 import { IconChevronRight, IconPlus } from "./icons";
@@ -109,10 +109,12 @@ export function LeftSidebar(props: LeftSidebarProps) {
           />
         </ActionCluster>
       </View>
-      <List
-        class="flex-1"
-        each={rows()}
-        keyExtractor={(row: SidebarRow) => row.key}
+      <View class="relative min-h-0 flex-1">
+        <List
+          class="flex-1"
+          each={rows()}
+          keyExtractor={(row: SidebarRow) => row.key}
+          contentStyle={isMobileLayout() ? { paddingTop: 4, paddingBottom: 20 } : undefined}
         empty={
           <View class="items-center gap-2 px-4 py-8">
             <If
@@ -283,6 +285,11 @@ export function LeftSidebar(props: LeftSidebarProps) {
           );
         }}
       </List>
+        <If when={isMobileLayout()}>
+          <ScrollEdgeFade edge="top" surfaceToken={SURFACE_TIER === "flat-crisp" ? "ait-sidebar" : "background"} />
+          <ScrollEdgeFade edge="bottom" surfaceToken={SURFACE_TIER === "flat-crisp" ? "ait-sidebar" : "background"} />
+        </If>
+      </View>
       <SidebarFooter />
     </View>
   );

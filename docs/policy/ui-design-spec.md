@@ -92,7 +92,7 @@
 | 右侧面板开关（Explorer） | 标题栏右上固定（右侧工具组内）；打开时保持 `ait-secondary` 浅底选中态 | 顶栏右上固定；更多菜单（`⋯`）同在右上 | 右开关管右栏；打开态保持可见浅底 |
 | 列表行 `⋯` 与分组操作（排序／新建） | 行最右与分组标题最右，右边缘对齐（距侧栏右缘 12pt）；默认悬停显示，**选中行常显** | 距侧栏右缘 16pt 对齐；选中行直接可见 | 避免悬停前错位，选中行无需二次寻找 |
 | 关闭按钮 | 弹窗、横幅、标签均在右上或最右 | 弹窗与标签行最右 | 全应用统一 |
-| 输入框附件／发送／停止 | 附件在左下，发送在右下；空输入运行态由停止按钮原位替换发送 | 附件在左下，发送／停止在右下圆钮 | 仍在运行且已输入排队文本时并排保留发送 |
+| 输入框附件／发送／停止 | 附件在左下，右侧顺序为「模型+强度 ⌄ ｜ 上下文圆环 ｜（语音）｜ 发送/停止」；输入框直接落底（距状态栏 12pt，分屏各栏一致），**不在框外放孤立居中小件**；桌面底部元素必须靠左或靠右锚定到已有对齐线 | 附件在左下，右侧同桌面顺序与组件；空输入运行态由停止钮原位替换发送 | 仍在运行且已输入排队文本时并排保留发送；窄栏按「模式文字→模型名渐隐」顺序收缩，圆环、强度与发送键常驻；圆环平时仅画环，≥80% 显警告色百分比，token/费用/缓存/额度进悬停提示与详情 |
 | 授权卡操作 | 宽（≥ 440pt）单行靠右，次要在左、主钮最右；窄（< 440pt）两行，次要共用上行、主钮铺满底行 | 两行铺满，主钮独占最底行 | 不隐藏参数，应答后锁定 |
 | 菜单触发器 | 菜单从触发按钮边缘对齐弹出；打开期间触发按钮保持按下底色 | 底部弹层或对齐弹出 | 由 `shadcn-nsh` `expanded` 态统一驱动 |
 
@@ -137,11 +137,15 @@ Ait 支持默认配色、24 套内置 ELY 调色盘与自定义 JSON 导入，�
 
 两类形态承担不同的空间结构，**绝不相互照搬**：
 
-1. **移动端（单栏竖向滚动，`< 600pt`）**：用**“悬浮浮泡 + 上下边缘模糊/渐隐过渡”**代替 1px 横向分割线。正文直通屏幕顶边与底边，在顶部悬浮浮泡与底部悬浮输入框边缘柔和过渡，大幅减少通栏线条切割；分组优先用留白间距与轻微背景色差，仅在同卡片内高密度相邻设置行确有必要时保留极克制的淡线（`Separator` 在移动端自动降至 40% 不透明度）。
-2. **桌面端（多窗格工作台，`≥ 600pt`）**：**绝不照搬移动端的边缘模糊去线做法**。左侧栏、Chrome 标签条、分屏分隔、右侧 Explorer、状态栏和宽屏设置卡仍保持克制的 1px `ait-divider` 边界与灰阶层次，确保多窗格空间锚定、可拖拽边界清晰、代码 / Diff 首尾行不发虚。桌面端仅在对话流底部悬浮输入框紧贴的极窄边缘处（`12pt`）保留极克制的背景线性渐隐，**顶部绝不加渐隐，全局绝不加模糊**。
+1. **移动端（单栏竖向滚动，`< 600pt`）**：正文铺满整屏（`y = 0` 到屏幕最底），顶部浮泡、胶囊行、输入框、回到底部按钮与设置页标题均以透明、不拦点击（`pointerEvents: "box-none"`）的容器绝对定位悬浮在正文之上，其高度仅用于计算首尾留白。**边缘过渡的收敛边界 = 屏幕最顶 / 最底边缘（安全区边界），与浮动组件本身无关**：
+   - **顶部带**：从最低浮泡下沿 + `32pt` 开始，直达屏幕顶 `y = 0`（穿过状态栏）；模糊半径从 `0` 连续增至 `12pt`，并叠一层轻底色纱（起点 `0%`、浮泡中线约 `40%`、屏顶 `85%`）。中间绝不出现不透明实色段或可见横边界。
+   - **底部带**：从胶囊行 / 输入框上沿之上 `40pt` 开始，穿过输入框背后，直达屏幕最底收敛；输入框左右两侧与下方均可见虚影。
+   - **渲染器分流**：按是否支持 `backdropFilter` 判断（`supportsBackdropFilter`）——iOS、macOS 手机布局、Android、Web 全部使用组件库 5 层 masked `ProgressiveBlur` + 轻底色纱；仅 Linux GPUI 等不支持 `backdropFilter` 的渲染器退回“仅底色纱”，且同样直接收敛至屏幕边缘，严禁 `solid` 实色段。
+   - **适用范围**：对话流、设置页、工作区列表、历史页、标签切换抽屉等全部移动端滚动视图统一遵循此规则；设置页标题浮于内容之上，不画通栏底条。
+2. **桌面端（多窗格工作台，`≥ 600pt`）**：**绝不照搬移动端的边缘模糊去线做法**。左侧栏、Chrome 标签条、分屏分隔、右侧 Explorer、状态栏和宽屏设置卡仍保持克制的 1px `ait-divider` 边界与灰阶层次，确保多窗格空间锚定、可拖拽边界清晰、代码 / Diff 首尾行不发虚。桌面端仅在对话流底部输入框上方 `12pt` 保留极轻的线性渐隐（无实色段），**顶部绝不加渐隐，全局绝不加模糊**。桌面底部元素必须靠左或靠右锚定到已有对齐线，不在输入框下方放孤立的居中小件。
 
 实现收口：
-- 边缘过渡策略集中定义在 [`src/theme/surface-gate.ts`](../../src/theme/surface-gate.ts) 的 `computeScrollEdgeFade()` / `scrollEdgeFade()`，由 [`src/ui/scroll-edge-fade.tsx`](../../src/ui/scroll-edge-fade.tsx) 的 `<ScrollEdgeFade>` 统一渲染（`pointerEvents: "none"`，不拦截滚动与点击）。
+- 边缘过渡策略集中定义在 [`src/theme/surface-gate.ts`](../../src/theme/surface-gate.ts) 的 `supportsBackdropFilter()`、`supportsMaskImage()`、`computeScrollEdgeFade()` / `scrollEdgeFade()` 与 `edgeVeilGradient()`，由 [`src/ui/scroll-edge-fade.tsx`](../../src/ui/scroll-edge-fade.tsx) 的 `<ScrollEdgeFade>` 统一渲染（`pointerEvents: "none"`，不拦截滚动与点击）。
 - 仅在桌面端绘制的边界线使用 [`src/theme/design-tokens.ts`](../../src/theme/design-tokens.ts) 的 `desktopLine()`，移动端自动返回空串。
 
 ### 手机端顶部三浮泡悬浮栏（方案 A）
@@ -152,11 +156,11 @@ Ait 支持默认配色、24 套内置 ELY 调色盘与自定义 JSON 导入，�
   - **左上圆浮泡**：`44×44pt` `rounded-full` 菜单钮 `[ ≡ ]`（打开侧栏抽屉）。
   - **中间胶囊浮泡**：`min-h-[44px] rounded-full px-3.5` 单行紧凑标题 `[ 当前标签 ⌄ ]`（点击打开标签切换抽屉；工作区·主机副标题收进抽屉头部）。
   - **右上合体胶囊浮泡**：单颗 `h-[44px] rounded-full px-1` 胶囊，内收 `[ ⋯ ]`（页面级全局溢出口）与 `[ ▯ ]`（Explorer 开关，打开态带柔和选中底）。
-- **顶部留白**：滚动列表与非流面板预留 `compactHeaderInset()`（`safeArea().top + 8 + 44 + 8`），确保首条内容初始不被浮泡遮挡，上滑时正文自然从浮泡下方滑过。
+- **顶部留白**：滚动列表与非流面板预留 `compactHeaderInset()`（`safeArea().top + 8 + 44 + 8`），确保首条内容初始不被浮泡遮挡，上滑时正文自然从浮泡下方滑过直至屏幕最顶。
 - **跨平台材质（`surface-gate.ts` 的 `header-bubble` 角色，严禁视图硬编码 `glass` / `backdropFilter`）**：
-  - **iOS 26+（`apple-liquid-glass`）**：原生 Liquid Glass 交互浮泡（`interactive: true`、`borderCurve: "continuous"`），细高光轮廓边，配合顶部平滑渐隐 + `ProgressiveBlur`。
-  - **旧 iOS（`apple-frosted`）**：原生磨砂玻璃浮泡 + 细边，配合顶部渐隐 + `ProgressiveBlur`。
-  - **Android / Linux / Web（`flat-crisp`）**：扁平干净实底浮泡（`glass-none bg-card border border-ait-divider`），零模糊 / 零 AGSL，顶部用背景色到透明的平滑线性渐隐，同样无通栏横线。
+  - **iOS 26+（`apple-liquid-glass`）**：原生 Liquid Glass 交互浮泡（`interactive: true`、`borderCurve: "continuous"`），细高光轮廓边；输入框同用玻璃透出后方虚影。
+  - **旧 iOS（`apple-frosted`）**：原生磨砂玻璃浮泡 + 细边。
+  - **Android / Linux / Web（`flat-crisp`）**：浮泡与输入框保持干净不透明平面（`glass-none bg-card border border-ait-divider`）；Android / Web 滚动边缘带仍启用 `ProgressiveBlur` + 轻底色纱，仅 Linux GPUI 退回纯底色纱。
 
 ---
 
@@ -208,8 +212,8 @@ Ait 支持默认配色、24 套内置 ELY 调色盘与自定义 JSON 导入，�
    - 中间标题胶囊 `pl-4 pr-[13px] gap-1.5`、`overflow: "hidden"`，确保文字在任何长度下均避开 `r=22` 圆弧。
    - 底部输入框中的圆形按钮（附件 `+`、上下文圆环、发送/停止）均保持 `round` / `pill` 点击反馈，不出现方形灰底。
 2. **未显示完文字的渐隐、单次滚动与中间省略（零生硬切字）**：
-   - **浮泡标题（[`src/ui/overflow-text.tsx`](../../src/ui/overflow-text.tsx) `<OverflowText>`）**：放得下时静态居中、零渐隐、零动画；超宽时使用边缘渐隐（Apple 端走真 alpha `maskImage` 不遮挡玻璃材质，非 Apple/GPUI 端走匹配浮泡底色的线性渐隐兜底），并在 `!reduceMotion()` 时停顿 `1.5s` 后执行**单次**轻柔横向滚动展示完整标题再回到起点停住（不无限死循环）。
-   - **代码块与横向可滚条**：`CodeBlockContent` 与横向胶囊/标签条统一启用 NSH 原生 `fadingEdgeLength={{ start, end }}`；移动端非换行代码块在 `flat-crisp`/GPUI 端额外叠加 `10pt` 右侧缓冲 + `28pt` 匹配 `ait-card-header` 底色的右缘渐隐，消除硬切字。
+   - **单行标题（[`src/ui/overflow-text.tsx`](../../src/ui/overflow-text.tsx) `<OverflowText>`）**：放得下时静态对齐、零渐隐、零动画；超宽时通过内容自身的 alpha `maskImage` 边缘渐隐（Apple、Android、Web 均走 `maskImage` 不遮挡下层材质；仅不支持 `maskImage` 的 Linux GPUI 退回底色渐隐），并在 `!reduceMotion()` 时支持单次轻柔横向滚动（浮泡标题自动播放一次，侧栏/标签/卡片标题悬停或聚焦触发一次）。
+   - **代码块与横向可滚条**：`CodeBlockContent` 与横向胶囊/标签条统一启用 NSH 原生 `fadingEdgeLength={{ start, end }}`；移动端非换行代码块在支持 `maskImage` 的平台直接用内容自身右缘 alpha mask，仅 Linux GPUI 退回匹配 `ait-card-header` 底色的右缘渐隐，消除硬切字。
    - **路径与分支名**：直接使用 NSH 原生 `textOverflow: "ellipsis-middle"` 保留首尾关键信息，不手写截断逻辑。
    - **展开菜单项与列表行**：不启用跑马灯以保证扫视稳定；通过 `min-w-0 flex-1` + 安全内边距 + `ellipsis` 严控边界，绝不贴死边框。
 3. **移动端展开菜单密度与锚定（[`src/ui/controls.tsx`](../../src/ui/controls.tsx)）**：

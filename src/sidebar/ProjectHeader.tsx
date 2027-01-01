@@ -6,7 +6,7 @@ import { isAvailable as desktopAvailable, openPath } from "nsh/desktop";
 import { AitStoreContext, type ProjectDescriptor } from "@/contracts";
 import { openProjectSettings } from "@/settings";
 import { isMobileLayout } from "@/theme";
-import { AnimatedChevron, ContextMenu, ContextMenuContent, ContextMenuTrigger, Icon, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, toast } from "@/ui";
+import { AnimatedChevron, ContextMenu, ContextMenuContent, ContextMenuTrigger, Icon, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, OverflowText, toast } from "@/ui";
 
 import { IconChevronRight, IconEllipsis, IconPin, IconPlus } from "./icons";
 import {
@@ -42,9 +42,14 @@ export function ProjectHeader(props: {
         size={isMobileLayout() ? 14 : 12}
         tint={token("muted-foreground")}
       />
-      <Text class="truncate min-w-0 flex-1 text-xs font-medium text-muted-foreground">
-        {props.title}
-      </Text>
+      <OverflowText
+        text={props.title}
+        align="start"
+        trigger="hover"
+        class="text-xs font-medium text-muted-foreground"
+        fadeWidth={14}
+        surfaceToken="ait-sidebar"
+      />
       <If when={pinned()}>
         <Icon icon={IconPin} size={11} tint={token("muted-foreground")} />
       </If>

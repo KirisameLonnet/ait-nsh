@@ -23,6 +23,7 @@ export {
   MenuItem,
   MenuSeparator,
   MenuSubTrigger,
+  MenuToggleItem,
   MenuTrigger,
   type MenuTriggerProps,
   PasswordInput,

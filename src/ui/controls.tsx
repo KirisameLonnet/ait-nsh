@@ -11,12 +11,17 @@ import {
   type DialogContentProps,
   IconButton as BaseIconButton,
   type IconButtonProps as BaseIconButtonProps,
+  Icon,
+  type IconNode,
   Input as BaseInput,
   type InputProps,
   MenuCheckboxItem as BaseMenuCheckboxItem,
   type MenuCheckboxItemProps,
   MenuContent as BaseMenuContent,
   type MenuContentProps,
+  menuItemGlyph,
+  menuItemLabel,
+  menuItemSize,
   MenuItem as BaseMenuItem,
   type MenuItemProps,
   MenuSeparator as BaseMenuSeparator,
@@ -49,6 +54,7 @@ import {
   IS_APPLE_PLATFORM,
 } from "@/theme";
 
+import { CheckIcon } from "./icons";
 import { SpringPress } from "./surface-frame";
 
 export type ButtonProps = BaseButtonProps & {
@@ -337,11 +343,11 @@ export function PasswordInput(props: PasswordInputProps) {
 
 export function Separator(props: SeparatorProps) {
   const [own, rest] = split(props, ["class"]);
-  // Phone: only a faint hairline where dense rows of one card need it (chapter 6 of the spec).
+  // Phone: ultra-faint inset hairline inside dense cards only.
   return (
     <BaseSeparator
       {...rest}
-      class={`bg-ait-divider ${isMobileLayout() ? "opacity-40" : ""} ${own.class ?? ""}`.trim()}
+      class={`bg-ait-divider ${isMobileLayout() ? "opacity-30" : ""} ${own.class ?? ""}`.trim()}
     />
   );
 }
@@ -568,6 +574,53 @@ export function MenuCheckboxItem(props: MenuCheckboxItemProps) {
       {...rest}
       style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
     />
+  );
+}
+
+/**
+ * Toggle menu row with the exact same icon column, font size, and row height as `MenuItem`,
+ * placing its checkmark on the far right so it aligns seamlessly with sibling icon items.
+ */
+export function MenuToggleItem(props: {
+  readonly icon?: IconNode;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+  readonly onSelect: () => void;
+  readonly children: string;
+}) {
+  const labelStyle = () => menuItemLabel();
+  const glyph = () => menuItemGlyph();
+  return (
+    <MenuItem
+      disabled={props.disabled}
+      accessibilityLabel={props.children}
+      accessibilityState={{ checked: props.checked }}
+      onSelect={props.onSelect}
+    >
+      <View class="min-w-0 flex-1 flex-row items-center" style={{ gap: 8 }}>
+        <If when={props.icon}>
+          {(ic) => (
+            <Icon
+              icon={ic()}
+              size={glyph().size}
+              tint={glyph().tint}
+              class={glyph().class}
+            />
+          )}
+        </If>
+        <Text
+          class="min-w-0 flex-1 truncate text-popover-foreground"
+          style={[labelStyle(), { flexShrink: 1, minWidth: 0 }]}
+        >
+          {props.children}
+        </Text>
+        <If when={props.checked}>
+          <View style={{ flexShrink: 0, marginLeft: 8 }}>
+            <Icon icon={CheckIcon} size={menuItemSize.icon} tint={token("primary")} />
+          </View>
+        </If>
+      </View>
+    </MenuItem>
   );
 }
 

@@ -1,4 +1,4 @@
-import { computed, openUrl, platform, Text, token, View } from "nsh";
+import { computed, openUrl, platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/contracts";
@@ -21,6 +21,7 @@ import {
   MenuSubContent,
   MenuSubTrigger,
   MenuTrigger,
+  OverflowText,
   Spinner,
   SwipeAction,
   SwipeActions,
@@ -98,6 +99,8 @@ const ACTIVE_ROW_META_LIMIT = 2;
  */
 export function WorkspaceRow(props: WorkspaceRowProps) {
   const store = AitStoreContext();
+  const hovered = signal(false);
+  const menuOpen = signal(false);
   const active = computed(() => store.activeWorkspaceId() === props.workspace.id);
   const heading = () => workspaceHeading(props.workspace, store.sidebarPrefs().titleSource);
   const meta = computed(() =>
@@ -112,6 +115,17 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
     if (detailedRows()) return meta();
     return active() ? meta().slice(0, ACTIVE_ROW_META_LIMIT) : [];
   });
+  const trailingChoice = () => store.sidebarPrefs().trailing ?? "diff";
+  // Match upstream `hasSidebarWorkspaceTrailing`: under "diff", only the selected row shows diff
+  // so unselected rows keep the full width for their titles; "timestamp" stays on every row.
+  const showTrailing = computed(() => {
+    const choice = trailingChoice();
+    if (choice === "diff") return active() && props.workspace.diffStats != null;
+    return choice === "timestamp";
+  });
+  const hasSecondLine = computed(() => shownMeta().length > 0);
+  const titleSurface = () =>
+    active() ? "ait-selected" : hovered() ? "ait-hover" : "ait-sidebar";
 
   const select = () => {
     store.selectWorkspace(props.workspace.serverId, props.workspace.id);
@@ -132,33 +146,43 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
         >
           <StatusGlyph workspace={props.workspace} />
           <View class={isMobileLayout() ? "min-w-0 flex-1 gap-1.5" : "min-w-0 flex-1 gap-1"}>
-            <View class="flex-row items-center gap-2">
-              <Text
-                class={
-                  isMobileLayout()
-                    ? "truncate min-w-0 flex-1 text-[15px] text-foreground"
-                    : "truncate min-w-0 flex-1 text-sm text-foreground"
-                }
-                classList={{ "font-medium": props.workspace.unread || active() }}
-              >
-                {heading()}
-              </Text>
+            <View class="flex-row items-center gap-1.5">
+              <OverflowText
+                text={heading()}
+                align="start"
+                trigger="hover"
+                class={`${
+                  isMobileLayout() ? "text-[15px]" : "text-sm"
+                } text-foreground ${props.workspace.unread || active() ? "font-medium" : ""}`}
+                fadeWidth={16}
+                surfaceToken={titleSurface()}
+              />
               <If when={props.workspace.viewerOnly}>
-                <View accessible accessibilityLabel="Viewer, read-only">
+                <View class="shrink-0" accessible accessibilityLabel="Viewer, read-only">
                   <Icon icon={IconEye} size={12} tint={token("muted-foreground")} />
                 </View>
               </If>
-              <If when={props.workspace.pinned && active()}>
-                <Icon icon={IconPin} size={11} tint={token("muted-foreground")} />
+              <If when={!hasSecondLine() && showTrailing()}>
+                <RowTrailing
+                  workspace={props.workspace}
+                  now={props.now}
+                  choice={trailingChoice()}
+                />
               </If>
-              <RowTrailing
-                workspace={props.workspace}
-                now={props.now}
-                choice={store.sidebarPrefs().trailing ?? "diff"}
-              />
             </View>
-            <If when={shownMeta().length > 0}>
-              <WorkspaceMetaRow items={shownMeta()} />
+            <If when={hasSecondLine()}>
+              <View class="flex-row items-center justify-between gap-2">
+                <View class="min-w-0 flex-1">
+                  <WorkspaceMetaRow items={shownMeta()} />
+                </View>
+                <If when={showTrailing()}>
+                  <RowTrailing
+                    workspace={props.workspace}
+                    now={props.now}
+                    choice={trailingChoice()}
+                  />
+                </If>
+              </View>
             </If>
           </View>
         </ContextMenuTrigger>
@@ -171,8 +195,10 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
 
   const rowClass = () =>
     isMobileLayout()
-      ? "group mx-3 my-1 flex-row items-center rounded-xl hover:bg-ait-hover active:bg-ait-hover"
-      : "group mx-2 my-[1px] flex-row items-center rounded-lg hover:bg-ait-hover";
+      ? "group relative mx-3 my-1 flex-row items-center rounded-xl hover:bg-ait-hover active:bg-ait-hover"
+      : "group relative mx-2 my-[1px] flex-row items-center rounded-lg hover:bg-ait-hover";
+  const showDesktopMenuButton = () =>
+    !isMobileLayout() && (active() || (platform.desktop && (hovered() || menuOpen())));
   const body = () => (
     <>
       <If when={platform.desktop} else={main()}>
@@ -199,18 +225,25 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
           </HoverCard>
         </View>
       </If>
-      {/* Pointer: fades in on hover, always visible on the selected row. Touch: active row only. */}
-      <If when={!isMobileLayout() && (platform.desktop || active())}>
+      {/* Active row shows its `⋯` button; hover-only buttons on other rows overlay without reserving space. */}
+      <If when={showDesktopMenuButton()}>
         <View
-          class="pr-1"
-          classList={{
-            "opacity-0 group-hover:opacity-100": platform.desktop && !isMobileLayout() && !active(),
-          }}
+          class={active() ? "shrink-0 pr-1" : "rounded-md bg-ait-hover"}
+          style={
+            active()
+              ? undefined
+              : {
+                  position: "absolute",
+                  right: 4,
+                  top: 4,
+                  zIndex: 5,
+                }
+          }
         >
-          <Menu>
+          <Menu open={menuOpen()} onOpenChange={(next) => menuOpen.set(next)}>
             <MenuTrigger
               variant="ghost"
-              size={isMobileLayout() ? "md" : "sm"}
+              size="sm"
               icon={IconEllipsis}
               accessibilityLabel="Workspace actions"
             />
@@ -227,7 +260,12 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
     <If
       when={props.reorderable}
       else={
-        <View class={rowClass()} classList={{ "bg-ait-selected": active() }}>
+        <View
+          class={rowClass()}
+          classList={{ "bg-ait-selected": active() }}
+          onMouseEnter={() => hovered.set(true)}
+          onMouseLeave={() => hovered.set(false)}
+        >
           {body()}
         </View>
       }

@@ -30,6 +30,7 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuTrigger,
+  OverflowText,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -455,7 +456,15 @@ export function AgentControls(props: AgentControlsProps) {
       >
         <ProviderIcon providerId={choice().providerId} size={14} tint={token("foreground")} />
       </If>
-      <Text class="min-w-0 shrink truncate text-[13px] text-foreground">{modelLabel()}</Text>
+      <OverflowText
+        text={modelLabel()}
+        align="start"
+        shrink
+        trigger="hover"
+        class="text-[13px] text-foreground"
+        fadeWidth={14}
+        surfaceToken="card"
+      />
       <If when={thinkingLabel()}>
         {(label) => <Text class="shrink-0 text-[13px] text-muted-foreground">{label()}</Text>}
       </If>

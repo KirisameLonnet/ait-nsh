@@ -1,6 +1,6 @@
 // A tab's context menu, the "new tab" menu, and the dialogs they open.
 
-import { linkedSignal, Text, token, View } from "nsh";
+import { linkedSignal, View } from "nsh";
 
 import type { OpenWorkspacePanel } from "@/contracts";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
@@ -15,24 +15,28 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  BranchIcon,
   Button,
-  CheckIcon,
+  CopyIcon,
   Dialog,
   DownloadIcon,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Icon,
+  ExpandIcon,
   Input,
+  ListTodoIcon,
   MessageQuestionIcon,
   OutlineIcon,
   SearchIcon,
+  SettingsIcon,
   SlidersHorizontalIcon,
   Menu,
   MenuContent,
   MenuItem,
   MenuSeparator,
+  MenuToggleItem,
   MenuTrigger,
   toast,
 } from "@/ui";
@@ -68,28 +72,15 @@ export function StreamOverflowItems(props: {
         >
           Find in conversation
         </MenuItem>
-        <MenuItem
-          accessibilityLabel="Detailed tool output"
-          accessibilityState={{ checked: detailed() }}
+        <MenuToggleItem
+          icon={SlidersHorizontalIcon}
+          checked={detailed()}
           onSelect={() =>
             store.updateSettings({ toolDetailDensity: detailed() ? "overview" : "detailed" })
           }
         >
-          <View class="min-w-0 flex-1 flex-row items-center gap-2">
-            <Icon icon={SlidersHorizontalIcon} size={15} tint={token("muted-foreground")} />
-            <Text
-              class="min-w-0 flex-1 truncate text-popover-foreground"
-              style={{ flexShrink: 1, minWidth: 0, numberOfLines: 1, fontSize: 14 }}
-            >
-              Detailed tool output
-            </Text>
-            <If when={detailed()}>
-              <View style={{ flexShrink: 0, marginLeft: 8 }}>
-                <Icon icon={CheckIcon} size={14} tint={token("primary")} />
-              </View>
-            </If>
-          </View>
-        </MenuItem>
+          Detailed tool output
+        </MenuToggleItem>
         <MenuItem
           icon={MessageQuestionIcon}
           disabled={!controller()}
@@ -138,19 +129,25 @@ export function TabBarOverflowMenu(props: { readonly panel: OpenWorkspacePanel |
             </>
           )}
         </If>
-        <MenuItem onSelect={() => shell.open({ kind: "taskboard" }, "center")}>Task Board</MenuItem>
-        <MenuItem onSelect={shell.toggleFocusMode}>
+        <MenuItem icon={ListTodoIcon} onSelect={() => shell.open({ kind: "taskboard" }, "center")}>
+          Task Board
+        </MenuItem>
+        <MenuItem icon={ExpandIcon} onSelect={shell.toggleFocusMode}>
           {store.settings().focusMode ? "Exit focus mode" : "Focus mode"}
         </MenuItem>
-        <MenuItem onSelect={() => store.openSettings()}>Settings</MenuItem>
+        <MenuItem icon={SettingsIcon} onSelect={() => store.openSettings()}>
+          Settings
+        </MenuItem>
         <If when={workspace()}>
           {(ws) => (
             <>
               <MenuSeparator />
-              <MenuItem onSelect={() => copyText(ws().path, "path")}>Copy path</MenuItem>
+              <MenuItem icon={CopyIcon} onSelect={() => copyText(ws().path, "path")}>
+                Copy path
+              </MenuItem>
               <If when={ws().branch}>
                 {(branch) => (
-                  <MenuItem onSelect={() => copyText(branch(), "branch name")}>
+                  <MenuItem icon={BranchIcon} onSelect={() => copyText(branch(), "branch name")}>
                     Copy branch name
                   </MenuItem>
                 )}

@@ -13,6 +13,7 @@ import {
   Listbox,
   ListboxItem,
   NavStack,
+  OverflowText,
   SplitView,
   SplitViewDetail,
   SplitViewSidebar,
@@ -155,10 +156,16 @@ function TabStrip() {
                   classList={{ "bg-ait-selected": panel().panelId === currentId() }}
                 >
                   <ContextMenu>
-                    <ContextMenuTrigger class="px-3 py-2" onPress={() => shell.selectPanel(panel())}>
-                      <Text class="truncate max-w-[180px] text-sm text-foreground">
-                        {panelTitle(shell, panel())}
-                      </Text>
+                    <ContextMenuTrigger class="max-w-[180px] px-3 py-2" onPress={() => shell.selectPanel(panel())}>
+                      <OverflowText
+                        text={panelTitle(shell, panel())}
+                        align="start"
+                        shrink
+                        trigger="hover"
+                        class="text-sm text-foreground"
+                        fadeWidth={16}
+                        surfaceToken={panel().panelId === currentId() ? "ait-selected" : "background"}
+                      />
                     </ContextMenuTrigger>
                     <ContextMenuContent>
                       <TabMenuItems panel={panel()} siblings={shell.centerPanels()} />

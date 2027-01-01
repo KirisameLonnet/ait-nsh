@@ -16,6 +16,7 @@ import {
   MenuItem,
   MenuSeparator,
   MoreIcon,
+  OverflowText,
 } from "@/ui";
 
 import {
@@ -209,8 +210,16 @@ function SubagentList(props: {
                         onPress={() => props.onOpen(node())}
                         class="min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-ait-hover"
                       >
-                        <View class={`h-1.5 w-1.5 rounded-full ${DOT_CLASS[node().status]}`} />
-                        <Text class="min-w-0 shrink truncate text-sm text-foreground">{node().title}</Text>
+                        <View class={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASS[node().status]}`} />
+                        <OverflowText
+                          text={node().title}
+                          align="start"
+                          shrink
+                          trigger="hover"
+                          class="text-sm text-foreground"
+                          fadeWidth={14}
+                          surfaceToken="card"
+                        />
                         <If when={node().role || node().remoteHostId}>
                           <Text class="truncate text-xs text-muted-foreground">
                             {[node().role, node().remoteHostId].filter(Boolean).join(" · ")}
@@ -233,8 +242,16 @@ function SubagentList(props: {
                       accessibilityLabel={`Open ${node().title}, ${node().status.replace("_", " ")}`}
                       onPress={() => props.onOpen(node())}
                     >
-                      <View class={`h-1.5 w-1.5 rounded-full ${DOT_CLASS[node().status]}`} />
-                      <Text class="min-w-0 shrink truncate text-sm text-foreground">{node().title}</Text>
+                      <View class={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASS[node().status]}`} />
+                      <OverflowText
+                        text={node().title}
+                        align="start"
+                        shrink
+                        trigger="hover"
+                        class="text-sm text-foreground"
+                        fadeWidth={14}
+                        surfaceToken="card"
+                      />
                       <If when={node().role || node().remoteHostId}>
                         <Text class="truncate text-xs text-muted-foreground">
                           {[node().role, node().remoteHostId].filter(Boolean).join(" · ")}

@@ -145,6 +145,8 @@ export const LockIcon: IconNode = [
 ];
 export const PlusIcon: IconNode = [path("M12 5v14"), path("M5 12h14")];
 export const ChevronDownIcon: IconNode = [path("m6 9 6 6 6-6")];
+export const ChevronLeftIcon: IconNode = [path("m15 18-6-6 6-6")];
+export const ChevronRightIcon: IconNode = [path("m9 18 6-6-6-6")];
 export const SearchIcon: IconNode = [
   ["circle", { cx: "11", cy: "11", r: "8" }],
   path("m21 21-4.3-4.3"),

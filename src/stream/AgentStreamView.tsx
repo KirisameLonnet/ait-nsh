@@ -10,6 +10,7 @@ import {
   linkedSignal,
   List,
   platform,
+  safeArea,
   Scroll,
   signal,
   Text,
@@ -47,6 +48,7 @@ import {
   FloatingChrome,
   IconButton,
   Input,
+  OverflowText,
   ReadingCanvas,
   ScrollEdgeFade,
   Sheet,
@@ -230,6 +232,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const headerSurface = computed(() => floatingChromeSurface("header"));
   const enablesRefraction = computed(() => headerSurface().enablesScrollRefraction);
   const isCompact = computed(() => horizontalSizeClass() === "compact");
+  // Phone (every OS) and Apple platforms float the bottom composer over a full-screen scroll view
+  // so messages pass continuously behind the floating chrome and converge at y=0 and bottom=0.
+  const floatsBottom = computed(() => isCompact() || enablesRefraction());
   const canShowOutlineRail = computed(
     () => platform.desktop && !isCompact() && store.settings().chatOutlineEnabled !== false,
   );
@@ -605,7 +610,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             style={{
               position: "absolute",
               top: 12,
-              bottom: enablesRefraction() ? bottomHeightSig() + 20 : 12,
+              bottom: floatsBottom() ? bottomHeightSig() + 20 : 12,
               right: 8,
               justifyContent: "center",
               alignItems: "flex-end",
@@ -655,12 +660,14 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                                 effectiveActiveRowId() === entry().rowId ? "bg-ait-selected" : ""
                               }`}
                             >
-                              <Text
+                              <OverflowText
+                                text={`${entry().turnIndex}. ${entry().label}`}
+                                align="start"
+                                trigger="hover"
                                 class="text-xs text-foreground"
-                                style={{ numberOfLines: 1 }}
-                              >
-                                {`${entry().turnIndex}. ${entry().label}`}
-                              </Text>
+                                fadeWidth={14}
+                                surfaceToken={effectiveActiveRowId() === entry().rowId ? "ait-selected" : "popover"}
+                              />
                             </View>
                           )}
                         </Each>
@@ -712,7 +719,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               <SheetHeader>
                 <SheetTitle>Turns</SheetTitle>
               </SheetHeader>
-              <View class="px-5 pb-5">
+              <View class="pb-2">
                 <Scroll style={{ maxHeight: 360 }} contentStyle={{ gap: 4 }}>
                   <If
                     when={outlineEntries().length > 0}
@@ -729,12 +736,14 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                             effectiveActiveRowId() === entry().rowId ? "bg-ait-selected" : ""
                           }`}
                         >
-                          <Text
+                          <OverflowText
+                            text={`${entry().turnIndex}. ${entry().label}`}
+                            align="start"
+                            trigger="hover"
                             class="text-sm text-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {`${entry().turnIndex}. ${entry().label}`}
-                          </Text>
+                            fadeWidth={16}
+                            surfaceToken={effectiveActiveRowId() === entry().rowId ? "ait-selected" : "popover"}
+                          />
                         </View>
                       )}
                     </Each>
@@ -769,7 +778,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             <SheetHeader>
               <SheetTitle>Export session</SheetTitle>
             </SheetHeader>
-            <View class="px-5 pb-5">
+            <View class="pb-2">
               <TimelineExport serverId={srvId()} agentId={props.agentId} />
             </View>
           </SheetContent>
@@ -812,10 +821,10 @@ export function AgentStreamView(props: AgentStreamViewProps) {
 
   function renderTimelineScroller() {
     const horizontalPad = () => (isCompact() ? 16 : 32);
-    // Phone: content starts below the floating bubbles and scrolls out beneath them.
+    // Phone: content starts below the floating bubbles and scrolls all the way to y=0 / bottom=0.
     const topPad = () => (isCompact() ? compactHeaderInset() + 8 : 16);
     const bottomPad = () =>
-      enablesRefraction() ? bottomHeightSig() + 24 : 16;
+      floatsBottom() ? bottomHeightSig() + 24 : 16;
 
     return (
       <View class="relative flex-1 min-w-0 min-h-0">
@@ -867,9 +876,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           )}
         </List>
 
-        {/* Phone: blur/fade under the bubbles and above the composer. Desktop: top none, bottom a hair. */}
+        {/* Top & bottom screen-edge transition (blur+veil on mobile, hairline veil on desktop bottom). */}
         <ScrollEdgeFade edge="top" inset={isCompact() ? compactHeaderInset() : 0} />
-        <If when={!enablesRefraction()}>
+        <If when={!floatsBottom()}>
           <ScrollEdgeFade edge="bottom" />
         </If>
 
@@ -910,7 +919,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               position: "absolute",
               left: 0,
               right: 0,
-              bottom: enablesRefraction() ? bottomHeightSig() + 14 : 16,
+              bottom: floatsBottom() ? bottomHeightSig() + 14 : 16,
               alignItems: "center",
               pointerEvents: "box-none",
               zIndex: 15,
@@ -1011,7 +1020,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     return (
       <View
         class="w-full self-center gap-2.5"
-        style={{ maxWidth: maxWidth() }}
+        style={{ maxWidth: maxWidth(), pointerEvents: "box-none" }}
       >
         <If when={quotaResumeTarget()}>
           {(target) => (
@@ -1054,32 +1063,26 @@ export function AgentStreamView(props: AgentStreamViewProps) {
 
   return (
     <If
-      when={enablesRefraction()}
+      when={floatsBottom()}
       else={
-        /* Non-Apple (Windows / Linux / Android / Web): clean timeline + bottom composer, zero stream header */
+        /* Non-Apple Desktop: clean multi-pane timeline + anchored bottom composer (12pt to status bar) */
         <ReadingCanvas variant="canvas" class="flex-1 flex-col min-h-0">
           {renderTimelineScroller()}
 
           <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null || syncFailed()}>
-            <View
-              class={
-                isCompact()
-                  ? "bg-background px-4 pt-2 pb-3"
-                  : "bg-background px-3 pt-1 pb-2.5"
-              }
-            >
+            <View class="bg-background px-3 pt-1 pb-3">
               {renderBottomTray()}
             </View>
           </If>
         </ReadingCanvas>
       }
     >
-      {/* Apple (macOS / iOS): Full-height scroll refraction beneath bottom floating composer */}
+      {/* Mobile (all platforms) & Apple: full-screen scroll view behind floating bottom composer */}
       <ReadingCanvas variant="canvas" class="relative flex-1 min-h-0">
         {renderTimelineScroller()}
 
         <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null || syncFailed()}>
-          <ScrollEdgeFade edge="bottom" inset={bottomHeightSig() + 12} />
+          <ScrollEdgeFade edge="bottom" inset={bottomHeightSig()} />
           <View
             style={{
               position: "absolute",
@@ -1087,7 +1090,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               right: 0,
               bottom: 0,
               paddingHorizontal: isCompact() ? 16 : 20,
-              paddingBottom: 12,
+              paddingBottom: isCompact() ? safeArea().bottom + 12 : 12,
               zIndex: 20,
               pointerEvents: "box-none",
             }}
@@ -1323,12 +1326,14 @@ export function NewTabView(props: NewTabViewProps) {
                       }
                       class="flex-row items-center justify-between gap-2 rounded-md px-3 py-2 hover:bg-ait-hover active:opacity-80"
                     >
-                      <Text
-                        class="flex-1 text-sm text-foreground"
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {a().title}
-                      </Text>
+                      <OverflowText
+                        text={a().title}
+                        align="start"
+                        trigger="hover"
+                        class="text-sm text-foreground"
+                        fadeWidth={16}
+                        surfaceToken="background"
+                      />
                       <Badge size="sm" tone={statusTone(a().status)}>
                         {statusLabel(a().status)}
                       </Badge>
@@ -1398,12 +1403,14 @@ export function ProviderSubagentView(props: ProviderSubagentViewProps) {
             {parentAgent()?.title ?? "Parent"}
           </Button>
           <Text class="text-xs text-muted-foreground">/</Text>
-          <Text
-            class="flex-1 text-sm font-medium text-foreground"
-            style={{ numberOfLines: 1 }}
-          >
-            {subSummary()?.title ?? "Sub-agent"}
-          </Text>
+          <OverflowText
+            text={subSummary()?.title ?? "Sub-agent"}
+            align="start"
+            trigger="hover"
+            class="text-sm font-medium text-foreground"
+            fadeWidth={16}
+            surfaceToken="card"
+          />
         </View>
         <View class="flex-row items-center gap-1.5">
           <Button

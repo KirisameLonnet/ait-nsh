@@ -275,31 +275,54 @@ export function surfaceGateThemeSurfaces(): ThemePatch["surfaces"] {
 
 export type ScrollEdge = "top" | "bottom";
 
-/** `progressive-blur`: Apple backdrop blur band; `linear-fade`: background-to-transparent gradient. */
+/**
+ * `progressive-blur`: 5-layer masked `ProgressiveBlur` + soft background veil converging at the
+ * screen edge; `linear-fade`: veil-only fallback when the renderer lacks `backdropFilter` (Linux
+ * GPUI) or on desktop's hairline composer edge.
+ */
 export type ScrollEdgeFadeKind = "progressive-blur" | "linear-fade" | "none";
 
 export interface ScrollEdgeFadeSpec {
   readonly kind: ScrollEdgeFadeKind;
-  /** Height of the soft transition in points, measured from the edge of the covered chrome. */
-  readonly height: number;
-  /** `true`: the band also covers the chrome's own height (phone); `false`: it sits beside it. */
-  readonly coversChrome: boolean;
+  /**
+   * Extension in points beyond the floating chrome toward the scroll center. The band itself
+   * always converges at the screen edge (y=0 or bottom=0), never at the chrome boundary.
+   */
+  readonly extension: number;
+  /** Maximum backdrop blur radius in points (`0` when `kind !== "progressive-blur"`). */
+  readonly blur: number;
 }
 
+/** Extension below the lowest top floating bubble before fading/blurring to y=0. */
 export const MOBILE_EDGE_FADE_TOP = 32;
-export const MOBILE_EDGE_FADE_BOTTOM = 28;
-export const MOBILE_EDGE_FADE_TOP_FLAT = 28;
-export const MOBILE_EDGE_FADE_BOTTOM_FLAT = 24;
-/** The only desktop edge: a hair of fade right above the floating composer, never blur. */
+/** Extension above the floating bottom composer/capsules before fading/blurring to bottom=0. */
+export const MOBILE_EDGE_FADE_BOTTOM = 40;
+/** Peak progressive blur radius (pt) at the screen edge on mobile. */
+export const MOBILE_EDGE_BLUR_RADIUS = 12;
+/** The only desktop edge: a narrow linear fade directly above the composer, never blur. */
 export const DESKTOP_EDGE_FADE_BOTTOM = 12;
+
+/** Whether the platform renderer supports CSS/native `backdropFilter` (excludes Linux GPUI). */
+export function supportsBackdropFilter(os: SurfacePlatformOs): boolean {
+  return os === "ios" || os === "macos" || os === "android" || os === "web";
+}
+
+/** Whether the platform renderer supports alpha `maskImage` (excludes Linux GPUI). */
+export function supportsMaskImage(os: SurfacePlatformOs): boolean {
+  return os === "ios" || os === "macos" || os === "android" || os === "web";
+}
+
+export const SUPPORTS_BACKDROP_FILTER = supportsBackdropFilter(platform.os);
+export const SUPPORTS_MASK_IMAGE = supportsMaskImage(platform.os);
 
 /**
  * Edge transition of a scrolling column.
  *
- * - Phone (single column): Apple gets a progressive blur band, everyone else a flat linear fade.
- * - Desktop (multi-pane workbench): never blur, never a top fade (panes, tabs, code and diff
- *   boundaries stay crisp behind 1px `ait-divider`s); only a very narrow linear fade directly
- *   above the floating composer.
+ * - Mobile (single column): always converges at the screen edge (y=0 / bottom=0) with zero opaque
+ *   solid band. Uses `progressive-blur` wherever `supportsBackdropFilter` is true (iOS, macOS
+ *   narrow, Android, Web) and falls back to a smooth veil (`linear-fade`) on Linux GPUI.
+ * - Desktop (multi-pane workbench): never blur, never a top fade; only a narrow linear fade
+ *   directly above the composer.
  */
 export function computeScrollEdgeFade(
   ctx: SurfacePlatformContext,
@@ -307,21 +330,14 @@ export function computeScrollEdgeFade(
   formFactor: "mobile" | "desktop",
 ): ScrollEdgeFadeSpec {
   if (formFactor === "desktop") {
-    if (edge === "top") return { kind: "none", height: 0, coversChrome: false };
-    return { kind: "linear-fade", height: DESKTOP_EDGE_FADE_BOTTOM, coversChrome: false };
+    if (edge === "top") return { kind: "none", extension: 0, blur: 0 };
+    return { kind: "linear-fade", extension: DESKTOP_EDGE_FADE_BOTTOM, blur: 0 };
   }
-  if (resolveSurfaceTier(ctx.os, ctx.version) === "flat-crisp") {
-    return {
-      kind: "linear-fade",
-      height: edge === "top" ? MOBILE_EDGE_FADE_TOP_FLAT : MOBILE_EDGE_FADE_BOTTOM_FLAT,
-      coversChrome: true,
-    };
+  const extension = edge === "top" ? MOBILE_EDGE_FADE_TOP : MOBILE_EDGE_FADE_BOTTOM;
+  if (supportsBackdropFilter(ctx.os)) {
+    return { kind: "progressive-blur", extension, blur: MOBILE_EDGE_BLUR_RADIUS };
   }
-  return {
-    kind: "progressive-blur",
-    height: edge === "top" ? MOBILE_EDGE_FADE_TOP : MOBILE_EDGE_FADE_BOTTOM,
-    coversChrome: true,
-  };
+  return { kind: "linear-fade", extension, blur: 0 };
 }
 
 export function scrollEdgeFade(
@@ -331,28 +347,39 @@ export function scrollEdgeFade(
   return computeScrollEdgeFade({ os: platform.os, version: platform.version }, edge, formFactor);
 }
 
+/** `#rrggbb[aa]` with its alpha channel set to `alpha` in `[0, 1]`, preserving exact hue. */
+export function withAlpha(color: string, alpha: number): string {
+  const clamped = Math.max(0, Math.min(1, alpha));
+  const byte = Math.round(clamped * 255)
+    .toString(16)
+    .padStart(2, "0");
+  const hex = color.trim();
+  if (/^#[0-9a-fA-F]{8}$/.test(hex)) return `${hex.slice(0, 7)}${byte}`;
+  if (/^#[0-9a-fA-F]{6}$/.test(hex)) return `${hex}${byte}`;
+  return clamped <= 0 ? "transparent" : color;
+}
+
 /** `#rrggbb[aa]` with the alpha forced to 0, so a gradient fades to the same hue, not to gray. */
 export function transparentOf(color: string): string {
-  const hex = color.trim();
-  if (/^#[0-9a-fA-F]{8}$/.test(hex)) return `${hex.slice(0, 7)}00`;
-  if (/^#[0-9a-fA-F]{6}$/.test(hex)) return `${hex}00`;
-  return "transparent";
+  return withAlpha(color, 0);
 }
 
 /**
- * CSS gradient of a linear fade: `solid` points fully opaque at the edge, then `fade` points down
- * to transparent. The pure part of `ScrollEdgeFade`.
+ * Continuous translucent veil converging at the screen edge: 0% at the inner edge, ~40% around
+ * floating chrome midline, and ~85% at the screen edge (never a solid 100% opaque plateau).
  */
-export function linearFadeGradient(
+export function edgeVeilGradient(
   color: string,
   edge: ScrollEdge,
-  solid: number,
-  fade: number,
+  options?: {
+    readonly peakAlpha?: number;
+    readonly midAlpha?: number;
+    readonly midStop?: number;
+  },
 ): string {
   const direction = edge === "top" ? "to bottom" : "to top";
-  const clear = transparentOf(color);
-  const total = solid + fade;
-  return solid > 0
-    ? `linear-gradient(${direction}, ${color} 0px, ${color} ${solid}px, ${clear} ${total}px)`
-    : `linear-gradient(${direction}, ${color} 0px, ${clear} ${total}px)`;
+  const peak = options?.peakAlpha ?? 0.85;
+  const mid = options?.midAlpha ?? 0.4;
+  const midStop = options?.midStop ?? 50;
+  return `linear-gradient(${direction}, ${withAlpha(color, peak)} 0%, ${withAlpha(color, mid)} ${midStop}%, ${withAlpha(color, 0)} 100%)`;
 }

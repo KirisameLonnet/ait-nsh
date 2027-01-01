@@ -1,7 +1,7 @@
 // Desktop: resizable sidebar, a `DockArea` with center / right / bottom panes, and the status bar.
 
 import type { JSX } from "nsh";
-import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
+import { batch, computed, effect, signal, Text, token, untracked, View } from "nsh";
 import {
   createNavStack,
   TitleBar,
@@ -12,7 +12,7 @@ import {
 import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
-import { SURFACE_TIER } from "@/theme";
+import { SURFACE_TIER, transparentOf } from "@/theme";
 import {
   IconPanelLeft,
   IconPanelRight,
@@ -38,7 +38,7 @@ import {
 
 import { useShell } from "./actions";
 import { AppPanel, appPanel } from "./AppPanel";
-import { ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
+import { ACTIVE_TAB_MIN_WIDTH, ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
 import {
   closeDocks,
   enforceAllowedZones,
@@ -203,6 +203,28 @@ function topGroups(node: DockNode): Extract<DockNode, { type: "tabs" }>[] {
 /** What a tab bar holds besides its tabs: the buttons after them and the room around them. */
 const STRIP_RESERVE = 150;
 
+/**
+ * Width of one tab in a desktop tab bar: active tab is guaranteed at least `ACTIVE_TAB_MIN_WIDTH`
+ * (140pt) and inactive tabs at least `TAB_MIN_WIDTH` (72pt); past that the strip scrolls.
+ */
+export function computeTabWidth(
+  panelCount: number,
+  availableWidth: number,
+  active: boolean,
+): number {
+  const room = Math.max(0, availableWidth);
+  if (panelCount <= 1) {
+    return Math.max(ACTIVE_TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, room));
+  }
+  const equal = Math.floor(room / panelCount);
+  if (equal >= ACTIVE_TAB_MIN_WIDTH) {
+    return Math.min(TAB_MAX_WIDTH, equal);
+  }
+  if (active) return ACTIVE_TAB_MIN_WIDTH;
+  const remaining = Math.floor((room - ACTIVE_TAB_MIN_WIDTH) / (panelCount - 1));
+  return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, remaining));
+}
+
 /** One `DockArea` per (serverId, workspaceId); its arrangement is persisted in Storage. */
 function DockWorkspace(props: {
   serverId: string;
@@ -324,22 +346,31 @@ function DockWorkspace(props: {
   const leftmost = (panelId: string) => holds(topRow()[0], panelId);
   const rightmost = (panelId: string) => holds(topRow().at(-1), panelId);
 
-  // A group's tabs share its width equally, between the two limits. The width is read off the
-  // content under the strip.
+  // Active tab keeps >=140pt and inactive tabs >=72pt; past the available width, the strip scrolls.
   const widths = signal<ReadonlyMap<string, number>>(new Map());
   const hovered = signal<string | null>(null);
-  const tabWidth = (panelId: string) => {
+  const availableStripWidth = (panelId: string) => {
     const group = groupOf(panelId);
     const shown = group?.panels[group.activeIndex ?? 0];
     const width = shown ? widths().get(shown) : undefined;
-    if (!group || !width) return TAB_MAX_WIDTH;
+    if (!group || !width) return null;
     const chrome = titleBar();
     const reserve =
       STRIP_RESERVE +
       (rightmost(panelId) ? chrome.right : 0) +
       (leftmost(panelId) && props.sidebarToggle ? chrome.left + 36 : 0);
-    const share = Math.floor((width - reserve) / group.panels.length);
-    return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, share));
+    return { group, room: Math.max(ACTIVE_TAB_MIN_WIDTH, width - reserve) };
+  };
+  const tabWidth = (panelId: string, active: boolean) => {
+    const info = availableStripWidth(panelId);
+    if (!info) return active ? TAB_MAX_WIDTH : Math.min(TAB_MAX_WIDTH, ACTIVE_TAB_MIN_WIDTH);
+    return computeTabWidth(info.group.panels.length, info.room, active);
+  };
+  const stripOverflows = (panelId: string) => {
+    const info = availableStripWidth(panelId);
+    if (!info || info.group.panels.length <= 1) return false;
+    const minTotal = ACTIVE_TAB_MIN_WIDTH + (info.group.panels.length - 1) * TAB_MIN_WIDTH;
+    return minTotal > info.room;
   };
   const divided = (panelId: string) => {
     const group = groupOf(panelId);
@@ -365,7 +396,7 @@ function DockWorkspace(props: {
       // The strip: a shade darker than the content, with the shown tab joined to what is under it.
       tabBarClass="h-10 items-end gap-0 border-b-0 bg-ait-hover"
       tabBarStyle={{ borderBottomWidth: 0 }}
-      tabClass="ml-0 first:ml-1.5"
+      tabClass="shrink-0 ml-0 first:ml-1.5"
       groupClass="bg-background"
       renderPanel={(panel) => (
         <View
@@ -398,7 +429,7 @@ function DockWorkspace(props: {
                 <ChromeTab
                   panel={entry()}
                   active={tab.active}
-                  width={tabWidth(tab.panel)}
+                  width={tabWidth(tab.panel, tab.active)}
                   divided={divided(tab.panel)}
                   onHover={(over) => {
                     if (over) hovered.set(tab.panel);
@@ -424,14 +455,47 @@ function DockWorkspace(props: {
         </If>
       )}
       renderTabBarPrefix={(tab) => (
-        <If when={leftmost(tab.panel) && props.sidebarToggle}>
-          <TitleBar class="h-10 items-center pr-1 pl-2">{props.sidebarToggle?.()}</TitleBar>
-        </If>
+        <View class="relative h-10 flex-row items-center">
+          <If when={leftmost(tab.panel) && props.sidebarToggle}>
+            <TitleBar class="h-10 items-center pr-1 pl-2">{props.sidebarToggle?.()}</TitleBar>
+          </If>
+          <If when={stripOverflows(tab.panel)}>
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                right: -18,
+                width: 18,
+                zIndex: 10,
+                pointerEvents: "none",
+                backgroundImage: `linear-gradient(to right, ${String(token("ait-hover"))} 0%, ${transparentOf(String(token("ait-hover")))} 100%)`,
+              }}
+            />
+          </If>
+        </View>
       )}
       renderToolbar={(tab) => {
         const center = () => byId(tab.panel)?.zone === "center";
+        const edgeFade = () => (
+          <If when={stripOverflows(tab.panel)}>
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                left: -20,
+                width: 20,
+                zIndex: 10,
+                pointerEvents: "none",
+                backgroundImage: `linear-gradient(to left, ${String(token("ait-hover"))} 0%, ${transparentOf(String(token("ait-hover")))} 100%)`,
+              }}
+            />
+          </If>
+        );
         const buttons = () => (
           <>
+            {edgeFade()}
             <If when={center()}>
               <NewTabMenu anchorPanelId={tab.panel} />
             </If>
@@ -455,9 +519,9 @@ function DockWorkspace(props: {
         return (
           <If
             when={inTopRow(tab.panel)}
-            else={<View class="h-10 flex-row items-center gap-1 pr-2 pl-1">{buttons()}</View>}
+            else={<View class="relative h-10 flex-row items-center gap-1 pr-2 pl-1">{buttons()}</View>}
           >
-            <TitleBar class="h-10 items-center gap-1 pr-2 pl-1">{buttons()}</TitleBar>
+            <TitleBar class="relative h-10 items-center gap-1 pr-2 pl-1">{buttons()}</TitleBar>
           </If>
         );
       }}

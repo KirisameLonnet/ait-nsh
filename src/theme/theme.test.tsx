@@ -33,12 +33,14 @@ import {
   computeScrollEdgeFade,
   computeSolidReadingSurface,
   DESKTOP_EDGE_FADE_BOTTOM,
-  linearFadeGradient,
+  edgeVeilGradient,
+  MOBILE_EDGE_BLUR_RADIUS,
   MOBILE_EDGE_FADE_BOTTOM,
-  MOBILE_EDGE_FADE_BOTTOM_FLAT,
   MOBILE_EDGE_FADE_TOP,
-  MOBILE_EDGE_FADE_TOP_FLAT,
+  supportsBackdropFilter,
+  supportsMaskImage,
   transparentOf,
+  withAlpha,
   computeThemeSurfacesFor,
   parseMajorOsVersion,
   resolveSurfaceTier,
@@ -176,47 +178,54 @@ describe("surface-gate six-platform hard material split", () => {
     }
   });
 
-  test("scroll edge fade enforces mobile/desktop and Apple/non-Apple boundary", () => {
-    expect(computeScrollEdgeFade({ os: "ios", version: "26.0" }, "top", "mobile")).toEqual({
-      kind: "progressive-blur",
-      height: MOBILE_EDGE_FADE_TOP,
-      coversChrome: true,
-    });
-    expect(computeScrollEdgeFade({ os: "ios", version: "18.0" }, "bottom", "mobile")).toEqual({
-      kind: "progressive-blur",
-      height: MOBILE_EDGE_FADE_BOTTOM,
-      coversChrome: true,
-    });
-    expect(computeScrollEdgeFade({ os: "android", version: "14.0" }, "top", "mobile")).toEqual({
+  test("scroll edge fade converges to screen edge by backdropFilter capability", () => {
+    for (const os of ["ios", "macos", "android", "web"]) {
+      expect(supportsBackdropFilter(os)).toBe(true);
+      expect(supportsMaskImage(os)).toBe(true);
+      expect(computeScrollEdgeFade({ os, version: "26.0" }, "top", "mobile")).toEqual({
+        kind: "progressive-blur",
+        extension: MOBILE_EDGE_FADE_TOP,
+        blur: MOBILE_EDGE_BLUR_RADIUS,
+      });
+      expect(computeScrollEdgeFade({ os, version: "18.0" }, "bottom", "mobile")).toEqual({
+        kind: "progressive-blur",
+        extension: MOBILE_EDGE_FADE_BOTTOM,
+        blur: MOBILE_EDGE_BLUR_RADIUS,
+      });
+    }
+    expect(supportsBackdropFilter("linux")).toBe(false);
+    expect(supportsMaskImage("linux")).toBe(false);
+    expect(computeScrollEdgeFade({ os: "linux", version: "6.0" }, "top", "mobile")).toEqual({
       kind: "linear-fade",
-      height: MOBILE_EDGE_FADE_TOP_FLAT,
-      coversChrome: true,
+      extension: MOBILE_EDGE_FADE_TOP,
+      blur: 0,
     });
     expect(computeScrollEdgeFade({ os: "linux", version: "6.0" }, "bottom", "mobile")).toEqual({
       kind: "linear-fade",
-      height: MOBILE_EDGE_FADE_BOTTOM_FLAT,
-      coversChrome: true,
+      extension: MOBILE_EDGE_FADE_BOTTOM,
+      blur: 0,
     });
-    // Desktop: never blur, never top fade, only a hairline linear fade above floating composer.
+    // Desktop: never blur, never top fade, only a hairline linear fade above composer.
     for (const os of ["macos", "windows", "linux", "web"]) {
       expect(computeScrollEdgeFade({ os, version: "26.0" }, "top", "desktop")).toEqual({
         kind: "none",
-        height: 0,
-        coversChrome: false,
+        extension: 0,
+        blur: 0,
       });
       expect(computeScrollEdgeFade({ os, version: "26.0" }, "bottom", "desktop")).toEqual({
         kind: "linear-fade",
-        height: DESKTOP_EDGE_FADE_BOTTOM,
-        coversChrome: false,
+        extension: DESKTOP_EDGE_FADE_BOTTOM,
+        blur: 0,
       });
     }
     expect(transparentOf("#18181bff")).toBe("#18181b00");
     expect(transparentOf("#ffffff")).toBe("#ffffff00");
-    expect(linearFadeGradient("#18181bff", "top", 60, 28)).toBe(
-      "linear-gradient(to bottom, #18181bff 0px, #18181bff 60px, #18181b00 88px)",
+    expect(withAlpha("#18181bff", 0.85)).toBe("#18181bd9");
+    expect(edgeVeilGradient("#18181bff", "top")).toBe(
+      "linear-gradient(to bottom, #18181bd9 0%, #18181b66 50%, #18181b00 100%)",
     );
-    expect(linearFadeGradient("#18181bff", "bottom", 0, 12)).toBe(
-      "linear-gradient(to top, #18181bff 0px, #18181b00 12px)",
+    expect(edgeVeilGradient("#18181bff", "bottom")).toBe(
+      "linear-gradient(to top, #18181bd9 0%, #18181b66 50%, #18181b00 100%)",
     );
   });
 

@@ -2,7 +2,7 @@ import { cleanup, computed, signal, Text, token, View } from "nsh";
 
 import type { QuestionPort } from "@/contracts/interaction";
 import { isMobileLayout, desktopLine } from "@/theme";
-import { ActionBar, Button, CheckIcon, Icon, Input, ReadingCanvas, SpringReveal } from "@/ui";
+import { ActionBar, Button, CheckIcon, Icon, Input, OverflowText, ReadingCanvas, SpringReveal } from "@/ui";
 
 import { answerLocked, PermissionStatus } from "./PermissionStatus";
 
@@ -61,9 +61,14 @@ export function QuestionCard(props: QuestionCardProps) {
           }
         >
           <View class="h-2 w-2 shrink-0 rounded-full bg-warning" />
-          <Text class="flex-1 text-sm font-medium text-foreground line-clamp-1">
-            {props.title}
-          </Text>
+          <OverflowText
+            text={props.title}
+            align="start"
+            trigger="hover"
+            class="text-sm font-medium text-foreground"
+            fadeWidth={16}
+            surfaceToken="ait-card-header"
+          />
         </View>
         <View class={isMobileLayout() ? "gap-4 px-5 pt-3.5 pb-5" : "gap-3.5 px-4 pt-3 pb-4"}>
         <If when={props.reason}>
