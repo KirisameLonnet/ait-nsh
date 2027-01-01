@@ -2,7 +2,19 @@
 // sidebar's place, with the chosen section beside it. The store's `settingsRoute` says where it
 // stands, so any entry point lands on its section and closing it uncovers the workspace unchanged.
 
-import { cleanup, computed, keymap, Scroll, signal, Text, token, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  type JSX,
+  keymap,
+  Scroll,
+  type ScrollEvent,
+  signal,
+  Text,
+  token,
+  untracked,
+  View,
+} from "nsh";
 
 import { AitStoreContext, type AitStorePort } from "@/contracts";
 import {
@@ -13,6 +25,7 @@ import {
   orderHostsLocalFirst,
   useLocalDaemon,
 } from "@/hosts";
+import { PANE_ROW } from "@/theme";
 import {
   ArrowLeftIcon,
   BellIcon,
@@ -31,8 +44,10 @@ import {
   NetworkIcon,
   PaletteIcon,
   PanelsTopLeftIcon,
+  PlusIcon,
   ReadingCanvas,
   ScrollEdgeFade,
+  scrollEdgeMask,
   Select,
   SelectContent,
   SelectItem,
@@ -126,26 +141,22 @@ function NavRow(props: { icon: IconNode; label: string; selected?: boolean; onPr
       accessibilityState={{ selected: props.selected === true }}
       onPress={() => props.onPress()}
       class={`min-h-[32px] flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${
-        props.selected ? "bg-ait-selected" : "hover:bg-ait-hover"
-      }`}
+        props.selected ? PANE_ROW.selected : PANE_ROW.hover
+      } ${PANE_ROW.pressed}`}
     >
       <Icon
         icon={props.icon}
         size={16}
         tint={token(props.selected ? "foreground" : "muted-foreground")}
       />
-      <Text
-        class={`min-w-0 flex-1 truncate text-sm ${props.selected ? "text-foreground" : "text-muted-foreground"}`}
-      >
-        {props.label}
-      </Text>
+      <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.label}</Text>
     </SpringPress>
   );
 }
 
 function GroupLabel(props: { text: string }) {
   return (
-    <Text class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">{props.text}</Text>
+    <Text class="px-2.5 pt-3.5 pb-1 text-xs font-medium text-muted-foreground">{props.text}</Text>
   );
 }
 
@@ -195,12 +206,22 @@ function HostSelect(props: { onAddHost: () => void }) {
       </SelectTrigger>
       <SelectContent
         minWidth={240}
-        renderItem={(item) => <SelectOption item={item} description={connectionOf(item.value)} />}
+        renderItem={(item) => (
+          <SelectOption
+            item={item}
+            description={connectionOf(item.value)}
+            leading={
+              item.value === ADD_HOST ? (
+                <Icon icon={PlusIcon} size={14} tint={token("muted-foreground")} />
+              ) : undefined
+            }
+          />
+        )}
       >
         <Each of={hosts()} key={(host) => host.id}>
           {(host) => <SelectItem value={host().id}>{host().name}</SelectItem>}
         </Each>
-        <SelectItem value={ADD_HOST}>+ Add host</SelectItem>
+        <SelectItem value={ADD_HOST}>Add host</SelectItem>
         <If when={daemon.settings()?.enabled === false}>
           <SelectItem value={ENABLE_DAEMON}>Enable built-in daemon</SelectItem>
         </If>
@@ -209,21 +230,48 @@ function HostSelect(props: { onAddHost: () => void }) {
   );
 }
 
-/** The directory of settings, on the main sidebar's surface. */
-export function SettingsNav() {
+/**
+ * The directory of settings, on the main sidebar's surface and laid out as it is: the list runs
+ * from the column's top to its bottom, and the title bar and Back float over it.
+ */
+export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
   const store = AitStoreContext();
   const addHostOpen = signal(false);
   const selection = computed(() => selectionOf(store));
   const isSelected = (section: string) => selection().section === section;
   const show = (section: string) => store.openSettings(section, store.settingsRoute()?.serverId);
+  const floating = untracked(() => props.titleBar !== undefined);
+  const headerHeight = signal(floating ? 84 : 40);
+  const listHeight = signal(0);
+  // A side that is scrolled to its end has nothing passing under it.
+  const atTop = signal(true);
+  const atBottom = signal(false);
+  const onScroll = (event: ScrollEvent) => {
+    atTop.set(event.offset.y <= 1);
+    atBottom.set(event.offset.y + event.size.height >= event.contentSize.height - 1);
+  };
+  const BOTTOM_FADE = 12;
 
   return (
-    <View class="min-h-0 flex-1">
-      <View class="px-2 pt-2">
-        <NavRow icon={ArrowLeftIcon} label="Back" onPress={() => store.closeSettings()} />
-      </View>
-      <View class="relative min-h-0 flex-1">
-        <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 8, paddingBottom: 12 }}>
+    <View
+      class="relative min-h-0 flex-1"
+      onLayout={(event) => listHeight.set(Math.round(event.bounds.size.height))}
+    >
+      <View
+        class="min-h-0 flex-1"
+        style={{
+          maskImage: scrollEdgeMask(
+            listHeight(),
+            atTop() ? 0 : headerHeight(),
+            atBottom() ? 0 : BOTTOM_FADE,
+          ),
+        }}
+      >
+        <Scroll
+          class="flex-1"
+          onScroll={onScroll}
+          contentStyle={{ paddingHorizontal: 8, paddingTop: headerHeight(), paddingBottom: 12 }}
+        >
           <View class="gap-0.5">
             <GroupLabel text="App" />
             <Each of={APP_SETTINGS_SECTIONS} key={(s) => s.id}>
@@ -250,8 +298,22 @@ export function SettingsNav() {
             </Each>
           </View>
         </Scroll>
-        <ScrollEdgeFade edge="top" surfaceToken="ait-sidebar" />
-        <ScrollEdgeFade edge="bottom" surfaceToken="ait-sidebar" />
+      </View>
+      <If when={!atTop()}>
+        <ScrollEdgeFade edge="top" floating bare inset={headerHeight()} />
+      </If>
+      <If when={!atBottom()}>
+        <ScrollEdgeFade edge="bottom" floating bare />
+      </If>
+      <View
+        class="absolute top-0 right-0 left-0"
+        style={{ zIndex: 20 }}
+        onLayout={(event) => headerHeight.set(Math.round(event.bounds.size.height))}
+      >
+        {props.titleBar?.()}
+        <View class="px-2 pt-2">
+          <NavRow icon={ArrowLeftIcon} label="Back" onPress={() => store.closeSettings()} />
+        </View>
       </View>
       <AddHostMethodModal
         open={addHostOpen()}

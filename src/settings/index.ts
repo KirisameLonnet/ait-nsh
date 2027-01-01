@@ -64,3 +64,5 @@ export {
   SettingsShell,
   type SettingsShellProps,
 } from "./SettingsShell";
+
+export { AccountContext, signedIn, useAccount } from "./account";

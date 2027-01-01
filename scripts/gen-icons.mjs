@@ -9,7 +9,7 @@ import * as lucide from "lucide";
 const NAMES = `
   Archive ArrowDown ArrowDownUp ArrowLeft ArrowRight ArrowUp ArrowUpRight AudioLines Bell Blocks
   BookOpen Bookmark Bot Boxes Brain Bug CalendarClock Check ChevronDown ChevronLeft ChevronRight
-  ChevronUp ChevronsLeft ChevronsRight CircleAlert CircleCheck CircleDot CircleQuestionMark CircleX
+  ChevronUp ChevronsLeft ChevronsRight CircleAlert CircleCheck CircleDot CircleQuestionMark CircleUserRound CircleX
   Cloud Code CodeXml Compass Copy Cpu Crosshair Database Download Ellipsis ExternalLink Eye EyeOff
   Feather File FileDiff FilePlus FileText Files FlaskConical Focus Folder FolderGit2 FolderOpen
   FolderPlus FolderTree Gauge Gift GitBranch GitCommitHorizontal GitFork GitPullRequest Globe Hammer

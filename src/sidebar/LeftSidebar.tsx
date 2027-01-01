@@ -1,10 +1,10 @@
 // The workspace / worktree tree: a virtualized list of sections and rows.
 
-import { cleanup, computed, List, platform, signal, Text, token, View } from "nsh";
+import { cleanup, computed, type JSX, List, platform, type ScrollEvent, signal, Text, token, untracked, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { isMobileLayout, SURFACE_TIER } from "@/theme";
-import { ActionCluster, AnimatedChevron, Button, IconButton, ItemGroup, ScrollEdgeFade } from "@/ui";
+import { isMobileLayout, PANE_ROW, SURFACE_TIER } from "@/theme";
+import { ActionCluster, AnimatedChevron, Button, IconButton, ItemGroup, ScrollEdgeFade, scrollEdgeMask } from "@/ui";
 
 import { DisplayPrefsMenu } from "./DisplayPrefsMenu";
 import { IconChevronRight, IconPlus } from "./icons";
@@ -34,7 +34,15 @@ export interface LeftSidebarProps {
   /** Called after a workspace is chosen (the compact shell closes its drawer). */
   readonly onNavigate?: () => void;
   readonly class?: string;
+  /**
+   * The desktop column's title bar. With it the list runs from the window's top to its bottom,
+   * and the title bar and the footer float over it.
+   */
+  readonly titleBar?: () => JSX.Element;
 }
+
+/** The title bar's height (`nsh.json` `window.titleBar.height`). */
+const TITLE_BAR_HEIGHT = 44;
 
 const BADGE_CLASS = {
   needs_input: "bg-warning",
@@ -47,6 +55,16 @@ const BADGE_CLASS = {
 export function LeftSidebar(props: LeftSidebarProps) {
   const store = AitStoreContext();
   restoreSidebarState();
+  const floating = untracked(() => props.titleBar !== undefined);
+  const footerHeight = signal(48);
+  const listHeight = signal(0);
+  // A side that is scrolled to its end has nothing passing under its chrome.
+  const atTop = signal(true);
+  const atBottom = signal(false);
+  const onScroll = (event: ScrollEvent) => {
+    atTop.set(event.offset.y <= 1);
+    atBottom.set(event.offset.y + event.size.height >= event.contentSize.height - 1);
+  };
 
   const now = signal(Date.now());
   const clock = setInterval(() => now.set(Date.now()), 60_000);
@@ -88,8 +106,8 @@ export function LeftSidebar(props: LeftSidebarProps) {
     return undefined;
   };
 
-  return (
-    <View class={`min-h-0 flex-1 ${props.class ?? ""}`}>
+  const intro = () => (
+    <View>
       <SidebarNavRows onNavigate={props.onNavigate} />
       <View
         class={
@@ -109,12 +127,46 @@ export function LeftSidebar(props: LeftSidebarProps) {
           />
         </ActionCluster>
       </View>
-      <View class="relative min-h-0 flex-1">
+    </View>
+  );
+
+  return (
+    <View class={`relative min-h-0 flex-1 ${props.class ?? ""}`}>
+      <If when={!floating}>{intro()}</If>
+      <View
+        class="relative min-h-0 flex-1"
+        onLayout={(event) => listHeight.set(Math.round(event.bounds.size.height))}
+      >
+        <View
+          class="min-h-0 flex-1"
+          style={
+            floating
+              ? {
+                  maskImage: scrollEdgeMask(
+                    listHeight(),
+                    atTop() ? 0 : TITLE_BAR_HEIGHT,
+                    atBottom() ? 0 : footerHeight(),
+                  ),
+                }
+              : undefined
+          }
+        >
         <List
           class="flex-1"
           each={rows()}
           keyExtractor={(row: SidebarRow) => row.key}
-          contentStyle={isMobileLayout() ? { paddingTop: 4, paddingBottom: 20 } : undefined}
+          header={floating ? intro() : undefined}
+          onScroll={onScroll}
+          // The system's own thin indicator, kept out from under the floating chrome.
+          scrollbar
+          scrollbarInset={floating ? { top: TITLE_BAR_HEIGHT, bottom: footerHeight() } : undefined}
+          contentStyle={
+            floating
+              ? { paddingTop: TITLE_BAR_HEIGHT, paddingBottom: footerHeight() + 8 }
+              : isMobileLayout()
+                ? { paddingTop: 4, paddingBottom: 20 }
+                : undefined
+          }
         empty={
           <View class="items-center gap-2 px-4 py-8">
             <If
@@ -212,8 +264,8 @@ export function LeftSidebar(props: LeftSidebarProps) {
                     onPress={() => toggleSection(row().section.key)}
                     class={
                       isMobileLayout()
-                        ? "mx-3 min-h-[40px] flex-row items-center gap-2 rounded-xl px-3 pt-5 pb-2 hover:bg-ait-hover active:bg-ait-hover"
-                        : "mx-2 min-h-[28px] flex-row items-center gap-2 rounded-lg px-2.5 pt-3.5 pb-1 hover:bg-ait-hover"
+                        ? `mx-3 min-h-[40px] flex-row items-center gap-2 rounded-xl px-3 pt-5 pb-2 ${PANE_ROW.hover} ${PANE_ROW.pressed}`
+                        : `mx-2 min-h-[28px] flex-row items-center gap-2 rounded-lg px-2.5 pt-3.5 pb-1 ${PANE_ROW.hover}`
                     }
                   >
                     <AnimatedChevron
@@ -271,8 +323,8 @@ export function LeftSidebar(props: LeftSidebarProps) {
                     onPress={() => showMore(row())}
                     class={
                       isMobileLayout()
-                        ? "mx-3 min-h-[44px] justify-center rounded-xl px-4 py-2.5 hover:bg-ait-hover active:bg-ait-hover"
-                        : "mx-2 rounded-md px-8 py-2 hover:bg-ait-hover"
+                        ? `mx-3 min-h-[44px] justify-center rounded-xl px-4 py-2.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`
+                        : `mx-2 rounded-md px-8 py-2 ${PANE_ROW.hover}`
                     }
                   >
                     <Text class="text-xs text-muted-foreground">
@@ -285,12 +337,30 @@ export function LeftSidebar(props: LeftSidebarProps) {
           );
         }}
       </List>
+        </View>
         <If when={isMobileLayout()}>
           <ScrollEdgeFade edge="top" surfaceToken={SURFACE_TIER === "flat-crisp" ? "ait-sidebar" : "background"} />
           <ScrollEdgeFade edge="bottom" surfaceToken={SURFACE_TIER === "flat-crisp" ? "ait-sidebar" : "background"} />
         </If>
+        <If when={floating && !atTop()}>
+          <ScrollEdgeFade edge="top" floating bare inset={TITLE_BAR_HEIGHT} />
+        </If>
+        <If when={floating && !atBottom()}>
+          <ScrollEdgeFade edge="bottom" floating bare inset={footerHeight()} />
+        </If>
       </View>
-      <SidebarFooter />
+      <View
+        class={floating ? "absolute right-0 bottom-0 left-0" : ""}
+        style={{ zIndex: 20 }}
+        onLayout={(event) => footerHeight.set(Math.round(event.bounds.size.height))}
+      >
+        <SidebarFooter />
+      </View>
+      <If when={floating}>
+        <View class="absolute top-0 right-0 left-0" style={{ zIndex: 20 }}>
+          {props.titleBar?.()}
+        </View>
+      </If>
     </View>
   );
 }

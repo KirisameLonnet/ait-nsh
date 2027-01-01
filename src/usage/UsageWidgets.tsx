@@ -277,7 +277,7 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
               compact
               accessibilityLabel={`Pinned quota ${pct()}%`}
               class={`flex-row items-center gap-2.5 rounded-md px-3 py-2 hover:bg-ait-hover active:bg-ait-hover ${
-                isMobileLayout() ? "bg-transparent" : "bg-ait-card-header"
+                "bg-transparent"
               }`}
             >
               <View

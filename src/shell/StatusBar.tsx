@@ -313,7 +313,7 @@ export function StatusBar() {
       <ContextMenuTrigger
         role="toolbar"
         focusable={false}
-        class="min-h-[30px] flex-row items-center gap-3 border-t border-ait-divider px-3 py-1"
+        class="min-h-[30px] flex-row items-center gap-3 px-3 py-1"
       >
         {/* Host group: host (always on), cpu, memory, disk, network */}
         <Popover>

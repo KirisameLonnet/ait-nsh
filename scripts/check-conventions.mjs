@@ -124,6 +124,20 @@ export function checkIconSource(file, text) {
     : [];
 }
 
+// The sidebar and the shell tell their parts apart by fill and spacing, never by a rule.
+const CHROME_VIEW_PATH = /^src\/(?:sidebar|shell)\/(?!SessionsView\.)[^/]+(?<!\.test)\.tsx$/;
+const DIVIDER_CLASS = /(?<![\w-])border-[tblr](?![\w-])/;
+
+/** Divider classes in the sidebar and shell (`border-b-0` removes one and is fine). */
+export function checkChromeDividers(file, text) {
+  if (!CHROME_VIEW_PATH.test(file)) return [];
+  return text.split("\n").flatMap((line, index) =>
+    COMMENT.test(line) || !DIVIDER_CLASS.test(line)
+      ? []
+      : [`${file}:${index + 1}: divider line in the sidebar or shell; use fill or spacing`],
+  );
+}
+
 function trackedFiles() {
   const result = spawnSync(
     "git",
@@ -146,10 +160,12 @@ function scan(files) {
   for (const file of files) {
     const pattern = waitPattern(file);
     const rust = file.endsWith(".rs");
+    const chrome = CHROME_VIEW_PATH.test(file);
     if (!pattern && !rust && !/\.tsx?$/.test(file)) continue;
     const text = readFileSync(path.join(repository, file), "utf8");
     problems.push(...checkIconSource(file, text));
     if (rust) problems.push(...checkRustLayout(file, text));
+    if (chrome) problems.push(...checkChromeDividers(file, text));
     const count = pattern ? countRealTimeWaits(text, pattern) : 0;
     if (count > 0) counts[file] = count;
   }
