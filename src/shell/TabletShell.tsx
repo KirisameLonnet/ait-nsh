@@ -4,6 +4,7 @@ import { effect, Scroll, Text, View } from "nsh";
 import { createNavStack } from "nsh/base";
 
 import { IconFocus, IconPanelRight, IconSettings, IconX, LeftSidebar } from "@/sidebar";
+import { SettingsNav, SettingsPage, settingsSection } from "@/settings";
 import { SURFACE_TIER } from "@/theme";
 import {
   ContextMenu,
@@ -41,6 +42,8 @@ export function TabletShell() {
   const sidebarStack = createNavStack(["sidebar"]);
   const detailStack = createNavStack(["workspace"]);
   const focus = () => store.settings().focusMode;
+  // As on a desktop: the settings directory takes the sidebar's place, the workspace waits behind.
+  const settingsOpen = () => store.settingsRoute() != null;
 
   effect(() => {
     const workspaceId = store.activeWorkspaceId();
@@ -50,15 +53,15 @@ export function TabletShell() {
   return (
     <SplitView
       sidebarWidth={{ min: 240, ideal: Math.min(400, Math.max(240, sidebarWidth())), max: 400 }}
-      columnVisibility={!focus() && sidebarVisible() ? "all" : "detailOnly"}
+      columnVisibility={settingsOpen() || (!focus() && sidebarVisible()) ? "all" : "detailOnly"}
       onColumnVisibilityChange={(visibility) => {
-        if (!focus()) setSidebarVisible(visibility !== "detailOnly");
+        if (!focus() && !settingsOpen()) setSidebarVisible(visibility !== "detailOnly");
       }}
       sidebar={
         <NavStack state={sidebarStack}>
           {() => (
             <SplitViewSidebar
-              title="Ait"
+              title={settingsOpen() ? "" : "Ait"}
               class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
             >
               <View
@@ -68,7 +71,12 @@ export function TabletShell() {
                   if (width >= 240 && width <= 400) setSidebarWidth(width);
                 }}
               >
-                <LeftSidebar />
+                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
+                  <LeftSidebar />
+                </View>
+                <If when={settingsOpen()}>
+                  <SettingsNav />
+                </If>
               </View>
             </SplitViewSidebar>
           )}
@@ -78,9 +86,9 @@ export function TabletShell() {
         <NavStack state={detailStack}>
           {() => (
             <SplitViewDetail
-              title={store.activeWorkspace()?.title ?? "Ait"}
+              title={settingsOpen() ? settingsSection(store).label : (store.activeWorkspace()?.title ?? "Ait")}
               trailing={
-                <View class="flex-row items-center gap-1">
+                <View class="flex-row items-center gap-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
                   <If when={focus()}>
                     <IconButton
                       icon={IconFocus}
@@ -103,6 +111,10 @@ export function TabletShell() {
                 </View>
               }
             >
+              <If when={settingsOpen()}>
+                <SettingsPage />
+              </If>
+              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
               <If when={appPanel(store)} else={
                 <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
                   <View class="min-h-0 flex-1 flex-row">
@@ -120,6 +132,7 @@ export function TabletShell() {
               }>
                 <AppPanel />
               </If>
+              </View>
             </SplitViewDetail>
           )}
         </NavStack>

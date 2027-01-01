@@ -89,7 +89,7 @@ export function ProviderCatalogList(props: ProviderCatalogListProps) {
             class={
               isCompact()
                 ? "rounded-lg bg-card p-4"
-                : "rounded-lg border border-border bg-card p-4"
+                : "py-3"
             }
           >
             <Text class="text-xs text-muted-foreground">No providers found</Text>
@@ -100,7 +100,7 @@ export function ProviderCatalogList(props: ProviderCatalogListProps) {
           class={
             isCompact()
               ? "gap-0.5 rounded-lg bg-card px-4 py-1.5"
-              : "gap-0.5 rounded-lg border border-border bg-card px-5 py-2"
+              : "gap-0.5 py-2"
           }
         >
           <Each of={available()} key={(entry) => entry.id}>

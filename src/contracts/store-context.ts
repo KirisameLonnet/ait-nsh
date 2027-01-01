@@ -1,4 +1,4 @@
-import { batch, computed, context, signal } from "nsh";
+import { batch, computed, context, horizontalSizeClass, signal } from "nsh";
 import type { TerminalSession } from "ait-client-core";
 
 import type { CommandDescriptor, CommandRegistryPort } from "./commands";
@@ -46,7 +46,8 @@ import {
   isAppTarget,
   workspaceTabTargetKey,
 } from "./panels";
-import { type AgentStreamState, type AitStorePort, APP_SCOPE } from "./stores";
+import {
+  type SettingsRoute, type AgentStreamState, type AitStorePort, APP_SCOPE } from "./stores";
 import type {
   CreateAgentOptions,
   DaemonClientPort,
@@ -539,6 +540,7 @@ export function createMockAitStore(): AitStorePort {
     [hostScopedKey(DEFAULT_HOST_ID, "wks-foundation")]: "panel-agent-foundation",
   });
   const sheetStackSig = signal<readonly SheetStackEntry[]>([]);
+  const settingsRouteSig = signal<SettingsRoute | null>(null);
 
   const reviewDraftsSig = signal<Record<string, readonly ReviewCommentDraft[]>>({});
   const scriptsSig = signal<Record<string, readonly WorkspaceScriptDescriptor[]>>({});
@@ -860,6 +862,11 @@ export function createMockAitStore(): AitStorePort {
       activePanelByWksSig()[workspaceKey(workspaceId, serverId)] ?? null,
     sheetStack: () => sheetStackSig(),
     openWorkspaceTarget(target, zone = "center", at) {
+      if (target.kind === "settings" && horizontalSizeClass() !== "compact") {
+        settingsRouteSig.set({ section: target.section, serverId: target.serverId });
+        return;
+      }
+      if (!at?.background) settingsRouteSig.set(null);
       const workspaceId = at?.workspaceId ?? activeWorkspaceIdSig();
       const serverId = at?.serverId ?? activeServerIdSig();
       const app = (!workspaceId || !serverId) && isAppTarget(target);
@@ -911,6 +918,7 @@ export function createMockAitStore(): AitStorePort {
       });
     },
     selectWorkspacePanel(workspaceId, panelId, serverId) {
+      settingsRouteSig.set(null);
       const wKey = workspaceKey(workspaceId, serverId);
       activePanelByWksSig.update((map) => ({ ...map, [wKey]: panelId }));
     },
@@ -919,6 +927,10 @@ export function createMockAitStore(): AitStorePort {
     },
     popCompactSheet() {
       sheetStackSig.update((stack) => stack.slice(0, -1));
+    },
+    settingsRoute: () => settingsRouteSig(),
+    closeSettings() {
+      settingsRouteSig.set(null);
     },
     openSettings(section, serverId) {
       this.openWorkspaceTarget({ kind: "settings", section, serverId }, "center");

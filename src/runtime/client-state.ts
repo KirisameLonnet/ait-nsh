@@ -1,7 +1,7 @@
 // What only this device knows: panels, sheets, drafts, preferences. Ids are keys, so they are
 // unique across Hosts and need no second scope.
 
-import { batch, signal } from "nsh";
+import { batch, horizontalSizeClass, signal } from "nsh";
 
 import type { AttachmentInput } from "ait-client-core";
 import type {
@@ -12,7 +12,7 @@ import type {
   SidebarDisplayPrefs,
 } from "../contracts/models";
 import { isAppTarget, type OpenWorkspacePanel, type SheetStackEntry, workspaceTabTargetKey } from "../contracts/panels";
-import { type AitStorePort, APP_SCOPE } from "../contracts/stores";
+import { type AitStorePort, APP_SCOPE, type SettingsRoute } from "../contracts/stores";
 
 export interface StoragePort {
   getItem(key: string): Promise<string | null>;
@@ -108,7 +108,13 @@ interface SavedLayout {
 
 const panelIdOf = (target: OpenWorkspacePanel["target"]) => `panel-${workspaceTabTargetKey(target)}`;
 
-/** What of the tabs outlives the app: no commit diff (its sha moves on), no second shell. */
+/** A wide window shows settings as a page; a phone keeps them as a tab. */
+const settingsArePage = () => horizontalSizeClass() !== "compact";
+
+/**
+ * What of the tabs outlives the app: no commit diff (its sha moves on), no second shell, and on a
+ * wide window no settings tab (an earlier version saved one).
+ */
 function persistable(panels: Readonly<Record<string, readonly OpenWorkspacePanel[]>>, active: Readonly<Record<string, string | null>>) {
   const kept: Record<string, OpenWorkspacePanel[]> = {};
   const chosen: Record<string, string | null> = { ...active };
@@ -117,6 +123,7 @@ function persistable(panels: Readonly<Record<string, readonly OpenWorkspacePanel
     for (const panel of list) {
       let next = panel;
       if (panel.target.kind === "commit_diff") continue;
+      if (panel.target.kind === "settings" && settingsArePage()) continue;
       if (panel.target.kind === "terminal" && NEW_TERMINAL.test(panel.target.terminalId)) {
         const target = { kind: "terminal", terminalId: "main" } as const;
         next = { ...panel, panelId: panelIdOf(target), target };
@@ -185,6 +192,8 @@ type ClientMembers = Pick<
   | "pushCompactSheet"
   | "popCompactSheet"
   | "openSettings"
+  | "settingsRoute"
+  | "closeSettings"
   | "reviewCommentDrafts"
   | "addReviewCommentDraft"
   | "removeReviewCommentDraft"
@@ -205,6 +214,7 @@ export function createClientState(
   const active = signal<Readonly<Record<string, string | null>>>({});
   const sheets = signal<readonly SheetStackEntry[]>([]);
   const reviews = lists<ReviewCommentDraft>();
+  const settingsRoute = signal<SettingsRoute | null>(null);
   let sheetSeq = 0;
 
   const save = (name: string, value: unknown) => {
@@ -244,9 +254,11 @@ export function createClientState(
       const comments = JSON.parse((await storage.getItem(REVIEWS_ITEM)) ?? "{}") as Readonly<
         Record<string, readonly ReviewCommentDraft[]>
       >;
+      // Saved tabs are read through the same rules they are written with.
+      const kept = persistable(layout.panels ?? {}, layout.active ?? {});
       batch(() => {
-        merge(panels, layout.panels ?? {}, (one) => one.panelId);
-        active.update((map) => ({ ...layout.active, ...map }));
+        merge(panels, kept.panels, (one) => one.panelId);
+        active.update((map) => ({ ...kept.active, ...map }));
         drafts.update((map) => ({ ...layout.draftConfigs, ...map }));
         merge(reviews, comments, (one) => one.id);
       });
@@ -324,6 +336,11 @@ export function createClientState(
     activePanelId: (workspaceId) => active()[workspaceId] ?? null,
     sheetStack: () => sheets(),
     openWorkspaceTarget(target, zone = "center", at) {
+      if (target.kind === "settings" && settingsArePage()) {
+        settingsRoute.set({ section: target.section, serverId: target.serverId });
+        return;
+      }
+      if (!at?.background) settingsRoute.set(null);
       let scope = at ? { serverId: at.serverId, workspaceId: at.workspaceId } : selected();
       // App pages need no workspace; settings is where a lost password is typed again.
       if (!scope && isAppTarget(target)) scope = { serverId: "", workspaceId: APP_SCOPE };
@@ -360,6 +377,7 @@ export function createClientState(
       saveLayout();
     },
     selectWorkspacePanel(workspaceId, panelId) {
+      settingsRoute.set(null);
       active.update((map) => ({ ...map, [workspaceId]: panelId }));
       saveLayout();
     },
@@ -369,6 +387,10 @@ export function createClientState(
     },
     popCompactSheet() {
       sheets.update((stack) => stack.slice(0, -1));
+    },
+    settingsRoute: () => settingsRoute(),
+    closeSettings() {
+      settingsRoute.set(null);
     },
     openSettings(section, serverId) {
       members.openWorkspaceTarget({ kind: "settings", section, serverId }, "center");
