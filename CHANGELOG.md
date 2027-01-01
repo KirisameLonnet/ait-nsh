@@ -4,7 +4,7 @@
 
 - The app no longer ships `aitd`. Without one it starts no daemon as it opens, reports no error, and
   takes over one that Ait Desktop or another program already runs.
-- Opening a workspace opens tabs for its agents instead of showing "No open tabs."
+- Opening a workspace opens tabs for its agents and its terminals instead of showing "No open tabs."
 - The desktop sidebar is one sheet of material from the window's top to its bottom, with no divider lines;
   the list scrolls under the title bar and the footer and blurs into the window's edges. The footer shows
   Settings or the signed-in account (with Sign out), hosts and Add project. macOS has "Ait → Settings…".

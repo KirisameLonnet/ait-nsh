@@ -2,7 +2,7 @@ import { describe, expect, test } from "nsh/test";
 
 import { createMockAitStore } from "@/contracts";
 
-import { openAgentTabs, rootAgentIds } from "./agent-tabs";
+import { openAgentTabs, openTerminalTabs, rootAgentIds } from "./agent-tabs";
 
 function emptied() {
   const store = createMockAitStore();
@@ -43,5 +43,36 @@ describe("agent tabs of a workspace", () => {
   test("a subagent gets no tab of its own", () => {
     const agent = (id: string, parentAgentId?: string) => ({ id, parentAgentId }) as never;
     expect(rootAgentIds([agent("b", "a"), agent("a"), agent("c", "elsewhere")])).toEqual(["a", "c"]);
+  });
+});
+
+describe("terminal tabs of a workspace", () => {
+  const terminalsShown = (store: ReturnType<typeof emptied>) =>
+    store.store
+      .openPanels(store.workspaceId, store.serverId)
+      .flatMap((panel) => (panel.target.kind === "terminal" ? [panel.target.terminalId] : []));
+
+  test("each terminal gets one tab, and a closed one stays closed", () => {
+    const opened = emptied();
+    const { store, workspaceId, serverId } = opened;
+    const offered = new Set<string>();
+    openTerminalTabs(store, ["t2", "t1"], offered);
+    expect(terminalsShown(opened)).toEqual(["t1", "t2"]);
+    for (const panel of store.openPanels(workspaceId, serverId)) {
+      store.closeWorkspacePanel(workspaceId, panel.panelId, serverId);
+    }
+    openTerminalTabs(store, ["t1", "t2"], offered);
+    expect(terminalsShown(opened)).toEqual([]);
+  });
+
+  test("an open dock already shows them", () => {
+    const opened = emptied();
+    const { store, workspaceId, serverId } = opened;
+    store.openWorkspaceTarget({ kind: "terminal", terminalId: "main" }, "center", {
+      serverId,
+      workspaceId,
+    });
+    openTerminalTabs(store, ["t1"], new Set());
+    expect(terminalsShown(opened)).toEqual(["main"]);
   });
 });
