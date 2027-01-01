@@ -55,7 +55,8 @@ export function NoHost() {
         </View>
       </If>
       <If when={platform.desktop}>
-        <TitleBar class="absolute top-0 right-0 left-0 h-10" />
+        {/* Only the drag region: the welcome screen draws no bar and no line. */}
+        <TitleBar class="absolute top-0 right-0 left-0 h-10 border-0 bg-transparent" style={{ borderBottomWidth: 0, backgroundColor: "transparent", boxShadow: "none" }} />
       </If>
     </View>
   );
