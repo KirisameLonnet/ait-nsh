@@ -64,7 +64,8 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
   const storageKey = `ait.files.expanded.${workspaceId}`;
 
   const workspace = computed(() => store.workspaces().find((item) => item.id === workspaceId));
-  const readOnly = () => isReadOnly(store, workspaceId);
+  const may = (method: string) => !isReadOnly(store, workspaceId, method);
+  const mayCreate = () => may("fs.entry.create.request");
 
   const dirs = signal<Record<string, readonly FileNodeEntry[]>>({});
   const expanded = signal<readonly string[]>([]);
@@ -320,24 +321,28 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
               Copy path
             </ContextMenuItem>
             <ContextMenuItem onSelect={() => void copy(id)}>Copy relative path</ContextMenuItem>
-            <If when={!readOnly()}>
-              <View>
-                <ContextMenuSeparator />
+            <View>
+              <ContextMenuSeparator />
+              <If when={mayCreate()}>
                 <ContextMenuItem onSelect={() => startCreate(folder() ? id : dirName(id), false)}>
                   New file
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => startCreate(folder() ? id : dirName(id), true)}>
                   New folder
                 </ContextMenuItem>
+              </If>
+              <If when={may("fs.entry.rename.request")}>
                 <ContextMenuItem onSelect={() => startRename(id)}>Rename</ContextMenuItem>
-                <If when={!folder()}>
-                  <ContextMenuItem onSelect={() => void duplicate(id)}>Duplicate</ContextMenuItem>
-                </If>
+              </If>
+              <If when={!folder() && may("fs.file.write.request")}>
+                <ContextMenuItem onSelect={() => void duplicate(id)}>Duplicate</ContextMenuItem>
+              </If>
+              <If when={may("fs.entry.delete.request")}>
                 <ContextMenuItem destructive onSelect={() => void remove(id)}>
                   Delete…
                 </ContextMenuItem>
-              </View>
-            </If>
+              </If>
+            </View>
           </ContextMenuContent>
         </ContextMenu>
       </If>
@@ -348,7 +353,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     <View class="min-h-0 flex-1 flex-col bg-background">
       <View class="min-h-11 flex-row items-center gap-1 border-b border-border px-2.5 py-1.5">
         <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{workspace()?.title ?? "Files"}</Text>
-        <If when={!readOnly()}>
+        <If when={mayCreate()}>
           <View class="flex-row items-center gap-1">
             <ToolAction icon={FilePlusIcon} label="New file" onPress={() => startCreate(targetDir(), false)} />
             <ToolAction icon={FolderPlusIcon} label="New folder" onPress={() => startCreate(targetDir(), true)} />

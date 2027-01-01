@@ -11,6 +11,7 @@ import {
   hideSharedHosts,
   isGuestHost,
   leaveHiddenHost,
+  mayWrite,
   setActiveSharedAccount,
   setSharedHostPrefsStore,
   sharedHostPrefKey,
@@ -376,7 +377,7 @@ describe("the Host in use is hidden", () => {
     expect(store.activeWorkspace()).toBeUndefined();
     expect(store.activeWorkspaceId()).toBeNull();
     expect(store.activeServerId()).toBe(mock.hosts()[0]!.id);
-    expect(isReadOnly(store, workspace.id)).toBe(true);
+    expect(isReadOnly(store, workspace.id, "fs.file.write.request")).toBe(true);
     leaveHiddenHost(inner);
     expect(selected).toEqual([mock.hosts()[0]!.id]);
   });
@@ -384,6 +385,65 @@ describe("the Host in use is hidden", () => {
   test("a Host that is not listed counts as a guest's", () => {
     expect(isGuestHost(undefined)).toBe(true);
   });
+});
+
+describe("what a guest may write", () => {
+  // The writes the UI offers, and what aitd's policy leaves each grant.
+  const writes = [
+    "agent.message.send.request",
+    "agent.create.request",
+    "agent.import.request",
+    "fs.file.write.request",
+    "fs.entry.create.request",
+    "checkout.commit.request",
+    "checkout.push.request",
+    "terminal.input",
+    "terminal.create.request",
+    "workspace.title.set.request",
+    "workspace.archive.request",
+  ];
+  const collaborator = writes.filter((one) => one !== "checkout.push.request");
+  const grants = [
+    { name: "viewer", viewerOnly: true, allows: [] },
+    { name: "collaborator", viewerOnly: false, allows: collaborator },
+    // The core holds a custom grant view-only as a whole; its methods open one by one.
+    { name: "custom, own agents", viewerOnly: true, allows: ["agent.message.send.request"] },
+    // The core hands an unknown role no methods.
+    { name: "unknown role", viewerOnly: true, allows: [] },
+  ];
+
+  for (const grant of grants) {
+    test(`${grant.name}: every write entry follows the methods of the grant`, () => {
+      const host: HostProfile = {
+        id: "guest-1",
+        name: "Bob",
+        isLocal: false,
+        preferredKind: "shared",
+        sharePermission: "view",
+        share: {
+          resourceKind: "node",
+          resourceKey: "",
+          displayName: "Bob",
+          canSendMessage: grant.allows.includes("agent.message.send.request"),
+          allows: grant.allows,
+        },
+        endpoints: [],
+      };
+      const workspace = {
+        ...createMockAitStore().workspaces()[0]!,
+        id: "guest-1/w1",
+        serverId: "guest-1",
+        isolation: "worktree" as const,
+        viewerOnly: grant.viewerOnly,
+      };
+      const store = { ...createMockAitStore(), hosts: () => [host], workspaces: () => [workspace] };
+      for (const method of writes) {
+        const allowed = grant.allows.includes(method);
+        expect([method, mayWrite(store, workspace, method)]).toEqual([method, allowed]);
+        expect([method, isReadOnly(store, workspace.id, method)]).toEqual([method, !allowed]);
+      }
+    });
+  }
 });
 
 describe("what is known at startup", () => {

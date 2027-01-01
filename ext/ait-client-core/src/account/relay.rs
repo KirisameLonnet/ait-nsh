@@ -69,6 +69,7 @@ fn announced(share: &HubShare) -> HostShare {
             .unwrap_or_else(|| share.host_name.clone()),
         role: None,
         can_send_message: false,
+        allows: Vec::new(),
     }
 }
 

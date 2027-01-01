@@ -58,7 +58,11 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   const target = props.ctx.target;
   const targetId = target.kind === "terminal" ? target.terminalId : undefined;
 
-  const readOnly = computed(() => isReadOnly(store, workspaceId));
+  const may = (method: string) => !isReadOnly(store, workspaceId, method);
+  const readOnly = computed(() => !may("terminal.input"));
+  const mayCreate = () => may("terminal.create.request");
+  const mayClose = () => may("terminal.kill.request");
+  const mayRename = () => may("terminal.rename.request");
   const present = computed(() => store.workspaces().some((item) => item.id === workspaceId));
   const terminals = daemon.terminals(workspaceId);
 
@@ -90,7 +94,7 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     const request = targetId === undefined ? undefined : newTerminalRequest(targetId);
     if (!request) {
       // The dock's own "main" target opens a shell when the workspace has none.
-      if (targetId === "main" && ids.length === 0 && !readOnly()) {
+      if (targetId === "main" && ids.length === 0 && mayCreate()) {
         void create();
         return;
       }
@@ -99,7 +103,7 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     }
     const slot = `${workspaceId}|${targetId}`;
     const made = created.get(slot);
-    if (made !== undefined || readOnly()) {
+    if (made !== undefined || !mayCreate()) {
       selected.set(made !== undefined && ids.includes(made) ? made : ids[ids.length - 1]);
       return;
     }
@@ -204,7 +208,7 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
                     >
                       {label(one())}
                     </Button>
-                    <If when={!readOnly()}>
+                    <If when={mayClose()}>
                       <IconButton
                         size="sm"
                         icon={CloseIcon}
@@ -214,23 +218,25 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
                     </If>
                   </View>
                 </ContextMenuTrigger>
-                <If when={!readOnly()}>
+                <If when={mayClose() || mayRename()}>
                   <ContextMenuContent>
-                    <If when={renamePort != null}>
+                    <If when={renamePort != null && mayRename()}>
                       <ContextMenuItem onSelect={() => renaming.set(one())}>
                         Rename terminal
                       </ContextMenuItem>
                       <ContextMenuSeparator />
                     </If>
-                    <ContextMenuItem onSelect={() => void close(one())}>
-                      Close terminal
-                    </ContextMenuItem>
+                    <If when={mayClose()}>
+                      <ContextMenuItem onSelect={() => void close(one())}>
+                        Close terminal
+                      </ContextMenuItem>
+                    </If>
                   </ContextMenuContent>
                 </If>
               </ContextMenu>
             )}
           </Each>
-          <If when={!readOnly()}>
+          <If when={mayCreate()}>
             <Button size="sm" variant="ghost" accessibilityLabel="New terminal" onPress={() => void create()}>
               +
             </Button>
@@ -256,7 +262,7 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
               </If>
             </PopoverContent>
           </Popover>
-          <If when={!readOnly()}>
+          <If when={mayRename()}>
             <If when={renamePort != null}>
               <Button
                 size="sm"

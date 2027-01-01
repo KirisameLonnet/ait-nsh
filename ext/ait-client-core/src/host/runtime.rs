@@ -153,8 +153,10 @@ struct State {
     base_share: Option<SharePermission>,
     /// The grant the account announced, if the host is shared with it.
     shared: Option<HostShare>,
-    /// The role and send right of the last guest handshake.
-    grant: (Option<String>, bool),
+    /// The role of the last guest handshake.
+    role: Option<String>,
+    /// For a guest, the only methods it may call; none while the owner is connected.
+    allows: Option<Vec<String>>,
     ways: Vec<Way>,
     last_success: Option<String>,
     status: HostStatus,
@@ -288,7 +290,8 @@ impl HostRuntime {
                 share_permission: effective,
                 base_share: share_permission,
                 shared: None,
-                grant: (None, false),
+                role: None,
+                allows: guest_only.then(Vec::new),
                 ways,
                 last_success,
                 status: HostStatus::Idle,
@@ -403,6 +406,16 @@ impl HostRuntime {
             .any(|name| name == feature)
     }
 
+    /// Whether this client may call `method` to write. A guest may only when its grant names
+    /// it; nothing unknown is allowed.
+    pub(crate) fn may(&self, method: &str) -> bool {
+        let state = self.state.borrow();
+        match &state.allows {
+            Some(allows) => allows.iter().any(|allowed| allowed == method),
+            None => state.share_permission != Some(SharePermission::View),
+        }
+    }
+
     /// Whether the host implements a method.
     pub(crate) fn implements_method(&self, method: &str) -> bool {
         self.state
@@ -445,13 +458,18 @@ impl HostRuntime {
                 .and(state.shared.clone())
                 .map(|share| {
                     // Without a live handshake nothing is known about the role.
-                    let (role, can_send_message) = match state.status {
-                        HostStatus::Online => state.grant.clone(),
-                        _ => (None, false),
+                    let (role, allows) = match state.status {
+                        HostStatus::Online => {
+                            (state.role.clone(), state.allows.clone().unwrap_or_default())
+                        }
+                        _ => (None, Vec::new()),
                     };
                     HostShare {
                         role,
-                        can_send_message,
+                        can_send_message: allows
+                            .iter()
+                            .any(|method| method == "agent.message.send.request"),
+                        allows,
                         ..share
                     }
                 }),
@@ -600,6 +618,10 @@ impl HostRuntime {
         timeout: Option<Duration>,
     ) -> Result<Value, CoreError> {
         let conn = self.connection()?;
+        let refused = self.state.borrow().allows.is_some() && !self.may(method);
+        if refused {
+            return Err(CoreError::read_only("This share does not allow that."));
+        }
         conn.request(method, params, timeout).await
     }
 
@@ -1294,16 +1316,19 @@ impl HostRuntime {
             let guest = state.ways.iter().any(|way| {
                 way.spec.route.connection_id() == id && way.spec.route.share().is_some()
             });
-            state.share_permission = if guest {
-                Some(conn.guest_permission())
+            if guest {
+                let (role, allows) = conn.guest_grant();
+                state.share_permission = Some(match role.as_deref() {
+                    Some("collaborator" | "operate") => SharePermission::Edit,
+                    _ => SharePermission::View,
+                });
+                state.role = role;
+                state.allows = Some(allows);
             } else {
-                state.base_share
-            };
-            state.grant = if guest {
-                conn.guest_role()
-            } else {
-                (None, false)
-            };
+                state.share_permission = state.base_share;
+                state.role = None;
+                state.allows = None;
+            }
             state.features = features::derive(&info, state.share_permission.is_some());
             state.info = Some(info);
             state.status = HostStatus::Online;

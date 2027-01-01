@@ -269,13 +269,13 @@ function ShareManagerBody(props: { readonly target: ShareResourceTarget }) {
     openPageError.set(null);
 
     await writer.run("Could not update sharing", async () => {
-      if (existing) {
-        await assertStillShared(port, props.target.serverId, existing.settingId, () =>
-          settings.update((list) => list.filter((one) => one.settingId !== existing.settingId)),
-        );
-      }
-      const payload = existing
-        ? changeRolePayload(existing, permission)
+      const latest = existing
+        ? await assertStillShared(port, props.target.serverId, existing.settingId, () =>
+            settings.update((list) => list.filter((one) => one.settingId !== existing.settingId)),
+          )
+        : undefined;
+      const payload = latest
+        ? changeRolePayload(latest, permission)
         : {
             resourceKind: props.target.resourceKind,
             resourceKey: props.target.resourceKey,

@@ -47,6 +47,8 @@ export interface SharedGrant {
   /** Role preset or `custom`, from the live handshake; absent without one. */
   readonly role?: string;
   readonly canSendMessage: boolean;
+  /** The methods a guest may call; none without a live handshake. */
+  readonly allows: readonly string[];
 }
 
 export interface HostProfile {

@@ -43,6 +43,7 @@ export function toHostProfile(view: HostView): HostProfile {
           displayName: view.share.displayName,
           role: view.share.role ?? undefined,
           canSendMessage: view.share.canSendMessage,
+          allows: view.share.allows,
         }
       : undefined,
     endpoints,

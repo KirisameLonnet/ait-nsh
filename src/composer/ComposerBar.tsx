@@ -1,5 +1,6 @@
 import type { ComposerAction, DraftConfig, SendBehavior } from "ait-client-core";
 import type { ViewProps } from "nsh";
+import { mayWrite } from "@/hosts";
 import {
   batch,
   computed,
@@ -142,7 +143,11 @@ export function ComposerBar(props: ComposerBarProps) {
   const serverId = () => agent()?.serverId ?? own.serverId ?? store.activeServerId() ?? "";
   const workspaceId = () => agent()?.workspaceId ?? own.workspaceId ?? store.activeWorkspaceId() ?? "";
   const workspace = () => store.workspaces().find((w) => w.id === workspaceId());
-  const readOnly = () => workspace()?.viewerOnly === true || (!agent() && !isDraft());
+  const readOnly = () => {
+    const held = workspace();
+    const method = agent() ? "agent.message.send.request" : "agent.create.request";
+    return (held !== undefined && !mayWrite(store, held, method)) || (!agent() && !isDraft());
+  };
   const features = () => store.hostSnapshot(serverId())?.features;
   const clientForHost = (srvId = serverId()) =>
     srvId && srvId !== store.activeServerId() ? daemon.forServer(srvId) : daemon;

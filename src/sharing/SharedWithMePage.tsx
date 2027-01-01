@@ -110,8 +110,17 @@ export function SharedWithMePage() {
   const listError = signal<string | null>(null);
   const pendingStop = signal<OutgoingEntry | null>(null);
   const pendingLeaveHost = signal<HostProfile | null>(null);
-  /** The incoming Host whose task inbox or shared session is open. */
-  const opened = signal<HostProfile | null>(null);
+  /** The share whose task inbox or session is open: named, not copied, so that it stays current. */
+  const opened = signal<{ readonly serverId: string; readonly resource: string } | null>(null);
+  const resourceOf = (host: HostProfile) => `${host.share?.resourceKind}:${host.share?.resourceKey}`;
+  const openShare = (host: HostProfile) => opened.set({ serverId: host.id, resource: resourceOf(host) });
+  /** The open share as it is now; `null` once it was stopped. */
+  const openedHost = computed(() => {
+    const target = opened();
+    if (!target) return null;
+    const host = store.hosts().find((one) => one.id === target.serverId);
+    return host && resourceOf(host) === target.resource ? host : null;
+  });
 
   effect(() => {
     void prefs.load();
@@ -245,8 +254,8 @@ export function SharedWithMePage() {
 
   const updateRole = async (entry: OutgoingEntry, permission: ShareGrant) => {
     await writeTo(entry.serverId, "Could not update sharing", async () => {
-      await stillShared(entry);
-      await port.setShare(entry.serverId, changeRolePayload(entry.setting, permission));
+      const latest = await stillShared(entry);
+      await port.setShare(entry.serverId, changeRolePayload(latest, permission));
       notifyOutgoingSharesChanged();
     });
   };
@@ -269,9 +278,9 @@ export function SharedWithMePage() {
           throw new Error("Recipients changed. Refresh and try again.");
         }
       }
-      await stillShared(entry);
+      const latest = await stillShared(entry);
       await port.setShare(entry.serverId, {
-        ...changeRolePayload(entry.setting, entry.setting.permission),
+        ...changeRolePayload(latest, latest.permission),
         requiredDeviceId: deviceId,
       });
       notifyOutgoingSharesChanged();
@@ -370,7 +379,7 @@ export function SharedWithMePage() {
                                   size="sm"
                                   variant="ghost"
                                   accessibilityLabel={`Tasks for ${host().name}`}
-                                  onPress={() => opened.set(host())}
+                                  onPress={() => openShare(host())}
                                 >
                                   Tasks
                                 </Button>
@@ -380,7 +389,7 @@ export function SharedWithMePage() {
                                   size="sm"
                                   variant="ghost"
                                   accessibilityLabel={`Open ${share()?.displayName}`}
-                                  onPress={() => opened.set(host())}
+                                  onPress={() => openShare(host())}
                                 >
                                   Open
                                 </Button>
@@ -646,14 +655,26 @@ export function SharedWithMePage() {
         </View>
       }
     >
-      {(target) => (
+      {() => (
         <If
-          when={target().share?.resourceKind === "agent"}
+          when={openedHost()}
           else={
-            <TaskInbox serverId={target().id} hostName={target().name} onBack={() => opened.set(null)} />
+            <View class="gap-3">
+              <Button size="sm" variant="ghost" onPress={() => opened.set(null)}>
+                Back
+              </Button>
+              <Text class="text-sm text-muted-foreground">This share is no longer available.</Text>
+            </View>
           }
         >
-          <SharedAgent host={target()} onBack={() => opened.set(null)} />
+          {(host) => (
+            <If
+              when={host().share?.resourceKind === "agent"}
+              else={<TaskInbox serverId={host().id} hostName={host().name} onBack={() => opened.set(null)} />}
+            >
+              <SharedAgent host={host()} onBack={() => opened.set(null)} />
+            </If>
+          )}
         </If>
       )}
     </If>

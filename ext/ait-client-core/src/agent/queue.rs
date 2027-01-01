@@ -364,10 +364,16 @@ impl AgentRuntime {
     }
 
     fn writable_queue(&self) -> Result<QueueOwner, CoreError> {
-        if self.is_read_only() {
+        let owner = self.queue_owner();
+        // A queue of this client ends in a send; the Host's has its own method.
+        let method = match owner {
+            QueueOwner::Host => "agent.queue.update.request",
+            QueueOwner::Local => "agent.message.send.request",
+        };
+        if !self.may(method) {
             return Err(CoreError::read_only("This agent session is read-only."));
         }
-        Ok(self.queue_owner())
+        Ok(owner)
     }
 
     pub(crate) async fn end_queue_edit(

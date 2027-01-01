@@ -86,6 +86,8 @@ pub struct HostShare {
     pub role: Option<String>,
     /// Whether that handshake lets the guest send messages.
     pub can_send_message: bool,
+    /// The methods that handshake allows the guest; none without one.
+    pub allows: Vec<String>,
 }
 
 /// A host.

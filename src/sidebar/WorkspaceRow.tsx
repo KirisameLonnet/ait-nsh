@@ -2,7 +2,7 @@ import { computed, openUrl, platform, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/contracts";
-import { HostBadgeChip, isGuestHost } from "@/hosts";
+import { HostBadgeChip, isGuestHost, mayWrite } from "@/hosts";
 import { isMobileLayout } from "@/theme";
 import {
   ContextMenu,
@@ -363,6 +363,7 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
   const ws = () => props.workspace;
   const host = () => (props.store.allHosts?.() ?? props.store.hosts()).find((h) => h.id === ws().serverId);
   const isLocalHost = () => host()?.isLocal === true;
+  const may = (method: string) => mayWrite(props.store, ws(), method);
 
   return (
     <>
@@ -381,7 +382,7 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
         <MenuItem onSelect={() => openWorkspaceInNewWindow(ws())}>Open in new window</MenuItem>
       </If>
       <MenuSeparator />
-      <MenuItem disabled={ws().viewerOnly} onSelect={() => setRenameTarget(ws())}>
+      <MenuItem disabled={!may("workspace.title.set.request")} onSelect={() => setRenameTarget(ws())}>
         Rename…
       </MenuItem>
       <MenuItem onSelect={() => props.store.markWorkspaceRead(ws().id, !ws().unread, ws().serverId)}>
@@ -413,7 +414,7 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
         <MenuItem onSelect={() => setShareTarget(ws())}>Share…</MenuItem>
       </If>
       <MenuItem
-        disabled={ws().viewerOnly}
+        disabled={!may("agent.import.request")}
         onSelect={() =>
           setImportSessionTarget({
             serverId: ws().serverId,
@@ -433,7 +434,11 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
         Workspace settings
       </MenuItem>
       <MenuSeparator />
-      <MenuItem destructive disabled={ws().viewerOnly} onSelect={() => setArchiveTarget(ws())}>
+      <MenuItem
+        destructive
+        disabled={!may("workspace.archive.request")}
+        onSelect={() => setArchiveTarget(ws())}
+      >
         Archive…
       </MenuItem>
     </>

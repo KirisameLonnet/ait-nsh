@@ -191,7 +191,7 @@ impl AgentRuntime {
     }
 
     fn writable(&self) -> Result<(), CoreError> {
-        if self.is_read_only() {
+        if !self.may("agent.permission.resolve.request") {
             return Err(CoreError::read_only("This agent session is read-only."));
         }
         Ok(())
@@ -387,7 +387,7 @@ impl AgentRuntime {
     }
 
     pub(crate) fn question(self: &Rc<Self>, request_id: &str) -> Option<Instance<QuestionFlow>> {
-        if self.is_read_only() {
+        if !self.may("agent.permission.resolve.request") {
             return None;
         }
         let mut inner = self.inner.borrow_mut();

@@ -9,7 +9,7 @@ import type { HostProfile } from "@/contracts";
 import { Button, Input, Spinner } from "@/ui";
 
 import type { SharedAuthor, SharedEntry, SharedTimelinePage } from "./port";
-import { shareErrorMessage, useSharingPort } from "./state";
+import { shareErrorCode, shareErrorMessage, useSharingPort } from "./state";
 
 const RUNNING_INTERVAL_MS = 1500;
 const IDLE_INTERVAL_MS = 12_000;
@@ -35,6 +35,32 @@ function mergeTail(previous: SharedTimelinePage | null, next: SharedTimelinePage
   };
 }
 
+/**
+ * What is being written to one session. It outlives the view: a message whose outcome is unknown
+ * keeps its id when the reader comes back, so that sending it again cannot post it twice.
+ */
+function createOutbox() {
+  return {
+    draft: signal(""),
+    sending: signal(false),
+    problem: signal<string | null>(null),
+    attempt: null as { readonly text: string; readonly messageId: string } | null,
+  };
+}
+const outboxes = new Map<string, ReturnType<typeof createOutbox>>();
+
+function outboxOf(key: string) {
+  let held = outboxes.get(key);
+  if (!held) outboxes.set(key, (held = createOutbox()));
+  return held;
+}
+
+/** Whether the Host or the core said no; any other failure leaves the outcome open. */
+function isRefusal(error: unknown): boolean {
+  const code = shareErrorCode(error);
+  return code !== null && (code === "core_read_only" || !code.startsWith("core_"));
+}
+
 /** Who wrote a message, unless it was the reader. */
 function authorName(author: SharedAuthor | undefined, accountId: string | null): string | null {
   if (!author) return null;
@@ -49,9 +75,6 @@ export function SharedAgent(props: { readonly host: HostProfile; readonly onBack
   const page = signal<SharedTimelinePage | null>(null);
   const failed = signal<string | null>(null);
   const loadingOlder = signal(false);
-  const sending = signal(false);
-  const sendFailed = signal(false);
-  const draft = signal("");
   /** A sent message the next read has not answered for yet. */
   const pending = signal(false);
   const version = signal(0);
@@ -60,6 +83,8 @@ export function SharedAgent(props: { readonly host: HostProfile; readonly onBack
   const agentId = () => props.host.share?.resourceKey ?? "";
   const online = computed(() => port.host(serverId()).online);
   const writable = computed(() => props.host.share?.canSendMessage === true);
+  const outbox = untracked(() => outboxOf(`${port.account().accountId}|${serverId()}/${agentId()}`));
+  const { draft, sending, problem } = outbox;
 
   effect(() => {
     version();
@@ -117,8 +142,6 @@ export function SharedAgent(props: { readonly host: HostProfile; readonly onBack
     }
   };
 
-  // The same text keeps its message id, so sending it again cannot post it twice.
-  let attempt: { readonly text: string; readonly messageId: string } | null = null;
   const blocked = computed(() => {
     const text = draft().trim();
     const held = page();
@@ -128,16 +151,22 @@ export function SharedAgent(props: { readonly host: HostProfile; readonly onBack
     if (!writable() || blocked()) return;
     const text = draft().trim();
     sending.set(true);
-    sendFailed.set(false);
-    if (attempt?.text !== text) attempt = { text, messageId: crypto.randomUUID() };
+    problem.set(null);
+    const attempt = outbox.attempt?.text === text ? outbox.attempt : { text, messageId: crypto.randomUUID() };
+    outbox.attempt = attempt;
     try {
       await port.sendShared(serverId(), agentId(), text, attempt.messageId);
-      attempt = null;
+      outbox.attempt = null;
       draft.set("");
       pending.set(true);
       version.update((n) => n + 1);
-    } catch {
-      sendFailed.set(true);
+    } catch (error) {
+      if (isRefusal(error)) {
+        outbox.attempt = null;
+        problem.set(`The Host refused the message. ${shareErrorMessage(error)}`);
+      } else {
+        problem.set("The message may not have been sent. Sending it again will not post it twice.");
+      }
     } finally {
       sending.set(false);
     }
@@ -212,10 +241,8 @@ export function SharedAgent(props: { readonly host: HostProfile; readonly onBack
               Send
             </Button>
           </View>
-          <If when={sendFailed()}>
-            <Text class="text-xs text-destructive">
-              The message may not have been sent. Sending it again will not post it twice.
-            </Text>
+          <If when={problem()}>
+            {(message) => <Text class="text-xs text-destructive">{message()}</Text>}
           </If>
         </View>
       </If>

@@ -19,7 +19,7 @@ import {
 } from "@/hosts";
 
 import { normalizeCenterUrl, parseInvitationInput } from "./invite-link";
-import { type ShareResourceKind, type ShareResourceTarget, type SharingPort, SharingPortContext } from "./port";
+import { type ShareResourceKind, type ShareResourceTarget, type SharingPort, SharingPortContext, type ShareSetting } from "./port";
 
 export {
   activeSharedAccount,
@@ -93,20 +93,21 @@ export function shareErrorMessage(error: unknown): string {
 }
 
 /**
- * Rejects unless the Host still lists the share: writing a share that was stopped elsewhere would
- * create it again.
+ * The share as the Host lists it now, to build a write from: a copy read earlier could bring back a
+ * recipient removed elsewhere. Rejects if it is gone, as writing it would create it again.
  */
 export async function assertStillShared(
   port: SharingPort,
   serverId: string,
   settingId: string,
   onGone: () => void,
-): Promise<void> {
+): Promise<ShareSetting> {
   const listed = await port.listShares(serverId).catch((error: unknown) => {
     // Nothing was written, so this is not an unknown outcome.
     throw new Error(`Could not check the current sharing settings. ${shareErrorMessage(error)}`);
   });
-  if (listed.shares.some((one) => one.settingId === settingId && one.state !== "revoked")) return;
+  const current = listed.shares.find((one) => one.settingId === settingId && one.state !== "revoked");
+  if (current) return current;
   onGone();
   throw new Error("This share was stopped elsewhere. Nothing was changed.");
 }

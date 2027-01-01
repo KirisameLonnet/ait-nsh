@@ -113,6 +113,21 @@ export function isGuestHost(host: Pick<HostProfile, "preferredKind" | "sharePerm
   return host.preferredKind === "shared" || host.sharePermission != null;
 }
 
+/**
+ * Whether a write may be offered for a workspace: a guest only what its grant names, everyone
+ * else unless the workspace is view-only. Nothing on a Host that is not known.
+ */
+export function mayWrite(
+  store: Pick<AitStorePort, "hosts" | "allHosts">,
+  workspace: { readonly serverId: string; readonly viewerOnly?: boolean },
+  method: string,
+): boolean {
+  const host = (store.allHosts?.() ?? store.hosts()).find((one) => one.id === workspace.serverId);
+  if (!host) return false;
+  if (isGuestHost(host)) return host.share?.allows.includes(method) ?? false;
+  return !workspace.viewerOnly;
+}
+
 /** Returns whether a host should appear in main pickers/sidebars under the current account. */
 export function isSharedHostVisible(
   host: Pick<HostProfile, "id" | "preferredKind" | "sharePermission">,

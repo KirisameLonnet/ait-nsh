@@ -12,7 +12,7 @@ use crate::net::transport::{Incoming, Outgoing, Socket};
 use crate::testkit::fake_hub::{deflated, host};
 use crate::testkit::harness::{World, input, local, online, until};
 use crate::testkit::{FakeDaemon, FakeDaemonConfig};
-use crate::{AccountPhase, HostStatus, HostTransport, HostView, Presence, SharePermission};
+use crate::{AccountPhase, HostStatus, HostTransport, Presence, SharePermission};
 
 const CODE: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -214,13 +214,57 @@ async fn a_shared_host_appears_with_its_permission() {
     .await;
 }
 
-/// The view of an agent share whose handshake grants a custom role with `capabilities`.
-async fn custom_guest(capabilities: Option<Value>) -> HostView {
-    local(async move {
+/// The writes a guest's UI offers, one method per entry.
+const WRITES: &[&str] = &[
+    "agent.message.send.request",
+    "agent.cancel.request",
+    "agent.rewind.request",
+    "agent.permission.resolve.request",
+    "agent.queue.update.request",
+    "agent.create.request",
+    "agent.archive.request",
+    "fs.file.write.request",
+    "fs.entry.create.request",
+    "fs.entry.rename.request",
+    "fs.entry.delete.request",
+    "checkout.commit.request",
+    "checkout.push.request",
+    "checkout.discard_changes.request",
+    "checkout.branch.switch.request",
+    "terminal.create.request",
+    "terminal.input",
+    "terminal.kill.request",
+    "workspace.title.set.request",
+    "workspace.archive.request",
+];
+
+/// What aitd leaves a custom grant that only drives its own agents.
+const OWN_AGENTS: &[&str] = &[
+    "agent.message.send.request",
+    "agent.cancel.request",
+    "agent.rewind.request",
+    "agent.queue.update.request",
+    "agent.archive.request",
+];
+
+/// aitd's cedar policy keeps approval, push and remote mutations from a collaborator.
+fn collaborator() -> Vec<&'static str> {
+    WRITES
+        .iter()
+        .copied()
+        .filter(|method| {
+            !["agent.permission.resolve.request", "checkout.push.request"].contains(method)
+        })
+        .collect()
+}
+
+/// Connects a guest holding `grant`, then tries every write.
+async fn writes_of_a_guest(role: &str, grant: Value, advertised: &[&str], expected: &[&str]) {
+    local(async {
         let world = World::new();
         let daemon = FakeDaemon::new(FakeDaemonConfig {
             server_id: "srv_shared".to_owned(),
-            guest: Some((json!({ "custom": {} }), capabilities)),
+            guest: Some((grant, advertised.iter().map(|&m| m.to_owned()).collect())),
             ..FakeDaemonConfig::default()
         });
         world.serve("unused:1", daemon.clone());
@@ -231,29 +275,59 @@ async fn custom_guest(capabilities: Option<Value>) -> HostView {
             "hostName": "Their box", "resourceKind": "agent", "resourceKey": "agent-7",
             "displayName": "Fix the build",
         })]);
-        online(&core, "srv_shared").await
+        let view = online(&core, "srv_shared").await;
+        let share = view.share.expect("the grant");
+        assert_eq!(share.role.as_deref(), Some(role));
+        assert_eq!(share.resource_key, "agent-7");
+        assert_eq!(
+            share.can_send_message,
+            expected.contains(&WRITES[0]),
+            "{role}"
+        );
+        let level = if role == "collaborator" {
+            SharePermission::Edit
+        } else {
+            SharePermission::View
+        };
+        assert_eq!(view.share_permission, Some(level), "{role}");
+        let host = core.host("srv_shared").expect("the host");
+        for &method in WRITES {
+            let allowed = expected.contains(&method);
+            assert_eq!(host.may(method), allowed, "{role} {method}");
+            // A refused request never reaches the Host; an allowed one would need real
+            // parameters. Events are not requests: their senders ask `may`.
+            if !allowed && method != "terminal.input" {
+                let error = host
+                    .request(method, json!({}), Some(Duration::from_secs(1)))
+                    .await
+                    .expect_err("refused");
+                assert_eq!(error.code, "core_read_only", "{role} {method}");
+            }
+        }
     })
-    .await
+    .await;
+}
+
+// One test a row: a second World in one runtime keeps the first one's daemon.
+#[tokio::test(start_paused = true)]
+async fn a_viewer_may_write_nothing() {
+    writes_of_a_guest("viewer", json!("viewer"), &[], &[]).await;
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_custom_grant_is_named_custom_and_may_send_when_its_capabilities_say_so() {
-    let view = custom_guest(Some(json!({ "sendMessage": true }))).await;
-    assert_eq!(view.share_permission, Some(SharePermission::Edit));
-    let share = view.share.expect("the grant");
-    assert_eq!(share.resource_key, "agent-7");
-    assert_eq!(share.display_name, "Fix the build");
-    assert_eq!(share.role.as_deref(), Some("custom"));
-    assert!(share.can_send_message);
+async fn a_collaborator_may_write_what_the_host_advertises() {
+    let allowed = collaborator();
+    writes_of_a_guest("collaborator", json!("collaborator"), &allowed, &allowed).await;
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_custom_grant_without_capabilities_is_read_only_and_not_called_viewer() {
-    let view = custom_guest(None).await;
-    assert_eq!(view.share_permission, Some(SharePermission::View));
-    let share = view.share.expect("the grant");
-    assert_eq!(share.role.as_deref(), Some("custom"));
-    assert!(!share.can_send_message);
+async fn a_custom_grant_for_its_own_agents_opens_no_files_git_or_terminal() {
+    writes_of_a_guest("custom", json!({ "custom": {} }), OWN_AGENTS, OWN_AGENTS).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_role_may_write_nothing_whatever_it_advertises() {
+    writes_of_a_guest("superuser", json!("superuser"), WRITES, &[]).await;
 }
 
 #[tokio::test(start_paused = true)]

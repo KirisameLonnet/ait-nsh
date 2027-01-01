@@ -41,7 +41,7 @@ use serde_json::{Map, Value};
 use crate::bridge::LocalFuture;
 use crate::net::transport::{Incoming, Outgoing, Socket, SocketDialer};
 use crate::time::{self, format_rfc3339, now_ms};
-use crate::{CoreError, HostFile, SharePermission, TransferProgress, UploadInput};
+use crate::{CoreError, HostFile, TransferProgress, UploadInput};
 
 /// Maximum wait for `server_info` after sending `hello`.
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -568,47 +568,27 @@ impl DaemonConnection {
         self.inner.borrow().hello.info.clone()
     }
 
-    /// What the guest of a shared host may do, as the handshake told.
-    pub(crate) fn guest_permission(&self) -> SharePermission {
+    /// The role of a guest as the handshake told it (`custom` for a custom grant), and the
+    /// methods the grant allows. aitd filters `implemented_capabilities` to those; a role this
+    /// client does not know allows none.
+    pub(crate) fn guest_grant(&self) -> (Option<String>, Vec<String>) {
         let state = self.inner.borrow();
-        let may = |name: &str| {
-            state
-                .hello
-                .info
-                .extra
-                .get("shareCapabilities")
-                .and_then(|capabilities| capabilities.get(name))
-                .and_then(Value::as_bool)
-                == Some(true)
+        let Some(grant) = state.hello.share_permission.as_ref() else {
+            return (None, Vec::new());
         };
-        let granted = state.hello.share_permission.as_ref();
-        // A custom grant is an object; only its capabilities say what it allows.
-        match granted.map(|grant| grant.as_str()) {
-            Some(Some("submitter" | "collaborator" | "operate")) => SharePermission::Edit,
-            Some(Some("viewer")) | None => SharePermission::View,
-            Some(_) if may("sendMessage") || may("submitTask") => SharePermission::Edit,
-            Some(_) => SharePermission::View,
-        }
-    }
-
-    /// The role of a guest as the handshake told it (`custom` for a custom grant), and whether
-    /// it may send messages.
-    pub(crate) fn guest_role(&self) -> (Option<String>, bool) {
-        let state = self.inner.borrow();
-        let role = state
-            .hello
-            .share_permission
-            .as_ref()
-            .map(|grant| grant.as_str().unwrap_or("custom").to_owned());
-        let may_send = state
-            .hello
-            .info
-            .extra
-            .get("shareCapabilities")
-            .and_then(|capabilities| capabilities.get("sendMessage"))
-            .and_then(Value::as_bool)
-            == Some(true);
-        (role, may_send)
+        let (role, known) = match grant.as_str() {
+            Some(role) => (
+                role,
+                matches!(role, "viewer" | "submitter" | "collaborator" | "operate"),
+            ),
+            None => ("custom", grant.get("custom").is_some()),
+        };
+        let allows = if known {
+            state.hello.info.implemented_capabilities.clone()
+        } else {
+            Vec::new()
+        };
+        (Some(role.to_owned()), allows)
     }
 
     /// Whether this connection negotiated 5-channel split mode.

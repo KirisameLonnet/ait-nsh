@@ -83,6 +83,7 @@ setSharedHostPrefsStore(createSharedHostPrefsStore(storageAdapter));
 setActiveSharedAccount({ centerUrl: CENTER, accountId: "acct-1" });
 
 const bobRoleSig = signal("viewer");
+const failSendSig = signal<string | null>(null);
 const dansRoleSig = signal("collaborator");
 const grant = (
   resourceKind: SharedGrant["resourceKind"],
@@ -95,6 +96,7 @@ const grant = (
   displayName,
   role,
   canSendMessage: role === "collaborator",
+  allows: role === "collaborator" ? ["agent.message.send.request"] : [],
 });
 
 const baseHosts = (latency: number, ownerIsGuest: boolean): HostProfile[] => [
@@ -174,7 +176,11 @@ const port: SharingPort = {
     };
   },
   sendShared: async (_serverId, agentId, text, messageId) => {
-    record(`sendShared ${agentId} ${text} ${messageId.length}`);
+    record(`sendShared ${agentId} ${text} ${messageId}`);
+    const err = failSendSig();
+    if (err) {
+      throw Object.assign(new Error("send failed"), { code: err });
+    }
   },
   host: (serverId) => {
     if (serverId.startsWith("shared:")) {
@@ -225,7 +231,9 @@ const port: SharingPort = {
     record(
       `setShare ${input.resourceKind}:${input.resourceKey} ${input.audience} ${
         typeof input.permission === "string" ? input.permission : "custom"
-      }${input.requiredDeviceId !== undefined ? ` device=${input.requiredDeviceId ?? "null"}` : ""}`,
+      }${input.requiredDeviceId !== undefined ? ` device=${input.requiredDeviceId ?? "null"}` : ""}${
+        input.recipients?.length ? ` recipients=${input.recipients.join("+")}` : ""
+      }`,
     );
     const err = failWriteSig();
     if (err) {
@@ -356,6 +364,7 @@ const SCENARIOS: Record<string, () => void> = {
     failWriteSig.set(null);
     failInviteSig.set(null);
     failStorageSig.set(false);
+    failSendSig.set(null);
     sharesSig.set([]);
     tasksSig.set([{ id: "t-1", title: "Existing task", status: "done", createdAt: "2027-01-01T00:00:00Z" }]);
     devicesSig.set([]);
@@ -411,6 +420,12 @@ const SCENARIOS: Record<string, () => void> = {
         missingRecipients: [],
       },
     ]);
+  },
+  grouped: () => {
+    SCENARIOS.seeded!();
+    sharesSig.update((list) =>
+      list.map((one) => ({ ...one, audience: "group" as const, groupId: GROUP_ID, recipients: ["u-a", "u-b"] })),
+    );
   },
   customRole: () => {
     SCENARIOS.seeded!();
@@ -478,6 +493,16 @@ const ACTIONS: Record<string, () => void> = {
   goOffline: () => onlineSig.set(false),
   goOnline: () => onlineSig.set(true),
   accountUnknown: () => accountIdSig.set(""),
+  dropRecipient: () =>
+    sharesSig.update((list) => list.map((one) => ({ ...one, recipients: ["u-a"] }))),
+  demoteDan: () => {
+    dansRoleSig.set("viewer");
+    hostsSig.set(baseHosts(12, false));
+  },
+  revokeDan: () => hostsSig.update((list) => list.filter((one) => one.id !== "shared:s5")),
+  sendLost: () => failSendSig.set("core_connection_lost"),
+  sendRefused: () => failSendSig.set("host_rejected"),
+  sendWorks: () => failSendSig.set(null),
   // While the next confirmation is open, the share goes away and a reconnect reloads the sheet.
   staleOnConfirm: () => {
     const show = AlertDialog.show;

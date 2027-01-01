@@ -376,7 +376,7 @@ describe("incoming shares", () => {
     await app.clear("label:Message");
     await app.type("label:Message", "Try again");
     await app.press("text:Send");
-    await logged("sendShared agent-7 Try again 36");
+    await logged("sendShared agent-7 Try again ");
     expect(log()).toContain("sharedTimeline agent-7 before=5");
     app.dispose();
   });
@@ -387,6 +387,59 @@ describe("incoming shares", () => {
     await app.waitFor("A missing file.");
     expect(app.shows("text:Read-only")).toBe(true);
     expect(app.shows("label:Message")).toBe(false);
+    app.dispose();
+  });
+});
+
+describe("an open share stays current", () => {
+  const openSession = async () => {
+    const opened = await start("seeded", "page");
+    await opened.app.press("label:Open Fix the build");
+    await opened.app.waitFor("A missing file.");
+    return opened;
+  };
+
+  test("a role taken away makes the session read-only at once", async () => {
+    const { app } = await openSession();
+    await app.openWithUrl("ait://test/demoteDan");
+    await app.waitFor("Read-only");
+    expect(app.shows("label:Message")).toBe(false);
+    app.dispose();
+  });
+
+  test("a stopped share takes its messages away", async () => {
+    const { app } = await openSession();
+    await app.openWithUrl("ait://test/revokeDan");
+    await app.waitFor("This share is no longer available.");
+    expect(app.shows("text:A missing file.")).toBe(false);
+    app.dispose();
+  });
+
+  test("a message of unknown outcome keeps its id after leaving and coming back", async () => {
+    const { app, log, logged } = await openSession();
+    await app.openWithUrl("ait://test/sendLost");
+    await app.type("label:Message", "Try again");
+    await app.press("text:Send");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("may not have been sent")));
+    await app.press("text:Back");
+    await app.press("label:Open Fix the build");
+    await app.waitFor("A missing file.");
+    await app.openWithUrl("ait://test/sendWorks");
+    await app.press("text:Send");
+    await logged("sendShared");
+    const ids = [...log().matchAll(/sendShared agent-7 Try again (\S{36})/g)].map((found) => found[1]);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+    app.dispose();
+  });
+
+  test("a refused message is said to be refused", async () => {
+    const { app } = await openSession();
+    await app.openWithUrl("ait://test/sendRefused");
+    await app.type("label:Message", "Try again");
+    await app.press("text:Send");
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith("The Host refused the message.")));
+    expect(app.texts().some((t) => t.includes("may not have been sent"))).toBe(false);
     app.dispose();
   });
 });
@@ -415,6 +468,25 @@ describe("a share stopped elsewhere", () => {
     expect(log()).not.toContain("setShare");
     app.dispose();
   });
+});
+
+describe("a role change writes what the Host lists now", () => {
+  for (const [view, control, shown] of [
+    ["page", "Permission for Main Workspace", "Main Workspace"],
+    ["sheet", "Permission for Core Team", "Core Team"],
+  ] as const) {
+    test(`a recipient removed elsewhere stays removed (${view})`, async () => {
+      const { app, log, logged } = await start("grouped", view);
+      await app.waitFor(shown);
+      await app.openWithUrl("ait://test/dropRecipient");
+      await app.press(`label:${control}`);
+      await app.press("text:Collaborator");
+      await logged("setShare");
+      expect(log()).toContain("collaborator recipients=u-a");
+      expect(log()).not.toContain("u-b");
+      app.dispose();
+    });
+  }
 });
 
 describe("the share count of a Host", () => {
