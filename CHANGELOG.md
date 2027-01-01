@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The first screen is the original's welcome: the Ait mark, Direct connection, Online Service, Remote SSH on
+  desktops, Settings and the version.
 - The Host in use follows the open workspace: a rebuilt or late Host list no longer sends new agents and
   terminals to another Host, and adding a Host leaves the open workspace where it is.
 - Task Board, History, Schedules and Bots open without a selected workspace; Bots lists the Bots of every

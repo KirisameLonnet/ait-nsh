@@ -46,7 +46,7 @@ describe("scrolling and what survives a restart", () => {
 
     await step("open the long conversation at its end", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await addHost();
       await app.waitFor("Seeded space", slow);
       await app.press("Seeded space");

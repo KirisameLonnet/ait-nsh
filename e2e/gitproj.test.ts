@@ -38,7 +38,7 @@ describe("git and project flows against a real daemon", () => {
 
     await step("connect host and open Changes tab", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);

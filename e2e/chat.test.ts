@@ -61,7 +61,7 @@ describe("a conversation against a real daemon", () => {
 
     await step("add the host and open a draft", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);

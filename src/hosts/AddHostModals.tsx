@@ -1,4 +1,4 @@
-import { computed, horizontalSizeClass, platform, signal, Text, View } from "nsh";
+import { computed, horizontalSizeClass, linkedSignal, platform, signal, Text, View } from "nsh";
 
 import {
   AitStoreContext,
@@ -153,7 +153,11 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
   const account = useAccount(AccountContext());
   const isCompact = computed(() => !platform.desktop || horizontalSizeClass() === "compact");
 
-  const methodSig = signal<AddHostMethod>(props.initialMethod ?? "direct-tcp");
+  // Starts on the method asked for, each time the dialog is opened or asked for another.
+  const methodSig = linkedSignal(() => {
+    void props.open;
+    return props.initialMethod ?? "direct-tcp";
+  });
 
   // --- Direct TCP state ---
   const tcpNameSig = signal("");
