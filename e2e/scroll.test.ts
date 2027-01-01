@@ -124,7 +124,7 @@ describe("scrolling and what survives a restart", () => {
       await app.waitUntil(() => !shown().includes("HTTP 401"), slow);
       // The dialog says it is connected before it leaves.
       await app.waitUntil(() => !shown().includes("Probe & Connect"), slow);
-      await app.press("label:Close Settings");
+      await app.press("label:Back");
       await app.waitFor("text:hello agent", slow);
       await app.press("text:hello agent");
       await see("Claude: after reconnect");

@@ -133,7 +133,7 @@ export function DesktopShell() {
                   if (width >= 200 && width <= 600) setSidebarWidth(width);
                 }}
               >
-                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
+                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
                   <LeftSidebar
                     titleBar={() => (
                       <TitleBarChrome column="sidebar" title="Ait" leading={sidebarToggle()} />
@@ -181,7 +181,7 @@ export function DesktopShell() {
               <If when={settingsOpen()}>
                 <SettingsPage />
               </If>
-              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex" }}>
+              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
                 <If when={appPanel(store)} else={
                   <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
                     <Each of={workspaceScopes()} key={(scope) => scope.key}>

@@ -50,7 +50,7 @@ export interface HostSettingsSectionMeta {
 }
 
 export const HOST_SETTINGS_SECTIONS: readonly HostSettingsSectionMeta[] = [
-  { id: "host", label: "Host", description: "Daemon identity, status, lifecycle & logs" },
+  { id: "host", label: "Overview", description: "Daemon identity, status, lifecycle & logs" },
   { id: "projects", label: "Projects", description: "Tracked repositories, scripts & services" },
   { id: "connections", label: "Connections", description: "Endpoints, latency probes & sharing" },
   { id: "access-rules", label: "Access Rules", description: "Path, command & network boundaries" },

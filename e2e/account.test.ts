@@ -92,7 +92,7 @@ describe("the account against a local center", () => {
       });
       await step("the refreshed token keeps the host connected", async () => {
         ask("refreshed");
-        await app.press("label:Close Settings");
+        await app.press("label:Back");
         await app.waitFor("After refresh", slow);
       });
       await step("sign out", async () => {
