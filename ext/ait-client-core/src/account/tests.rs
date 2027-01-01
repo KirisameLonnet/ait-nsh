@@ -97,7 +97,11 @@ async fn a_sign_in_registers_the_device_and_keeps_its_secrets_out_of_sight() {
         // Both take the form the original client sends: 64 lowercase hex digits.
         for secret in [verifier, query(&login.url, "state").as_str()] {
             assert_eq!(secret.len(), 64);
-            assert!(secret.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+            assert!(
+                secret
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            );
         }
 
         let session: Value =
