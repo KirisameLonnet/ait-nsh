@@ -10,6 +10,7 @@ export {
   type ActionBarProps,
   ActionCluster,
   type ActionClusterProps,
+  Attachment,
   Button,
   type ButtonProps,
   DialogContent,
@@ -66,5 +67,6 @@ export * from "./provider-icon";
 export * from "./capsule";
 export * from "./icon-action";
 export * from "./scroll-edge-fade";
+export * from "./scroll-bounds";
 export * from "./lib/move-item";
 export * from "./overflow-text";

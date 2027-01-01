@@ -200,6 +200,46 @@ pub struct ShellEnvReport {
     pub error: Option<String>,
 }
 
+/// Kind of external desktop target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum EditorTargetKind {
+    /// A code editor or IDE.
+    Editor,
+    /// The platform file manager.
+    #[prop(rename = "file-manager")]
+    FileManager,
+}
+
+/// An external editor or file manager detected on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct EditorTargetInfo {
+    /// Stable target identifier (`vscode`, `cursor`, `zed`, `finder`, etc.).
+    pub id: String,
+    /// Human-readable display label.
+    pub label: String,
+    /// Whether this target is an editor or the file manager.
+    pub kind: EditorTargetKind,
+}
+
+/// Request to open a local workspace or file in a specific editor target.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+#[prop(exact)]
+pub struct OpenEditorRequest {
+    /// Target identifier returned by `listEditorTargets`.
+    pub editor_id: String,
+    /// Absolute local directory path of the workspace.
+    pub workspace_path: String,
+    /// Optional absolute local file path to open within the workspace.
+    #[prop(nullable)]
+    pub file_path: Option<String>,
+    /// Optional 1-based line number.
+    #[prop(nullable)]
+    pub line: Option<u32>,
+    /// Optional 1-based column number.
+    #[prop(nullable)]
+    pub column: Option<u32>,
+}
+
 /// This machine's daemon and shell.
 #[module]
 pub struct DesktopHost;
@@ -405,6 +445,80 @@ impl DesktopHost {
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         {
             let _ = sys;
+        }
+    }
+
+    /// Whether this platform supports external editor launching and file-manager actions.
+    pub fn supports_desktop_opener() -> bool {
+        cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        ))
+    }
+
+    /// Lists external editors and the platform file manager available on this machine.
+    pub fn list_editor_targets(sys: System) -> Vec<EditorTargetInfo> {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            desktop::HostRuntime::from_system(&sys).list_editor_targets()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            let _ = sys;
+            Vec::new()
+        }
+    }
+
+    /// Opens a local workspace or file in the requested editor target using an argv array.
+    pub fn open_editor_target(request: OpenEditorRequest, sys: System) -> Result<(), JsError> {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            desktop::HostRuntime::from_system(&sys).open_editor_target(request)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            let _ = (request, sys);
+            Err(unsupported_error())
+        }
+    }
+
+    /// Reveals a local file or folder in the platform file manager.
+    pub fn reveal_in_file_manager(path: String, sys: System) -> Result<(), JsError> {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            desktop::HostRuntime::from_system(&sys).reveal_in_file_manager(path)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            let _ = (path, sys);
+            Err(unsupported_error())
+        }
+    }
+
+    /// Opens a local file or folder with the operating system's default application.
+    pub fn open_with_default(path: String, sys: System) -> Result<(), JsError> {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            desktop::HostRuntime::from_system(&sys).open_with_default(path)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            let _ = (path, sys);
+            Err(unsupported_error())
+        }
+    }
+
+    /// Returns whether `path` is an existing absolute directory on this machine.
+    pub fn check_directory(path: String, sys: System) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            desktop::HostRuntime::from_system(&sys).check_directory(path)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            let _ = (path, sys);
+            false
         }
     }
 }

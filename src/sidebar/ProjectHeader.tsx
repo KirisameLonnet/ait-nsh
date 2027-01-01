@@ -5,7 +5,7 @@ import { isAvailable as desktopAvailable, openPath } from "nsh/desktop";
 
 import { AitStoreContext, type ProjectDescriptor } from "@/contracts";
 import { openProjectSettings } from "@/settings";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, PANE_ROW } from "@/theme";
 import { AnimatedChevron, ContextMenu, ContextMenuContent, ContextMenuTrigger, Icon, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, OverflowText, toast } from "@/ui";
 
 import { IconChevronRight, IconEllipsis, IconPin, IconPlus } from "./icons";
@@ -32,8 +32,8 @@ export function ProjectHeader(props: {
     <View
       class={
         isMobileLayout()
-          ? "min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl px-3 py-2 hover:bg-ait-hover active:bg-ait-hover"
-          : "min-h-[28px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2.5 py-1 hover:bg-ait-hover"
+          ? `min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl px-3 py-2 ${PANE_ROW.hover} ${PANE_ROW.pressed}`
+          : `min-h-[28px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2.5 py-1 ${PANE_ROW.hover}`
       }
     >
       <AnimatedChevron

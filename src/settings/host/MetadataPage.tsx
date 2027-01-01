@@ -4,11 +4,12 @@
 import { computed, signal, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { SegmentedControl, SegmentedControlItem, Separator } from "@/ui";
+import { SegmentedControl, SegmentedControlItem } from "@/ui";
 
 import { ConfigGate, HostCard, HostRow, HostSectionHeader } from "./common";
 import { ChoiceSelect } from "./select";
 import { useDaemonConfig } from "./state";
+import { SettingsDivider } from "../settings-ui";
 
 /** Joins a provider and its model into one select value. */
 const key = (provider: string, model: string) => `${provider}\n${model}`;
@@ -69,7 +70,7 @@ export function HostMetadataSettingsPage(props: { readonly serverId: string }) {
             }
           />
           <If when={mode() === "preferred"}>
-            <Separator />
+            <SettingsDivider />
             <HostRow
               title="Model"
               description="If it is unavailable, Ait falls back to another available model"

@@ -3,7 +3,7 @@
 import type { Suggestion, SuggestionList } from "ait-client-core";
 import { effect, Scroll, type ScrollRef, Text, View } from "nsh";
 
-import { AIT_SPRING_SNAPPY, SpringReveal } from "@/ui";
+import { AIT_SPRING_SNAPPY, createScrollEdgeBounds, ScrollEdgeFade, SpringReveal } from "@/ui";
 
 import type { Field } from "./field";
 
@@ -14,6 +14,7 @@ const label = (item: Suggestion) => (item.kind === "command" ? `/${item.name}` :
 
 export function Suggestions(props: { list: SuggestionList; field: Field }) {
   let scroll: ScrollRef | undefined;
+  const bounds = createScrollEdgeBounds();
   effect(() => {
     const y = Math.max(0, (props.list.index - ROWS + 1) * ROW_HEIGHT);
     setTimeout(() => scroll?.scrollTo({ y, animated: false }), 0);
@@ -35,30 +36,39 @@ export function Suggestions(props: { list: SuggestionList; field: Field }) {
           </Text>
         }
       >
-        <Scroll ref={(node) => (scroll = node)} style={{ maxHeight: ROWS * ROW_HEIGHT }}>
-          <Each of={props.list.items} key={(item) => item.id}>
-            {(item, index) => (
-              <View
-                role="button"
-                accessibilityLabel={`Suggestion ${label(item())}`}
-                accessibilityState={{ selected: index() === props.list.index }}
-                onPress={() => props.field.accept(index())}
-                onMouseEnter={() => props.field.highlight(index())}
-                class={`min-w-0 flex-row items-center gap-2 rounded-md px-2 ${index() === props.list.index ? "bg-ait-selected" : "hover:bg-ait-hover"}`}
-                style={{ height: ROW_HEIGHT }}
-              >
-                <Text class="shrink truncate text-sm text-popover-foreground">{label(item())}</Text>
-                <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  {(() => {
-                    const current = item();
-                    if (current.kind === "command") return current.description ?? "";
-                    return current.kind === "directory" ? "folder" : "";
-                  })()}
-                </Text>
-              </View>
-            )}
-          </Each>
-        </Scroll>
+        <View class="relative overflow-hidden">
+          <Scroll
+            ref={(node) => (scroll = node)}
+            style={{ maxHeight: ROWS * ROW_HEIGHT }}
+            onScroll={bounds.onScroll}
+            onLayout={bounds.onLayout}
+          >
+            <Each of={props.list.items} key={(item) => item.id}>
+              {(item, index) => (
+                <View
+                  role="button"
+                  accessibilityLabel={`Suggestion ${label(item())}`}
+                  accessibilityState={{ selected: index() === props.list.index }}
+                  onPress={() => props.field.accept(index())}
+                  onMouseEnter={() => props.field.highlight(index())}
+                  class={`min-w-0 flex-row items-center gap-2 rounded-md px-2 ${index() === props.list.index ? "bg-ait-selected" : "hover:bg-ait-hover"}`}
+                  style={{ height: ROW_HEIGHT }}
+                >
+                  <Text class="shrink truncate text-sm text-popover-foreground">{label(item())}</Text>
+                  <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                    {(() => {
+                      const current = item();
+                      if (current.kind === "command") return current.description ?? "";
+                      return current.kind === "directory" ? "folder" : "";
+                    })()}
+                  </Text>
+                </View>
+              )}
+            </Each>
+          </Scroll>
+          <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!bounds.atTop()} />
+          <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!bounds.atBottom()} />
+        </View>
       </If>
     </SpringReveal>
   );

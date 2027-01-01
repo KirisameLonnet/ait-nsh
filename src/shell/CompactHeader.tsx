@@ -8,12 +8,12 @@ import { COMPACT_BUBBLE } from "@/theme";
 import {
   BranchIcon,
   Button,
-  ClockIcon,
+  CalendarClockIcon,
   ContextMenu,
   CopyIcon,
   ContextMenuContent,
   ContextMenuTrigger,
-  FileTextIcon,
+  createScrollEdgeBounds,
   FloatingChrome,
   GlobeIcon,
   Icon,
@@ -37,6 +37,7 @@ import {
   SheetHeader,
   SheetTitle,
   SpringPress,
+  StickyNoteIcon,
   SwipeAction,
   SwipeActions,
   SwipeActionsTrailing,
@@ -72,6 +73,7 @@ const INNER_BTN_STYLE = {
 export function CompactHeader() {
   const shell = useShell();
   const moreOpen = signal(false);
+  const titlePlayCount = signal(0);
   const capsuleWidth = signal(BUBBLE_INNER * 2 + 2 + BUBBLE_PAD * 2); // 84pt
   const title = () => {
     const panel = shell.currentPanel();
@@ -79,6 +81,7 @@ export function CompactHeader() {
   };
 
   return (
+    <>
     <View
       style={{
         position: "absolute",
@@ -117,6 +120,7 @@ export function CompactHeader() {
         <SpringPress
           compact
           accessibilityLabel="Switch tab"
+          onPressDown={() => titlePlayCount.update((n) => n + 1)}
           onPress={() => setSwitcherOpen(true)}
           class="min-w-0 max-w-full rounded-full"
           style={{ overflow: "hidden", borderRadius: BUBBLE / 2 }}
@@ -135,6 +139,8 @@ export function CompactHeader() {
           >
             <OverflowText
               text={title()}
+              trigger="hover"
+              triggerCount={titlePlayCount()}
               class="text-sm font-semibold text-foreground"
               fadeWidth={18}
               surfaceToken="card"
@@ -188,8 +194,9 @@ export function CompactHeader() {
           anchorX={capsuleWidth()}
         />
       </View>
-      <TabSwitcherSheet />
     </View>
+    <TabSwitcherSheet />
+    </>
   );
 }
 
@@ -260,11 +267,11 @@ function OverflowMenu(props: {
         >
           Browser
         </MenuItem>
-        <MenuItem icon={ClockIcon} onSelect={() => shell.open({ kind: "schedule" })}>
+        <MenuItem icon={CalendarClockIcon} onSelect={() => shell.open({ kind: "schedule" })}>
           Schedules
         </MenuItem>
         <If when={notepadAvailable(shell.store)}>
-          <MenuItem icon={FileTextIcon} onSelect={() => shell.open({ kind: "notebook" })}>
+          <MenuItem icon={StickyNoteIcon} onSelect={() => shell.open({ kind: "notebook" })}>
             Notepad
           </MenuItem>
         </If>
@@ -309,6 +316,7 @@ function TabSwitcherSheet() {
   };
   const done = () => setSwitcherOpen(false);
   const swipeGroup = createSwipeGroup();
+  const listBounds = createScrollEdgeBounds();
   const workspace = () => store.activeWorkspace();
   const hostName = () => {
     const sid = workspace()?.serverId ?? store.activeServerId();
@@ -325,8 +333,13 @@ function TabSwitcherSheet() {
           <Text class="text-xs text-muted-foreground">{context()}</Text>
         </SheetHeader>
         <View class="gap-3 pb-2">
-          <View class="relative">
-            <Scroll class="max-h-[360px]" contentStyle={{ paddingVertical: 8 }}>
+          <View class="relative overflow-hidden">
+            <Scroll
+              class="max-h-[360px]"
+              contentStyle={{ paddingVertical: 8 }}
+              onScroll={listBounds.onScroll}
+              onLayout={listBounds.onLayout}
+            >
               <SwipeGroupProvider group={swipeGroup}>
                 <ItemGroup
                   class="gap-1"
@@ -376,8 +389,8 @@ function TabSwitcherSheet() {
                 </ItemGroup>
               </SwipeGroupProvider>
             </Scroll>
-            <ScrollEdgeFade edge="top" surfaceToken="popover" />
-            <ScrollEdgeFade edge="bottom" surfaceToken="popover" />
+            <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!listBounds.atTop()} />
+            <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!listBounds.atBottom()} />
           </View>
           <View class="flex-row flex-wrap gap-2.5 pt-1">
             <Button

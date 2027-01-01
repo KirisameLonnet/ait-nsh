@@ -2,7 +2,7 @@ import { computed, openUrl, platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, PANE_ROW } from "@/theme";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -195,8 +195,8 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
 
   const rowClass = () =>
     isMobileLayout()
-      ? "group relative mx-3 my-1 flex-row items-center rounded-xl hover:bg-ait-hover active:bg-ait-hover"
-      : "group relative mx-2 my-[1px] flex-row items-center rounded-lg hover:bg-ait-hover";
+      ? `group relative mx-3 my-1 flex-row items-center rounded-xl ${PANE_ROW.hover} ${PANE_ROW.pressed}`
+      : `group relative mx-2 my-[1px] flex-row items-center rounded-lg ${PANE_ROW.hover}`;
   const showDesktopMenuButton = () =>
     !isMobileLayout() && (active() || (platform.desktop && (hovered() || menuOpen())));
   const body = () => (
@@ -262,7 +262,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
       else={
         <View
           class={rowClass()}
-          classList={{ "bg-ait-selected": active() }}
+          classList={{ [PANE_ROW.selected]: active() }}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
         >
@@ -273,7 +273,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
       <Item
         selectable={false}
         class={`${rowClass()} gap-0 px-0 py-0`}
-        classList={{ "bg-ait-selected": active() }}
+        classList={{ [PANE_ROW.selected]: active() }}
       >
         {body()}
       </Item>
@@ -307,6 +307,12 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
   );
 }
 
+/** The diff worth showing: an unchanged tree says nothing, as in the original. */
+function changes(workspace: WorkspaceDescriptor) {
+  const stats = workspace.diffStats;
+  return stats != null && (stats.additions > 0 || stats.deletions > 0) ? stats : undefined;
+}
+
 /** The row's end: the diff or the last activity, as the display preferences say. */
 function RowTrailing(props: {
   workspace: WorkspaceDescriptor;
@@ -315,7 +321,7 @@ function RowTrailing(props: {
 }) {
   return (
     <>
-      <If when={props.choice === "diff" ? props.workspace.diffStats : undefined}>
+      <If when={props.choice === "diff" ? changes(props.workspace) : undefined}>
         {(stats) => (
           <View class="flex-row items-center gap-1.5">
             <Text class="text-xs text-success">+{stats().additions}</Text>
@@ -336,7 +342,7 @@ function RowTrailing(props: {
 function WorkspaceDiffStat(props: { workspace: WorkspaceDescriptor; now: number }) {
   return (
     <If
-      when={props.workspace.diffStats}
+      when={changes(props.workspace)}
       else={
         <Text class="text-xs text-muted-foreground">
           {relativeTime(props.workspace.updatedAt, props.now)}

@@ -4,6 +4,7 @@
 import { batch, Clipboard, signal, Storage } from "nsh";
 import { isAvailable as desktopAvailable, openPath, revealPath } from "nsh/desktop";
 
+import { createDesktopOpenerPort } from "@/desktop/opener";
 import type { AitStorePort, ProjectDescriptor, WorkspaceDescriptor, WorkspaceLabel } from "@/contracts";
 import { impactHaptic, moveItem, toast } from "@/ui";
 
@@ -93,6 +94,18 @@ export function openWorkspaceInNewWindow(ws: WorkspaceDescriptor): void {
 export async function openWorkspaceInFileManager(ws: WorkspaceDescriptor, isLocalHost: boolean): Promise<void> {
   if (!desktopAvailable || !isLocalHost) {
     toast.info("File manager is only available for local workspaces on desktop");
+    return;
+  }
+  // `openPath` needs the fs capability, which this app does not take: use the native opener.
+  const opener = createDesktopOpenerPort();
+  if (opener.isSupported()) {
+    try {
+      opener.openWithDefault(ws.path);
+    } catch (error) {
+      toast.error("Could not open in file manager", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
     return;
   }
   try {

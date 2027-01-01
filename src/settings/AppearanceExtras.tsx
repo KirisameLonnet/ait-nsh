@@ -49,7 +49,7 @@ export function SidebarNavSettingsSection() {
 
       {/* Every row is its own drag handle: press, hold and drag (insertion line, haptics, Alt+Up/Down and the move accessibility actions come with ItemGroup); no grip icon, no Up/Down buttons. */}
       <ItemGroup
-        class={isNarrow() ? "gap-0.5" : "gap-0.5 rounded-md border border-border bg-background p-1"}
+        class={isNarrow() ? "gap-0.5" : "gap-0.5"}
         onReorder={(event) => {
           impactHaptic("light");
           store.updateSettings({
@@ -257,7 +257,7 @@ export function AppearanceDiffPreview() {
 
   return (
     <View
-      class={`overflow-hidden rounded-lg bg-card py-2 ${isNarrow() ? "" : "border border-border"}`}
+      class={`overflow-hidden py-2 ${isNarrow() ? "rounded-lg bg-card" : ""}`}
       accessibilityLabel="Live preview of content typography, syntax theme, and code font"
     >
       <Text

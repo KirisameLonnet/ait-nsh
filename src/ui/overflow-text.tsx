@@ -1,12 +1,14 @@
 // Single-line text that stays centered when it fits, fades smoothly at overflowing edges when cut,
-// and optionally plays one gentle marquee pass to reveal the full title without looping forever.
+// and optionally plays one gentle marquee pass on hover/focus to reveal the full title before
+// returning to the start. It takes no press of its own: it sits in rows and tabs, and on the real
+// Linux host a press handler here keeps the click from them. A parent replays it with `triggerCount`.
 //
 // Surface contract:
-// - Apple glass/frosted (`SURFACE_TIER !== "flat-crisp"`): true alpha `maskImage`, never painting
-//   a solid backdrop strip over Liquid Glass or frosted materials.
-// - Non-Apple / GPUI (`SURFACE_TIER === "flat-crisp"`): linear background-to-transparent gradient
-//   matching the owning bubble's surface token (`card` by default) because `maskImage` is not drawn
-//   on GPUI.
+// - Platforms with alpha `maskImage` (Apple, Android, Web): true alpha `maskImage` using pure
+//   percentage stops (never `calc()`, which NSH's gradient parser drops), keeping glass/translucent
+//   surfaces untouched.
+// - Linux GPUI (`!SUPPORTS_MASK_IMAGE`): linear background-to-transparent gradient matching the
+//   owning surface token (`card` by default).
 
 import type { TextStyle } from "nsh";
 import { Animated, createAnimatedValue, effect, reduceMotion, signal, Text, token, View } from "nsh";
@@ -21,17 +23,19 @@ export interface OverflowTextProps {
   readonly marquee?: boolean;
   /**
    * When to start the single marquee pass:
-   * - `"auto"` (default): starts after `holdMs` when mounted or text changes (floating phone title).
-   * - `"hover"`: starts once when hovered or focused (desktop sidebar rows, tabs, headings).
+   * - `"hover"` (default): rests at the start and plays once on hover or focus before returning to the start.
+   * - `"auto"`: starts after `holdMs` when mounted or text changes.
    */
   readonly trigger?: "auto" | "hover";
+  /** Optional external counter bumped by a parent control (e.g. a capsule press) to replay one pass. */
+  readonly triggerCount?: number;
   /** Alignment when the text fits inside its container. Default `"center"`. */
   readonly align?: "center" | "start";
   /** Use shrink-to-fit sizing (`flex-shrink: 1`) instead of expanding (`flex-1`). */
   readonly shrink?: boolean;
-  /** Initial pause before scrolling starts (ms). Default `1500` (`250` for `"hover"`). */
+  /** Initial pause before scrolling starts (ms). Default `250` (`1500` for `"auto"`). */
   readonly holdMs?: number;
-  /** Pause at the far end before returning to start (ms). Default `1000`. */
+  /** Pause at the far end before returning to start (ms). Default `900`. */
   readonly endHoldMs?: number;
   /** Scroll speed in pt/s. Default `36`. */
   readonly speedPxPerSec?: number;
@@ -72,28 +76,39 @@ export function shouldRunMarquee(
   return enabled && !reducedMotion && distance > 2;
 }
 
-/** True alpha mask gradient for Apple platforms (keeps Liquid Glass transparent). */
-export function overflowMaskGradient(fadeWidth: number, fadeLeft: boolean, fadeRight: boolean): string {
+/**
+ * True alpha mask gradient using pure percentage stops (compatible with NSH's Web/iOS/macOS/Android
+ * gradient parser, which drops `calc()`).
+ */
+export function overflowMaskGradient(
+  fadeWidth: number,
+  fadeLeft: boolean,
+  fadeRight: boolean,
+  containerWidth?: number,
+): string {
   if (!fadeLeft && !fadeRight) return "none";
-  const left = fadeLeft
-    ? `transparent 0px, black ${fadeWidth}px`
-    : "black 0px";
-  const right = fadeRight
-    ? `black calc(100% - ${fadeWidth}px), transparent 100%`
-    : "black 100%";
+  const pct =
+    containerWidth != null && Number.isFinite(containerWidth) && containerWidth > 0
+      ? Math.min(45, Math.max(2, Math.round((fadeWidth / containerWidth) * 1000) / 10))
+      : 12;
+  const rightStop = Math.round((100 - pct) * 10) / 10;
+  const left = fadeLeft ? `transparent 0%, black ${pct}%` : "black 0%";
+  const right = fadeRight ? `black ${rightStop}%, transparent 100%` : "black 100%";
   return `linear-gradient(to right, ${left}, ${right})`;
 }
 
 /** Flat-crisp linear gradient overlay for one edge (`start` = left, `end` = right). */
 export function overflowEdgeGradient(color: string, side: "start" | "end"): string {
   const dir = side === "start" ? "to right" : "to left";
-  return `linear-gradient(${dir}, ${color} 0px, ${transparentOf(color)} 100%)`;
+  return `linear-gradient(${dir}, ${color} 0%, ${transparentOf(color)} 100%)`;
 }
 
 export function OverflowText(props: OverflowTextProps) {
   const containerWidth = signal(0);
   const contentWidth = signal(0);
-  const marqueeActive = signal(false);
+  const scrolledLeft = signal(false);
+  const atFarEnd = signal(false);
+  const playing = signal(false);
   const engaged = signal(false);
   const translateX = createAnimatedValue(0);
   const leftFadeOpacity = translateX.interpolate({
@@ -107,7 +122,7 @@ export function OverflowText(props: OverflowTextProps) {
   const overflows = () => distance() > 1;
   const useMask = () => SUPPORTS_MASK_IMAGE;
   const fadeBg = () => String(token(props.surfaceToken ?? "card"));
-  const triggerMode = () => props.trigger ?? "auto";
+  const triggerMode = () => props.trigger ?? "hover";
   const align = () => props.align ?? "center";
 
   let lastKey = "";
@@ -117,14 +132,20 @@ export function OverflowText(props: OverflowTextProps) {
     const enabled = props.marquee !== false;
     const reduced = reduceMotion();
     const mode = triggerMode();
-    const activeTrigger = mode === "auto" ? true : engaged();
-    const key = `${text}::${dist}::${mode === "hover" ? (activeTrigger ? "1" : "0") : "a"}`;
+    const hovered = engaged();
+    const external = props.triggerCount ?? 0;
+    const activeTrigger = mode === "auto" ? true : hovered || external > 0;
+    const key = `${text}::${dist}::${mode === "hover" ? `${hovered ? "h" : "i"}:${external}` : "a"}`;
 
     if (dist <= 1 || !activeTrigger) {
       lastKey = key;
       translateX.set(0);
       queueMicrotask(() => {
-        if (lastKey === key) marqueeActive.set(false);
+        if (lastKey === key) {
+          playing.set(false);
+          scrolledLeft.set(false);
+          atFarEnd.set(false);
+        }
       });
       return;
     }
@@ -135,31 +156,64 @@ export function OverflowText(props: OverflowTextProps) {
 
     if (!shouldRunMarquee(dist, enabled, reduced)) return;
 
-    const holdMs = props.holdMs ?? (mode === "hover" ? 250 : 1500);
-    const endHoldMs = props.endHoldMs ?? 1000;
+    const holdMs = props.holdMs ?? (mode === "hover" ? 180 : 1500);
+    const endHoldMs = props.endHoldMs ?? 900;
     const travelMs = marqueeDurationMs(dist, props.speedPxPerSec);
     const returnMs = Math.max(500, Math.round(travelMs * 0.65));
 
+    let cancelled = false;
+    let currentAnim: ReturnType<typeof Animated.timing> | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
     queueMicrotask(() => {
-      if (lastKey === key) marqueeActive.set(true);
-    });
-    const anim = Animated.sequence([
-      Animated.delay(holdMs),
-      Animated.timing(translateX, { toValue: -dist, duration: travelMs }),
-      Animated.delay(endHoldMs),
-      Animated.timing(translateX, { toValue: 0, duration: returnMs }),
-    ]);
-    anim.start((result) => {
-      if (result.finished) marqueeActive.set(false);
+      if (!cancelled && lastKey === key) playing.set(true);
     });
 
+    const startForward = () => {
+      if (cancelled) return;
+      scrolledLeft.set(true);
+      atFarEnd.set(false);
+      currentAnim = Animated.timing(translateX, { toValue: -dist, duration: travelMs });
+      currentAnim.start((res) => {
+        if (cancelled || !res.finished) return;
+        atFarEnd.set(true);
+        timer = setTimeout(() => {
+          if (cancelled) return;
+          atFarEnd.set(false);
+          currentAnim = Animated.timing(translateX, { toValue: 0, duration: returnMs });
+          currentAnim.start((backRes) => {
+            if (cancelled || !backRes.finished) return;
+            scrolledLeft.set(false);
+            atFarEnd.set(false);
+            playing.set(false);
+          });
+        }, endHoldMs);
+      });
+    };
+
+    if (holdMs > 0) {
+      timer = setTimeout(startForward, holdMs);
+    } else {
+      startForward();
+    }
+
     return () => {
-      anim.stop();
+      cancelled = true;
+      if (timer != null) clearTimeout(timer);
+      currentAnim?.stop();
+      translateX.set(0);
       queueMicrotask(() => {
-        if (lastKey !== key) marqueeActive.set(false);
+        if (lastKey !== key) {
+          playing.set(false);
+          scrolledLeft.set(false);
+          atFarEnd.set(false);
+        }
       });
     };
   });
+
+  const fadeLeft = () => overflows() && scrolledLeft();
+  const fadeRight = () => overflows() && !atFarEnd();
 
   return (
     <View
@@ -169,7 +223,14 @@ export function OverflowText(props: OverflowTextProps) {
         minWidth: 0,
         justifyContent: "center",
         ...(useMask() && overflows()
-          ? { maskImage: overflowMaskGradient(fadeWidth(), marqueeActive() && overflows(), true) }
+          ? {
+              maskImage: overflowMaskGradient(
+                fadeWidth(),
+                fadeLeft(),
+                fadeRight(),
+                containerWidth(),
+              ),
+            }
           : {}),
       }}
       onMouseEnter={triggerMode() === "hover" ? () => engaged.set(true) : undefined}
@@ -209,7 +270,7 @@ export function OverflowText(props: OverflowTextProps) {
         </Text>
       </View>
 
-      {/* Non-Apple / GPUI fallback edge fades (skipped on Apple where maskImage is used). */}
+      {/* Linux GPUI fallback edge fades (skipped where maskImage is supported). */}
       <If when={!useMask() && overflows()}>
         <View
           style={{
@@ -224,7 +285,7 @@ export function OverflowText(props: OverflowTextProps) {
           }}
         />
       </If>
-      <If when={!useMask() && overflows()}>
+      <If when={!useMask() && fadeRight()}>
         <View
           style={{
             position: "absolute",

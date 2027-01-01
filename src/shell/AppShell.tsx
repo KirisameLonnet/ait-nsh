@@ -1,7 +1,7 @@
 // The adaptive frame: desktop (dock), tablet (split) or phone (drawer), plus the dialogs, toasts and
 // shortcuts every frame shares.
 
-import { cleanup, computed, effect, horizontalSizeClass, platform, View } from "nsh";
+import { cleanup, computed, effect, horizontalSizeClass, platform, untracked, View } from "nsh";
 import { isAvailable as desktopAvailable, Window } from "nsh/desktop";
 
 import {
@@ -11,14 +11,20 @@ import {
   InteractionContext,
   PanelRegistryContext,
 } from "@/contracts";
+import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
+import { DownloadToast } from "@/desktop/DownloadToast";
+import { setupApplicationMenu } from "@/desktop/menu";
 import { NoHost } from "@/hosts";
 import { BotPortContext } from "@/panels/bots";
 import { QuickOpenModal } from "@/panels/files";
 import { setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
 import { Toaster, toast } from "@/ui";
+import { UsageTrayPublisher } from "@/usage";
 import { VoiceControlsContext } from "@/voice";
 
+import { useWorkspaceTabs } from "./agent-tabs";
 import { createShellActions, ShellContext, type ShellMode } from "./actions";
+import { appPanel } from "./AppPanel";
 import { useShellCommands } from "./commands";
 import { CompactShell } from "./CompactShell";
 import { DesktopShell } from "./DesktopShell";
@@ -41,13 +47,41 @@ export function AppShell() {
   const voice = VoiceControlsContext();
   const bots = BotPortContext();
   const interaction = InteractionContext();
+  const downloads = FileDownloadPortContext();
+  const opener = DesktopOpenerContext();
   const mode = computed(shellMode);
   const shell = createShellActions(store, daemon, panels, () => mode());
   useShellCommands(commands, shell);
+  useWorkspaceTabs(store, daemon);
   // An action nobody awaits says why it failed.
   effect(() => {
     const message = store.actionError?.();
     if (message) toast.error(message);
+  });
+
+  // Picking another workspace leaves the settings page; other tabs and panels do it in the store.
+  let shownWorkspace: string | undefined;
+  effect(() => {
+    const next = `${store.activeServerId()}/${store.activeWorkspaceId()}`;
+    if (shownWorkspace !== undefined && next !== shownWorkspace) untracked(() => store.closeSettings());
+    shownWorkspace = next;
+  });
+
+  // A window resized across the phone width keeps its settings: a page when wide, a tab when narrow.
+  effect(() => {
+    const compact = mode() === "compact";
+    untracked(() => {
+      const route = store.settingsRoute();
+      const panel = appPanel(store) ?? shell.currentPanel();
+      if (compact && route) {
+        store.closeSettings();
+        store.openSettings(route.section, route.serverId);
+      } else if (!compact && panel?.target.kind === "settings") {
+        const { section, serverId } = panel.target;
+        store.closeWorkspacePanel(panel.workspaceId, panel.panelId, panel.serverId);
+        store.openSettings(section, serverId);
+      }
+    });
   });
 
   if (desktopAvailable) {
@@ -62,11 +96,15 @@ export function AppShell() {
                   <PanelRegistryContext.Provider value={panels}>
                     <VoiceControlsContext.Provider value={voice}>
                       <BotPortContext.Provider value={bots}>
-                        <InteractionContext.Provider value={interaction}>
-                          <View class="flex-1 bg-background">
-                            <AppShell />
-                          </View>
-                        </InteractionContext.Provider>
+                        <FileDownloadPortContext.Provider value={downloads}>
+                          <DesktopOpenerContext.Provider value={opener}>
+                            <InteractionContext.Provider value={interaction}>
+                              <View class="flex-1 bg-background">
+                                <AppShell />
+                              </View>
+                            </InteractionContext.Provider>
+                          </DesktopOpenerContext.Provider>
+                        </FileDownloadPortContext.Provider>
                       </BotPortContext.Provider>
                     </VoiceControlsContext.Provider>
                   </PanelRegistryContext.Provider>
@@ -88,6 +126,13 @@ export function AppShell() {
     };
     setOpenNewWindowHandler(openWorkspaceWindow);
     cleanup(() => setOpenNewWindowHandler(null));
+    setupApplicationMenu("Ait", {
+      canOpenWindow: () => store.activeWorkspace() != null,
+      onNewWindow: () => {
+        const current = store.activeWorkspace();
+        if (current) openWorkspaceWindow(current);
+      },
+    });
   }
 
   return (
@@ -112,6 +157,10 @@ export function AppShell() {
         <SidebarDialogs />
         <QuickOpenModal />
         <ShortcutsDialog />
+        <If when={desktopAvailable}>
+          <UsageTrayPublisher />
+        </If>
+        <DownloadToast />
         <Toaster />
       </View>
     </ShellContext.Provider>

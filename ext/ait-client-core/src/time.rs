@@ -648,7 +648,8 @@ pub(crate) fn encode_query(params: &BTreeMap<&str, &str>) -> String {
         .join("&")
 }
 
-/// Generates a random 32-byte URL-safe secret (suitable for PKCE `state` / `code_verifier`).
+/// A random secret for a sign-in's `state` and verifier: 32 bytes as 64 lowercase hex digits,
+/// the form the original client sends.
 #[must_use]
 pub(crate) fn random_secret() -> String {
     let mut bytes = [0_u8; 32];
@@ -656,7 +657,13 @@ pub(crate) fn random_secret() -> String {
     let b = uuid::Uuid::new_v4();
     bytes[..16].copy_from_slice(a.as_bytes());
     bytes[16..].copy_from_slice(b.as_bytes());
-    base64url_encode(&bytes)
+    let mut secret = String::with_capacity(64);
+    for byte in bytes {
+        for digit in [byte >> 4, byte & 0xf] {
+            secret.push(char::from(b"0123456789abcdef"[usize::from(digit)]));
+        }
+    }
+    secret
 }
 
 /// Races `future` against a `duration` timeout on both native and `wasm32`.

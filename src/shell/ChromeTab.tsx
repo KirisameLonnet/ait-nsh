@@ -14,6 +14,22 @@ import {
   ProviderIcon,
   Spinner,
   type IconNode,
+  PlusIcon,
+  SquarePenIcon,
+  MessageSquareIcon,
+  BotIcon,
+  SquareTerminalIcon,
+  GlobeIcon,
+  FileDiffIcon,
+  GitCommitHorizontalIcon,
+  GitPullRequestIcon,
+  FilesIcon,
+  FileIcon,
+  CalendarClockIcon,
+  SettingsIcon,
+  StickyNoteIcon,
+  LayoutDashboardIcon,
+  HistoryIcon,
 } from "@/ui";
 
 import { useShell } from "./actions";
@@ -24,47 +40,45 @@ export const TAB_MIN_WIDTH = 72;
 export const ACTIVE_TAB_MIN_WIDTH = 140;
 export const TAB_MAX_WIDTH = 220;
 
-const path = (d: string): IconNode[number] => ["path", { d }];
-const FILE: IconNode = [path("M14 3H6v18h12V7z"), path("M14 3v4h4")];
-const FOLDER: IconNode = [path("M3 6h6l2 2h10v11H3z")];
-const TERMINAL: IconNode = [path("m5 8 4 4-4 4"), path("M12 17h7")];
-const GLOBE: IconNode = [
-  ["circle", { cx: "12", cy: "12", r: "9" }],
-  path("M3 12h18"),
-  path("M12 3c5 5 5 13 0 18-5-5-5-13 0-18"),
-];
-const DIFF: IconNode = [path("M12 4v10"), path("M7 9h10"), path("M7 19h10")];
-const BOT: IconNode = [path("M5 8h14v12H5z"), path("M12 4v4"), path("M9 13v1"), path("M15 13v1")];
-const BOARD: IconNode = [path("M4 4h6v16H4z"), path("M14 4h6v9h-6z")];
-const NOTE: IconNode = [path("M5 3h14v18H5z"), path("M9 8h6"), path("M9 12h6")];
-const CHAT: IconNode = [path("M7.9 20A9 9 0 1 0 4 16.1L2 22Z")];
-
 function kindIcon(kind: OpenWorkspacePanel["target"]["kind"]): IconNode {
   switch (kind) {
+    case "new_tab":
+      return PlusIcon;
+    case "draft":
+      return SquarePenIcon;
+    case "agent":
+      return MessageSquareIcon;
+    case "provider_subagent":
+    case "bot":
+    case "bots":
+      return BotIcon;
     case "terminal":
-      return TERMINAL;
+    case "setup":
+      return SquareTerminalIcon;
     case "browser":
-      return GLOBE;
-    case "files":
-      return FOLDER;
-    case "file":
-      return FILE;
+      return GlobeIcon;
     case "changes_tree":
     case "working_diff":
     case "turn_file_diff":
+      return FileDiffIcon;
     case "commit_diff":
+      return GitCommitHorizontalIcon;
     case "pull_request":
-      return DIFF;
-    case "bot":
-    case "bots":
-    case "provider_subagent":
-      return BOT;
-    case "taskboard":
-      return BOARD;
+      return GitPullRequestIcon;
+    case "files":
+      return FilesIcon;
+    case "file":
+      return FileIcon;
+    case "schedule":
+      return CalendarClockIcon;
+    case "settings":
+      return SettingsIcon;
     case "notebook":
-      return NOTE;
-    default:
-      return CHAT;
+      return StickyNoteIcon;
+    case "taskboard":
+      return LayoutDashboardIcon;
+    case "sessions":
+      return HistoryIcon;
   }
 }
 

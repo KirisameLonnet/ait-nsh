@@ -3,7 +3,7 @@ import { Text, View } from "nsh";
 
 import { isMobileLayout } from "@/theme";
 
-import { SpringPress } from "./surface-frame";
+import { FloatingChrome, SpringPress } from "./surface-frame";
 
 /** The pill above the composer: one look for subagents, queued messages and tasks. */
 export function Capsule(props: {
@@ -20,12 +20,19 @@ export function Capsule(props: {
       accessibilityState={{ expanded: props.expanded }}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       onPress={props.onPress}
-      class={`${isMobileLayout() ? "h-9 px-3.5" : "h-7 px-3"} flex-row items-center gap-2 rounded-full border border-ait-divider hover:bg-ait-hover active:bg-ait-hover ${
-        props.expanded ? "bg-ait-selected" : "bg-card"
-      }`}
+      class="rounded-full"
+      style={{ overflow: "hidden" }}
     >
-      {props.leading}
-      <Text class="text-xs font-medium whitespace-nowrap text-foreground">{props.label}</Text>
+      <FloatingChrome
+        chromeRole="dock-pill"
+        interactive
+        class={`${isMobileLayout() ? "h-9 px-3.5" : "h-7 px-3"} flex-row items-center gap-2 rounded-full hover:bg-ait-hover active:bg-ait-hover ${
+          props.expanded ? "bg-ait-selected" : ""
+        }`.trim()}
+      >
+        {props.leading}
+        <Text class="text-xs font-medium whitespace-nowrap text-foreground">{props.label}</Text>
+      </FloatingChrome>
     </SpringPress>
   );
 }

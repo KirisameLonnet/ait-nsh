@@ -24,6 +24,7 @@ import {
   timeAgo,
   unlisted,
 } from "./storage-model";
+import { isNarrow } from "../settings-ui";
 
 /** While the Host measures, its progress is read this often. */
 const SCAN_POLL_MS = 1_000;
@@ -322,7 +323,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
             </View>
             <Each of={rows()} key={(row) => row.workspace.id}>
               {(row) => (
-                <View class="flex-row items-center gap-3 border-t border-border py-3">
+                <View class={`flex-row items-center gap-3 py-3 ${isNarrow() ? "border-t border-border" : ""}`}>
                   <Checkbox
                     accessibilityLabel={`Select ${row().workspace.name}`}
                     checked={selected().has(row().workspace.id)}

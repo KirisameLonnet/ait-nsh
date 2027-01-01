@@ -2,6 +2,7 @@
 // `shortcuts.ts`.
 
 import { batch, cleanup, computed, effect, keymap, type KeyBindingOptions, platform } from "nsh";
+import { isAvailable as desktopAvailable, Menu as SystemMenu } from "nsh/desktop";
 
 import {
   APP_SCOPE,
@@ -132,6 +133,8 @@ function actions(shell: ShellActions): Record<string, Action> {
     "shell.shortcuts": { run: () => setShortcutsOpen(!shortcutsOpen()) },
     "shell.settings": {
       run: () => {
+        if (store.settingsRoute()) return store.closeSettings();
+        // A phone keeps settings as a tab.
         const panel = store.openPanels(APP_SCOPE).at(-1) ?? shell.focusedPanel();
         if (panel?.target.kind === "settings") shell.requestClose([panel]);
         else store.openSettings();
@@ -178,8 +181,10 @@ function actions(shell: ShellActions): Record<string, Action> {
     "shell.changes": { when: hasWorkspace, run: () => shell.open({ kind: "changes_tree" }) },
     "shell.files": { when: hasWorkspace, run: () => shell.open({ kind: "files" }) },
     "shell.close-tab": {
-      when: () => shell.focusedPanel() != null,
+      when: () => store.settingsRoute() != null || shell.focusedPanel() != null,
       run: () => {
+        // On the settings page it is that page that closes, not a tab behind it.
+        if (store.settingsRoute()) return store.closeSettings();
         const panel = shell.focusedPanel();
         if (panel) shell.requestClose([panel]);
       },
@@ -338,12 +343,50 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
   ];
 }
 
+/** macOS's menu bar: the system's own items, and "Settings…" where a Mac app keeps it. */
+function setAppMenu(openSettings: () => void) {
+  SystemMenu.setApplicationMenu([
+    {
+      label: "Ait",
+      submenu: [
+        { role: "about" },
+        { type: "separator" },
+        { label: "Settings…", shortcut: "mod+,", onSelect: openSettings },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "showAll" },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      // No "Close": ⌘W closes a tab here.
+      label: "Window",
+      submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "toggleFullScreen" }],
+    },
+  ]);
+}
+
 /** Call from a component body: unregisters and unbinds with it. */
 export function useShellCommands(registry: CommandRegistryPort, shell: ShellActions) {
   const commands = shellCommands(shell);
   const unregister = commands.map((command) => registry.register(command));
   cleanup(() => unregister.forEach((remove) => remove()));
   const mac = isMac();
+  if (platform.os === "macos" && desktopAvailable) setAppMenu(() => shell.store.openSettings());
 
   const bind = (keystroke: string, run: () => void, options: KeyBindingOptions = {}) => {
     try {
@@ -356,6 +399,7 @@ export function useShellCommands(registry: CommandRegistryPort, shell: ShellActi
   // Booleans of their own, so a binding is only redone when one of them turns.
   const inTerminal = computed(() => terminalFocused());
   const inCommandCenter = computed(() => quickOpenOpen());
+  const inSettings = computed(() => shell.store.settingsRoute() != null);
 
   for (const command of commands) {
     const row = SHORTCUTS.find((one) => one.id === command.id);
@@ -363,6 +407,8 @@ export function useShellCommands(registry: CommandRegistryPort, shell: ShellActi
       const shortcut = registry.shortcutFor(command.id);
       if (!shortcut) return;
       if (inCommandCenter() && !row?.inCommandCenter) return;
+      // Escape belongs to the settings page there, not to the agent behind it.
+      if (inSettings() && command.id === "agent.interrupt") return;
       const yields = row?.yieldsToTerminal;
       if (inTerminal() && (yields === "always" || (yields === "other" && !mac))) return;
       const keys = shortcut === defaultKeys(command.id, mac) ? [shortcut, ...(row?.aliases ?? [])] : [shortcut];

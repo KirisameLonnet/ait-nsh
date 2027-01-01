@@ -11,7 +11,9 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
+  createScrollEdgeBounds,
   ReadingCanvas,
+  ScrollEdgeFade,
   Select,
   SelectContent,
   SelectItem,
@@ -125,6 +127,7 @@ export function BotDirectory(props: { onNavigate?: () => void }) {
     store.selectWorkspace(row.serverId, row.workspaceId);
     props.onNavigate?.();
   };
+  const scrollBounds = createScrollEdgeBounds();
 
   return (
     <ReadingCanvas class="min-h-0 flex-1 flex-col bg-background">
@@ -136,7 +139,13 @@ export function BotDirectory(props: { onNavigate?: () => void }) {
           </View>
         }
       >
-        <Scroll class="min-h-0 flex-1" contentStyle={{ padding: 16 }}>
+        <View class="relative min-h-0 flex-1 overflow-hidden">
+          <Scroll
+            class="min-h-0 flex-1"
+            contentStyle={{ padding: 16 }}
+            onScroll={scrollBounds.onScroll}
+            onLayout={scrollBounds.onLayout}
+          >
           <View class="w-full max-w-[720px] gap-3 self-center">
             <Hint text={copy.directory.description} />
             <If when={hosts().length > 1}>
@@ -211,6 +220,9 @@ export function BotDirectory(props: { onNavigate?: () => void }) {
             <Hint text={failed() > 0 ? fill(copy.directory.failed, { count: failed() }) : undefined} />
           </View>
         </Scroll>
+          <ScrollEdgeFade edge="top" floating active={!scrollBounds.atTop()} />
+          <ScrollEdgeFade edge="bottom" floating active={!scrollBounds.atBottom()} />
+        </View>
       </If>
     </ReadingCanvas>
   );

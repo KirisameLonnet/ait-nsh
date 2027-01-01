@@ -1,9 +1,9 @@
 import type { JSX } from "nsh";
-import { computed, horizontalSizeClass, safeArea, Scroll, signal, Text, View } from "nsh";
+import { computed, safeArea, Scroll, signal, Text, View } from "nsh";
 
 import { AitStoreContext, type PanelRegistration } from "@/contracts";
 import { AddHostMethodModal, HostPicker } from "@/hosts";
-import { COMPACT_BUBBLE, compactHeaderInset, SURFACE_TIER } from "@/theme";
+import { COMPACT_BUBBLE, compactHeaderInset } from "@/theme";
 import {
   ChevronLeftIcon,
   createNavStack,
@@ -15,9 +15,6 @@ import {
   ReadingCanvas,
   ScrollEdgeFade,
   Separator,
-  SplitView,
-  SplitViewDetail,
-  SplitViewSidebar,
   SpringPress,
 } from "@/ui";
 
@@ -37,6 +34,9 @@ import { setSettingsPaneWidth } from "./settings-ui";
 // Route & Section Normalization
 // ============================================================================
 
+// Entry points that name a subject rather than a section.
+const SECTION_ALIASES: Record<string, string> = { sharing: "access-rules" };
+
 export type SettingsSelection =
   | { readonly scope: "app"; readonly section: AppSettingsSectionId }
   | { readonly scope: "host"; readonly section: HostSettingsSectionId };
@@ -48,7 +48,8 @@ type CompactSettingsRoute =
 
 // The section lists are read when called, never at module load: the welcome screen in `@/hosts`
 // opens this shell, which makes an import cycle.
-export function resolveInitialSettingsSelection(section?: string): SettingsSelection {
+export function resolveInitialSettingsSelection(requested?: string): SettingsSelection {
+  const section = requested == null ? undefined : (SECTION_ALIASES[requested] ?? requested);
   if (HOST_SETTINGS_SECTIONS.some((s) => s.id === section)) {
     return { scope: "host", section: section as HostSettingsSectionId };
   }
@@ -66,7 +67,7 @@ function sectionTitleFor(selection: SettingsSelection): string {
 }
 
 // ============================================================================
-// SettingsShell (Desktop SplitView + Mobile NavStack)
+// SettingsShell (the phone's pages; a wide window has SettingsPage.tsx)
 // ============================================================================
 
 export interface SettingsShellProps {
@@ -76,19 +77,11 @@ export interface SettingsShellProps {
 
 export function SettingsShell(props: SettingsShellProps) {
   const store = AitStoreContext();
-  const isCompact = computed(() => horizontalSizeClass() === "compact");
 
-  const selectionSig = signal<SettingsSelection>(
-    resolveInitialSettingsSelection(props.initialSection),
-  );
   const selectedServerIdSig = signal<string>(
     props.initialServerId ?? store.activeServerId() ?? store.hosts()[0]?.id ?? "",
   );
   const addHostOpenSig = signal(false);
-
-  // Desktop SplitView uses two lightweight single-route NavStacks as required by shadcn-nsh SplitView.
-  const desktopSidebarStack = createNavStack<string>(["sidebar"]);
-  const desktopDetailStack = createNavStack<string>(["detail"]);
 
   // Mobile NavStack pushes detail sections from the root index page.
   const compactStack = createNavStack<CompactSettingsRoute>(
@@ -115,19 +108,11 @@ export function SettingsShell(props: SettingsShellProps) {
       "",
   );
 
-  const selectAppSection = (section: AppSettingsSectionId) => {
-    selectionSig.set({ scope: "app", section });
-    if (isCompact()) {
-      compactStack.push({ kind: "app", section });
-    }
-  };
+  const selectAppSection = (section: AppSettingsSectionId) =>
+    compactStack.push({ kind: "app", section });
 
-  const selectHostSection = (section: HostSettingsSectionId) => {
-    selectionSig.set({ scope: "host", section });
-    if (isCompact()) {
-      compactStack.push({ kind: "host", section });
-    }
-  };
+  const selectHostSection = (section: HostSettingsSectionId) =>
+    compactStack.push({ kind: "host", section });
 
   const compactHeaderTop = () => safeArea().top + COMPACT_BUBBLE.top;
   const compactHeaderHeight = () => compactHeaderInset();
@@ -214,32 +199,16 @@ export function SettingsShell(props: SettingsShellProps) {
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">App</Text>
           <Each of={APP_SETTINGS_SECTIONS} key={(s) => s.id}>
             {(item) => {
-              const active = computed(
-                () =>
-                  !isCompact() &&
-                  selectionSig().scope === "app" &&
-                  selectionSig().section === item().id,
-              );
               return (
                 <SpringPress
                   compact
                   onPress={() => selectAppSection(item().id)}
-                  class={`${
-                    isCompact()
-                      ? "min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3"
-                      : "min-h-[32px] flex-row items-center justify-between rounded-lg px-2.5 py-1.5"
-                  } ${active() ? "bg-ait-selected" : "hover:bg-ait-hover active:bg-ait-hover"}`}
+                  class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
                 >
-                  <Text
-                    class={`${isCompact() ? "text-[15px]" : "text-sm"} ${
-                      active() ? "font-semibold text-foreground" : "font-medium text-foreground"
-                    }`}
-                  >
+                  <Text class="text-[15px] font-medium text-foreground">
                     {item().label}
                   </Text>
-                  <If when={isCompact()}>
                     <Text class="text-sm text-muted-foreground">›</Text>
-                  </If>
                 </SpringPress>
               );
             }}
@@ -254,7 +223,7 @@ export function SettingsShell(props: SettingsShellProps) {
           <View class="px-0.5">
             <HostPicker
               value={effectiveServerId()}
-              size={isCompact() ? "md" : "sm"}
+              size="md"
               showActiveConnection
               allowAdd
               onValueChange={(sid) => selectedServerIdSig.set(sid)}
@@ -265,32 +234,16 @@ export function SettingsShell(props: SettingsShellProps) {
           <View class="gap-0.5 pt-1">
             <Each of={HOST_SETTINGS_SECTIONS} key={(s) => s.id}>
               {(item) => {
-                const active = computed(
-                  () =>
-                    !isCompact() &&
-                    selectionSig().scope === "host" &&
-                    selectionSig().section === item().id,
-                );
                 return (
                   <SpringPress
                     compact
                     onPress={() => selectHostSection(item().id)}
-                    class={`${
-                      isCompact()
-                        ? "min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3"
-                        : "min-h-[32px] flex-row items-center justify-between rounded-lg px-2.5 py-1.5"
-                    } ${active() ? "bg-ait-selected" : "hover:bg-ait-hover active:bg-ait-hover"}`}
+                    class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
                   >
-                    <Text
-                      class={`${isCompact() ? "text-[15px]" : "text-sm"} ${
-                        active() ? "font-semibold text-foreground" : "font-medium text-foreground"
-                      }`}
-                    >
+                    <Text class="text-[15px] font-medium text-foreground">
                       {item().label}
                     </Text>
-                    <If when={isCompact()}>
                       <Text class="text-sm text-muted-foreground">›</Text>
-                    </If>
                   </SpringPress>
                 );
               }}
@@ -302,7 +255,7 @@ export function SettingsShell(props: SettingsShellProps) {
 
   const renderDetailContent = (sel: SettingsSelection) => (
     <View
-      class={isCompact() ? "mx-auto w-full max-w-3xl px-4 pb-4" : "mx-auto w-full max-w-3xl px-8 py-6"}
+      class="mx-auto w-full max-w-3xl px-4 pb-4"
       onLayout={(event) => setSettingsPaneWidth(Math.round(event.bounds.size.width))}
     >
       <If when={sel.scope === "app"}>
@@ -319,46 +272,8 @@ export function SettingsShell(props: SettingsShellProps) {
     </View>
   );
 
-  const renderDetailPage = (sel: SettingsSelection) => (
-    <ReadingCanvas class="flex-1">
-      <Scroll class="flex-1">{renderDetailContent(sel)}</Scroll>
-    </ReadingCanvas>
-  );
-
   return (
     <View class="flex-1 bg-background">
-      <If
-        when={isCompact()}
-        else={
-          <SplitView
-            class="flex-1"
-            sidebarWidth={{ ideal: 240, min: 220, max: 320 }}
-            sidebar={
-              <NavStack state={desktopSidebarStack} class="flex-1">
-                {() => (
-                  <SplitViewSidebar
-                    title="Settings"
-                    class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
-                  >
-                    <View class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}>
-                      <Scroll class="flex-1">{renderSidebarNavContent()}</Scroll>
-                    </View>
-                  </SplitViewSidebar>
-                )}
-              </NavStack>
-            }
-            detail={
-              <NavStack state={desktopDetailStack} class="flex-1">
-                {() => (
-                  <SplitViewDetail title={sectionTitleFor(selectionSig())}>
-                    {renderDetailPage(selectionSig())}
-                  </SplitViewDetail>
-                )}
-              </NavStack>
-            }
-          />
-        }
-      >
         <NavStack state={compactStack} class="flex-1">
           {(route) => {
             if (route.kind === "index") {
@@ -388,7 +303,6 @@ export function SettingsShell(props: SettingsShellProps) {
             );
           }}
         </NavStack>
-      </If>
 
       <AddHostMethodModal
         open={addHostOpenSig()}

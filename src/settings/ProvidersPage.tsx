@@ -169,7 +169,7 @@ export function ProvidersPage(props: ProvidersPageProps) {
             class={
               isCompact()
                 ? "gap-3 rounded-lg bg-card p-5"
-                : "gap-3 rounded-lg border border-border bg-card p-5"
+                : "gap-3 py-3"
             }
           >
             <Text class="text-xs text-muted-foreground">{emptyMessage()}</Text>
@@ -192,7 +192,7 @@ export function ProvidersPage(props: ProvidersPageProps) {
                   class={
                     isCompact()
                       ? "rounded-lg bg-card px-4 py-1.5"
-                      : "rounded-lg border border-border bg-card px-5 py-2"
+                      : "py-2"
                   }
                 >
                   <Each of={groupOf(id())} key={(provider) => provider.id}>

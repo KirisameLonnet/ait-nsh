@@ -23,6 +23,7 @@ import { AitStoreContext, DaemonClientContext } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import {
   Button,
+  createScrollEdgeBounds,
   Icon,
   Input,
   Menu,
@@ -36,6 +37,7 @@ import {
   PopoverTrigger,
   hasProviderIcon,
   ProviderIcon,
+  ScrollEdgeFade,
   SparklesIcon,
   SegmentedControl,
   SegmentedControlItem,
@@ -47,7 +49,7 @@ import {
   tooltipBubble,
 } from "@/ui";
 
-import { BookmarkIcon, ChevronDownIcon, LockIcon, modeIcon, profileIcon, ZapIcon } from "./icons";
+import { BookmarkIcon, CheckIcon, ChevronDownIcon, LockIcon, modeIcon, profileIcon, ZapIcon } from "./icons";
 import { groupModels, type ModelGroup, pickThinking, shortModelName } from "./logic";
 
 const MODEL_LOCKED = "Start a new CodexCloud agent to choose a different model.";
@@ -494,7 +496,7 @@ export function AgentControls(props: AgentControlsProps) {
           tooltip={tooltipBubble(`Mode: ${modeLabel()}`)}
           class="h-7 shrink-0 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-ait-hover"
         >
-          <Icon icon={modeIcon(mode())} size={14} tint={token("muted-foreground")} />
+          <Icon icon={modeIcon(mode(), choice().providerId)} size={14} tint={token("muted-foreground")} />
           <If when={!props.compactModeLabel}>
             <Text class="text-[13px] text-muted-foreground">{modeLabel()}</Text>
           </If>
@@ -607,6 +609,7 @@ function ModelBrowser(props: {
   onPickPreset: (preset: ModelPreset) => void;
 }) {
   const query = signal("");
+  const scrollBounds = createScrollEdgeBounds();
   const needle = () => query().trim().toLowerCase();
   const groups = computed<readonly ModelGroup[]>(() => groupModels(props.providers, query()));
   const matchedProfiles = computed(() =>
@@ -635,7 +638,12 @@ function ModelBrowser(props: {
         value={query()}
         onValueChange={(value) => query.set(value)}
       />
-      <Scroll class="max-h-72">
+      <View class="relative overflow-hidden">
+      <Scroll
+        class="max-h-72"
+        onScroll={scrollBounds.onScroll}
+        onLayout={scrollBounds.onLayout}
+      >
         <If when={matchedProfiles().length > 0}>
           <View class="gap-0.5 pb-2">
             <Text class="px-2 py-1 text-xs font-medium text-muted-foreground">Profiles</Text>
@@ -656,7 +664,7 @@ function ModelBrowser(props: {
                     <Text class="min-w-0 shrink truncate text-sm text-foreground">{item().name}</Text>
                   </View>
                   <If when={item().id === props.activeProfileId}>
-                    <Text class="text-xs text-muted-foreground">✓</Text>
+                    <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
                   </If>
                 </View>
               )}
@@ -718,7 +726,7 @@ function ModelBrowser(props: {
                         {item().label}
                       </Text>
                       <If when={item().id === props.choice.modelId && group().provider.id === props.choice.providerId}>
-                        <Text class="text-xs text-muted-foreground">✓</Text>
+                        <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
                       </If>
                     </View>
                   )}
@@ -728,6 +736,9 @@ function ModelBrowser(props: {
           </Each>
         </If>
       </Scroll>
+      <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!scrollBounds.atTop()} />
+      <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!scrollBounds.atBottom()} />
+      </View>
       </If>
       <If when={props.model?.thinkingOptions?.length}>
         <View class="gap-1 border-t border-border pt-2">

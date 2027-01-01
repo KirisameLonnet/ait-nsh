@@ -137,7 +137,7 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
   const cardClass = () =>
     isCompact()
       ? "gap-3 rounded-lg bg-card p-4"
-      : "gap-3 rounded-lg border border-border bg-card px-5 py-4";
+      : "gap-3 py-2";
 
   return (
     <If when={port}>

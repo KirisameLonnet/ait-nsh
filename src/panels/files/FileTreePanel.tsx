@@ -1,7 +1,6 @@
 import { Clipboard, computed, effect, signal, Storage, Text, token, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
-import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -9,6 +8,8 @@ import {
   type PanelRegistration,
   type PanelRenderContext,
 } from "@/contracts";
+import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
+import { openInTarget, preferredEditorId, resolvePreferredTarget } from "@/desktop/preferred-editor";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -25,6 +26,7 @@ import {
   MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
+  ScrollEdgeFade,
   Tree,
   type TreeEntry,
   type TreeItem,
@@ -61,10 +63,31 @@ type Edit =
 export function FileTreePanel(props: { ctx: PanelRenderContext }) {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
+  const downloads = FileDownloadPortContext();
+  const opener = DesktopOpenerContext();
   const workspaceId = props.ctx.workspaceId;
   const storageKey = `ait.files.expanded.${workspaceId}`;
 
   const workspace = computed(() => store.workspaces().find((item) => item.id === workspaceId));
+  const isLocalHost = computed(() => {
+    const ws = workspace();
+    if (!ws) return false;
+    return store.hosts().find((h) => h.id === ws.serverId)?.isLocal === true;
+  });
+  const targets = computed(() => (isLocalHost() && opener.isSupported() ? opener.listTargets() : []));
+  const fileManager = computed(() => targets().find((one) => one.kind === "file-manager"));
+  const preferred = computed(() => resolvePreferredTarget(targets(), preferredEditorId()));
+  // Downloads go over HTTP, which only a direct connection to the Host offers.
+  const canDownload = computed(() => {
+    const ws = workspace();
+    if (!downloads || !ws) return false;
+    const active = store.hostSnapshot(ws.serverId)?.activeEndpointId;
+    const endpoint = store
+      .hosts()
+      .find((host) => host.id === ws.serverId)
+      ?.endpoints.find((one) => one.id === active);
+    return !endpoint || endpoint.kind === "directTcp";
+  });
   const readOnly = () => isReadOnly(store, workspaceId);
 
   const dirs = signal<Record<string, readonly FileNodeEntry[]>>({});
@@ -75,6 +98,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
   const editing = signal<Edit | null>(null);
   const draftName = signal("");
   const notice = signal("");
+  const treeHeight = signal(0);
 
   const entryByPath = computed(() => {
     const map = new Map<string, FileNodeEntry>();
@@ -258,6 +282,34 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
 
   const copy = (text: string) => attempt(() => Clipboard.writeText(text));
 
+  // The download toast reports how it ends.
+  const downloadFile = (path: string) => {
+    const ws = workspace();
+    if (!downloads || !ws) return;
+    void downloads.downloadFile({ serverId: ws.serverId, cwd: ws.path, path, fileName: baseName(path) });
+  };
+
+  const revealLocal = (path: string) => {
+    const ws = workspace();
+    if (!ws || !isLocalHost()) return;
+    try {
+      opener.revealInFileManager(joinPath(ws.path, path));
+    } catch (error) {
+      notice.set(errorMessage(error));
+    }
+  };
+
+  const openFolderInEditor = (path: string) => {
+    const ws = workspace();
+    const target = preferred();
+    if (!ws || !target) return;
+    try {
+      openInTarget(opener, target.id, joinPath(ws.path, path));
+    } catch (error) {
+      notice.set(errorMessage(error));
+    }
+  };
+
   const Row = (row: { entry: TreeEntry }) => {
     const id = row.entry.id;
     const isEditing = () => {
@@ -266,7 +318,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     };
     const folder = () => row.entry.folder;
     const Content = () => (
-      <View class="flex-row items-center gap-2 px-2.5 py-1.5" style={{ paddingLeft: 10 + row.entry.depth * 16 }}>
+      <View testID={`file:${id}`} class="flex-row items-center gap-2 px-2.5 py-1.5" style={{ paddingLeft: 10 + row.entry.depth * 16 }}>
         <View class={`size-3.5 group-aria-expanded:rotate-90 ${folder() ? "" : "opacity-0"}`}>
           <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
         </View>
@@ -317,6 +369,22 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
               </ContextMenuItem>
             </If>
             <ContextMenuSeparator />
+            <If when={!folder() && canDownload()}>
+              <ContextMenuItem onSelect={() => downloadFile(id)}>Download</ContextMenuItem>
+            </If>
+            <If when={folder() && preferred()}>
+              <ContextMenuItem onSelect={() => openFolderInEditor(id)}>
+                {`Open in ${preferred()?.label ?? ""}`}
+              </ContextMenuItem>
+            </If>
+            <If when={fileManager()}>
+              {(target) => (
+                <ContextMenuItem onSelect={() => revealLocal(id)}>
+                  {`Reveal in ${target().label}`}
+                </ContextMenuItem>
+              )}
+            </If>
+            <ContextMenuSeparator />
             <ContextMenuItem onSelect={() => void copy(joinPath(workspace()?.path ?? "", id))}>
               Copy path
             </ContextMenuItem>
@@ -345,9 +413,52 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     );
   };
 
+  const visibleRowCount = computed(() => {
+    const openSet = new Set(expanded());
+    const count = (nodes: readonly TreeItem[]): number => {
+      let total = 0;
+      for (const node of nodes) {
+        total += 1;
+        if (node.children && openSet.has(node.id)) total += count(node.children);
+      }
+      return total;
+    };
+    return count(items());
+  });
+  const canScroll = computed(
+    () => treeHeight() > 0 && visibleRowCount() * 30 + 64 > treeHeight(),
+  );
+
   return (
-    <View class="min-h-0 flex-1 flex-col bg-background">
-      <View class={`min-h-11 flex-row items-center gap-1 ${desktopLine("border-b border-border")} px-2.5 py-1.5`}>
+    <View
+      class="relative min-h-0 flex-1 flex-col bg-background overflow-hidden"
+      onLayout={(event) => {
+        const h = Math.round(event.bounds.size.height);
+        if (h > 0 && h !== treeHeight()) treeHeight.set(h);
+      }}
+    >
+      <Tree
+        items={items()}
+        expanded={[...expanded()]}
+        onExpandedChange={(next) => setExpanded(next)}
+        selected={selected()}
+        onSelectedChange={(id) => selected.set(id)}
+        onItemPress={(id, details) => {
+          const entry = entryByPath().get(id);
+          if (entry && !entry.isDir && details.clicks < 2 && editing() === null) open(id);
+        }}
+        accessibilityLabel="Files"
+        renderItem={(entry) => <Row entry={entry} />}
+        class="min-h-0 flex-1"
+        listStyle={{ paddingTop: canScroll() ? 56 : 48, paddingBottom: 16 }}
+        style={{ borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", boxShadow: "none" }}
+      />
+      <ScrollEdgeFade edge="top" floating inset={44} active={canScroll()} />
+      <ScrollEdgeFade edge="bottom" floating active={canScroll()} />
+      <View
+        class="min-h-11 flex-row items-center gap-1 px-2.5 py-1.5"
+        style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 20 }}
+      >
         <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{workspace()?.title ?? "Files"}</Text>
         <If when={!readOnly()}>
           <View class="flex-row items-center gap-1">
@@ -376,23 +487,10 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
         </Menu>
       </View>
       <If when={notice()}>
-        <Text class="truncate px-3 py-1 text-xs text-muted-foreground">{notice()}</Text>
+        <View style={{ position: "absolute", top: 44, left: 0, right: 0, zIndex: 20 }}>
+          <Text class="truncate bg-background/90 px-3 py-1 text-xs text-muted-foreground">{notice()}</Text>
+        </View>
       </If>
-      <Tree
-        items={items()}
-        expanded={[...expanded()]}
-        onExpandedChange={(next) => setExpanded(next)}
-        selected={selected()}
-        onSelectedChange={(id) => selected.set(id)}
-        onItemPress={(id, details) => {
-          const entry = entryByPath().get(id);
-          if (entry && !entry.isDir && details.clicks < 2 && editing() === null) open(id);
-        }}
-        accessibilityLabel="Files"
-        renderItem={(entry) => <Row entry={entry} />}
-        class="min-h-0 flex-1"
-        style={{ borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", boxShadow: "none" }}
-      />
     </View>
   );
 }

@@ -1,6 +1,6 @@
-// The rows and groups of a settings page. A wide pane frames a group as a card with controls at the
-// right; a narrow one (a phone, a tablet upright, a narrow window) draws one level only: a tint
-// without a frame, single-line frameless choices (title left, muted value + chevron right, >=52pt
+// The rows and groups of a settings page. A wide pane draws no frame and no rules: rows are told
+// apart by their spacing, with controls at the right. A narrow one (a phone, a tablet upright, a
+// narrow window) draws one level only: a tint without a frame, single-line frameless choices (title left, muted value + chevron right, >=52pt
 // tall, whole row clickable, no box/shadow), and right-aligned text actions.
 
 import type { JSX } from "nsh";
@@ -9,6 +9,7 @@ import { horizontalSizeClass, signal, Text, token, View } from "nsh";
 import {
   Button,
   ChevronDownIcon,
+  Separator,
   Icon,
   Menu,
   MenuContent,
@@ -37,14 +38,23 @@ export function setSettingsPaneWidth(width: number) {
 export const isNarrow = () =>
   horizontalSizeClass() === "compact" || (paneWidth() > 0 && paneWidth() < NARROW_WIDTH);
 
-/** A group of rows: a framed card, on a narrow pane a tint without a frame. */
+/** A group of rows: bare on a wide pane, on a narrow pane a tint without a frame. */
 export function SettingsCard(props: { readonly class?: string; readonly children: JSX.Element }) {
   return (
     <View
-      class={`${isNarrow() ? "rounded-2xl bg-muted" : "rounded-lg border border-border bg-card"} ${props.class ?? ""}`}
+      class={`${isNarrow() ? "rounded-2xl bg-muted" : "-mx-5"} ${props.class ?? ""}`}
     >
       {props.children}
     </View>
+  );
+}
+
+/** The rule between two rows of a narrow pane's group; a wide pane has only the spacing. */
+export function SettingsDivider() {
+  return (
+    <If when={isNarrow()}>
+      <Separator />
+    </If>
   );
 }
 

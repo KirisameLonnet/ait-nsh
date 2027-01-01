@@ -44,8 +44,8 @@ test(
       await app.waitFor("Local space", slow);
       await app.press("Local space");
       await app.press("label:Settings");
-      await app.waitFor("Host", slow);
-      await app.press("Host");
+      await app.waitFor("Overview", slow);
+      await app.press("Overview");
       first = await running();
       await see("Launched by this app");
       ask(`daemon-running ${first}`);
@@ -108,6 +108,12 @@ test(
     });
     await step("the host is added over SSH", async () => {
       await connect("e2e-remote");
+      // The settings follow the added host, which has no built-in daemon to show.
+      await see("remoteSsh");
+      // The dialog says it is connected before it leaves.
+      await app.waitUntil(() => !app.shows("Connect via SSH") && !app.shows("Probe & Connect"), slow);
+      expect(app.shows("label:Stop daemon")).toBe(false);
+      await app.press("label:Back");
       await see("Remote space");
     });
     await step("a cut connection comes back", async () => {
@@ -115,7 +121,10 @@ test(
       await see("Back over SSH");
     });
     await step("removing the host closes the tunnel", async () => {
-      // The settings still show this computer: choose the SSH host in their picker, the first.
+      // With this computer's workspace open, the settings show this computer: choose the SSH
+      // host in their picker, the first.
+      await app.press("label:Settings");
+      await app.waitFor("role:combobox >> nth=0", slow);
       await app.press("role:combobox >> nth=0");
       await app.waitFor("role:option >> nth=1", slow);
       await app.press("role:option >> nth=1");
@@ -123,6 +132,9 @@ test(
       await app.waitUntil(() => !app.texts().includes("Add host"), slow);
       await app.press("Connections");
       await confirm("Remove Host", "Remove");
+      // The workspaces are listed outside the settings.
+      await app.press("label:Back");
+      await see("Local space");
       await app.waitUntil(() => !shown().includes("Back over SSH"), slow);
       ask("ssh-closed");
     });

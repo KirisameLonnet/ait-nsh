@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  checkIconSource,
+  checkChromeDividers,
   checkRustLayout,
   compareWaits,
   countRealTimeWaits,
@@ -131,4 +133,20 @@ test("Rust test modules live in child files and source files stay under 5000 lin
   assert.deepEqual(checkRustLayout("ext/x/src/c.rs", "//\n".repeat(5001)), [
     "ext/x/src/c.rs: 5001 lines exceeds 5000; split it into a module directory",
   ]);
+});
+
+test("views take icons from the generated lucide set instead of drawing their own", () => {
+  const drawn = 'const ICON = [["path", { d: "M0 0" }]];';
+  assert.equal(checkIconSource("src/shell/ChromeTab.tsx", drawn).length, 1);
+  assert.deepEqual(checkIconSource("src/ui/lucide.ts", drawn), []);
+  assert.deepEqual(checkIconSource("src/shell/ChromeTab.test.tsx", drawn), []);
+  assert.deepEqual(checkIconSource("src/shell/ChromeTab.tsx", "icon={XIcon}"), []);
+});
+
+test("the sidebar and shell draw no divider lines", () => {
+  const line = '<View class="px-2 border-t border-ait-divider">';
+  assert.equal(checkChromeDividers("src/sidebar/SidebarNav.tsx", line).length, 1);
+  assert.equal(checkChromeDividers("src/shell/DesktopShell.tsx", 'class="border-b-0"').length, 0);
+  assert.equal(checkChromeDividers("src/stream/AgentStreamView.tsx", line).length, 0);
+  assert.equal(checkChromeDividers("src/sidebar/SessionsView.tsx", line).length, 0);
 });

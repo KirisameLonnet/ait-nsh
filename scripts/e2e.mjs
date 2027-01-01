@@ -590,6 +590,32 @@ const SUITES = {
       },
     }),
   },
+  deskint: {
+    file: "e2e/deskint.test.ts",
+    setup: async () => {
+      const downloadsDir = path.join(root, "downloads");
+      mkdirSync(downloadsDir, { recursive: true });
+      return {
+        env: { XDG_DOWNLOAD_DIR: downloadsDir },
+        values: { downloadDir: downloadsDir },
+        verify: async () => {
+          const { readdirSync } = await import("node:fs");
+          const files = readdirSync(downloadsDir);
+          console.log(`deskint downloadDir contents: ${JSON.stringify(files)}`);
+          if (!files.some((name) => name.startsWith("hello"))) {
+            throw new Error(`expected downloaded hello.txt in ${downloadsDir}, got ${JSON.stringify(files)}`);
+          }
+          const downloaded = files.find((name) => name.startsWith("hello"));
+          const content = readFileSync(path.join(downloadsDir, downloaded), "utf8");
+          if (!content.includes("hello from the real daemon")) {
+            throw new Error(`downloaded content mismatch: ${content}`);
+          }
+          console.log(`verified downloaded file ${downloaded} (${content.length} bytes)`);
+        },
+      };
+    },
+    requests: () => ({}),
+  },
   msg: {
     file: "e2e/msg.test.ts",
     fakeProvider: true,

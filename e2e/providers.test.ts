@@ -43,6 +43,8 @@ describe("providers settings against a real daemon", () => {
     });
 
     await step("reopen settings and confirm Codex is still disabled", async () => {
+      await app.press("label:Back");
+      await app.waitFor("Seeded space", slow);
       await app.press("Seeded space");
       await app.press("label:Settings");
       await app.waitFor("Providers", slow);

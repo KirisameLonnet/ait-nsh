@@ -14,7 +14,7 @@ import {
   GlobeIcon,
   IconButton,
   type IconNode,
-  LinkIcon,
+  Link2Icon,
   SettingsIcon,
   TerminalIcon,
   TitleBar,
@@ -28,9 +28,16 @@ const REPOSITORY_URL = "https://github.com/KirisameLonnet/ait-nsh";
 export function NoHost() {
   const store = AitStoreContext();
   // Settings opened from here have no workspace to be a tab of: they cover the welcome screen.
-  const settings = () => store.openPanels(APP_SCOPE).findLast((one) => one.target.kind === "settings");
+  // Wide windows store them in `settingsRoute`; phones keep them as an app-scope panel.
+  const settingsPanel = () =>
+    store.openPanels(APP_SCOPE).findLast((one) => one.target.kind === "settings");
+  const settings = () => store.settingsRoute() != null || settingsPanel() != null;
   const close = () => {
-    const open = settings();
+    if (store.settingsRoute() != null) {
+      store.closeSettings();
+      return;
+    }
+    const open = settingsPanel();
     if (open) store.closeWorkspacePanel(APP_SCOPE, open.panelId);
   };
 
@@ -99,7 +106,7 @@ function WelcomeScreen() {
             </If>
           </View>
           <View class="w-full max-w-[420px] gap-3">
-            <WelcomeAction icon={LinkIcon} label="Direct connection" onPress={() => add("direct-tcp")} />
+            <WelcomeAction icon={Link2Icon} label="Direct connection" onPress={() => add("direct-tcp")} />
             <WelcomeAction icon={GlobeIcon} label="Online Service" primary onPress={() => add("account-relay")} />
             <If when={platform.desktop}>
               <WelcomeAction icon={TerminalIcon} label="Remote SSH" onPress={() => add("remote-ssh")} />

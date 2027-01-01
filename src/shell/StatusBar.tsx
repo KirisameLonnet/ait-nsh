@@ -23,11 +23,16 @@ import {
   ContextMenuTrigger,
   GitPullRequestIcon,
   Icon,
-  type IconNode,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
+  MemoryStickIcon,
+  HardDriveIcon,
+  CpuIcon,
+  GitBranchIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
 } from "@/ui";
 
 import { useShell } from "./actions";
@@ -102,44 +107,6 @@ const STATUS_BAR_ITEM_GROUPS: readonly {
       { id: "appVersion", label: "App version" },
     ],
   },
-];
-
-// Compact Lucide icon paths matching upstream status-bar items.
-const path = (d: string) => ["path", { d }] as const;
-const CpuIcon: IconNode = [
-  ["rect", { x: "4", y: "4", width: "16", height: "16", rx: "2" }],
-  ["rect", { x: "9", y: "9", width: "6", height: "6" }],
-  path("M15 2v2"),
-  path("M15 20v2"),
-  path("M2 15h2"),
-  path("M2 9h2"),
-  path("M20 15h2"),
-  path("M20 9h2"),
-  path("M9 2v2"),
-  path("M9 20v2"),
-];
-const MemoryIcon: IconNode = [
-  ["rect", { x: "2", y: "8", width: "20", height: "8", rx: "1" }],
-  path("M6 16v2"),
-  path("M10 16v2"),
-  path("M14 16v2"),
-  path("M18 16v2"),
-  path("M6 8V6"),
-  path("M10 8V6"),
-  path("M14 8V6"),
-  path("M18 8V6"),
-];
-const DiskIcon: IconNode = [
-  ["line", { x1: "22", x2: "2", y1: "12", y2: "12" }],
-  path(
-    "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
-  ),
-];
-const BranchIcon: IconNode = [
-  ["line", { x1: "6", x2: "6", y1: "3", y2: "15" }],
-  ["circle", { cx: "18", cy: "6", r: "3" }],
-  ["circle", { cx: "6", cy: "18", r: "3" }],
-  path("M18 9a9 9 0 0 1-9 9"),
 ];
 
 const STATUS_ITEMS_KEY = "ait.shell.statusBarItems.v2";
@@ -346,7 +313,7 @@ export function StatusBar() {
       <ContextMenuTrigger
         role="toolbar"
         focusable={false}
-        class="min-h-[30px] flex-row items-center gap-3 border-t border-ait-divider px-3 py-1"
+        class="min-h-[30px] flex-row items-center gap-3 px-3 py-1"
       >
         {/* Host group: host (always on), cpu, memory, disk, network */}
         <Popover>
@@ -491,7 +458,7 @@ export function StatusBar() {
             accessibilityLabel={`Memory ${formatPercent(memPct())}`}
             class="flex-row items-center gap-1"
           >
-            <Icon icon={MemoryIcon} size={12} tint={token("muted-foreground")} />
+            <Icon icon={MemoryStickIcon} size={12} tint={token("muted-foreground")} />
             <Text class="text-xs text-muted-foreground">{formatPercent(memPct())}</Text>
           </View>
         </If>
@@ -502,7 +469,7 @@ export function StatusBar() {
             accessibilityLabel={`Disk ${formatPercent(diskPct())}`}
             class="flex-row items-center gap-1"
           >
-            <Icon icon={DiskIcon} size={12} tint={token("muted-foreground")} />
+            <Icon icon={HardDriveIcon} size={12} tint={token("muted-foreground")} />
             <Text class="text-xs text-muted-foreground">{formatPercent(diskPct())}</Text>
           </View>
         </If>
@@ -520,7 +487,7 @@ export function StatusBar() {
         {/* Workspace group: branch, sync, diff, pr */}
         <If when={shows("branch") && workspace()?.branch}>
           <View class="flex-row items-center gap-1">
-            <Icon icon={BranchIcon} size={12} tint={token("muted-foreground")} />
+            <Icon icon={GitBranchIcon} size={12} tint={token("muted-foreground")} />
             <Text class="line-clamp-1 max-w-[180px] text-xs text-muted-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
               {workspace()?.branch ?? ""}
             </Text>
@@ -534,10 +501,12 @@ export function StatusBar() {
             class="flex-row items-center gap-1"
           >
             <If when={ahead() > 0}>
-              <Text class="text-xs text-muted-foreground">↑{ahead()}</Text>
+              <Icon icon={ArrowUpIcon} size={11} tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">{ahead()}</Text>
             </If>
             <If when={behind() > 0}>
-              <Text class="text-xs text-muted-foreground">↓{behind()}</Text>
+              <Icon icon={ArrowDownIcon} size={11} tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">{behind()}</Text>
             </If>
           </View>
         </If>

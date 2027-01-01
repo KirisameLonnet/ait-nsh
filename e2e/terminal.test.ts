@@ -61,12 +61,14 @@ describe("terminals against a real daemon", () => {
     });
     await step("b. the shell sees a new size", async () => {
       const before = await size();
-      await app.setViewport(980, 900);
+      // A terminal opens in the side pane, whose width a window resize keeps: its height follows.
+      await app.setViewport(OPEN.width, 600);
       // The size reaches the shell after the view laid out again: ask until it did.
       let after = await size();
-      for (let i = 0; i < 20 && after.cols === before.cols; i += 1) after = await size();
+      for (let i = 0; i < 20 && after.rows === before.rows; i += 1) after = await size();
       console.log(`stty size: ${before.rows}x${before.cols} -> ${after.rows}x${after.cols}`);
-      expect(after.cols).toBeLessThan(before.cols);
+      expect(after.rows).toBeLessThan(before.rows);
+      expect(after.cols).toBe(before.cols);
       await app.setViewport(OPEN.width, OPEN.height);
     });
     await step("c. shell keys stay in the terminal", async () => {

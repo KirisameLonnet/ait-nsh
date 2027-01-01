@@ -105,6 +105,21 @@ describe("surface-gate six-platform hard material split", () => {
     expect(iosInteractive.enablesScrollRefraction).toBe(true);
   });
 
+  test("the sidebar is Liquid Glass on 26+ under the same tint, with no edge", () => {
+    const sidebar = computeFloatingChromeSurface(
+      { os: "macos", version: "26.0", dark: true },
+      "sidebar",
+    );
+    expect(sidebar.style.glassEffect).toBe("regular");
+    expect(sidebar.style.borderWidth).toBeUndefined();
+    expect(sidebar.platformProps.macos).toBeUndefined();
+    const older = computeFloatingChromeSurface(
+      { os: "macos", version: "15.7", dark: true },
+      "sidebar",
+    );
+    expect(older.style.backgroundColor).toBe(sidebar.style.backgroundColor);
+  });
+
   test("falls back to native frosted backdrop on legacy Apple (macOS 15 / iOS 18)", () => {
     const macSidebar = computeFloatingChromeSurface(
       { os: "macos", version: "15.3", dark: true },
@@ -115,7 +130,10 @@ describe("surface-gate six-platform hard material split", () => {
     expect(macSidebar.style.glassEffect).toBe("none");
     expect(macSidebar.style.borderCurve).toBe("continuous");
     expect(macSidebar.platformProps.macos?.backdrop.material).toBe("sidebar");
-    expect(macSidebar.enablesScrollRefraction).toBe(false);
+    // One sheet behind the window; the list scrolls under the chrome that floats on it.
+    expect(macSidebar.platformProps.macos?.backdrop.blending).toBe("behindWindow");
+    expect(macSidebar.style.borderWidth).toBeUndefined();
+    expect(macSidebar.enablesScrollRefraction).toBe(true);
 
     const iosHeader = computeFloatingChromeSurface(
       { os: "ios", version: "18.1", dark: false },

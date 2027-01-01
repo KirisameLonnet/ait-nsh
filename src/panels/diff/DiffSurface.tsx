@@ -18,7 +18,7 @@ import {
   composerTarget,
   EllipsisIcon,
   errorMessage,
-  PanelLeftIcon,
+  FolderTreeIcon,
   PlusIcon,
   RefreshIcon,
   ToolAction,
@@ -247,7 +247,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
       <View class={`min-h-11 flex-row items-center gap-1 ${desktopLine("border-b border-border")} px-2.5 py-1.5`}>
         <If when={!narrow()}>
           <ToolAction
-            icon={PanelLeftIcon}
+            icon={FolderTreeIcon}
             label={showTree() ? "Hide changed files" : "Show changed files"}
             onPress={() => showTree.update((shown) => !shown)}
           />

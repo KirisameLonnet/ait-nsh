@@ -9,7 +9,7 @@ use crate::core::runtime::{CoreRuntime, signals};
 use crate::host::HostRuntime;
 use crate::testkit::harness::{World, input, local, online, until, wire_agent};
 use crate::testkit::{FakeDaemon, ScriptedAction};
-use crate::{AttentionReason, HostStatus, Presence, SubscriptionEvent};
+use crate::{AgentStatus, AttentionReason, HostStatus, Presence, SubscriptionEvent};
 
 const SERVER: &str = "srv_a";
 
@@ -241,6 +241,37 @@ async fn a_lost_creation_is_asked_about_and_never_repeated() {
             params_of(&daemon, "creation.subscribe.request")[0],
             json!({"kind": "agent", "idempotencyKey": key, "subscribe": false})
         );
+        core.shutdown();
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_to_a_creation_does_not_undo_what_the_updates_told() {
+    local(async {
+        let world = World::new();
+        let (daemon, core, host) = connected(&world).await;
+        until("agents listed", || {
+            daemon.request_count("agent.list.request") == 1
+        })
+        .await;
+        let idle = wire_agent(&json!({"id": "ag", "status": "idle"}));
+        daemon.push_event("agent.update", json!({"kind": "upsert", "agent": idle}));
+        until("the agent shows", || core.tree().agents.len() == 1).await;
+        daemon.push_action(
+            "agent.create.request",
+            ScriptedAction::Respond(json!({
+                "agent": wire_agent(&json!({"id": "ag", "status": "running"})),
+            })),
+        );
+
+        let agent = host
+            .create_agent(json!({"config": {"provider": "claude", "cwd": "/w"}}))
+            .await
+            .expect("created");
+
+        assert_eq!(agent.status, AgentStatus::Idle);
+        assert_eq!(core.tree().agents[0].status, AgentStatus::Idle);
         core.shutdown();
     })
     .await;

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- A turn that ends at once no longer stays shown as running, reopening the app with a workspace selected
+  no longer lands on an error screen, and on Linux clicking a workspace's or tab's title works again.
+- macOS scroll-edge blur now uses a continuous two-pass shader in the edge band, keeping the center pixels untouched.
+- The app no longer ships `aitd`. Without one it starts no daemon as it opens, reports no error, and
+  takes over one that Ait Desktop or another program already runs.
+- Opening a workspace opens tabs for its agents and its terminals instead of showing "No open tabs."
+- On desktop and tablet, Settings is a full page as in the original client: its directory takes the sidebar's
+  place, Back or Escape returns to the same tab, and saved settings tabs are dropped. Phones are unchanged.
+- Icons are lucide's own drawings, the ones the original Ait client shows in the same places: Settings is a
+  gear, and each tab shows the icon of its panel.
+- The desktop sidebar is one sheet of material from the window's top to its bottom, with no divider lines;
+  the list scrolls under the title bar and the footer and blurs into the window's edges. The footer shows
+  Settings or the signed-in account (with Sign out), hosts and Add project. macOS has "Ait → Settings…".
+- Unchanged workspaces no longer show "+0 −0", and long titles fade out on macOS instead of being cut.
 - Online Service: Sign out sits beside the account name; Delete account stands alone at the bottom of the
   page and still asks twice.
 - The built-in daemon card and switch show only where there is an `aitd` to run: this client release ships none.

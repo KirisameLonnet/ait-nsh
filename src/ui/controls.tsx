@@ -5,6 +5,8 @@
 import type { InputStyle, JSX, ViewProps, ViewStyle } from "nsh";
 import { split, Text, token, View } from "nsh";
 import {
+  Attachment as BaseAttachment,
+  type AttachmentProps,
   Button as BaseButton,
   type ButtonProps as BaseButtonProps,
   DialogContent as BaseDialogContent,
@@ -641,6 +643,25 @@ export function MenuSeparator(props: MenuSeparatorProps) {
       {...rest}
       class={`${isMobileLayout() ? "bg-ait-divider/60" : "bg-ait-divider"} ${own.class ?? ""}`.trim()}
       style={[isMobileLayout() ? { marginHorizontal: 8, marginVertical: 4 } : null, own.style ?? null]}
+    />
+  );
+}
+
+/**
+ * Reactive wrapper over `shadcn-nsh` `Attachment`: upstream computes `cardSurface()` once in its
+ * component body, freezing the mount-time colorScheme hex into `bg-[#...]` / `border-[#...]`.
+ * Re-applying semantic `bg-card` and `border-ait-divider` classes ensures dark/light switches
+ * repaint the card surface alongside `AttachmentTitle`'s `text-card-foreground`.
+ */
+export function Attachment(props: AttachmentProps) {
+  const [own, rest] = split(props, ["class", "state"]);
+  const surfaceClass = () =>
+    own.state === "error" ? "bg-card border-destructive" : "bg-card border-ait-divider";
+  return (
+    <BaseAttachment
+      {...rest}
+      state={own.state}
+      class={`${surfaceClass()} ${own.class ?? ""}`.trim()}
     />
   );
 }
