@@ -23,6 +23,7 @@ import { AitStoreContext, DaemonClientContext } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import {
   Button,
+  createScrollEdgeBounds,
   Icon,
   Input,
   Menu,
@@ -36,6 +37,7 @@ import {
   PopoverTrigger,
   hasProviderIcon,
   ProviderIcon,
+  ScrollEdgeFade,
   SparklesIcon,
   SegmentedControl,
   SegmentedControlItem,
@@ -607,6 +609,7 @@ function ModelBrowser(props: {
   onPickPreset: (preset: ModelPreset) => void;
 }) {
   const query = signal("");
+  const scrollBounds = createScrollEdgeBounds();
   const needle = () => query().trim().toLowerCase();
   const groups = computed<readonly ModelGroup[]>(() => groupModels(props.providers, query()));
   const matchedProfiles = computed(() =>
@@ -635,7 +638,12 @@ function ModelBrowser(props: {
         value={query()}
         onValueChange={(value) => query.set(value)}
       />
-      <Scroll class="max-h-72">
+      <View class="relative overflow-hidden">
+      <Scroll
+        class="max-h-72"
+        onScroll={scrollBounds.onScroll}
+        onLayout={scrollBounds.onLayout}
+      >
         <If when={matchedProfiles().length > 0}>
           <View class="gap-0.5 pb-2">
             <Text class="px-2 py-1 text-xs font-medium text-muted-foreground">Profiles</Text>
@@ -728,6 +736,9 @@ function ModelBrowser(props: {
           </Each>
         </If>
       </Scroll>
+      <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!scrollBounds.atTop()} />
+      <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!scrollBounds.atBottom()} />
+      </View>
       </If>
       <If when={props.model?.thinkingOptions?.length}>
         <View class="gap-1 border-t border-border pt-2">

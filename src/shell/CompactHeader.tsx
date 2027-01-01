@@ -13,7 +13,7 @@ import {
   CopyIcon,
   ContextMenuContent,
   ContextMenuTrigger,
-  StickyNoteIcon,
+  createScrollEdgeBounds,
   FloatingChrome,
   GlobeIcon,
   Icon,
@@ -37,6 +37,7 @@ import {
   SheetHeader,
   SheetTitle,
   SpringPress,
+  StickyNoteIcon,
   SwipeAction,
   SwipeActions,
   SwipeActionsTrailing,
@@ -315,6 +316,7 @@ function TabSwitcherSheet() {
   };
   const done = () => setSwitcherOpen(false);
   const swipeGroup = createSwipeGroup();
+  const listBounds = createScrollEdgeBounds();
   const workspace = () => store.activeWorkspace();
   const hostName = () => {
     const sid = workspace()?.serverId ?? store.activeServerId();
@@ -331,8 +333,13 @@ function TabSwitcherSheet() {
           <Text class="text-xs text-muted-foreground">{context()}</Text>
         </SheetHeader>
         <View class="gap-3 pb-2">
-          <View class="relative">
-            <Scroll class="max-h-[360px]" contentStyle={{ paddingVertical: 8 }}>
+          <View class="relative overflow-hidden">
+            <Scroll
+              class="max-h-[360px]"
+              contentStyle={{ paddingVertical: 8 }}
+              onScroll={listBounds.onScroll}
+              onLayout={listBounds.onLayout}
+            >
               <SwipeGroupProvider group={swipeGroup}>
                 <ItemGroup
                   class="gap-1"
@@ -382,8 +389,8 @@ function TabSwitcherSheet() {
                 </ItemGroup>
               </SwipeGroupProvider>
             </Scroll>
-            <ScrollEdgeFade edge="top" surfaceToken="popover" />
-            <ScrollEdgeFade edge="bottom" surfaceToken="popover" />
+            <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!listBounds.atTop()} />
+            <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!listBounds.atBottom()} />
           </View>
           <View class="flex-row flex-wrap gap-2.5 pt-1">
             <Button

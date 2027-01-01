@@ -32,11 +32,12 @@ import {
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { COMPACT_BUBBLE, compactHeaderInset, floatingChromeSurface } from "@/theme";
+import { COMPACT_BUBBLE, compactHeaderInset } from "@/theme";
 import {
   AIT_SPRING_SNAPPY,
   Badge,
   Button,
+  createScrollEdgeBounds,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -241,6 +242,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   let offsetNow = 0;
   let contentHeight = 0;
   let viewportHeight = 0;
+  let hasScrolled = false;
   let placed = false;
 
   // Floating Mod+F find bar (top-right overlay, zero permanent vertical footprint)
@@ -262,15 +264,12 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   // Older history pagination guard
   const loadingOlderLocalSig = signal(false);
 
-  const headerSurface = computed(() => floatingChromeSurface("header"));
-  const enablesRefraction = computed(() => headerSurface().enablesScrollRefraction);
   const isCompact = computed(() => horizontalSizeClass() === "compact");
-  // Phone (every OS) and Apple platforms float the bottom composer over a full-screen scroll view
-  // so messages pass continuously behind the floating chrome and converge at y=0 and bottom=0.
-  const floatsBottom = computed(() => isCompact() || enablesRefraction());
   const canShowOutlineRail = computed(
     () => platform.desktop && !isCompact() && store.settings().chatOutlineEnabled !== false,
   );
+  const outlineDesktopBounds = createScrollEdgeBounds();
+  const outlineSheetBounds = createScrollEdgeBounds();
 
   const agent = computed(() => store.agentById(props.agentId));
   const stream = computed(() => store.streamForAgent(props.agentId));
@@ -386,6 +385,10 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     if (view.scroll && view.scroll.serial !== served) {
       served = view.scroll.serial;
       listRef?.scrollToEnd({ animated: view.scroll.animated });
+      if (viewportHeight > 0 && contentHeight > 0) {
+        offsetNow = Math.max(0, contentHeight - viewportHeight);
+        syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
+      }
       follow?.resized(viewportHeight, contentHeight);
     }
     if (view.wantsOlder) void handleLoadOlder();
@@ -402,6 +405,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   }
 
   function handleScroll(e: ScrollEvent) {
+    hasScrolled = true;
     viewportHeight = e.size.height;
     contentHeight = e.contentSize.height;
     offsetNow = e.offset.y;
@@ -423,6 +427,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     contentHeight = next.content ?? contentHeight;
     viewportHeight = next.viewport ?? viewportHeight;
     if (viewportHeight > 0 && contentHeight > 0) {
+      if (!hasScrolled && followingSig() && contentHeight > viewportHeight) {
+        offsetNow = contentHeight - viewportHeight;
+      }
       syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
     }
     if (follow && viewportHeight > 0) apply(follow.resized(viewportHeight, contentHeight));
@@ -654,7 +661,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             style={{
               position: "absolute",
               top: 12,
-              bottom: floatsBottom() ? bottomHeightSig() + 20 : 12,
+              bottom: hasBottomTray() ? bottomHeightSig() + 20 : 12,
               right: 8,
               justifyContent: "center",
               alignItems: "flex-end",
@@ -686,37 +693,56 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                         />
                       </If>
                     </View>
-                    <Scroll style={{ maxHeight: 312 }} contentStyle={{ gap: 2 }}>
-                      <If
-                        when={outlineEntries().length > 0}
-                        else={
-                          <Text class="px-2 py-2 text-xs text-muted-foreground">
-                            No turns yet
-                          </Text>
-                        }
+                    <View class="relative overflow-hidden">
+                      <Scroll
+                        style={{ maxHeight: 312 }}
+                        contentStyle={{ gap: 2, paddingVertical: 4 }}
+                        onScroll={outlineDesktopBounds.onScroll}
+                        onLayout={outlineDesktopBounds.onLayout}
                       >
-                        <Each of={outlineEntries()} key={(e) => e.rowId}>
-                          {(entry) => (
-                            <View
-                              role="button"
-                              onPress={() => jumpToOutlineEntry(entry().rowId)}
-                              class={`rounded-lg px-2 py-1.5 hover:bg-ait-hover active:opacity-80 ${
-                                effectiveActiveRowId() === entry().rowId ? "bg-ait-selected" : ""
-                              }`}
-                            >
-                              <OverflowText
-                                text={`${entry().turnIndex}. ${entry().label}`}
-                                align="start"
-                                trigger="hover"
-                                class="text-xs text-foreground"
-                                fadeWidth={14}
-                                surfaceToken={effectiveActiveRowId() === entry().rowId ? "ait-selected" : "popover"}
-                              />
-                            </View>
-                          )}
-                        </Each>
-                      </If>
-                    </Scroll>
+                        <If
+                          when={outlineEntries().length > 0}
+                          else={
+                            <Text class="px-2 py-2 text-xs text-muted-foreground">
+                              No turns yet
+                            </Text>
+                          }
+                        >
+                          <Each of={outlineEntries()} key={(e) => e.rowId}>
+                            {(entry) => (
+                              <View
+                                role="button"
+                                onPress={() => jumpToOutlineEntry(entry().rowId)}
+                                class={`rounded-lg px-2 py-1.5 hover:bg-ait-hover active:opacity-80 ${
+                                  effectiveActiveRowId() === entry().rowId ? "bg-ait-selected" : ""
+                                }`}
+                              >
+                                <OverflowText
+                                  text={`${entry().turnIndex}. ${entry().label}`}
+                                  align="start"
+                                  trigger="hover"
+                                  class="text-xs text-foreground"
+                                  fadeWidth={14}
+                                  surfaceToken={effectiveActiveRowId() === entry().rowId ? "ait-selected" : "popover"}
+                                />
+                              </View>
+                            )}
+                          </Each>
+                        </If>
+                      </Scroll>
+                      <ScrollEdgeFade
+                        edge="top"
+                        floating
+                        surfaceToken="popover"
+                        active={!outlineDesktopBounds.atTop()}
+                      />
+                      <ScrollEdgeFade
+                        edge="bottom"
+                        floating
+                        surfaceToken="popover"
+                        active={!outlineDesktopBounds.atBottom()}
+                      />
+                    </View>
                   </FloatingChrome>
                 </SpringReveal>
               </If>
@@ -763,8 +789,13 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               <SheetHeader>
                 <SheetTitle>Turns</SheetTitle>
               </SheetHeader>
-              <View class="pb-2">
-                <Scroll style={{ maxHeight: 360 }} contentStyle={{ gap: 4 }}>
+              <View class="relative pb-2">
+                <Scroll
+                  style={{ maxHeight: 360 }}
+                  contentStyle={{ gap: 4, paddingVertical: 4 }}
+                  onScroll={outlineSheetBounds.onScroll}
+                  onLayout={outlineSheetBounds.onLayout}
+                >
                   <If
                     when={outlineEntries().length > 0}
                     else={
@@ -793,6 +824,18 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                     </Each>
                   </If>
                 </Scroll>
+                <ScrollEdgeFade
+                  edge="top"
+                  floating
+                  surfaceToken="popover"
+                  active={!outlineSheetBounds.atTop()}
+                />
+                <ScrollEdgeFade
+                  edge="bottom"
+                  floating
+                  surfaceToken="popover"
+                  active={!outlineSheetBounds.atBottom()}
+                />
               </View>
             </SheetContent>
           </Sheet>
@@ -865,10 +908,10 @@ export function AgentStreamView(props: AgentStreamViewProps) {
 
   function renderTimelineScroller() {
     const horizontalPad = () => (isCompact() ? 16 : 32);
-    // Phone: content starts below the floating bubbles and scrolls all the way to y=0 / bottom=0.
+    // Both desktop and phone let the timeline span the full pane behind floating chrome and
+    // reserve top/bottom padding equal to the floating chrome height so ends clear completely.
     const topPad = () => (isCompact() ? compactHeaderInset() + 8 : 16);
-    const bottomPad = () =>
-      floatsBottom() ? bottomHeightSig() + 24 : 16;
+    const bottomPad = () => (hasBottomTray() ? bottomHeightSig() + 20 : 16);
 
     return (
       <View class="relative flex-1 min-w-0 min-h-0">
@@ -891,11 +934,10 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           onScroll={handleScroll}
           onContentSizeChange={(e) => resized({ content: e.size.height })}
           onLayout={(e) => resized({ viewport: e.bounds.size.height })}
-          scrollbarInset={
-            isCompact()
-              ? { top: compactHeaderInset(), bottom: bottomHeightSig() }
-              : undefined
-          }
+          scrollbarInset={{
+            top: isCompact() ? compactHeaderInset() : 0,
+            bottom: hasBottomTray() ? bottomHeightSig() : 0,
+          }}
           contentStyle={{
             paddingTop: topPad(),
             paddingBottom: bottomPad(),
@@ -924,15 +966,19 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           )}
         </List>
 
-        {/* Top & bottom screen-edge transition (blur+veil on mobile, hairline veil on desktop bottom). */}
+        {/* Top & bottom pane-edge transition (shared across mobile and desktop, disabled at ends). */}
         <ScrollEdgeFade
           edge="top"
+          floating
           inset={isCompact() ? compactHeaderInset() : 0}
           active={!atTopSig()}
         />
-        <If when={!floatsBottom()}>
-          <ScrollEdgeFade edge="bottom" active={!atBottomSig()} />
-        </If>
+        <ScrollEdgeFade
+          edge="bottom"
+          floating
+          inset={hasBottomTray() ? bottomHeightSig() : 0}
+          active={!atBottomSig()}
+        />
 
         {renderFloatingFindBar()}
         {renderOutlineOverlay()}
@@ -963,22 +1009,6 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               </If>
             </View>
           </If>
-        </If>
-
-        <If when={!floatsBottom() && showJumpSig()}>
-          <View
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 12,
-              alignItems: "center",
-              pointerEvents: "box-none",
-              zIndex: 15,
-            }}
-          >
-            {renderJumpToBottomBubble()}
-          </View>
         </If>
 
         <If when={rows().length > 0 && recovering() != null}>
@@ -1148,68 +1178,48 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     syncFailed();
 
   return (
-    <If
-      when={floatsBottom()}
-      else={
-        /* Non-Apple Desktop: clean multi-pane timeline + anchored bottom composer (12pt to status bar) */
-        <ReadingCanvas variant="canvas" class="flex-1 flex-col min-h-0">
-          {renderTimelineScroller()}
+    <ReadingCanvas variant="canvas" class="relative flex-1 min-h-0">
+      {renderTimelineScroller()}
 
+      <If when={hasBottomTray() || showJumpSig()}>
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            paddingHorizontal: isCompact() ? 16 : 20,
+            paddingBottom: isCompact() ? safeArea().bottom + 12 : 12,
+            zIndex: 20,
+            pointerEvents: "box-none",
+          }}
+        >
+          <If when={showJumpSig()}>
+            <View
+              style={{
+                alignItems: "center",
+                marginBottom: hasBottomTray() ? 8 : 0,
+                pointerEvents: "box-none",
+              }}
+            >
+              {renderJumpToBottomBubble()}
+            </View>
+          </If>
           <If when={hasBottomTray()}>
-            <View class="bg-background px-3 pt-1 pb-3">
+            <View
+              style={{ pointerEvents: "box-none" }}
+              onLayout={(e) => {
+                const pad = isCompact() ? safeArea().bottom + 12 : 12;
+                const h = Math.round(e.bounds.size.height) + pad;
+                if (h !== bottomHeightSig()) bottomHeightSig.set(h);
+              }}
+            >
               {renderBottomTray()}
             </View>
           </If>
-        </ReadingCanvas>
-      }
-    >
-      {/* Mobile (all platforms) & Apple: full-screen scroll view behind floating bottom composer */}
-      <ReadingCanvas variant="canvas" class="relative flex-1 min-h-0">
-        {renderTimelineScroller()}
-
-        <If when={hasBottomTray() || showJumpSig()}>
-          <If when={hasBottomTray()}>
-            <ScrollEdgeFade edge="bottom" inset={bottomHeightSig()} active={!atBottomSig()} />
-          </If>
-          <View
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 0,
-              paddingHorizontal: isCompact() ? 16 : 20,
-              paddingBottom: isCompact() ? safeArea().bottom + 12 : 12,
-              zIndex: 20,
-              pointerEvents: "box-none",
-            }}
-          >
-            <If when={showJumpSig()}>
-              <View
-                style={{
-                  alignItems: "center",
-                  marginBottom: hasBottomTray() ? 8 : 0,
-                  pointerEvents: "box-none",
-                }}
-              >
-                {renderJumpToBottomBubble()}
-              </View>
-            </If>
-            <If when={hasBottomTray()}>
-              <View
-                style={{ pointerEvents: "box-none" }}
-                onLayout={(e) => {
-                  const pad = isCompact() ? safeArea().bottom + 12 : 12;
-                  const h = Math.round(e.bounds.size.height) + pad;
-                  if (h !== bottomHeightSig()) bottomHeightSig.set(h);
-                }}
-              >
-                {renderBottomTray()}
-              </View>
-            </If>
-          </View>
-        </If>
-      </ReadingCanvas>
-    </If>
+        </View>
+      </If>
+    </ReadingCanvas>
   );
 }
 
@@ -1345,12 +1355,15 @@ export interface NewTabViewProps {
 export function NewTabView(props: NewTabViewProps) {
   const store = AitStoreContext();
   const agents = computed(() => store.agentsForWorkspace(props.workspaceId));
+  const bounds = createScrollEdgeBounds();
 
   return (
-    <ReadingCanvas variant="canvas" class="flex-1">
+    <ReadingCanvas variant="canvas" class="relative flex-1 min-h-0">
       <Scroll
         class="flex-1"
         contentStyle={{ paddingHorizontal: 28, paddingVertical: 36 }}
+        onScroll={bounds.onScroll}
+        onLayout={bounds.onLayout}
       >
         <View class="w-full max-w-[640px] self-center gap-6">
           <View class="gap-1">
@@ -1451,6 +1464,8 @@ export function NewTabView(props: NewTabViewProps) {
           </If>
         </View>
       </Scroll>
+      <ScrollEdgeFade edge="top" floating active={!bounds.atTop()} />
+      <ScrollEdgeFade edge="bottom" floating active={!bounds.atBottom()} />
     </ReadingCanvas>
   );
 }
