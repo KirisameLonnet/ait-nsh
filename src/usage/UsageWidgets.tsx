@@ -1,6 +1,7 @@
 import type { ViewProps } from "nsh";
 import { cleanup, computed, effect, platform, signal, split, Text, token, View } from "nsh";
-import { isAvailable as desktopAvailable, Tray, type TrayTitleRun } from "nsh/desktop";
+import { isAvailable as desktopAvailable, Tray } from "nsh/desktop";
+import { buildUsageTrayOptions } from "@/desktop/tray";
 
 import {
   AitStoreContext,
@@ -343,46 +344,23 @@ export function UsageTrayPublisher(props: UsageTrayPublisherProps) {
     const sid = props.serverId ?? store.activeServerId() ?? store.hosts()[0]?.id ?? "";
     const pinned = sid ? collectPinnedUsageItems(store.usageReports(sid)) : [];
 
-    const primary = pinned[0];
-    const titleRuns: TrayTitleRun[] = primary
-      ? (() => {
-          const pct = Math.round(usageWindowPercent(primary.window));
-          const color =
-            pct >= 90
-              ? token("destructive")
-              : pct >= 75
-                ? token("warning")
-                : token("foreground");
-          return [{ text: `${pct}%`, color }];
-        })()
-      : [];
-
-    Tray.set({
-      tooltip: primary
-        ? `${primary.providerName} · ${primary.window.label}`
-        : "Ait Usage Monitor",
-      title: titleRuns,
-      menu: [
-        ...pinned.map((item) => ({
-          label: `${item.providerName} · ${item.window.label}: ${Math.round(usageWindowPercent(item.window))}%`,
-          onPress: () => store.openSettings("usage", item.serverId),
+    Tray.set(
+      buildUsageTrayOptions({
+        pinned: pinned.map((item) => ({
+          serverId: item.serverId,
+          providerName: item.providerName,
+          windowLabel: item.window.label,
+          percent: usageWindowPercent(item.window),
         })),
-        pinned.length > 0 ? { type: "separator" as const } : null,
-        {
-          label: "Refresh Usage",
-          onPress: () => {
-            if (sid) void client.refreshUsage(sid);
-          },
+        foregroundColor: token("foreground"),
+        warningColor: token("warning"),
+        destructiveColor: token("destructive"),
+        onOpenUsage: (targetServerId) => store.openSettings("usage", targetServerId),
+        onRefresh: () => {
+          if (sid) void client.refreshUsage(sid);
         },
-        {
-          label: "Open Usage Settings",
-          onPress: () => store.openSettings("usage", sid || undefined),
-        },
-      ],
-      onClick: () => {
-        store.openSettings("usage", sid || undefined);
-      },
-    });
+      }),
+    );
   });
 
   cleanup(() => {

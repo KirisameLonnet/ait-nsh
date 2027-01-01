@@ -1,18 +1,23 @@
 // Assembles the real ports and starts the core. The only module the app entry needs.
 
 import { Account, Core } from "ait-client-core";
-import { cleanup, effect, lifecycle, signal, Storage, UrlScheme } from "nsh";
+import { cleanup, effect, lifecycle, signal, Storage } from "nsh";
 
 import type { DaemonClientPort } from "../contracts/transport";
+import {
+  startDeepLinkAndOpenProjectRouting,
+  startDesktopNotifications,
+} from "../desktop/bridge";
+import { createDesktopOpenerPort } from "../desktop/opener";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
-import { APP_REDIRECT } from "../settings/account";
-import { startNotificationWatcher } from "../settings/app-prefs";
+import { setNewProjectOpen } from "../sidebar/state";
 import { syncBuiltIn } from "../settings/host-sync";
 import { createAgentProfilesPort } from "./agent-profiles";
 import { createAgentSkillsPort } from "./agent-skills";
 import { createAgentStatisticsPort } from "./agent-statistics";
 import { createAssistantImagePort } from "./assistant-image";
 import { createBotPort } from "./bots";
+import { createFileDownloadPort } from "./downloads";
 import { createFileWatchPort } from "./file-watch";
 import { createHostSettingsPort } from "./host-settings";
 import { createDaemonClient } from "./daemon";
@@ -54,6 +59,8 @@ export function createRuntime() {
   const importPreview = createImportSessionPreviewPort(Core);
   const fileWatch = createFileWatchPort(Core);
   const terminalRename = createTerminalRenamePort(Core);
+  const downloads = createFileDownloadPort(Core);
+  const opener = createDesktopOpenerPort();
 
   /** Schedules and usage are lists the Host does not push: load them again after a change. */
   const after = <T>(action: Promise<T>, serverId: string, name: string): Promise<T> =>
@@ -106,7 +113,7 @@ export function createRuntime() {
       });
     });
     effect(state.presence);
-    startNotificationWatcher(state.store);
+    startDesktopNotifications(state.store);
     startAccount();
     effect(() => {
       if (lifecycle() === "background") return;
@@ -117,12 +124,32 @@ export function createRuntime() {
   }
 
   function startAccount(): void {
-    // A phone's browser returns through the app's scheme; the core checks the address.
-    cleanup(
-      UrlScheme.on("open", ({ url }) => {
-        if (url.startsWith(APP_REDIRECT)) void Account.completeLogin(url).catch(() => {});
-      }),
-    );
+    // Route `ait://auth/callback`, agent/workspace/usage deep links, share invitations,
+    // and CLI / file-manager open-project directories through cold-start queues.
+    startDeepLinkAndOpenProjectRouting({
+      store: state.store,
+      opener,
+      onAuthCallback: (url) => {
+        void Account.completeLogin(url).catch(() => {});
+      },
+      onOpenProjectPath: (projectPath) => {
+        const localHost = state.store.hosts().find((h) => h.isLocal);
+        const existing = localHost
+          ? state.store
+              .projects(localHost.id)
+              .find((p) => p.rootPath === projectPath)
+          : undefined;
+        if (existing) {
+          const ws = state.store
+            .workspaces()
+            .find((w) => w.serverId === existing.serverId && w.projectId === existing.id);
+          if (ws) state.store.selectWorkspace(ws.serverId, ws.id);
+          else state.store.selectHost(existing.serverId);
+          return;
+        }
+        setNewProjectOpen(true);
+      },
+    });
     if (!daemonPort().isSupported()) return;
     // The built-in daemon is published to the account by default.
     const daemon = useLocalDaemon();
@@ -167,6 +194,8 @@ export function createRuntime() {
     importPreview,
     fileWatch,
     terminalRename,
+    downloads,
+    opener,
     interaction: createInteraction(Core, createDraftStorage(Storage)),
     start,
   };

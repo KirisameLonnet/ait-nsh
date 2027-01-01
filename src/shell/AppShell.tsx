@@ -11,11 +11,14 @@ import {
   InteractionContext,
   PanelRegistryContext,
 } from "@/contracts";
+import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
+import { setupApplicationMenu } from "@/desktop/menu";
 import { NoHost } from "@/hosts";
 import { BotPortContext } from "@/panels/bots";
 import { QuickOpenModal } from "@/panels/files";
 import { setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
 import { Toaster, toast } from "@/ui";
+import { UsageTrayPublisher } from "@/usage";
 import { VoiceControlsContext } from "@/voice";
 
 import { createShellActions, ShellContext, type ShellMode } from "./actions";
@@ -41,6 +44,8 @@ export function AppShell() {
   const voice = VoiceControlsContext();
   const bots = BotPortContext();
   const interaction = InteractionContext();
+  const downloads = FileDownloadPortContext();
+  const opener = DesktopOpenerContext();
   const mode = computed(shellMode);
   const shell = createShellActions(store, daemon, panels, () => mode());
   useShellCommands(commands, shell);
@@ -57,11 +62,15 @@ export function AppShell() {
                   <PanelRegistryContext.Provider value={panels}>
                     <VoiceControlsContext.Provider value={voice}>
                       <BotPortContext.Provider value={bots}>
-                        <InteractionContext.Provider value={interaction}>
-                          <View class="flex-1 bg-background">
-                            <AppShell />
-                          </View>
-                        </InteractionContext.Provider>
+                        <FileDownloadPortContext.Provider value={downloads}>
+                          <DesktopOpenerContext.Provider value={opener}>
+                            <InteractionContext.Provider value={interaction}>
+                              <View class="flex-1 bg-background">
+                                <AppShell />
+                              </View>
+                            </InteractionContext.Provider>
+                          </DesktopOpenerContext.Provider>
+                        </FileDownloadPortContext.Provider>
                       </BotPortContext.Provider>
                     </VoiceControlsContext.Provider>
                   </PanelRegistryContext.Provider>
@@ -83,6 +92,15 @@ export function AppShell() {
     };
     setOpenNewWindowHandler(openWorkspaceWindow);
     cleanup(() => setOpenNewWindowHandler(null));
+    setupApplicationMenu({
+      appName: "Ait",
+      registry: commands,
+      onNewWindow: () => {
+        const current = store.activeWorkspace();
+        if (current) openWorkspaceWindow(current);
+      },
+      onOpenSettings: () => store.openSettings(),
+    });
   }
 
   return (
@@ -107,6 +125,9 @@ export function AppShell() {
         <SidebarDialogs />
         <QuickOpenModal />
         <ShortcutsDialog />
+        <If when={desktopAvailable}>
+          <UsageTrayPublisher />
+        </If>
         <Toaster />
       </View>
     </ShellContext.Provider>
