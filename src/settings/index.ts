@@ -56,6 +56,7 @@ export {
 } from "./project-port";
 export { ProjectSettingsSection } from "./ProjectSettingsPage";
 
+export { SettingsNav, SettingsPage, settingsSection } from "./SettingsPage";
 export {
   resolveInitialSettingsSelection,
   type SettingsSelection,
@@ -63,3 +64,5 @@ export {
   SettingsShell,
   type SettingsShellProps,
 } from "./SettingsShell";
+
+export { AccountContext, signedIn, useAccount } from "./account";

@@ -54,7 +54,7 @@ import {
 } from "./drafts";
 import { createField } from "./field";
 import { ArrowUpIcon, MicIcon, StopIcon, WaveIcon } from "./icons";
-import { formatTokens, isAgentBusy, SEND_BEHAVIOR_LABEL } from "./logic";
+import { isAgentBusy, SEND_BEHAVIOR_LABEL } from "./logic";
 import { readLocalFiles } from "./local-files";
 import { CapsuleDock, type TodoItem } from "./CapsuleDock";
 import { Suggestions } from "./Suggestions";
@@ -86,6 +86,8 @@ export interface ComposerBarProps extends ViewProps {
   clearDraftSeed?: () => void;
   openBtw?: () => void;
   onAgentCreated?: (agentId: string) => void;
+  /** A message was sent from this composer. */
+  onSent?: () => void;
   /** Without it the dictation and realtime voice buttons are hidden. */
   voice?: VoiceControlsPort;
   /** `/exit`; defaults to closing the workspace's active panel. */
@@ -108,6 +110,7 @@ export function ComposerBar(props: ComposerBarProps) {
     "workspaceId",
     "draftSeed",
     "clearDraftSeed",
+    "onSent",
     "openBtw",
     "onAgentCreated",
     "voice",
@@ -358,7 +361,10 @@ export function ComposerBar(props: ComposerBarProps) {
     // What became of a message that failed shows in the composer's view.
     const failed = () => {};
     const draftId = own.draftId;
-    if (!isDraft() || !draftId) return void current.submit(behavior).then(sent, failed);
+    if (!isDraft() || !draftId) {
+      void current.submit(behavior).then(sent, failed);
+      return own.onSent?.();
+    }
 
     const chosen = store.draftConfig(draftId);
     const provider = draftProvider();
@@ -523,6 +529,7 @@ export function ComposerBar(props: ComposerBarProps) {
     <View
       {...rest}
       class={`w-full gap-2 ${own.class ?? ""}`}
+      style={[isMobileLayout() ? { pointerEvents: "box-none" } : null, rest.style ?? null]}
       onLayout={(event) => {
         const w = Math.round(event.bounds.size.width);
         if (w > 0) composerWidth.set(w);
@@ -621,13 +628,15 @@ export function ComposerBar(props: ComposerBarProps) {
                     class={
                       isMobileLayout()
                         ? "min-h-[36px] flex-row items-center justify-between gap-2 px-4 py-1.5 active:opacity-75"
-                        : "flex-row items-center justify-between gap-2 px-4 pb-1"
+                        : "flex-row items-center justify-between gap-2 px-2.5 pb-1"
                     }
                   >
                     <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                       {suggestion()}
                     </Text>
-                    <Text class="text-[11px] font-mono text-muted-foreground">Tab</Text>
+                    <If when={!isMobileLayout()}>
+                      <Text class="shrink-0 text-[11px] font-mono text-muted-foreground">Tab</Text>
+                    </If>
                   </View>
                 )}
               </If>
@@ -698,7 +707,7 @@ export function ComposerBar(props: ComposerBarProps) {
                       onError={(message) => error.set(message)}
                     />
                   </If>
-                  <If when={isMobileLayout() && own.agentId}>
+                  <If when={own.agentId}>
                     <ContextWindowMeter
                       serverId={serverId()}
                       agentId={own.agentId!}
@@ -771,33 +780,6 @@ export function ComposerBar(props: ComposerBarProps) {
           />
         </If>
       </FloatingChrome>
-
-      <If when={!isMobileLayout() && own.agentId}>
-        <View class="flex-row items-center justify-center gap-3 px-2">
-          <If when={agent()?.contextUsage}>
-            {(usage) => (
-              <View class="flex-row items-center gap-3">
-                <If when={!compactDesktop()}>
-                  <Text class="text-xs text-muted-foreground">
-                    {`${formatTokens(usage().usedTokens)} / ${formatTokens(usage().maxTokens)} tok`}
-                  </Text>
-                </If>
-                <If when={usage().costUsd != null}>
-                  <Text class="text-xs text-muted-foreground">
-                    {`$${(usage().costUsd ?? 0).toFixed((usage().costUsd ?? 0) > 0 && (usage().costUsd ?? 0) < 0.01 ? 4 : 2)}`}
-                  </Text>
-                </If>
-              </View>
-            )}
-          </If>
-          <ContextWindowMeter
-            variant="pill"
-            serverId={serverId()}
-            agentId={own.agentId!}
-            usage={agent()?.contextUsage ?? null}
-          />
-        </View>
-      </If>
 
       <Dialog open={fullscreen()} onOpenChange={(next) => fullscreen.set(next)}>
         <DialogContent width={760} scroll={false} autoFocus>

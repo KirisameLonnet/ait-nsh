@@ -4,6 +4,7 @@
 import { Text, View } from "nsh";
 
 import { type AitStorePort, APP_SCOPE } from "@/contracts";
+import { compactHeaderInset, isMobileLayout } from "@/theme";
 import { IconX } from "@/sidebar";
 import { IconButton } from "@/ui";
 
@@ -27,7 +28,7 @@ export function AppPanel() {
   };
 
   return (
-    <View class="min-h-0 flex-1">
+    <View class="min-h-0 flex-1" style={{ paddingTop: isMobileLayout() ? compactHeaderInset() : 0 }}>
       <View class="flex-row items-center justify-between px-3 py-1">
         <Text class="text-sm font-medium text-foreground">{title()}</Text>
         <IconButton icon={IconX} accessibilityLabel={`Close ${title()}`} onPress={close} />

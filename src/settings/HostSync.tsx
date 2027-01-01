@@ -61,16 +61,17 @@ export function HostSync(props: { readonly serverId: string; readonly name: stri
     return known.hub.status.connecting ? "Connecting…" : "Offline";
   };
   const toggle = async () => {
+    const serverId = props.serverId;
+    const name = props.name;
     busy.set(true);
     failure.set(null);
     try {
-      publication.set(
-        enabled()
-          ? await stopSync(request, props.serverId)
-          : await startSync(account, request, props.serverId, props.name),
-      );
+      const next = enabled()
+        ? await stopSync(request, serverId)
+        : await startSync(account, request, serverId, name);
+      if (serverId === props.serverId) publication.set(next);
     } catch (error) {
-      failure.set(errorText(error));
+      if (serverId === props.serverId) failure.set(errorText(error));
     } finally {
       busy.set(false);
     }

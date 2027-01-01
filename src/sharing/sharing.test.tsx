@@ -335,6 +335,31 @@ describe("Item 10 & 11: Share entries in the shell", () => {
   });
 });
 
+describe("writes a guest is not granted are not in the menus", () => {
+  test("pin, labels, removal and new workspaces", async () => {
+    const menuOf = async (guest: boolean, open_: (app: Awaited<ReturnType<typeof open>>) => Promise<void>) => {
+      const app = await open("entries.fixture.tsx", { width: 1360, height: 860, platform: "linux" });
+      if (guest) await app.press("text:become guest");
+      await open_(app);
+      const plus = app.count("label:Create a new workspace for ait-nsh") > 0 ? "\nproject plus" : "";
+      const listed = JSON.stringify(app.menu() ?? []) + app.texts().join("\n") + plus;
+      app.dispose();
+      return listed;
+    };
+    const workspace = (app: Awaited<ReturnType<typeof open>>) => app.rightClick("text:NSH UI Foundation");
+    const project = (app: Awaited<ReturnType<typeof open>>) => app.press("label:Project actions for ait-nsh");
+
+    const owner = (await menuOf(false, workspace)) + (await menuOf(false, project));
+    const guest = (await menuOf(true, workspace)) + (await menuOf(true, project));
+    for (const entry of ["Labels", "Mark as", "project plus", "Remove project"]) {
+      expect([entry, owner.includes(entry)]).toEqual([entry, true]);
+      expect([entry, guest.includes(entry)]).toEqual([entry, false]);
+    }
+    expect(/^(Pin|Unpin)$/m.test(owner)).toBe(true);
+    expect(/^(Pin|Unpin)$/m.test(guest)).toBe(false);
+  });
+});
+
 describe("incoming shares", () => {
   test("the task inbox is offered only to a submitter on a wider share", async () => {
     const { app } = await start("seeded", "page");

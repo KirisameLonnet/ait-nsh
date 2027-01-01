@@ -1,16 +1,20 @@
 // Tablet (regular width, no desktop): workspace list, one tabbed pane, a collapsible explorer.
 
-import { Scroll, Text, View } from "nsh";
+import { effect, Scroll, Text, View } from "nsh";
 import { createNavStack } from "nsh/base";
 
 import { IconFocus, IconPanelRight, IconSettings, IconX, LeftSidebar } from "@/sidebar";
+import { SettingsNav, SettingsPage, settingsSection } from "@/settings";
 import { SURFACE_TIER } from "@/theme";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
   IconButton,
+  Listbox,
+  ListboxItem,
   NavStack,
+  OverflowText,
   SplitView,
   SplitViewDetail,
   SplitViewSidebar,
@@ -23,6 +27,7 @@ import { Explorer } from "./Explorer";
 import { panelTitle } from "./PanelHost";
 import { TabDeck } from "./TabDeck";
 import { NewTabMenu, TabMenuItems } from "./TabMenu";
+import { reorderCenterTabs, restoreTabOrder } from "./tab-order";
 import {
   explorerOpen,
   setSidebarVisible,
@@ -37,20 +42,27 @@ export function TabletShell() {
   const sidebarStack = createNavStack(["sidebar"]);
   const detailStack = createNavStack(["workspace"]);
   const focus = () => store.settings().focusMode;
+  // As on a desktop: the settings directory takes the sidebar's place, the workspace waits behind.
+  const settingsOpen = () => store.settingsRoute() != null;
+
+  effect(() => {
+    const workspaceId = store.activeWorkspaceId();
+    if (workspaceId) restoreTabOrder(workspaceId, store.activeServerId() ?? undefined);
+  });
 
   return (
     <SplitView
       sidebarWidth={{ min: 240, ideal: Math.min(400, Math.max(240, sidebarWidth())), max: 400 }}
-      columnVisibility={!focus() && sidebarVisible() ? "all" : "detailOnly"}
+      columnVisibility={settingsOpen() || (!focus() && sidebarVisible()) ? "all" : "detailOnly"}
       onColumnVisibilityChange={(visibility) => {
-        if (!focus()) setSidebarVisible(visibility !== "detailOnly");
+        if (!focus() && !settingsOpen()) setSidebarVisible(visibility !== "detailOnly");
       }}
       sidebar={
         <NavStack state={sidebarStack}>
           {() => (
             <SplitViewSidebar
-              title="Ait"
-              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
+              title={settingsOpen() ? "" : "Ait"}
+              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar" : undefined}
             >
               <View
                 class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}
@@ -59,7 +71,12 @@ export function TabletShell() {
                   if (width >= 240 && width <= 400) setSidebarWidth(width);
                 }}
               >
-                <LeftSidebar />
+                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
+                  <LeftSidebar />
+                </View>
+                <If when={settingsOpen()}>
+                  <SettingsNav />
+                </If>
               </View>
             </SplitViewSidebar>
           )}
@@ -69,9 +86,9 @@ export function TabletShell() {
         <NavStack state={detailStack}>
           {() => (
             <SplitViewDetail
-              title={store.activeWorkspace()?.title ?? "Ait"}
+              title={settingsOpen() ? settingsSection(store).label : (store.activeWorkspace()?.title ?? "Ait")}
               trailing={
-                <View class="flex-row items-center gap-1">
+                <View class="flex-row items-center gap-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "row" }}>
                   <If when={focus()}>
                     <IconButton
                       icon={IconFocus}
@@ -94,6 +111,10 @@ export function TabletShell() {
                 </View>
               }
             >
+              <If when={settingsOpen()}>
+                <SettingsPage />
+              </If>
+              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
               <If when={appPanel(store)} else={
                 <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
                   <View class="min-h-0 flex-1 flex-row">
@@ -102,7 +123,7 @@ export function TabletShell() {
                       <TabDeck />
                     </View>
                     <If when={explorerOpen() && !focus()}>
-                      <View class="w-[320px] border-l border-ait-divider">
+                      <View class="w-[320px] bg-ait-sidebar">
                         <Explorer />
                       </View>
                     </If>
@@ -111,6 +132,7 @@ export function TabletShell() {
               }>
                 <AppPanel />
               </If>
+              </View>
             </SplitViewDetail>
           )}
         </NavStack>
@@ -126,34 +148,54 @@ function TabStrip() {
   return (
     <View class="flex-row items-center gap-1 px-2 py-1">
       <View class="min-w-0 flex-1">
-        <Scroll horizontal contentStyle={{ gap: 4 }}>
-          <Each of={shell.centerPanels()} key={(p) => p.panelId}>
-            {(panel) => (
-              <View
-                class="flex-row items-center gap-1 rounded-md pr-1 hover:bg-ait-hover"
-                classList={{ "bg-ait-selected": panel().panelId === currentId() }}
-              >
-                <ContextMenu>
-                  <ContextMenuTrigger class="px-3 py-2" onPress={() => shell.selectPanel(panel())}>
-                    <Text class="truncate max-w-[180px] text-sm text-foreground">
-                      {panelTitle(shell, panel())}
-                    </Text>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent>
-                    <TabMenuItems panel={panel()} siblings={shell.centerPanels()} />
-                  </ContextMenuContent>
-                </ContextMenu>
-                <If when={panel().panelId === currentId()}>
-                  <IconButton
-                    size="sm"
-                    icon={IconX}
-                    accessibilityLabel="Close tab"
-                    onPress={() => shell.requestClose([panel()])}
-                  />
-                </If>
-              </View>
-            )}
-          </Each>
+        <Scroll horizontal fadingEdgeLength={{ start: 12, end: 20 }}>
+          {/* Direct drag-to-reorder on the tabs themselves (no grip icon), plus long-press menu. */}
+          <Listbox
+            orientation="horizontal"
+            class="flex-row items-center gap-1 border-0 bg-transparent p-0"
+            value={currentId() ?? null}
+            onValueChange={(value) => {
+              const id = typeof value === "string" ? value : null;
+              const panel = id ? shell.centerPanels().find((p) => p.panelId === id) : undefined;
+              if (panel) shell.selectPanel(panel);
+            }}
+            onReorder={(event) => reorderCenterTabs(shell.centerPanels(), event.from, event.to)}
+          >
+            <Each of={shell.centerPanels()} key={(p) => p.panelId}>
+              {(panel) => (
+                <ListboxItem
+                  value={panel().panelId}
+                  class="flex-row items-center gap-1 rounded-md px-0 py-0 pr-1 hover:bg-ait-hover"
+                  classList={{ "bg-ait-selected": panel().panelId === currentId() }}
+                >
+                  <ContextMenu>
+                    <ContextMenuTrigger class="max-w-[180px] px-3 py-2" onPress={() => shell.selectPanel(panel())}>
+                      <OverflowText
+                        text={panelTitle(shell, panel())}
+                        align="start"
+                        shrink
+                        trigger="hover"
+                        class="text-sm text-foreground"
+                        fadeWidth={16}
+                        surfaceToken={panel().panelId === currentId() ? "ait-selected" : "background"}
+                      />
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
+                      <TabMenuItems panel={panel()} siblings={shell.centerPanels()} />
+                    </ContextMenuContent>
+                  </ContextMenu>
+                  <If when={panel().panelId === currentId()}>
+                    <IconButton
+                      size="sm"
+                      icon={IconX}
+                      accessibilityLabel="Close tab"
+                      onPress={() => shell.requestClose([panel()])}
+                    />
+                  </If>
+                </ListboxItem>
+              )}
+            </Each>
+          </Listbox>
         </Scroll>
       </View>
       <NewTabMenu />

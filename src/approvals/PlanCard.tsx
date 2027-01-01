@@ -1,12 +1,13 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 
 import type { PermissionActionOption, PermissionRequest } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, desktopLine } from "@/theme";
 import {
   ActionBar,
   AIT_SPRING_SNAPPY,
   Badge,
   Button,
+  OverflowText,
   ReadingCanvas,
   SpringReveal,
   TextView,
@@ -141,18 +142,20 @@ export function PlanCard(props: PlanCardProps) {
           onPress={() => expandedSig.update((v) => !v)}
           class={
             isMobileLayout()
-              ? "min-h-[52px] flex-row items-center justify-between gap-3 border-b border-ait-divider bg-ait-card-header px-5 py-3.5 active:opacity-80"
-              : "min-h-[48px] flex-row items-center justify-between gap-3 border-b border-ait-divider bg-ait-card-header px-4 py-3 active:opacity-80"
+              ? `min-h-[52px] flex-row items-center justify-between gap-3 ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-5 py-3.5 active:opacity-80`
+              : `min-h-[48px] flex-row items-center justify-between gap-3 ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-4 py-3 active:opacity-80`
           }
         >
           <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
             <View class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-            <Text
-              class="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
-              style={{ numberOfLines: 1 }}
-            >
-              {props.request.title || "Plan"}
-            </Text>
+            <OverflowText
+              text={props.request.title || "Plan"}
+              align="start"
+              trigger="hover"
+              class="text-sm font-medium text-foreground"
+              fadeWidth={16}
+              surfaceToken="ait-card-header"
+            />
           </View>
           <View class="shrink-0 flex-row items-center gap-2">
             <Badge size="sm" tone={planBadgeTone(status())}>

@@ -29,6 +29,8 @@ export const computed = (make) => () => make();
 export const batch = (run) => run();
 export const untracked = (run) => run();
 export const cleanup = () => {};
+export const lifecycle = () => "active";
+export const horizontalSizeClass = () => "regular";
 export const context = () => ({});`;
 
 // vendor/ait has no node_modules: its bare imports resolve here, and its `.js` specifiers to the
@@ -260,6 +262,11 @@ export async function runtimeFrames() {
   const fileWatchUsed = await testing.exerciseFileWatch(fileWatch);
   const fileWatchUnused = Object.keys(fileWatch).filter((name) => !fileWatchUsed.has(name));
   if (fileWatchUnused.length > 0) throw new Error(`fileWatch port methods without a check: ${fileWatchUnused.join(", ")}`);
+  const { createFileDownloadPort } = await runtime("downloads.ts");
+  const downloads = createFileDownloadPort(core);
+  const downloadsUsed = await testing.exerciseDownloads(downloads);
+  const downloadsUnused = Object.keys(downloads).filter((name) => !downloadsUsed.has(name));
+  if (downloadsUnused.length > 0) throw new Error(`downloads port methods without a check: ${downloadsUnused.join(", ")}`);
   const { createTerminalRenamePort } = await runtime("terminal-rename.ts");
   const terminalRename = createTerminalRenamePort(core);
   const terminalRenameUsed = await testing.exerciseTerminalRename(terminalRename);

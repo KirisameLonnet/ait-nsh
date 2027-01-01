@@ -2,6 +2,7 @@
 
 import { cleanup, computed, effect, List, signal, Text, token, untracked, View } from "nsh";
 
+import { desktopLine, isMobileLayout } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -12,7 +13,9 @@ import {
   Badge,
   Button,
   Input,
+  OverflowText,
   ReadingCanvas,
+  ScrollEdgeFade,
   Select,
   SelectContent,
   SelectItem,
@@ -217,7 +220,7 @@ export function SessionsView(props: SessionsViewProps) {
 
   return (
     <ReadingCanvas class="min-h-0 flex-1 flex-col bg-background">
-      <View class="gap-3 border-b border-border px-5 py-4">
+      <View class={`gap-3 ${desktopLine("border-b border-border")} px-5 py-4`}>
         <View class="flex-row items-center justify-between gap-3">
           <Text class="text-base font-semibold text-foreground">History</Text>
           <Button
@@ -273,10 +276,12 @@ export function SessionsView(props: SessionsViewProps) {
           <If
             when={errorSig()}
             else={
-              <List
-                class="min-h-0 flex-1"
-                each={entriesSig()}
-                keyExtractor={(entry: AgentHistoryEntry) => entry.id}
+              <View class="relative min-h-0 flex-1">
+                <List
+                  class="min-h-0 flex-1"
+                  each={entriesSig()}
+                  keyExtractor={(entry: AgentHistoryEntry) => entry.id}
+                  contentStyle={isMobileLayout() ? { paddingTop: 4, paddingBottom: 24 } : undefined}
                 empty={
                   <View class="flex-1 items-center justify-center gap-3 px-6 py-12">
                     <Text class="text-sm text-muted-foreground">{emptyText()}</Text>
@@ -330,16 +335,18 @@ export function SessionsView(props: SessionsViewProps) {
                     role="button"
                     accessibilityLabel={`${entry().title}${entry().archivedAt != null ? ", archived" : ""}`}
                     onPress={() => openEntry(entry())}
-                    class="flex-row items-center gap-3 border-b border-border/60 px-5 py-3 hover:bg-muted/60 active:opacity-80"
+                    class={`flex-row items-center gap-3 ${desktopLine("border-b border-border/60")} px-5 py-3 hover:bg-muted/60 active:opacity-80`}
                   >
                     <View class={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(entry().status)}`} />
                     <View class="min-w-0 flex-1 gap-0.5">
                       <View class="flex-row items-center gap-2">
-                        <Text
-                          class="truncate min-w-0 flex-1 text-sm font-medium text-foreground"
-                        >
-                          {entry().title}
-                        </Text>
+                        <OverflowText
+                          text={entry().title}
+                          align="start"
+                          trigger="hover"
+                          class="text-sm font-medium text-foreground"
+                          surfaceToken="background"
+                        />
                         <If when={entry().archivedAt != null}>
                           <Badge size="sm" tone="neutral">
                             Archived
@@ -362,6 +369,11 @@ export function SessionsView(props: SessionsViewProps) {
                   </View>
                 )}
               </List>
+                <If when={isMobileLayout()}>
+                  <ScrollEdgeFade edge="top" />
+                  <ScrollEdgeFade edge="bottom" />
+                </If>
+              </View>
             }
           >
             {(err) => (

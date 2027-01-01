@@ -51,7 +51,6 @@ import {
   Input,
   SegmentedControl,
   SegmentedControlItem,
-  Separator,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -101,6 +100,8 @@ import {
   SettingsCard,
   SettingsChoiceRow,
   SettingsRow,
+  SettingsSegmentedRow,
+  SettingsDivider,
 } from "./settings-ui";
 
 export type AppSettingsSectionId =
@@ -154,24 +155,20 @@ export function GeneralSettingsPage() {
     <View class="gap-7">
 
       <SettingsCard class="px-5 py-2">
-        <SettingsRow
+        <SettingsSegmentedRow
           title="Default send behavior"
-          trailing={
-            <SegmentedControl
-              size="md"
-              value={store.settings().defaultSendBehavior}
-              onValueChange={(val) =>
-                store.updateSettings({ defaultSendBehavior: val as ComposerSendBehavior })
-              }
-            >
-              <SegmentedControlItem value="queue">Queue</SegmentedControlItem>
-              <SegmentedControlItem value="steer">Steer</SegmentedControlItem>
-              <SegmentedControlItem value="interrupt">Interrupt</SegmentedControlItem>
-            </SegmentedControl>
+          value={store.settings().defaultSendBehavior}
+          options={[
+            { value: "queue", label: "Queue" },
+            { value: "steer", label: "Steer" },
+            { value: "interrupt", label: "Interrupt" },
+          ]}
+          onChange={(val) =>
+            store.updateSettings({ defaultSendBehavior: val as ComposerSendBehavior })
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsChoiceRow
           title="Language"
@@ -184,26 +181,21 @@ export function GeneralSettingsPage() {
           onChange={(val) => store.updateSettings({ language: val })}
         />
 
-        <Separator />
+        <SettingsDivider />
 
-        <SettingsRow
+        <SettingsSegmentedRow
           title="Service URLs"
-          trailing={
-            <SegmentedControl
-              size="md"
-              fill={isMobileLayout()}
-              value={serviceUrlMode()}
-              onValueChange={(val) =>
-                store.updateSettings({ serviceUrlMode: val as ServiceUrlMode })
-              }
-            >
-              <SegmentedControlItem value="in-app">In-app</SegmentedControlItem>
-              <SegmentedControlItem value="system">System</SegmentedControlItem>
-            </SegmentedControl>
+          value={serviceUrlMode()}
+          options={[
+            { value: "in-app", label: "In-app" },
+            { value: "system", label: "System" },
+          ]}
+          onChange={(val) =>
+            store.updateSettings({ serviceUrlMode: val as ServiceUrlMode })
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsChoiceRow
           title="Terminal scrollback"
@@ -217,7 +209,7 @@ export function GeneralSettingsPage() {
           onChange={(val) => store.updateSettings({ terminalScrollback: Number.parseInt(val, 10) })}
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Private browser sessions"
@@ -230,7 +222,7 @@ export function GeneralSettingsPage() {
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Browsing data"
@@ -453,20 +445,16 @@ export function AppearanceSettingsPage() {
 
       {/* Mode & Surface Tier */}
       <SettingsCard class="px-5 py-2">
-        <SettingsRow
+        <SettingsSegmentedRow
           title="Color scheme"
           description={`Surface: ${SURFACE_TIER}`}
-          trailing={
-            <SegmentedControl
-              size="md"
-              value={appearanceMode()}
-              onValueChange={(val) => setAppearance(val as AppearanceMode)}
-            >
-              <SegmentedControlItem value="system">System</SegmentedControlItem>
-              <SegmentedControlItem value="light">Light</SegmentedControlItem>
-              <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
-            </SegmentedControl>
-          }
+          value={appearanceMode()}
+          options={[
+            { value: "system", label: "System" },
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ]}
+          onChange={(val) => setAppearance(val as AppearanceMode)}
         />
       </SettingsCard>
 
@@ -476,16 +464,13 @@ export function AppearanceSettingsPage() {
           <Text class="text-sm font-semibold text-foreground">
             Palettes ({BUILTIN_THEME_PRESETS.length})
           </Text>
-          <Button
-            size="md"
-            variant={isNarrow() ? "ghost" : "outline"}
+          <SettingsAction
+            label="Import JSON"
             onPress={() => {
               importErrorSig.set(null);
               importModalOpenSig.set(true);
             }}
-          >
-            Import JSON
-          </Button>
+          />
         </View>
 
         <If when={lastThemeError()}>
@@ -542,7 +527,7 @@ export function AppearanceSettingsPage() {
         </View>
 
         <If when={customThemePresets().length > 0}>
-          <Separator />
+          <SettingsDivider />
           <View class="gap-2">
             <Text class="text-xs font-medium text-muted-foreground">Custom Imported Themes</Text>
             <View class="gap-1.5">
@@ -589,23 +574,20 @@ export function AppearanceSettingsPage() {
 
       {/* Reading Density & Stream Behavior */}
       <SettingsCard class="px-5 py-2">
-        <SettingsRow
+        <SettingsSegmentedRow
           title="Tool detail density"
-          trailing={
-            <SegmentedControl
-              size="sm"
-              value={store.settings().toolDetailDensity}
-              onValueChange={(val) =>
-                store.updateSettings({ toolDetailDensity: val as ToolDetailDensity })
-              }
-            >
-              <SegmentedControlItem value="overview">Overview</SegmentedControlItem>
-              <SegmentedControlItem value="detailed">Detailed</SegmentedControlItem>
-            </SegmentedControl>
+          size="sm"
+          value={store.settings().toolDetailDensity}
+          options={[
+            { value: "overview", label: "Overview" },
+            { value: "detailed", label: "Detailed" },
+          ]}
+          onChange={(val) =>
+            store.updateSettings({ toolDetailDensity: val as ToolDetailDensity })
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Auto-expand reasoning"
@@ -618,7 +600,7 @@ export function AppearanceSettingsPage() {
         />
 
         <If when={platform.desktop}>
-          <Separator />
+          <SettingsDivider />
 
           <SettingsRow
             title="Chat outline"
@@ -797,21 +779,18 @@ export function LayoutSettingsPage() {
         <Each of={LAYOUT_SOURCES} key={(s) => s.id}>
           {(src) => (
             <View>
-              <Separator />
-              <SettingsRow
+              <SettingsDivider />
+              <SettingsSegmentedRow
                 title={src().label}
-                trailing={
-                  <SegmentedControl
-                    size="sm"
-                    value={destinations()[src().id] ?? src().defaultDest}
-                    onValueChange={(val) =>
-                      updatePanelDestination(store, src().id, val as PanelDestination)
-                    }
-                  >
-                    <SegmentedControlItem value="main">Main</SegmentedControlItem>
-                    <SegmentedControlItem value="side">Side</SegmentedControlItem>
-                    <SegmentedControlItem value="explorer">Explorer</SegmentedControlItem>
-                  </SegmentedControl>
+                size="sm"
+                value={destinations()[src().id] ?? src().defaultDest}
+                options={[
+                  { value: "main", label: "Main" },
+                  { value: "side", label: "Side" },
+                  { value: "explorer", label: "Explorer" },
+                ]}
+                onChange={(val) =>
+                  updatePanelDestination(store, src().id, val as PanelDestination)
                 }
               />
             </View>
@@ -911,7 +890,7 @@ export function ShortcutsSettingsPage() {
             {(group) => (
               <View class="gap-2">
                 <Text class="text-xs font-semibold text-muted-foreground">{group().label}</Text>
-                <SettingsCard class="gap-1 px-4 py-1.5">
+                <SettingsCard class="gap-1 px-5 py-1.5">
                   <Each of={group().items} key={(item) => item.id}>
                     {(cmd) => {
                       const activeBinding = computed(
@@ -1025,7 +1004,7 @@ export function NotificationsSettingsPage() {
             </Button>
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Approval & question prompts"
           trailing={
@@ -1035,7 +1014,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Turn completed"
           trailing={
@@ -1045,7 +1024,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Errors & failures"
           trailing={
@@ -1055,7 +1034,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Scheduled runs"
           trailing={
@@ -1065,7 +1044,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Notification sound"
           trailing={
@@ -1075,7 +1054,7 @@ export function NotificationsSettingsPage() {
             />
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Test notification"
           trailing={
@@ -1247,25 +1226,22 @@ export function AboutSettingsPage() {
           )}
         </If>
 
-        <Separator />
+        <SettingsDivider />
 
-        <SettingsRow
+        <SettingsSegmentedRow
           title="Update channel"
-          trailing={
-            <SegmentedControl
-              size="sm"
-              value={store.settings().updateChannel}
-              onValueChange={(v) =>
-                store.updateSettings({ updateChannel: v as "stable" | "beta" })
-              }
-            >
-              <SegmentedControlItem value="stable">Stable</SegmentedControlItem>
-              <SegmentedControlItem value="beta">Beta</SegmentedControlItem>
-            </SegmentedControl>
+          size="sm"
+          value={store.settings().updateChannel}
+          options={[
+            { value: "stable", label: "Stable" },
+            { value: "beta", label: "Beta" },
+          ]}
+          onChange={(v) =>
+            store.updateSettings({ updateChannel: v as "stable" | "beta" })
           }
         />
 
-        <Separator />
+        <SettingsDivider />
 
         <SettingsRow
           title="Experimental features"

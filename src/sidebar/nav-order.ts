@@ -4,6 +4,7 @@
  */
 
 import type { SidebarNavPreference } from "@/contracts";
+import { moveItem } from "@/ui/lib/move-item";
 
 export const BUILTIN_SIDEBAR_NAV_IDS = [
   "new-workspace",
@@ -126,4 +127,14 @@ export function moveSidebarNavItem(input: {
   const [moved] = items.splice(from, 1);
   if (moved) items.splice(to, 0, moved);
   return toPreferences(items, input.previous);
+}
+
+/** The write of a drag (`ItemGroup` `onReorder`): the row at `from` lands at `to`. */
+export function reorderSidebarNavItem(input: {
+  readonly items: readonly SidebarNavItem[];
+  readonly from: number;
+  readonly to: number;
+  readonly previous: readonly SidebarNavPreference[];
+}): SidebarNavPreference[] {
+  return toPreferences(moveItem(input.items, input.from, input.to), input.previous);
 }

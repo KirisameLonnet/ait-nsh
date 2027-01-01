@@ -212,6 +212,8 @@ impl PendingReattach {
 
 /// Mutable state protected by the serialized operation lock.
 struct Inner {
+    /// The app opened without a daemon program of its own; see [`DaemonManager::boot`].
+    adopt_only: bool,
     generation: u64,
     handle: Option<ProcessHandle>,
     token: Option<Token>,
@@ -231,6 +233,7 @@ struct Inner {
 impl Inner {
     const fn new() -> Self {
         Self {
+            adopt_only: false,
             generation: 0,
             handle: None,
             token: None,
@@ -360,6 +363,32 @@ impl DaemonManager {
             .map_err(io::Error::other)?
     }
 
+    /// Starts or adopts the daemon as the app opens, when management is enabled. Without a
+    /// program of this app's own (bundled, or named in the settings or by variable) it starts
+    /// none and only adopts a running one, here and again on each maintenance tick.
+    pub async fn boot(self: &Arc<Self>) {
+        let mut inner = self.inner.lock().await;
+        let current = self.settings.get();
+        if !current.enabled {
+            return;
+        }
+        inner.adopt_only = current.binary_path.is_none()
+            && self
+                .environment
+                .inherited()
+                .get(super::environment::BINARY_VARIABLE)
+                .is_none()
+            && !self.bundled.iter().any(|path| process::is_executable(path));
+        // Failures reach the views through `status()`.
+        if inner.adopt_only {
+            let _ = self
+                .try_reattach(&mut inner, self.effective_listen(&current))
+                .await;
+        } else {
+            let _ = self.launch_locked(&mut inner).await;
+        }
+    }
+
     /// Starts the periodic background maintenance task (reattach retries and deferred upgrades).
     pub async fn start_maintenance(self: &Arc<Self>) {
         let mut inner = self.inner.lock().await;
@@ -388,6 +417,14 @@ impl DaemonManager {
         let mut inner = self.inner.lock().await;
         if !self.settings.get().enabled {
             return;
+        }
+        if inner.adopt_only {
+            self.reap_dead_handle(&mut inner).await;
+            if inner.handle.is_none() {
+                let configured = self.effective_listen(&self.settings.get());
+                let _ = self.try_reattach(&mut inner, configured).await;
+                return;
+            }
         }
         if inner.pending_reattach.is_pending() {
             let configured = self.effective_listen(&self.settings.get());

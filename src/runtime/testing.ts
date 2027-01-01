@@ -19,6 +19,7 @@ import type { WorkspaceSetupPort } from "../panels/setup/port";
 import type { ProjectSettingsPort } from "../settings/project-port";
 import type { ProjectCreatePort } from "../sidebar/project-create-port";
 import type { ImportSessionPreviewPort } from "../sidebar/import-preview-port";
+import type { FileDownloadPort } from "../desktop/downloads";
 import type { FileWatchPort } from "../panels/files/watch-port";
 import type { TerminalRenamePort } from "../panels/terminal/rename-port";
 import type { SharingPort } from "../sharing/port";
@@ -79,6 +80,7 @@ export const sampleTree: TreeSnapshot = {
   projects: [{ key: "s1/p1", serverId: "s1", projectId: "p1", name: "demo", rootPath: "/repo", wire: {} }],
   workspaces: [workspaceView],
   agents: [agentView],
+  listed: [],
 };
 
 const ANSWERS: Record<string, unknown> = {
@@ -905,6 +907,25 @@ export async function exerciseFileWatch(port: FileWatchPort): Promise<Set<string
   const used = new Set<string>();
   port.watchFile("s1", "/repo", "src/index.ts", () => {})();
   used.add("watchFile");
+  return used;
+}
+
+/** Calls every member of the file download port once, for the protocol check. */
+export async function exerciseDownloads(port: FileDownloadPort): Promise<Set<string>> {
+  const used = new Set<string>();
+  port.downloads();
+  used.add("downloads");
+  const entry = await port.downloadFile({
+    serverId: "s1",
+    cwd: "/repo",
+    path: "hello.txt",
+    fileName: "hello.txt",
+  });
+  used.add("downloadFile");
+  port.cancelDownload(entry.id);
+  used.add("cancelDownload");
+  port.dismissDownload(entry.id);
+  used.add("dismissDownload");
   return used;
 }
 

@@ -227,6 +227,9 @@ export function AccountPanel(props: AccountPanelProps) {
             <Button size="sm" variant="ghost" disabled={busy()} onPress={() => void run(loadInfo)}>
               Refresh
             </Button>
+            <Button size="sm" variant={isNarrow() ? "ghost" : "outline"} disabled={busy()} onPress={() => void run(() => port.logout())}>
+              Sign out
+            </Button>
           </View>
           {service()}
           <If when={view().centerUrl}>
@@ -253,8 +256,8 @@ export function AccountPanel(props: AccountPanelProps) {
               </If>
             </View>
           </If>
-          <View class="flex-row flex-wrap items-center justify-end gap-2">
-            <If when={props.details}>
+          <If when={props.details}>
+            <View class="flex-row justify-end">
               <Button
                 size="sm"
                 variant="ghost"
@@ -262,19 +265,8 @@ export function AccountPanel(props: AccountPanelProps) {
               >
                 Login portal
               </Button>
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={busy()}
-                onPress={() => confirmingDelete.set(true)}
-              >
-                Delete account
-              </Button>
-            </If>
-            <Button size="sm" variant={isNarrow() ? "ghost" : "outline"} disabled={busy()} onPress={() => void run(() => port.logout())}>
-              Sign out
-            </Button>
-          </View>
+            </View>
+          </If>
         </View>
       </If>
 
@@ -282,6 +274,20 @@ export function AccountPanel(props: AccountPanelProps) {
         {(text) => <Text class="text-xs text-muted-foreground">{text()}</Text>}
       </If>
       <If when={message()}>{(text) => <Text class="text-xs text-destructive">{text()}</Text>}</If>
+
+      {/* Alone at the bottom, well away from Sign out: it cannot be undone. */}
+      <If when={props.details && signedIn(view())}>
+        <View class="mt-8 flex-row">
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={busy()}
+            onPress={() => confirmingDelete.set(true)}
+          >
+            Delete account
+          </Button>
+        </View>
+      </If>
 
       <AlertDialog
         open={confirmingDelete()}

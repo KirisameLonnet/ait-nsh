@@ -1,11 +1,29 @@
-// The rows and groups of a settings page. A wide pane frames a group as a card with controls at the
-// right; a narrow one (a phone, a tablet upright, a narrow window) draws one level only: a tint
-// without a frame, frameless choices whose whole row opens them, and actions as plain text.
+// The rows and groups of a settings page. A wide pane draws no frame and no rules: rows are told
+// apart by their spacing, with controls at the right. A narrow one (a phone, a tablet upright, a
+// narrow window) draws one level only: a tint without a frame, single-line frameless choices (title left, muted value + chevron right, >=52pt
+// tall, whole row clickable, no box/shadow), and right-aligned text actions.
 
 import type { JSX } from "nsh";
-import { horizontalSizeClass, signal, Text, View } from "nsh";
+import { horizontalSizeClass, signal, Text, token, View } from "nsh";
 
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui";
+import {
+  Button,
+  ChevronDownIcon,
+  Separator,
+  Icon,
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+  SegmentedControl,
+  SegmentedControlItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/ui";
 
 /** Below this the settings pane is narrow, whatever the device. */
 const NARROW_WIDTH = 600;
@@ -20,26 +38,35 @@ export function setSettingsPaneWidth(width: number) {
 export const isNarrow = () =>
   horizontalSizeClass() === "compact" || (paneWidth() > 0 && paneWidth() < NARROW_WIDTH);
 
-/** A group of rows: a framed card, on a narrow pane a tint without a frame. */
+/** A group of rows: bare on a wide pane, on a narrow pane a tint without a frame. */
 export function SettingsCard(props: { readonly class?: string; readonly children: JSX.Element }) {
   return (
     <View
-      class={`rounded-lg ${isNarrow() ? "bg-muted" : "border border-border bg-card"} ${props.class ?? ""}`}
+      class={`${isNarrow() ? "rounded-2xl bg-muted" : "-mx-5"} ${props.class ?? ""}`}
     >
       {props.children}
     </View>
   );
 }
 
-/** A title with its control at the right; a control too wide for the row goes under the title. */
+/** The rule between two rows of a narrow pane's group; a wide pane has only the spacing. */
+export function SettingsDivider() {
+  return (
+    <If when={isNarrow()}>
+      <Separator />
+    </If>
+  );
+}
+
+/** A title with its control at the right; uniform >=52pt row height. */
 export function SettingsRow(props: {
   readonly title: string;
   readonly description?: string;
   readonly trailing: JSX.Element;
 }) {
   return (
-    <View class="min-h-[52px] flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2.5 py-3">
-      <View class="min-w-[140px] flex-1 gap-0.5">
+    <View class="min-h-[52px] flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+      <View class="min-w-[120px] flex-1 gap-0.5">
         <Text class="text-sm font-medium text-foreground">{props.title}</Text>
         <If when={props.description}>
           {(desc) => <Text class="text-xs text-muted-foreground">{desc()}</Text>}
@@ -62,42 +89,118 @@ export function ChoiceSelect(props: {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly onChange: (next: string) => void;
-  /** On a narrow pane, shown at the row's start: the trigger is then the whole row. */
+  /** On a narrow pane, renders as a single frameless picker row with this title on the left. */
   readonly title?: string;
 }) {
   return (
-    <Select
-      value={props.value}
-      disabled={props.disabled}
-      onValueChange={(next) => {
-        if (next != null && next !== props.value) props.onChange(next);
-      }}
+    <If
+      when={isNarrow() && props.title != null}
+      else={
+        <Select
+          value={props.value}
+          disabled={props.disabled}
+          onValueChange={(next) => {
+            if (next != null && next !== props.value) props.onChange(next);
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            variant={isNarrow() ? "ghost" : "default"}
+            class={isNarrow() ? "w-full border-0 bg-transparent px-0" : "w-full"}
+            style={
+              isNarrow()
+                ? {
+                    borderWidth: 0,
+                    backgroundColor: "transparent",
+                    boxShadow: "none",
+                    paddingHorizontal: 0,
+                    minHeight: 44,
+                  }
+                : undefined
+            }
+            accessibilityLabel={props.label}
+          >
+            <SelectValue placeholder={props.placeholder} />
+          </SelectTrigger>
+          <SelectContent>
+            <Each of={props.options} key={(option) => option.value}>
+              {(option) => <SelectItem value={option().value}>{option().label}</SelectItem>}
+            </Each>
+          </SelectContent>
+        </Select>
+      }
     >
-      {/* On a narrow screen the value and its arrow are the row itself: no box inside the card. */}
-      <SelectTrigger
-        size="sm"
-        class={isNarrow() ? "w-full border-0 bg-transparent px-0" : "w-full"}
-        accessibilityLabel={props.label}
-      >
-        <If when={props.title}>
-          {(title) => <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">{title()}</Text>}
-        </If>
-        <SelectValue placeholder={props.placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        <Each of={props.options} key={(option) => option.value}>
-          {(option) => <SelectItem value={option().value}>{option().label}</SelectItem>}
-        </Each>
-      </SelectContent>
-    </Select>
+      <NarrowChoiceRow
+        title={props.title ?? props.label}
+        value={props.value ?? ""}
+        options={props.options}
+        disabled={props.disabled}
+        onChange={props.onChange}
+      />
+    </If>
   );
 }
 
-/** A titled choice: a dropdown beside the title, on a narrow pane one row that opens it. */
-export function SettingsChoiceRow(props: {
+/**
+ * A single-line frameless picker row for narrow screens: title on the left, muted current value +
+ * small chevron on the right, entire row clickable (>=52pt), no box and no shadow.
+ */
+function NarrowChoiceRow(props: {
   readonly title: string;
+  readonly description?: string;
   readonly value: string;
   readonly options: readonly Choice[];
+  readonly disabled?: boolean;
+  readonly onChange: (next: string) => void;
+}) {
+  const currentLabel = () =>
+    props.options.find((opt) => opt.value === props.value)?.label ?? props.value;
+
+  return (
+    <Menu>
+      <MenuTrigger disabled={props.disabled}>
+        <View
+          role="button"
+          accessible
+          focusable
+          accessibilityLabel={`${props.title}: ${currentLabel()}`}
+          class="min-h-[52px] flex-row items-center justify-between gap-3 py-3 active:opacity-70"
+        >
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text class="text-sm font-medium text-foreground">{props.title}</Text>
+            <If when={props.description}>
+              {(desc) => <Text class="text-xs text-muted-foreground">{desc()}</Text>}
+            </If>
+          </View>
+          <View class="shrink-0 flex-row items-center gap-1.5">
+            <Text class="text-sm text-muted-foreground">{currentLabel()}</Text>
+            <Icon icon={ChevronDownIcon} size={14} tint={token("muted-foreground")} />
+          </View>
+        </View>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuRadioGroup
+          value={props.value}
+          onValueChange={(next) => {
+            if (next != null && next !== props.value) props.onChange(next);
+          }}
+        >
+          <Each of={props.options} key={(option) => option.value}>
+            {(option) => <MenuRadioItem value={option().value}>{option().label}</MenuRadioItem>}
+          </Each>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** A titled choice: a dropdown beside the title on desktop, a single frameless picker row on narrow. */
+export function SettingsChoiceRow(props: {
+  readonly title: string;
+  readonly description?: string;
+  readonly value: string;
+  readonly options: readonly Choice[];
+  readonly disabled?: boolean;
   readonly onChange: (next: string) => void;
 }) {
   return (
@@ -106,12 +209,14 @@ export function SettingsChoiceRow(props: {
       else={
         <SettingsRow
           title={props.title}
+          description={props.description}
           trailing={
             <View class="w-[220px]">
               <ChoiceSelect
                 label={props.title}
                 value={props.value}
                 options={props.options}
+                disabled={props.disabled}
                 onChange={props.onChange}
               />
             </View>
@@ -119,20 +224,71 @@ export function SettingsChoiceRow(props: {
         />
       }
     >
-      <View class="min-h-[52px] justify-center">
-        <ChoiceSelect
-          title={props.title}
-          label={props.title}
-          value={props.value}
-          options={props.options}
-          onChange={props.onChange}
-        />
-      </View>
+      <NarrowChoiceRow
+        title={props.title}
+        description={props.description}
+        value={props.value}
+        options={props.options}
+        disabled={props.disabled}
+        onChange={props.onChange}
+      />
     </If>
   );
 }
 
-/** A secondary or destructive action: a button in a wide pane, a line of text in a narrow one. */
+/**
+ * Segmented control row on desktop; on narrow screens automatically collapses 3+ options (which
+ * would otherwise wrap onto a second line) into the same single-line "value + chevron" picker row
+ * as `SettingsChoiceRow`, while keeping compact 2-option controls on one row.
+ */
+export function SettingsSegmentedRow(props: {
+  readonly title: string;
+  readonly description?: string;
+  readonly value: string;
+  readonly options: readonly Choice[];
+  readonly size?: "sm" | "md";
+  readonly onChange: (next: string) => void;
+}) {
+  const collapseToPicker = () => isNarrow() && props.options.length >= 3;
+  return (
+    <If
+      when={collapseToPicker()}
+      else={
+        <SettingsRow
+          title={props.title}
+          description={props.description}
+          trailing={
+            <SegmentedControl
+              size={props.size ?? "md"}
+              value={props.value}
+              onValueChange={(val) => {
+                if (val !== props.value) props.onChange(val);
+              }}
+            >
+              <Each of={props.options} key={(option) => option.value}>
+                {(option) => (
+                  <SegmentedControlItem value={option().value}>
+                    {option().label}
+                  </SegmentedControlItem>
+                )}
+              </Each>
+            </SegmentedControl>
+          }
+        />
+      }
+    >
+      <NarrowChoiceRow
+        title={props.title}
+        description={props.description}
+        value={props.value}
+        options={props.options}
+        onChange={props.onChange}
+      />
+    </If>
+  );
+}
+
+/** A secondary or destructive action: a button in a wide pane, flush right-aligned text in a narrow one. */
 export function SettingsAction(props: {
   readonly label: string;
   readonly destructive?: boolean;
@@ -144,7 +300,7 @@ export function SettingsAction(props: {
     <Button
       size="sm"
       variant={isNarrow() ? "ghost" : "outline"}
-      class={isNarrow() ? "px-0" : undefined}
+      style={isNarrow() ? { paddingHorizontal: 0, minHeight: 40, height: 40 } : undefined}
       disabled={props.disabled}
       pending={props.pending}
       accessibilityLabel={props.label}

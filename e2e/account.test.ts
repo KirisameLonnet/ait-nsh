@@ -31,9 +31,16 @@ describe("the account against a local center", () => {
         return authorizations()[before]!;
       };
 
+      // Signed in, the settings are an item of the account's menu.
+      const openSettings = async () => {
+        await app.press("text:Ada E2E >> nth=0");
+        await app.waitFor("text:Settings", slow);
+        await app.press("text:Settings");
+      };
+
       await step("open the account sign-in", async () => {
         await app.waitFor("Welcome to Ait", slow);
-        await app.press("Add host");
+        await app.press("Direct connection");
         await app.press("Account Relay");
         await app.waitFor("Sign in / Register", slow);
         // The suite has no session bus, so no key store.
@@ -68,7 +75,7 @@ describe("the account against a local center", () => {
       });
       await step("the account in Online Service", async () => {
         await app.press("Seeded space");
-        await app.press("label:Settings");
+        await openSettings();
         await app.waitFor("Online Service", slow);
         await app.press("Online Service");
         await app.waitFor("Ada E2E", slow);
@@ -92,18 +99,18 @@ describe("the account against a local center", () => {
       });
       await step("the refreshed token keeps the host connected", async () => {
         ask("refreshed");
-        await app.press("label:Close Settings");
+        await app.press("label:Back");
         await app.waitFor("After refresh", slow);
       });
       await step("sign out", async () => {
-        await app.press("label:Settings");
+        await openSettings();
         await app.waitFor("Online Service", slow);
         await app.press("Online Service");
         await app.press("Sign out");
         // The account's host leaves with it, and the welcome screen comes back.
         await app.waitFor("Welcome to Ait", slow);
         ask("signed-out");
-        await app.press("Add host");
+        await app.press("Direct connection");
         await app.press("Account Relay");
         await app.waitFor("Sign in / Register", slow);
         expect(shows("Ada E2E")).toBe(false);

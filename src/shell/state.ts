@@ -1,6 +1,6 @@
 // Shell-local UI state shared by the desktop, tablet and compact frames and by the shortcuts.
-// Dock layouts, sidebar width and active panel ids live outside the component tree and persist to
-// `Storage` (namespaced by `serverId`) so breakpoint switches and restarts never drop them.
+// Dock layouts, sidebar width and active panel ids live outside the component tree. The first two
+// persist to `Storage`; the chosen tab persists with the tabs, in the store.
 
 import { signal, Storage } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
@@ -20,7 +20,6 @@ const MAX_SIDEBAR_WIDTH = 600;
 const STATUS_KEY = "ait.shell.statusItems.v1";
 const SIDEBAR_WIDTH_KEY = "ait.shell.sidebarWidth.v1";
 const DOCK_LAYOUT_PREFIX = "ait.shell.dockLayout.v1";
-const ACTIVE_PANEL_PREFIX = "ait.shell.activePanel.v1";
 
 const sidebarVisibleSig = signal(true);
 const sidebarWidthSig = signal(DEFAULT_SIDEBAR_WIDTH);
@@ -93,10 +92,6 @@ export function dockLayoutStorageKey(workspaceId: string, serverId?: string): st
   return `${DOCK_LAYOUT_PREFIX}:${serverId ?? "global"}:${workspaceId}`;
 }
 
-export function activePanelStorageKey(workspaceId: string, serverId?: string): string {
-  return `${ACTIVE_PANEL_PREFIX}:${serverId ?? "global"}:${workspaceId}`;
-}
-
 export function getDockLayout(
   workspaceId: string,
   serverId?: string,
@@ -141,13 +136,9 @@ export function rememberActivePanel(
   const key = dockLayoutKey(workspaceId, serverId);
   if (activePanelsSig()[key] === panelId) return;
   activePanelsSig.update((map) => ({ ...map, [key]: panelId }));
-  const storageKey = activePanelStorageKey(workspaceId, serverId);
-  if (panelId) void Storage.setItem(storageKey, panelId);
-  else void Storage.removeItem(storageKey);
 }
 
 const restoredLayouts = new Set<string>();
-const restoredActivePanels = new Set<string>();
 
 function isDockLayout(value: unknown): value is DockAreaLayout {
   if (!value || typeof value !== "object") return false;
@@ -171,21 +162,6 @@ export function restoreDockLayout(workspaceId: string, serverId?: string) {
     } catch {
       // Ignore corrupt persisted layout and let reconciliation rebuild cleanly.
     }
-  });
-}
-
-export function restoreActivePanel(
-  workspaceId: string,
-  serverId: string | undefined,
-  onRestored?: (panelId: string) => void,
-) {
-  const key = dockLayoutKey(workspaceId, serverId);
-  if (restoredActivePanels.has(key)) return;
-  restoredActivePanels.add(key);
-  void Storage.getItem(activePanelStorageKey(workspaceId, serverId)).then((raw) => {
-    if (!raw) return;
-    activePanelsSig.update((map) => ({ ...map, [key]: raw }));
-    onRestored?.(raw);
   });
 }
 

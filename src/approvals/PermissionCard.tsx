@@ -9,7 +9,7 @@ import {
   type PermissionRequest,
   type ToolCallDetail,
 } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, desktopLine } from "@/theme";
 import {
   ActionBar,
   Badge,
@@ -403,8 +403,8 @@ export function PermissionRequestCard(props: PermissionRequestCardProps) {
                   <View
                     class={
                       isMobileLayout()
-                        ? "min-h-[48px] justify-center border-b border-ait-divider bg-ait-card-header px-5 py-3.5"
-                        : "min-h-[48px] justify-center border-b border-ait-divider bg-ait-card-header px-4 py-3"
+                        ? `min-h-[48px] justify-center ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-5 py-3.5`
+                        : `min-h-[48px] justify-center ${desktopLine("border-b border-ait-divider")} bg-ait-card-header px-4 py-3`
                     }
                   >
                     {headerContent()}

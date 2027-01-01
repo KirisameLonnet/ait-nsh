@@ -26,12 +26,12 @@ describe("host settings against a real daemon", () => {
       await app.waitFor(target, slow);
       await app.press(target);
     };
-    // The app's sidebar has a "Workspaces" heading of its own, above the settings item.
-    const section = (name: string) => press(`text:${name} >> nth=${name === "Workspaces" ? 1 : 0}`);
+    // The settings are a page of their own: its section list is the only place with these names.
+    const section = (name: string) => press(`text:${name} >> nth=0`);
 
     await step("add host and open settings", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);

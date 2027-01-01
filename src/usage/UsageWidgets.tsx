@@ -1,6 +1,7 @@
 import type { ViewProps } from "nsh";
 import { cleanup, computed, effect, platform, signal, split, Text, token, View } from "nsh";
-import { isAvailable as desktopAvailable, Tray, type TrayTitleRun } from "nsh/desktop";
+import { isAvailable as desktopAvailable, Menu, Tray, Window } from "nsh/desktop";
+import { buildUsageTrayOptions } from "@/desktop/tray";
 
 import {
   AitStoreContext,
@@ -277,7 +278,7 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
               compact
               accessibilityLabel={`Pinned quota ${pct()}%`}
               class={`flex-row items-center gap-2.5 rounded-md px-3 py-2 hover:bg-ait-hover active:bg-ait-hover ${
-                isMobileLayout() ? "bg-transparent" : "bg-ait-card-header"
+                "bg-transparent"
               }`}
             >
               <View
@@ -324,6 +325,9 @@ export interface UsageTrayPublisherProps {
   readonly serverId?: string | null;
 }
 
+// Every window renders the shell; the tray belongs to the app and stays until the last one goes.
+let trayOwners = 0;
+
 /**
  * Headless reactive bridge that publishes pinned usage into the macOS menu bar
  * via `nsh/desktop` `Tray.set` (single compact `%` readout; details inside tray menu).
@@ -331,6 +335,7 @@ export interface UsageTrayPublisherProps {
 export function UsageTrayPublisher(props: UsageTrayPublisherProps) {
   const store = AitStoreContext();
   const client = DaemonClientContext();
+  trayOwners += 1;
 
   effect(() => {
     const enabled = props.enabled !== false;
@@ -343,50 +348,30 @@ export function UsageTrayPublisher(props: UsageTrayPublisherProps) {
     const sid = props.serverId ?? store.activeServerId() ?? store.hosts()[0]?.id ?? "";
     const pinned = sid ? collectPinnedUsageItems(store.usageReports(sid)) : [];
 
-    const primary = pinned[0];
-    const titleRuns: TrayTitleRun[] = primary
-      ? (() => {
-          const pct = Math.round(usageWindowPercent(primary.window));
-          const color =
-            pct >= 90
-              ? token("destructive")
-              : pct >= 75
-                ? token("warning")
-                : token("foreground");
-          return [{ text: `${pct}%`, color }];
-        })()
-      : [];
-
-    Tray.set({
-      tooltip: primary
-        ? `${primary.providerName} · ${primary.window.label}`
-        : "Ait Usage Monitor",
-      title: titleRuns,
-      menu: [
-        ...pinned.map((item) => ({
-          label: `${item.providerName} · ${item.window.label}: ${Math.round(usageWindowPercent(item.window))}%`,
-          onPress: () => store.openSettings("usage", item.serverId),
+    Tray.set(
+      buildUsageTrayOptions({
+        pinned: pinned.map((item) => ({
+          serverId: item.serverId,
+          providerName: item.providerName,
+          windowLabel: item.window.label,
+          percent: usageWindowPercent(item.window),
         })),
-        pinned.length > 0 ? { type: "separator" as const } : null,
-        {
-          label: "Refresh Usage",
-          onPress: () => {
-            if (sid) void client.refreshUsage(sid);
-          },
+        foregroundColor: token("foreground"),
+        warningColor: token("warning"),
+        destructiveColor: token("destructive"),
+        onOpenUsage: (targetServerId) => store.openSettings("usage", targetServerId),
+        onRefresh: () => {
+          if (sid) void client.refreshUsage(sid);
         },
-        {
-          label: "Open Usage Settings",
-          onPress: () => store.openSettings("usage", sid || undefined),
-        },
-      ],
-      onClick: () => {
-        store.openSettings("usage", sid || undefined);
-      },
-    });
+        onOpenApp: () => Window.get("main")?.focus(),
+        onQuit: () => Menu.perform("quit"),
+      }),
+    );
   });
 
   cleanup(() => {
-    if (desktopAvailable && platform.os === "macos") {
+    trayOwners -= 1;
+    if (trayOwners === 0 && desktopAvailable && platform.os === "macos") {
       Tray.set(null);
     }
   });

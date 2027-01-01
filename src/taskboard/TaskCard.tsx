@@ -9,6 +9,7 @@ import {
   ContextMenuTrigger,
   Icon,
   IconButton,
+  OverflowText,
   SpringPress,
 } from "@/ui";
 
@@ -76,9 +77,14 @@ export function TaskCard(props: TaskCardProps) {
         >
           <View class="flex-row items-center gap-2">
             <TaskDot lane={props.task.lane} />
-            <Text class="truncate min-w-0 flex-1 text-sm font-medium text-foreground">
-              {taskTitle(props.task)}
-            </Text>
+            <OverflowText
+              text={taskTitle(props.task)}
+              align="start"
+              trigger="hover"
+              class="text-sm font-medium text-foreground"
+              fadeWidth={16}
+              surfaceToken="card"
+            />
           </View>
           <Text class="truncate text-xs text-muted-foreground">{taskPlace(props.task)}</Text>
           <If when={runtime()}>

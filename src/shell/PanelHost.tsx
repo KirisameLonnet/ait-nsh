@@ -1,9 +1,10 @@
 // Renders whatever another shard registered for a tab target, or a quiet placeholder.
 
 import type { JSX } from "nsh";
-import { ErrorBoundary, Text, untracked, View, cleanup } from "nsh";
+import { cleanup, computed, ErrorBoundary, Text, untracked, View } from "nsh";
 
 import {
+  isAppTarget,
   type AitStorePort,
   type OpenWorkspacePanel,
   type PanelRegistryPort,
@@ -102,7 +103,12 @@ export function PanelHost(props: {
 function PanelBody(props: { panel: OpenWorkspacePanel; onClose?: () => void }) {
   const shell = useShell();
   const registry: PanelRegistryPort = shell.registry;
+  // A restored tab is there before its Host answered: build it once its workspace is known.
+  const known = computed(
+    () => isAppTarget(props.panel.target) || shell.store.workspaceById(props.panel.workspaceId) != null,
+  );
   return (
+    <If when={known()} else={<Placeholder title="Loading workspace…" detail="Waiting for its Host." />}>
     <ErrorBoundary
       fallback={(error, reset) => (
         <Placeholder
@@ -129,6 +135,7 @@ function PanelBody(props: { panel: OpenWorkspacePanel; onClose?: () => void }) {
         )}
       </If>
     </ErrorBoundary>
+    </If>
   );
 }
 

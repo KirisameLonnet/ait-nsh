@@ -567,20 +567,32 @@ export function createAgentActions(context: Context): AgentActions {
       };
     },
     async importSession(input) {
-      const serverId = context.server(input.workspaceId?.includes("/") ? target(input.workspaceId)[0] : undefined);
+      const workspaceTarget = input.workspaceId ? target(input.workspaceId) : null;
+      if (context.scope && workspaceTarget && workspaceTarget[0] !== context.scope) {
+        throw failure(
+          "core_invalid_input",
+          `Workspace ${input.workspaceId} does not belong to Host ${context.scope}.`,
+        );
+      }
+      const serverId = context.server(workspaceTarget?.[0]);
+      const bareWorkspaceId = workspaceTarget?.[1];
       const answer = await send(serverId, "agent.import.request", {
         providerId: input.providerId,
         providerHandleId: input.providerHandleId,
         sessionId: input.sessionId,
         cwd: input.cwd,
-        workspaceId: input.workspaceId ? target(input.workspaceId)[1] : undefined,
+        workspaceId: bareWorkspaceId,
       });
       const imported = obj(answer.agent);
       const id = str(imported.id) ?? str(answer.agentId) ?? "";
       return {
         id: key(serverId, id),
         serverId,
-        workspaceId: str(imported.workspaceId) ? key(serverId, str(imported.workspaceId)!) : (input.workspaceId ?? ""),
+        workspaceId: str(imported.workspaceId)
+          ? key(serverId, str(imported.workspaceId)!)
+          : bareWorkspaceId
+            ? key(serverId, bareWorkspaceId)
+            : "",
         title: str(imported.title) ?? "Imported session",
         status: "idle",
         providerId: input.providerId,

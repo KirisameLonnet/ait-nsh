@@ -135,16 +135,17 @@ export function hslToRgb(hsl: HslColor): RgbColor {
   };
 }
 
+/** White on an accent is kept from this contrast up (WCAG's bar for UI parts and large text). */
+export const MIN_ON_ACCENT_CONTRAST = 3;
+
 /**
- * Picks strictly between pure black and pure white, choosing whichever has
- * higher WCAG contrast against `primaryHex`.
+ * Picks the ink on a filled accent: white as the platforms draw it while it reaches 3:1, black on
+ * light accents (yellow and the like) where white would not read.
  */
 export function pickPrimaryForeground(primaryHex: string): "#000000" | "#ffffff" {
   const normalized = normalizeAccentHex(primaryHex);
   if (!normalized) return "#ffffff";
-  const onBlack = hexContrastRatio("#000000", normalized);
-  const onWhite = hexContrastRatio("#ffffff", normalized);
-  return onBlack >= onWhite ? "#000000" : "#ffffff";
+  return hexContrastRatio("#ffffff", normalized) >= MIN_ON_ACCENT_CONTRAST ? "#ffffff" : "#000000";
 }
 
 function meetsAllBackgrounds(

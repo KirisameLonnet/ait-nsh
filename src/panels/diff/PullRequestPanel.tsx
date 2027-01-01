@@ -2,6 +2,7 @@
 import { batch, computed, effect, openUrl, Scroll, signal, Text, token, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
+import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -289,7 +290,7 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
   return (
     <View class="min-h-0 flex-1 flex-col bg-background">
       <If when={displayUrl() || prStatus()}>
-        <View class="gap-2 border-b border-border px-4 py-3">
+        <View class={`gap-2 ${desktopLine("border-b border-border")} px-4 py-3`}>
           <View class="flex-row items-center gap-3">
             <View class={`size-5 rounded-full border-2 ${checks().ring}`} />
             <View class="min-w-0 flex-1 gap-0.5">

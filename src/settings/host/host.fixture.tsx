@@ -1,6 +1,7 @@
 // Test harness: the host settings pages over an in-memory `HostSettingsPort`. Buttons on top choose
 // the scenario and the page; every write is recorded in the log line.
 
+import type { AccountView } from "ait-client-core";
 import { mount, signal, Text, View } from "nsh";
 
 import { AitStoreContext, createMockAitStore } from "@/contracts";
@@ -13,11 +14,15 @@ import {
   type WorkspaceStorage,
 } from "@/contracts/host-settings";
 import { type SharingPort, SharingPortContext } from "@/sharing";
+import { type DaemonPort, setDaemonPort } from "@/hosts";
 import { BUILTIN_THEME_PRESETS } from "@/theme/presets";
 import { initThemeBus } from "@/theme/theme-bus";
 import { Button } from "@/ui";
 
+import { AccountContext, type AccountPort } from "../account";
+import { HostRequestContext } from "../host-sync";
 import { HostSettingsPageRouter, type HostSettingsSectionId } from "../HostSettingsPages";
+import { HostConnectionsSettingsPage } from "./ConnectionsPage";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 
@@ -157,6 +162,7 @@ const sampleHosts = () => sample.update((n) => n + 1);
 
 const PAGES: readonly HostSettingsSectionId[] = [
   "host",
+  "connections",
   "access-rules",
   "agents",
   "metadata",
@@ -165,8 +171,52 @@ const PAGES: readonly HostSettingsSectionId[] = [
   "terminals",
 ];
 
+// This computer's daemon, stopped and managed, with or without an `aitd` to run.
+const daemonPortWith = (bundled: boolean): DaemonPort => ({
+  isSupported: () => true,
+  locateBinary: async () => (bundled ? { path: "/app/aitd", source: "bundled", version: null } : null),
+  status: () => ({
+    phase: "stopped",
+    serverId: "s1",
+    pid: null,
+    listen: null,
+    version: null,
+    startedAtMs: null,
+    dataDir: "/data",
+    reattached: false,
+    upgradeWaiting: false,
+    owned: false,
+    failure: null,
+  }),
+  onStatus: () => () => {},
+  settings: () => ({ enabled: true, listen: "127.0.0.1:0", keepRunningAfterQuit: false, binaryPath: null }),
+  setSettings: () => Promise.reject(new Error("not asked")),
+  start: () => Promise.reject(new Error("not asked")),
+  stop: () => Promise.reject(new Error("not asked")),
+  restart: () => Promise.reject(new Error("not asked")),
+  readLog: async () => "",
+});
+setDaemonPort(daemonPortWith(false));
+
+const signedOutAccount: AccountView = {
+  phase: "signedOut",
+  center: { kind: "auto" },
+  centerUrl: null,
+  userName: null,
+  deviceVerified: false,
+  credentialPersistenceUnavailable: true,
+  error: null,
+};
+
+const accountStub = {
+  view: () => signedOutAccount,
+  onChange: () => () => {},
+} as unknown as AccountPort;
+
 function Fixture() {
   const page = signal<HostSettingsSectionId | null>(null);
+  const directConnections = signal(false);
+  const serverId = signal("s1");
   return (
     <View class="gap-2 p-2">
       <View class="flex-row flex-wrap gap-1">
@@ -179,17 +229,46 @@ function Fixture() {
         </Each>
         <Each of={PAGES}>
           {(id) => (
-            <Button size="sm" onPress={() => page.set(id())}>
+            <Button
+              size="sm"
+              onPress={() => {
+                directConnections.set(false);
+                page.set(id());
+              }}
+            >
               {`page ${id()}`}
             </Button>
           )}
         </Each>
       </View>
-      <Button size="sm" onPress={sampleHosts}>
-        sample hosts
-      </Button>
+      <View class="flex-row flex-wrap gap-1">
+        <Button size="sm" onPress={() => setDaemonPort(daemonPortWith(true))}>
+          bundle aitd
+        </Button>
+        <Button size="sm" onPress={sampleHosts}>
+          sample hosts
+        </Button>
+        <Button size="sm" onPress={() => serverId.set(serverId() === "s1" ? "s2" : "s1")}>
+          switch host
+        </Button>
+        <Button size="sm" onPress={() => (switchOnNameRead = () => serverId.set("s1"))}>
+          switch on confirm
+        </Button>
+        <Button
+          size="sm"
+          onPress={() => {
+            page.set(null);
+            directConnections.set(true);
+          }}
+        >
+          direct connections
+        </Button>
+      </View>
       <Text accessibilityLabel="log">{logSig().join("\n")}</Text>
-      <If when={page()}>{(id) => <HostSettingsPageRouter serverId="s1" section={id()} />}</If>
+      <If when={page()}>{(id) => <HostSettingsPageRouter serverId={serverId()} section={id()} />}</If>
+      <If when={directConnections()}>
+        <HostConnectionsSettingsPage serverId={serverId()} />
+      </If>
     </View>
   );
 }
@@ -224,16 +303,44 @@ const sharingPort: SharingPort = {
   soleRecipient: async () => null,
 };
 
-// The mock store's first Host, under the id the port answers for.
+
+// A native dialog holds every press until it is answered: its host's name being read switches.
+let switchOnNameRead: (() => void) | null = null;
+
+// Two hosts under `s1` and `s2` so switching and removing can be verified.
 const mock = createMockAitStore();
-const store = { ...mock, hosts: () => mock.hosts().slice(0, 1).map((one) => ({ ...one, id: "s1", isLocal: false })) };
+const baseHost = mock.hosts()[0]!;
+const hostList = signal([
+  { ...baseHost, id: "s1", name: "Host One", isLocal: false },
+  Object.defineProperty({ ...baseHost, id: "s2", name: "Host Two", isLocal: false }, "name", {
+    enumerable: true,
+    get: () => {
+      const move = switchOnNameRead;
+      switchOnNameRead = null;
+      if (move) queueMicrotask(move);
+      return "Host Two";
+    },
+  }),
+]);
+const store = {
+  ...mock,
+  hosts: () => hostList(),
+  removeHost: (id: string) => {
+    record("removeHost", id);
+    hostList.update((list) => list.filter((one) => one.id !== id));
+  },
+};
 
 mount(() => (
   <AitStoreContext.Provider value={store}>
-    <HostSettingsPortContext.Provider value={port}>
-      <SharingPortContext.Provider value={sharingPort}>
-        <Fixture />
-      </SharingPortContext.Provider>
-    </HostSettingsPortContext.Provider>
+    <AccountContext.Provider value={accountStub}>
+      <HostRequestContext.Provider value={async () => ({})}>
+        <HostSettingsPortContext.Provider value={port}>
+          <SharingPortContext.Provider value={sharingPort}>
+            <Fixture />
+          </SharingPortContext.Provider>
+        </HostSettingsPortContext.Provider>
+      </HostRequestContext.Provider>
+    </AccountContext.Provider>
   </AitStoreContext.Provider>
 ));

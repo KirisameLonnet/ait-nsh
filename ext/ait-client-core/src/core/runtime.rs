@@ -372,9 +372,16 @@ impl CoreRuntime {
         }
     }
 
-    /// Makes the relay connections of the hosts exactly `desired`; direct ones stay.
-    pub(crate) fn apply_relays(self: &Rc<Self>, desired: Vec<RelayHost>) {
+    /// Makes the relay connections of the hosts exactly `desired`; direct ones stay. A host in
+    /// `offline` (server id and name) stays listed with no relay connection; any other host
+    /// left without a connection is removed.
+    pub(crate) fn apply_relays(
+        self: &Rc<Self>,
+        desired: Vec<RelayHost>,
+        offline: Vec<(String, String)>,
+    ) {
         for host in self.all_hosts() {
+            let listed = offline.iter().any(|(id, _)| id == host.server_id());
             for spec in host.connections() {
                 let id = spec.route.connection_id();
                 let kept = desired.iter().any(|relay| {
@@ -382,10 +389,25 @@ impl CoreRuntime {
                 });
                 if spec.route.is_relay() && !kept {
                     let (_, empty) = host.remove_connection(&id);
-                    if empty {
+                    if empty && !listed {
                         self.drop_host(host.server_id());
                     }
                 }
+            }
+            // One listed while offline has no connection to lose when the account forgets it.
+            if !listed
+                && host.connections().is_empty()
+                && self.host(host.server_id()).is_ok()
+                && !desired
+                    .iter()
+                    .any(|relay| relay.server_id == host.server_id())
+            {
+                self.drop_host(host.server_id());
+            }
+        }
+        for (server_id, label) in offline {
+            if self.host(&server_id).is_err() {
+                self.create_host(server_id, label, None, Vec::new(), None);
             }
         }
         for relay in desired {
@@ -559,9 +581,13 @@ impl CoreRuntime {
             self.visible_since_ms.set(now_ms());
         }
         *self.presence.borrow_mut() = Some(presence.clone());
+        let visible = presence.visible;
         self.account.set_presence(presence);
         for host in self.all_hosts() {
             self.send_presence_to(&host);
+            if visible {
+                host.reload_failed();
+            }
         }
     }
 

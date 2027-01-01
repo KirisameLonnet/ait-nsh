@@ -91,9 +91,9 @@ export function createLiveAgents(core: CorePort) {
   return {
     stream: (id: string): AgentStreamState => read(id, "stream").stream(),
     screen: (id: string): AgentScreen | null => read(id, "screen").screen(),
-    /** Drops the agents that left the tree. */
-    prune(known: ReadonlySet<string>): void {
-      for (const id of [...agents.keys()]) if (!known.has(id)) dispose(id);
+    /** Drops the agents that left the tree. One not listed yet has a reader waiting for it. */
+    prune(gone: ReadonlySet<string>): void {
+      for (const id of gone) dispose(id);
     },
     size: () => untracked(() => agents.size),
   };

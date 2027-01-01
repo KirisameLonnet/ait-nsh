@@ -37,7 +37,7 @@ store 决定打开了哪些面板，布局只记录它们的位置，因此恢�
 - 接受 shadcn registry、tweakcn 和 NSH 的 JSON。颜色由 NSH 解析，支持 hex、`rgb()`、`hsl()` 和 `oklch()`。
 - `shadcn-nsh` 编译主题时会丢弃 `syntax`，总线在提交前补回；绕过总线会使代码高亮停留在旧主题。
 - 外观（跟随系统、浅色、深色）与主题是两个独立设置。
-- 调色盘提供 `System` 选项（仅在平台 `accentColor()` 有值时显示）：灰阶、状态色和 hover `accent` 保持默认配色，仅将 `primary`、`ring`、`primary-ink` 跟随系统强调色（`primary-foreground` 在纯黑与纯白中取对比度更高者；`primary-ink` 在当前底色不足 4.5:1 时仅调整 HSL 明度以保持色相）。macOS 上未选过配色时默认 `System`；其余平台默认 `Ait Quiet Default`；已有选择绝不被升级覆盖。
+- 调色盘提供 `System` 选项（仅在平台 `accentColor()` 有值时显示）：灰阶、状态色和 hover `accent` 保持默认配色，仅将 `primary`、`ring`、`primary-ink` 跟随系统强调色（`primary-foreground` 在白色对比度 ≥ 3:1 时取白，否则取黑；强调色只用于主按钮、开关打开态、焦点环/勾选/进度，菜单、列表、选择器的悬停与选中用前景色的半透明叠加且文字颜色不变；`primary-ink` 在当前底色不足 4.5:1 时仅调整 HSL 明度以保持色相）。macOS 上未选过配色时默认 `System`；其余平台默认 `Ait Quiet Default`；已有选择绝不被升级覆盖。
 - **macOS 与 iOS 声明式强调色**：
   - 颜色来源为原版默认主题 `vendor/ait/apps/mobile/src/styles/theme.ts` 的 `lightSemanticColors.accent`（浅色 `#20744A`，白字对比度 5.74:1）和 `paseoDarkColors.accentBright`（深色 `#7CCBA0`，黑字对比度 10.91:1、深底 `#111113` 对比度 9.80:1）；未采用应用图标的橙色（`#EF4B2C` / `#FF704D`）。
   - macOS 在用户将系统强调色设为“多色”时采用 App 声明的 `NSAccentColorName=AccentColor`（`macos/Assets.xcassets/AccentColor.colorset`），用户指定具体颜色时系统覆盖之。NSH 0.12 不编译 `macos/Assets.xcassets`，需在 `nsh package --target macos` 后于 macOS 上运行 [`scripts/macos-accent-postpackage.mjs`](../../scripts/macos-accent-postpackage.mjs) 编译 `Assets.car` 并保留原 entitlements 重新签名（若已存在 Icon Composer `Assets.car`，须一并传入 `.icon` 编译）。

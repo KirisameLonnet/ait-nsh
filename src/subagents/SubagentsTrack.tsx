@@ -3,14 +3,22 @@ import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
 
 import type { SubagentSummary } from "@/contracts";
 import { AitStoreContext, DaemonClientContext } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { desktopLine, isMobileLayout } from "@/theme";
 import {
   Button,
   Capsule,
   CapsuleDot,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  createScrollEdgeBounds,
   IconButton,
   Input,
+  MenuItem,
+  MenuSeparator,
   MoreIcon,
+  OverflowText,
+  ScrollEdgeFade,
 } from "@/ui";
 
 import {
@@ -112,6 +120,7 @@ function SubagentList(props: {
   const pending = signal<Pending | null>(null);
   const guidance = signal("");
   const error = signal("");
+  const scrollBounds = createScrollEdgeBounds();
   const busy = signal(false);
   const progress = signal<{ done: number; total: number } | null>(null);
   const failed = signal<readonly string[]>([]);
@@ -187,39 +196,93 @@ function SubagentList(props: {
 
   return (
     <View class="gap-1">
-      <Scroll class="max-h-80">
+      <View class="relative overflow-hidden">
+        <Scroll
+          class="max-h-80"
+          onScroll={scrollBounds.onScroll}
+          onLayout={scrollBounds.onLayout}
+        >
         <Each of={props.rows} key={(row) => row.node.id}>
           {(row) => {
             const node = () => row().node;
             const step = () => (pending()?.id === node().id ? pending()?.step : undefined);
             return (
               <View class="gap-1 py-0.5" style={{ paddingLeft: row().depth * 14 }}>
-                <View class="flex-row items-center gap-1">
-                  <View
-                    role="button"
-                    accessibilityLabel={`Open ${node().title}, ${node().status.replace("_", " ")}`}
-                    onPress={() => props.onOpen(node())}
-                    class={
-                      isMobileLayout()
-                        ? "min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl px-3 py-2.5 hover:bg-ait-hover active:bg-ait-hover"
-                        : "min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-ait-hover"
-                    }
-                  >
-                    <View class={`h-1.5 w-1.5 rounded-full ${DOT_CLASS[node().status]}`} />
-                    <Text class="min-w-0 shrink truncate text-sm text-foreground">{node().title}</Text>
-                    <If when={node().role || node().remoteHostId}>
-                      <Text class="truncate text-xs text-muted-foreground">
-                        {[node().role, node().remoteHostId].filter(Boolean).join(" · ")}
-                      </Text>
-                    </If>
-                  </View>
-                  <IconButton
-                    size="sm"
-                    icon={MoreIcon}
-                    accessibilityLabel={`Actions for ${node().title}`}
-                    onPress={() => pending.set(step() ? null : { id: node().id, step: "menu" })}
-                  />
-                </View>
+                <If
+                  when={isMobileLayout()}
+                  else={
+                    <View class="flex-row items-center gap-1">
+                      <View
+                        role="button"
+                        accessibilityLabel={`Open ${node().title}, ${node().status.replace("_", " ")}`}
+                        onPress={() => props.onOpen(node())}
+                        class="min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-ait-hover"
+                      >
+                        <View class={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASS[node().status]}`} />
+                        <OverflowText
+                          text={node().title}
+                          align="start"
+                          shrink
+                          trigger="hover"
+                          class="text-sm text-foreground"
+                          fadeWidth={14}
+                          surfaceToken="card"
+                        />
+                        <If when={node().role || node().remoteHostId}>
+                          <Text class="truncate text-xs text-muted-foreground">
+                            {[node().role, node().remoteHostId].filter(Boolean).join(" · ")}
+                          </Text>
+                        </If>
+                      </View>
+                      <IconButton
+                        size="sm"
+                        icon={MoreIcon}
+                        accessibilityLabel={`Actions for ${node().title}`}
+                        onPress={() => pending.set(step() ? null : { id: node().id, step: "menu" })}
+                      />
+                    </View>
+                  }
+                >
+                  {/* Phone: long-press opens every subagent action; no inline ellipsis button. */}
+                  <ContextMenu>
+                    <ContextMenuTrigger
+                      class="min-h-[48px] flex-row items-center gap-2.5 rounded-xl px-3 py-2.5 hover:bg-ait-hover active:bg-ait-hover"
+                      accessibilityLabel={`Open ${node().title}, ${node().status.replace("_", " ")}`}
+                      onPress={() => props.onOpen(node())}
+                    >
+                      <View class={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASS[node().status]}`} />
+                      <OverflowText
+                        text={node().title}
+                        align="start"
+                        shrink
+                        trigger="hover"
+                        class="text-sm text-foreground"
+                        fadeWidth={14}
+                        surfaceToken="card"
+                      />
+                      <If when={node().role || node().remoteHostId}>
+                        <Text class="truncate text-xs text-muted-foreground">
+                          {[node().role, node().remoteHostId].filter(Boolean).join(" · ")}
+                        </Text>
+                      </If>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
+                      <MenuItem onSelect={() => props.onOpen(node())}>Open</MenuItem>
+                      <MenuSeparator />
+                      <Each of={subagentActions(node())} key={(action) => action}>
+                        {(action) => (
+                          <MenuItem
+                            destructive={action() === "stop" || action() === "archive"}
+                            disabled={busy()}
+                            onSelect={() => choose(node(), action())}
+                          >
+                            {ACTION_LABEL[action()]}
+                          </MenuItem>
+                        )}
+                      </Each>
+                    </ContextMenuContent>
+                  </ContextMenu>
+                </If>
                 <If when={step() === "menu"}>
                   <View class="flex-row flex-wrap justify-end gap-1">
                     <Each of={subagentActions(node())} key={(action) => action}>
@@ -278,12 +341,15 @@ function SubagentList(props: {
             );
           }}
         </Each>
-      </Scroll>
+        </Scroll>
+        <ScrollEdgeFade edge="top" floating surfaceToken="card" active={!scrollBounds.atTop()} />
+        <ScrollEdgeFade edge="bottom" floating surfaceToken="card" active={!scrollBounds.atBottom()} />
+      </View>
       <If when={error()}>
         <Text class="px-2 text-xs text-destructive">{error()}</Text>
       </If>
       <If when={finished().length > 0 || progress()}>
-        <View class="flex-row justify-end border-t border-border pt-1">
+        <View class={`flex-row justify-end ${desktopLine("border-t border-border")} pt-1`}>
           <Button size="sm" variant="ghost" disabled={busy()} onPress={() => void archiveFinished()}>
             {footerLabel()}
           </Button>

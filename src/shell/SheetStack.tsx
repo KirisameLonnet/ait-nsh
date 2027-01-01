@@ -52,7 +52,7 @@ function StackedSheet(props: { entry: SheetStackEntry }) {
     >
       <SheetContent side="bottom" scroll={false} detents={[{ fraction: 0.92 }]}>
         <View class="min-h-0 flex-1">
-          <View class="min-h-[52px] flex-row items-center gap-3 border-b border-border px-5 py-3">
+          <View class={`min-h-[52px] flex-row items-center gap-3 px-5 py-3`}>
             <Text class="truncate min-w-0 flex-1 text-base font-medium text-foreground">
               {panelTitle(shell, panel())}
             </Text>

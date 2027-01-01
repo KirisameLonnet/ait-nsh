@@ -2,7 +2,7 @@
 // row by row; what it does not push is loaded on first read; the rest is this device's own.
 
 import type { AgentView, HostInput, HostView, PermissionView, TreeSnapshot, WorkspaceView } from "ait-client-core";
-import { batch, computed, signal, untracked } from "nsh";
+import { batch, computed, lifecycle, signal, untracked } from "nsh";
 
 import type {
   Agent,
@@ -37,9 +37,18 @@ import {
   toUsage,
 } from "./convert/catalog";
 import { toPermission } from "./convert/stream";
-import { toAgent, toHostProfile, toHostSnapshot, toMetrics, toProject, toSubagent, toWorkspace } from "./convert/tree";
+import {
+  toAgent,
+  toFeatureFlags,
+  toHostProfile,
+  toHostSnapshot,
+  toMetrics,
+  toProject,
+  toSubagent,
+  toWorkspace,
+} from "./convert/tree";
 import { type CorePort, failure, request } from "./host";
-import { bareId, key, splitKey } from "./keys";
+import { bareId, hostOfKey, key, splitKey } from "./keys";
 import { createLiveAgents } from "./live";
 import { createResources } from "./resources";
 import { list, obj, str } from "./wire";
@@ -101,10 +110,13 @@ export function createAitStore(deps: StoreDeps) {
     realtimeVoiceState: () => ({ active: false, muted: false, speaking: "idle" as const, level: 0 }),
   };
   const hostViews = signal<HostView[]>([]);
-  const tree = signal<TreeSnapshot>({ revision: 0, projects: [], workspaces: [], agents: [] });
+  const tree = signal<TreeSnapshot>({ revision: 0, projects: [], workspaces: [], agents: [], listed: [] });
   const ready = signal(false);
-  const activeServerId = signal<string | null>(null);
+  // The Host the user picked; it counts only while no workspace is open.
+  const chosenServerId = signal<string | null>(null);
   const activeWorkspaceId = signal<string | null>(null);
+  // An open workspace says which Host is in use, so the two cannot disagree.
+  const activeServerId = computed(() => hostOfKey(activeWorkspaceId()) ?? chosenServerId());
   const metrics = signal<Readonly<Record<string, HostSystemMetrics>>>({});
   const hostStatsStates = signal<Readonly<Record<string, LoadState>>>({});
   const actionError = signal<string | null>(null);
@@ -144,12 +156,25 @@ export function createAitStore(deps: StoreDeps) {
 
   const known = new Map<string, string>();
   function setHosts(next: HostView[]): void {
+    const listed = new Set(next.map((one) => one.serverId));
+    // Removed, not merely unreachable or still to come: one that was never listed stays selected.
+    const gone = new Set(
+      untracked(hostViews)
+        .map((one) => one.serverId)
+        .filter((serverId) => !listed.has(serverId)),
+    );
+    let cleared = false;
     batch(() => {
       hostViews.set(next);
-      if (!untracked(activeServerId) || !next.some((one) => one.serverId === untracked(activeServerId))) {
-        activeServerId.set(next[0]?.serverId ?? null);
+      const open = hostOfKey(untracked(activeWorkspaceId));
+      if (open && gone.has(open)) {
+        activeWorkspaceId.set(null);
+        cleared = true;
       }
+      const chosen = untracked(chosenServerId);
+      if (!chosen || gone.has(chosen)) chosenServerId.set(next[0]?.serverId ?? null);
     });
+    if (cleared) client.save("ait.selection", null);
     for (const host of next) {
       const before = known.get(host.serverId);
       known.set(host.serverId, host.status);
@@ -194,9 +219,37 @@ export function createAitStore(deps: StoreDeps) {
     }
   }
 
+  /** Hosts whose restored tabs were checked against what they have. */
+  const checked = new Set<string>();
+  let restored = false;
+
+  /** Tabs of workspaces and agents that are gone close: removed now, or while the app was shut. */
+  function dropStale(before: TreeSnapshot, next: TreeSnapshot): void {
+    const keys = (rows: readonly { readonly key: string }[]) => new Set(rows.map((one) => one.key));
+    const workspaceKeys = keys(next.workspaces);
+    const agentKeys = keys(next.agents);
+    for (const one of untracked(provisionalAgents)) agentKeys.add(one.id);
+    const goneOf = (rows: readonly { readonly key: string }[], left: ReadonlySet<string>) =>
+      new Set(rows.map((one) => one.key).filter((id) => !left.has(id)));
+    const goneWorkspaces = goneOf(before.workspaces, workspaceKeys);
+    const goneAgents = goneOf(before.agents, agentKeys);
+    live.prune(goneAgents);
+    // The first full list of a Host says which restored ids still exist.
+    const first = new Set(restored ? next.listed.filter((serverId) => !checked.has(serverId)) : []);
+    for (const serverId of first) checked.add(serverId);
+    if (first.size === 0 && goneWorkspaces.size === 0 && goneAgents.size === 0) return;
+    const server = (id: string) => splitKey(id)[0];
+    client.dropPanels(
+      (workspaceId) =>
+        goneWorkspaces.has(workspaceId) || (first.has(server(workspaceId)) && !workspaceKeys.has(workspaceId)),
+      (agentId) => goneAgents.has(agentId) || (first.has(server(agentId)) && !agentKeys.has(agentId)),
+    );
+  }
+
   function setTree(next: TreeSnapshot): void {
+    const before = untracked(tree);
     tree.set(next);
-    live.prune(new Set(next.agents.map((one) => one.key)));
+    dropStale(before, next);
   }
 
   /** Listens to the core. Called once, after `Core.start` was called. */
@@ -359,7 +412,8 @@ export function createAitStore(deps: StoreDeps) {
       : undefined;
     const target = panel?.target;
     core.setPresence({
-      visible: true,
+      // As the original: in front and focused.
+      visible: lifecycle() === "active",
       serverId,
       agentId: target?.kind === "agent" ? bareId(target.agentId) : null,
       terminalId: target?.kind === "terminal" ? bareId(target.terminalId) : null,
@@ -392,12 +446,13 @@ export function createAitStore(deps: StoreDeps) {
     hostsReady: () => ready(),
     hostSnapshot: (serverId): HostRuntimeSnapshot | undefined => {
       const view = hostView(serverId);
-      return view ? toHostSnapshot(view, metrics()[serverId]) : undefined;
+      if (view) return toHostSnapshot(view, metrics()[serverId]);
+      // The Host in use that the core does not list (yet) is shown as offline, not replaced.
+      return ready() && serverId === activeServerId()
+        ? { serverId, status: "offline", features: toFeatureFlags([]) }
+        : undefined;
     },
     activeServerId: () => activeServerId(),
-    selectHost(serverId) {
-      activeServerId.set(serverId);
-    },
     async addHost(host) {
       const added = await core.addHost(toHostInput(host));
       if (host.name && host.name !== `${host.endpoints[0]?.host}:${host.endpoints[0]?.port}`) {
@@ -405,7 +460,8 @@ export function createAitStore(deps: StoreDeps) {
       }
       batch(() => {
         setHosts(core.hosts());
-        activeServerId.set(added.serverId);
+        // Taken up once no workspace is open.
+        chosenServerId.set(added.serverId);
       });
       return added.serverId;
     },
@@ -414,7 +470,18 @@ export function createAitStore(deps: StoreDeps) {
       else run(store.addHost(host));
     },
     removeHost(serverId) {
-      run(core.removeHost(serverId).then(() => setHosts(core.hosts())));
+      run(
+        core.removeHost(serverId).then(() => {
+          batch(() => {
+            setHosts(core.hosts());
+            if (hostOfKey(untracked(activeWorkspaceId)) === serverId) activeWorkspaceId.set(null);
+            if (untracked(chosenServerId) === serverId) {
+              chosenServerId.set(untracked(hostViews)[0]?.serverId ?? null);
+            }
+          });
+          if (!untracked(activeWorkspaceId)) client.save("ait.selection", null);
+        }),
+      );
     },
 
     projects: (serverId) => (serverId ? projects().filter((one) => one.serverId === serverId) : projects()),
@@ -436,8 +503,14 @@ export function createAitStore(deps: StoreDeps) {
       return created;
     },
     updateLabel(labelId, patch, serverId) {
-      const [sid, name] = splitKey(labelId.includes("/") ? labelId : key(currentServer(serverId), labelId));
-      newLabels.update((all) => all.map((one) => (one.id === labelId ? { ...one, ...patch } : one)));
+      const prefix = serverId ? `${serverId}/` : null;
+      const [sid, name] = serverId
+        ? [serverId, labelId.startsWith(prefix!) ? labelId.slice(prefix!.length) : labelId]
+        : splitKey(labelId.includes("/") ? labelId : key(currentServer(), labelId));
+      const nextId = patch.name ? key(sid, patch.name) : labelId;
+      newLabels.update((all) =>
+        all.map((one) => (one.id === labelId ? { ...one, ...patch, id: nextId } : one)),
+      );
       run(
         send(sid, "workspace.label.update.request", {
           name,
@@ -447,17 +520,21 @@ export function createAitStore(deps: StoreDeps) {
       );
     },
     deleteLabel(labelId, serverId) {
-      const [sid, name] = splitKey(labelId.includes("/") ? labelId : key(currentServer(serverId), labelId));
+      const prefix = serverId ? `${serverId}/` : null;
+      const [sid, name] = serverId
+        ? [serverId, labelId.startsWith(prefix!) ? labelId.slice(prefix!.length) : labelId]
+        : splitKey(labelId.includes("/") ? labelId : key(currentServer(), labelId));
       newLabels.update((all) => all.filter((one) => one.id !== labelId));
       run(send(sid, "workspace.label.delete.request", { name }).then(reloadLabels(sid)));
     },
-    setWorkspaceLabel(workspaceId, labelId, assigned) {
-      const [sid, id] = splitKey(workspaceId);
+    setWorkspaceLabel(workspaceId, labelId, assigned, serverId) {
+      const [sid, id] = workspaceId.includes("/") ? splitKey(workspaceId) : [currentServer(serverId), workspaceId];
       const label = untracked(() => labels(sid)).find((one) => one.id === labelId);
+      const labelName = labelId.startsWith(`${sid}/`) ? labelId.slice(sid.length + 1) : bareId(labelId);
       run(
         send(sid, "workspace.label.assignment.set.request", {
           workspaceId: id,
-          label: { name: bareId(labelId), color: labelColor(label?.colorToken ?? "primary") },
+          label: { name: labelName, color: labelColor(label?.colorToken ?? "primary") },
           assigned,
         }).then(reloadLabels(sid)),
       );
@@ -472,7 +549,7 @@ export function createAitStore(deps: StoreDeps) {
         for (const panel of untracked(() => client.members.openPanels(APP_SCOPE))) {
           client.members.closeWorkspacePanel(APP_SCOPE, panel.panelId);
         }
-        activeServerId.set(serverId);
+        chosenServerId.set(serverId);
         activeWorkspaceId.set(workspaceId);
       });
       client.save("ait.selection", { serverId, workspaceId });
@@ -648,12 +725,14 @@ export function createAitStore(deps: StoreDeps) {
     },
     async restore(): Promise<void> {
       await client.restore();
+      restored = true;
+      dropStale(untracked(tree), untracked(tree));
       try {
         const saved = JSON.parse((await storage.getItem("ait.selection")) ?? "null") as unknown;
         const { serverId, workspaceId } = obj(saved);
         if (typeof serverId === "string" && typeof workspaceId === "string") {
           batch(() => {
-            activeServerId.set(serverId);
+            chosenServerId.set(serverId);
             activeWorkspaceId.set(workspaceId);
           });
         }

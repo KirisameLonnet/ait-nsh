@@ -5,14 +5,31 @@
 import type { InputStyle, JSX, ViewProps, ViewStyle } from "nsh";
 import { split, Text, token, View } from "nsh";
 import {
+  Attachment as BaseAttachment,
+  type AttachmentProps,
   Button as BaseButton,
   type ButtonProps as BaseButtonProps,
   DialogContent as BaseDialogContent,
   type DialogContentProps,
   IconButton as BaseIconButton,
   type IconButtonProps as BaseIconButtonProps,
+  Icon,
+  type IconNode,
   Input as BaseInput,
   type InputProps,
+  MenuCheckboxItem as BaseMenuCheckboxItem,
+  type MenuCheckboxItemProps,
+  MenuContent as BaseMenuContent,
+  type MenuContentProps,
+  menuItemGlyph,
+  menuItemLabel,
+  menuItemSize,
+  MenuItem as BaseMenuItem,
+  type MenuItemProps,
+  MenuSeparator as BaseMenuSeparator,
+  type MenuSeparatorProps,
+  MenuSubTrigger as BaseMenuSubTrigger,
+  type MenuSubTriggerProps,
   MenuTrigger as BaseMenuTrigger,
   type MenuTriggerProps as BaseMenuTriggerProps,
   PasswordInput as BasePasswordInput,
@@ -39,6 +56,7 @@ import {
   IS_APPLE_PLATFORM,
 } from "@/theme";
 
+import { CheckIcon } from "./icons";
 import { SpringPress } from "./surface-frame";
 
 export type ButtonProps = BaseButtonProps & {
@@ -327,7 +345,13 @@ export function PasswordInput(props: PasswordInputProps) {
 
 export function Separator(props: SeparatorProps) {
   const [own, rest] = split(props, ["class"]);
-  return <BaseSeparator {...rest} class={`bg-ait-divider ${own.class ?? ""}`.trim()} />;
+  // Phone: ultra-faint inset hairline inside dense cards only.
+  return (
+    <BaseSeparator
+      {...rest}
+      class={`bg-ait-divider ${isMobileLayout() ? "opacity-30" : ""} ${own.class ?? ""}`.trim()}
+    />
+  );
 }
 
 export function SegmentedControl(props: SegmentedControlProps) {
@@ -505,5 +529,139 @@ export function SectionHeader(props: SectionHeaderProps) {
       <Text class="text-xs font-medium text-muted-foreground">{own.title}</Text>
       <If when={own.trailing}>{(el) => el()}</If>
     </View>
+  );
+}
+
+const MOBILE_MENU_ROW: ViewStyle = {
+  minHeight: 38,
+  paddingHorizontal: 10,
+  paddingVertical: 6,
+  borderRadius: 8,
+  gap: 8,
+};
+
+export function MenuContent(props: MenuContentProps) {
+  const [own, rest] = split(props, ["sideOffset", "collisionPadding", "minWidth", "popupStyle"]);
+  const mobile = () => isMobileLayout();
+  return (
+    <BaseMenuContent
+      {...rest}
+      sideOffset={own.sideOffset ?? (mobile() ? 8 : 4)}
+      collisionPadding={own.collisionPadding ?? (mobile() ? 16 : undefined)}
+      minWidth={own.minWidth ?? (mobile() ? 210 : undefined)}
+      popupStyle={[
+        mobile()
+          ? { padding: 6, maxWidth: 264, borderRadius: 14 }
+          : null,
+        own.popupStyle ?? null,
+      ]}
+    />
+  );
+}
+
+export function MenuItem(props: MenuItemProps) {
+  const [own, rest] = split(props, ["style"]);
+  return (
+    <BaseMenuItem
+      {...rest}
+      style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+    />
+  );
+}
+
+export function MenuCheckboxItem(props: MenuCheckboxItemProps) {
+  const [own, rest] = split(props, ["style"]);
+  return (
+    <BaseMenuCheckboxItem
+      {...rest}
+      style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+    />
+  );
+}
+
+/**
+ * Toggle menu row with the exact same icon column, font size, and row height as `MenuItem`,
+ * placing its checkmark on the far right so it aligns seamlessly with sibling icon items.
+ */
+export function MenuToggleItem(props: {
+  readonly icon?: IconNode;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+  readonly onSelect: () => void;
+  readonly children: string;
+}) {
+  const labelStyle = () => menuItemLabel();
+  const glyph = () => menuItemGlyph();
+  return (
+    <MenuItem
+      disabled={props.disabled}
+      accessibilityLabel={props.children}
+      accessibilityState={{ checked: props.checked }}
+      onSelect={props.onSelect}
+    >
+      <View class="min-w-0 flex-1 flex-row items-center" style={{ gap: 8 }}>
+        <If when={props.icon}>
+          {(ic) => (
+            <Icon
+              icon={ic()}
+              size={glyph().size}
+              tint={glyph().tint}
+              class={glyph().class}
+            />
+          )}
+        </If>
+        <Text
+          class="min-w-0 flex-1 truncate text-popover-foreground"
+          style={[labelStyle(), { flexShrink: 1, minWidth: 0 }]}
+        >
+          {props.children}
+        </Text>
+        <If when={props.checked}>
+          <View style={{ flexShrink: 0, marginLeft: 8 }}>
+            <Icon icon={CheckIcon} size={menuItemSize.icon} tint={token("primary")} />
+          </View>
+        </If>
+      </View>
+    </MenuItem>
+  );
+}
+
+export function MenuSubTrigger(props: MenuSubTriggerProps) {
+  const [own, rest] = split(props, ["style"]);
+  return (
+    <BaseMenuSubTrigger
+      {...rest}
+      style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+    />
+  );
+}
+
+export function MenuSeparator(props: MenuSeparatorProps) {
+  const [own, rest] = split(props, ["class", "style"]);
+  return (
+    <BaseMenuSeparator
+      {...rest}
+      class={`${isMobileLayout() ? "bg-ait-divider/60" : "bg-ait-divider"} ${own.class ?? ""}`.trim()}
+      style={[isMobileLayout() ? { marginHorizontal: 8, marginVertical: 4 } : null, own.style ?? null]}
+    />
+  );
+}
+
+/**
+ * Reactive wrapper over `shadcn-nsh` `Attachment`: upstream computes `cardSurface()` once in its
+ * component body, freezing the mount-time colorScheme hex into `bg-[#...]` / `border-[#...]`.
+ * Re-applying semantic `bg-card` and `border-ait-divider` classes ensures dark/light switches
+ * repaint the card surface alongside `AttachmentTitle`'s `text-card-foreground`.
+ */
+export function Attachment(props: AttachmentProps) {
+  const [own, rest] = split(props, ["class", "state"]);
+  const surfaceClass = () =>
+    own.state === "error" ? "bg-card border-destructive" : "bg-card border-ait-divider";
+  return (
+    <BaseAttachment
+      {...rest}
+      state={own.state}
+      class={`${surfaceClass()} ${own.class ?? ""}`.trim()}
+    />
   );
 }

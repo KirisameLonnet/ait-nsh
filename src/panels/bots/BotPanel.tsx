@@ -1,5 +1,6 @@
 // The workspace's Bot tab: its chat while active, its settings otherwise, first setup without one.
 
+import type { JSX } from "nsh";
 import { computed, signal, Text, View, Scroll } from "nsh";
 
 import {
@@ -8,7 +9,7 @@ import {
   type PanelRenderContext,
   type WorkspaceTabKind,
 } from "@/contracts";
-import { Button, ReadingCanvas } from "@/ui";
+import { Button, createScrollEdgeBounds, ReadingCanvas, ScrollEdgeFade } from "@/ui";
 
 import { BotChat } from "./chat";
 import { createConfirm, ErrorText, Hint, Loading } from "./common";
@@ -136,7 +137,7 @@ function BotWorkspace(props: {
         <If
           when={chatShown()}
           else={
-            <Scroll class="min-h-0 flex-1" contentStyle={{ padding: 16 }}>
+            <BotScrollPane>
               <View class="w-full max-w-[640px] self-center">
                 <Each of={current() ? [current()!] : []} key={(one) => one.builtinChannelId}>
                   {(one) => (
@@ -164,7 +165,7 @@ function BotWorkspace(props: {
                   </If>
                 </If>
               </View>
-            </Scroll>
+            </BotScrollPane>
           }
         >
           <Each of={[current()!.builtinChannelId]} key={(id) => id}>
@@ -173,6 +174,24 @@ function BotWorkspace(props: {
         </If>
       </If>
       {dialog.view()}
+    </View>
+  );
+}
+
+function BotScrollPane(props: { children: JSX.Element }) {
+  const bounds = createScrollEdgeBounds();
+  return (
+    <View class="relative min-h-0 flex-1 overflow-hidden">
+      <Scroll
+        class="min-h-0 flex-1"
+        contentStyle={{ padding: 16 }}
+        onScroll={bounds.onScroll}
+        onLayout={bounds.onLayout}
+      >
+        {props.children}
+      </Scroll>
+      <ScrollEdgeFade edge="top" floating active={!bounds.atTop()} />
+      <ScrollEdgeFade edge="bottom" floating active={!bounds.atBottom()} />
     </View>
   );
 }

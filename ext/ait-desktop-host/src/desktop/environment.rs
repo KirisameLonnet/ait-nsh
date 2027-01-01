@@ -142,6 +142,13 @@ impl UserEnvironment {
         &self.inherited
     }
 
+    /// Returns the resolved environment when ready, otherwise the inherited one.
+    pub fn current(&self) -> Environment {
+        self.resolved
+            .get()
+            .map_or_else(|| self.inherited.clone(), |(env, _)| env.clone())
+    }
+
     /// The user's. The first caller asks for it and every caller waits for the answer. When
     /// there is none, the app's own has to do.
     pub async fn resolve(&self) -> &Environment {

@@ -358,13 +358,13 @@ describe("the Host in use is hidden", () => {
     const inner = {
       ...mock,
       hosts: () => [guest, ...mock.hosts()],
-      workspaces: () => [workspace],
+      workspaces: () => [workspace, mock.workspaces()[0]!],
       workspaceById: () => workspace,
       activeServerId: () => "guest-1",
       activeWorkspaceId: () => workspace.id,
       activeWorkspace: () => workspace,
       openPanels: () => [panel],
-      selectHost: (id: string) => selected.push(id),
+      selectWorkspace: (serverId: string) => void selected.push(serverId),
     };
     const store = hideSharedHosts(inner);
     expect(store.openPanels(workspace.id).length).toBe(1);

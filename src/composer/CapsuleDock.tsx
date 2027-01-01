@@ -37,7 +37,7 @@ export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[]
   const done = computed(() => props.todos.filter((t) => t.status === "completed").length);
 
   return (
-    <View class="gap-2">
+    <View class="gap-2" style={{ pointerEvents: "box-none" }}>
       {subagents.panel()}
       {queue.panel()}
       <If when={open() === "tasks" && props.todos.length > 0}>
@@ -45,7 +45,7 @@ export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[]
           <TodoList items={props.todos} />
         </SpringReveal>
       </If>
-      <Scroll horizontal scrollbar={false} contentClass="flex-row items-center gap-2">
+      <Scroll horizontal scrollbar={false} fadingEdgeLength={{ start: 12, end: 20 }} contentClass="flex-row items-center gap-2">
         {subagents.capsule()}
         {queue.capsule()}
         <If when={props.todos.length > 0}>

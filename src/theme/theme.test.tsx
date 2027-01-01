@@ -30,7 +30,17 @@ import {
 } from "./presets";
 import {
   computeFloatingChromeSurface,
+  computeScrollEdgeFade,
   computeSolidReadingSurface,
+  DESKTOP_EDGE_FADE_BOTTOM,
+  edgeVeilGradient,
+  MOBILE_EDGE_BLUR_RADIUS,
+  MOBILE_EDGE_FADE_BOTTOM,
+  MOBILE_EDGE_FADE_TOP,
+  supportsBackdropFilter,
+  supportsMaskImage,
+  transparentOf,
+  withAlpha,
   computeThemeSurfacesFor,
   parseMajorOsVersion,
   resolveSurfaceTier,
@@ -95,6 +105,21 @@ describe("surface-gate six-platform hard material split", () => {
     expect(iosInteractive.enablesScrollRefraction).toBe(true);
   });
 
+  test("the sidebar is Liquid Glass on 26+ under the same tint, with no edge", () => {
+    const sidebar = computeFloatingChromeSurface(
+      { os: "macos", version: "26.0", dark: true },
+      "sidebar",
+    );
+    expect(sidebar.style.glassEffect).toBe("regular");
+    expect(sidebar.style.borderWidth).toBeUndefined();
+    expect(sidebar.platformProps.macos).toBeUndefined();
+    const older = computeFloatingChromeSurface(
+      { os: "macos", version: "15.7", dark: true },
+      "sidebar",
+    );
+    expect(older.style.backgroundColor).toBe(sidebar.style.backgroundColor);
+  });
+
   test("falls back to native frosted backdrop on legacy Apple (macOS 15 / iOS 18)", () => {
     const macSidebar = computeFloatingChromeSurface(
       { os: "macos", version: "15.3", dark: true },
@@ -105,7 +130,10 @@ describe("surface-gate six-platform hard material split", () => {
     expect(macSidebar.style.glassEffect).toBe("none");
     expect(macSidebar.style.borderCurve).toBe("continuous");
     expect(macSidebar.platformProps.macos?.backdrop.material).toBe("sidebar");
-    expect(macSidebar.enablesScrollRefraction).toBe(false);
+    // One sheet behind the window; the list scrolls under the chrome that floats on it.
+    expect(macSidebar.platformProps.macos?.backdrop.blending).toBe("behindWindow");
+    expect(macSidebar.style.borderWidth).toBeUndefined();
+    expect(macSidebar.enablesScrollRefraction).toBe(true);
 
     const iosHeader = computeFloatingChromeSurface(
       { os: "ios", version: "18.1", dark: false },
@@ -135,6 +163,88 @@ describe("surface-gate six-platform hard material split", () => {
       expect(themeSurfaces?.modal?.material).toBeNull();
       expect(themeSurfaces?.hint?.material).toBeNull();
     }
+  });
+
+  test("header-bubble uses full border on flat-crisp (never border-b) and refracts on Apple", () => {
+    const ios26 = computeFloatingChromeSurface(
+      { os: "ios", version: "26.0", dark: true },
+      "header-bubble",
+      { interactive: true },
+    );
+    expect(ios26.tier).toBe("apple-liquid-glass");
+    expect(ios26.style.glassEffect).toBe("regular interactive");
+    expect(ios26.style.borderCurve).toBe("continuous");
+    expect(ios26.enablesScrollRefraction).toBe(true);
+
+    const ios18 = computeFloatingChromeSurface(
+      { os: "ios", version: "18.2", dark: false },
+      "header-bubble",
+    );
+    expect(ios18.tier).toBe("apple-frosted");
+    expect(ios18.platformProps.ios?.backdropMaterial).toBe("thin");
+    expect(ios18.enablesScrollRefraction).toBe(true);
+
+    for (const os of ["android", "linux", "windows", "web"]) {
+      const flat = computeFloatingChromeSurface({ os, version: "14.0", dark: true }, "header-bubble");
+      expect(flat.tier).toBe("flat-crisp");
+      expect(flat.class).toContain("glass-none");
+      expect(flat.class).toContain("bg-card");
+      expect(flat.class).toContain("border border-ait-divider");
+      expect(flat.class).not.toContain("border-b");
+      expect(flat.style.backdropFilter).toBeUndefined();
+      expect(flat.enablesScrollRefraction).toBe(false);
+    }
+  });
+
+  test("scroll edge fade converges to screen edge by backdropFilter capability", () => {
+    for (const os of ["ios", "macos", "android", "web"]) {
+      expect(supportsBackdropFilter(os)).toBe(true);
+      expect(supportsMaskImage(os)).toBe(true);
+      expect(computeScrollEdgeFade({ os, version: "26.0" }, "top", "mobile")).toEqual({
+        kind: "progressive-blur",
+        extension: MOBILE_EDGE_FADE_TOP,
+        blur: MOBILE_EDGE_BLUR_RADIUS,
+      });
+      expect(computeScrollEdgeFade({ os, version: "18.0" }, "bottom", "mobile")).toEqual({
+        kind: "progressive-blur",
+        extension: MOBILE_EDGE_FADE_BOTTOM,
+        blur: MOBILE_EDGE_BLUR_RADIUS,
+      });
+    }
+    expect(supportsBackdropFilter("linux")).toBe(false);
+    expect(supportsMaskImage("linux")).toBe(false);
+    expect(computeScrollEdgeFade({ os: "linux", version: "6.0" }, "top", "mobile")).toEqual({
+      kind: "linear-fade",
+      extension: MOBILE_EDGE_FADE_TOP,
+      blur: 0,
+    });
+    expect(computeScrollEdgeFade({ os: "linux", version: "6.0" }, "bottom", "mobile")).toEqual({
+      kind: "linear-fade",
+      extension: MOBILE_EDGE_FADE_BOTTOM,
+      blur: 0,
+    });
+    // Desktop: never blur, never top fade, only a hairline linear fade above composer.
+    for (const os of ["macos", "windows", "linux", "web"]) {
+      expect(computeScrollEdgeFade({ os, version: "26.0" }, "top", "desktop")).toEqual({
+        kind: "none",
+        extension: 0,
+        blur: 0,
+      });
+      expect(computeScrollEdgeFade({ os, version: "26.0" }, "bottom", "desktop")).toEqual({
+        kind: "linear-fade",
+        extension: DESKTOP_EDGE_FADE_BOTTOM,
+        blur: 0,
+      });
+    }
+    expect(transparentOf("#18181bff")).toBe("#18181b00");
+    expect(transparentOf("#ffffff")).toBe("#ffffff00");
+    expect(withAlpha("#18181bff", 0.85)).toBe("#18181bd9");
+    expect(edgeVeilGradient("#18181bff", "top")).toBe(
+      "linear-gradient(to bottom, #18181bd9 0%, #18181b66 50%, #18181b00 100%)",
+    );
+    expect(edgeVeilGradient("#18181bff", "bottom")).toBe(
+      "linear-gradient(to top, #18181bd9 0%, #18181b66 50%, #18181b00 100%)",
+    );
   });
 
   test("keeps reading canvases 100% opaque across every platform", () => {

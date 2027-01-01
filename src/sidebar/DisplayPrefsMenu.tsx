@@ -293,7 +293,18 @@ function FiltersPage(props: { store: AitStorePort; onBack: () => void }) {
           Unlabelled
         </Checkbox>
       </View>
-      <Button size="sm" variant="ghost" onPress={() => setLabelManagerOpen(true)}>
+      <Button
+        size="sm"
+        variant="ghost"
+        onPress={() =>
+          setLabelManagerOpen(
+            true,
+            prefs().hostFilterId !== "all"
+              ? prefs().hostFilterId
+              : (props.store.activeServerId() ?? props.store.hosts()[0]?.id),
+          )
+        }
+      >
         Manage labels…
       </Button>
     </View>

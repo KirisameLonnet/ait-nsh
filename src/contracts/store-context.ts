@@ -1,4 +1,4 @@
-import { batch, computed, context, signal } from "nsh";
+import { batch, computed, context, horizontalSizeClass, signal } from "nsh";
 import type { TerminalSession } from "ait-client-core";
 
 import type { CommandDescriptor, CommandRegistryPort } from "./commands";
@@ -46,7 +46,8 @@ import {
   isAppTarget,
   workspaceTabTargetKey,
 } from "./panels";
-import { type AgentStreamState, type AitStorePort, APP_SCOPE } from "./stores";
+import {
+  type SettingsRoute, type AgentStreamState, type AitStorePort, APP_SCOPE } from "./stores";
 import type {
   CreateAgentOptions,
   DaemonClientPort,
@@ -491,12 +492,18 @@ const SEED_USAGE: Record<string, readonly UsageReport[]> = {
 export function createMockAitStore(): AitStorePort {
   const hostsSig = signal<readonly HostProfile[]>(SEED_HOSTS);
   const snapshotsSig = signal<Record<string, HostRuntimeSnapshot>>(SEED_SNAPSHOTS);
-  const activeServerIdSig = signal<string | null>(SEED_HOSTS[0]?.id ?? null);
+  // The Host the user picked; it counts only while no workspace is open.
+  const chosenServerIdSig = signal<string | null>(SEED_HOSTS[0]?.id ?? null);
 
   const projectsSig = signal<readonly ProjectDescriptor[]>(SEED_PROJECTS);
   const labelsByHostSig = signal<Record<string, readonly WorkspaceLabel[]>>(SEED_LABELS);
   const workspacesSig = signal<readonly WorkspaceDescriptor[]>(SEED_WORKSPACES);
   const activeWorkspaceIdSig = signal<string | null>(SEED_WORKSPACES[0]?.id ?? null);
+  // The open workspace's Host, which is the one in use.
+  const workspaceServerIdSig = signal<string | null>(SEED_WORKSPACES[0]?.serverId ?? null);
+  const activeServerIdSig = computed(
+    () => (activeWorkspaceIdSig() ? workspaceServerIdSig() : null) ?? chosenServerIdSig(),
+  );
   const sidebarPrefsSig = signal<SidebarDisplayPrefs>(DEFAULT_SIDEBAR_PREFS);
 
   const providersSig = signal<Record<string, readonly ProviderDescriptor[]>>(SEED_PROVIDERS);
@@ -539,6 +546,7 @@ export function createMockAitStore(): AitStorePort {
     [hostScopedKey(DEFAULT_HOST_ID, "wks-foundation")]: "panel-agent-foundation",
   });
   const sheetStackSig = signal<readonly SheetStackEntry[]>([]);
+  const settingsRouteSig = signal<SettingsRoute | null>(null);
 
   const reviewDraftsSig = signal<Record<string, readonly ReviewCommentDraft[]>>({});
   const scriptsSig = signal<Record<string, readonly WorkspaceScriptDescriptor[]>>({});
@@ -597,9 +605,6 @@ export function createMockAitStore(): AitStorePort {
     hosts: () => hostsSig(),
     hostSnapshot: (serverId) => snapshotsSig()[serverId],
     activeServerId: () => activeServerIdSig(),
-    selectHost(serverId) {
-      activeServerIdSig.set(serverId);
-    },
     upsertHost(host, snapshot) {
       batch(() => {
         hostsSig.update((list) => [...list.filter((h) => h.id !== host.id), host]);
@@ -615,8 +620,9 @@ export function createMockAitStore(): AitStorePort {
     removeHost(serverId) {
       batch(() => {
         hostsSig.update((list) => list.filter((h) => h.id !== serverId));
-        if (activeServerIdSig() === serverId) {
-          activeServerIdSig.set(hostsSig()[0]?.id ?? null);
+        if (activeWorkspaceIdSig() && workspaceServerIdSig() === serverId) activeWorkspaceIdSig.set(null);
+        if (chosenServerIdSig() === serverId) {
+          chosenServerIdSig.set(hostsSig().find((h) => h.id !== serverId)?.id ?? null);
         }
       });
     },
@@ -695,7 +701,8 @@ export function createMockAitStore(): AitStorePort {
     sidebarPrefs: () => sidebarPrefsSig(),
     selectWorkspace(serverId, workspaceId) {
       batch(() => {
-        activeServerIdSig.set(serverId);
+        chosenServerIdSig.set(serverId);
+        workspaceServerIdSig.set(serverId);
         activeWorkspaceIdSig.set(workspaceId);
         openPanelsSig.update((map) => ({ ...map, [APP_SCOPE]: [] }));
         workspacesSig.update((list) =>
@@ -860,6 +867,11 @@ export function createMockAitStore(): AitStorePort {
       activePanelByWksSig()[workspaceKey(workspaceId, serverId)] ?? null,
     sheetStack: () => sheetStackSig(),
     openWorkspaceTarget(target, zone = "center", at) {
+      if (target.kind === "settings" && horizontalSizeClass() !== "compact") {
+        settingsRouteSig.set({ section: target.section, serverId: target.serverId });
+        return;
+      }
+      if (!at?.background) settingsRouteSig.set(null);
       const workspaceId = at?.workspaceId ?? activeWorkspaceIdSig();
       const serverId = at?.serverId ?? activeServerIdSig();
       const app = (!workspaceId || !serverId) && isAppTarget(target);
@@ -911,6 +923,7 @@ export function createMockAitStore(): AitStorePort {
       });
     },
     selectWorkspacePanel(workspaceId, panelId, serverId) {
+      settingsRouteSig.set(null);
       const wKey = workspaceKey(workspaceId, serverId);
       activePanelByWksSig.update((map) => ({ ...map, [wKey]: panelId }));
     },
@@ -919,6 +932,10 @@ export function createMockAitStore(): AitStorePort {
     },
     popCompactSheet() {
       sheetStackSig.update((stack) => stack.slice(0, -1));
+    },
+    settingsRoute: () => settingsRouteSig(),
+    closeSettings() {
+      settingsRouteSig.set(null);
     },
     openSettings(section, serverId) {
       this.openWorkspaceTarget({ kind: "settings", section, serverId }, "center");

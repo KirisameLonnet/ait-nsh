@@ -1,9 +1,9 @@
-import { computed, openUrl, platform, Text, token, View } from "nsh";
+import { computed, openUrl, platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/contracts";
 import { HostBadgeChip, isGuestHost, mayWrite } from "@/hosts";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, PANE_ROW } from "@/theme";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -12,6 +12,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
   Icon,
+  Item,
   Menu,
   MenuCheckboxItem,
   MenuContent,
@@ -21,7 +22,12 @@ import {
   MenuSubContent,
   MenuSubTrigger,
   MenuTrigger,
+  OverflowText,
   Spinner,
+  SwipeAction,
+  SwipeActions,
+  SwipeActionsLeading,
+  SwipeActionsTrailing,
 } from "@/ui";
 
 import { IconEllipsis, IconEye, IconPin } from "./icons";
@@ -46,6 +52,7 @@ import {
   setMembersTarget,
   setRenameTarget,
   setShareTarget,
+  reorderPinned,
   toggleWorkspaceLabel,
 } from "./state";
 
@@ -77,6 +84,10 @@ export interface WorkspaceRowProps {
   /** Ticking clock of the owning list, so timestamps stay current. */
   readonly now: number;
   readonly onSelected?: () => void;
+  /** The row sits in a reorderable `ItemGroup` (pinned group on touch): it is its own drag handle. */
+  readonly reorderable?: boolean;
+  /** Full ordered pinned list, for accessible Move up / Move down items in the long-press menu. */
+  readonly pinnedList?: readonly WorkspaceDescriptor[];
 }
 
 /** How much of the second line a quiet (default) active row carries. */
@@ -89,6 +100,9 @@ const ACTIVE_ROW_META_LIMIT = 2;
  */
 export function WorkspaceRow(props: WorkspaceRowProps) {
   const store = AitStoreContext();
+  const may = (method: string) => mayWrite(store, props.workspace, method);
+  const hovered = signal(false);
+  const menuOpen = signal(false);
   const active = computed(() => store.activeWorkspaceId() === props.workspace.id);
   const heading = () => workspaceHeading(props.workspace, store.sidebarPrefs().titleSource);
   const meta = computed(() =>
@@ -96,13 +110,24 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
       { ...props.workspace, labelIds: effectiveLabelIds(props.workspace) },
       store.sidebarPrefs(),
       store.hosts(),
-      effectiveLabels(store),
+      effectiveLabels(store, props.workspace.serverId),
     ),
   );
   const shownMeta = computed(() => {
     if (detailedRows()) return meta();
     return active() ? meta().slice(0, ACTIVE_ROW_META_LIMIT) : [];
   });
+  const trailingChoice = () => store.sidebarPrefs().trailing ?? "diff";
+  // Match upstream `hasSidebarWorkspaceTrailing`: under "diff", only the selected row shows diff
+  // so unselected rows keep the full width for their titles; "timestamp" stays on every row.
+  const showTrailing = computed(() => {
+    const choice = trailingChoice();
+    if (choice === "diff") return active() && props.workspace.diffStats != null;
+    return choice === "timestamp";
+  });
+  const hasSecondLine = computed(() => shownMeta().length > 0);
+  const titleSurface = () =>
+    active() ? "ait-selected" : hovered() ? "ait-hover" : "ait-sidebar";
 
   const select = () => {
     store.selectWorkspace(props.workspace.serverId, props.workspace.id);
@@ -123,52 +148,61 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
         >
           <StatusGlyph workspace={props.workspace} />
           <View class={isMobileLayout() ? "min-w-0 flex-1 gap-1.5" : "min-w-0 flex-1 gap-1"}>
-            <View class="flex-row items-center gap-2">
-              <Text
-                class={
-                  isMobileLayout()
-                    ? "truncate min-w-0 flex-1 text-[15px] text-foreground"
-                    : "truncate min-w-0 flex-1 text-sm text-foreground"
-                }
-                classList={{ "font-medium": props.workspace.unread || active() }}
-              >
-                {heading()}
-              </Text>
+            <View class="flex-row items-center gap-1.5">
+              <OverflowText
+                text={heading()}
+                align="start"
+                trigger="hover"
+                class={`${
+                  isMobileLayout() ? "text-[15px]" : "text-sm"
+                } text-foreground ${props.workspace.unread || active() ? "font-medium" : ""}`}
+                fadeWidth={16}
+                surfaceToken={titleSurface()}
+              />
               <If when={props.workspace.viewerOnly}>
-                <View accessible accessibilityLabel={`${readOnlyLabel(store, props.workspace)}, read-only`}>
+                <View class="shrink-0" accessible accessibilityLabel={`${readOnlyLabel(store, props.workspace)}, read-only`}>
                   <Icon icon={IconEye} size={12} tint={token("muted-foreground")} />
                 </View>
               </If>
-              <If when={props.workspace.pinned && active()}>
-                <Icon icon={IconPin} size={11} tint={token("muted-foreground")} />
+              <If when={!hasSecondLine() && showTrailing()}>
+                <RowTrailing
+                  workspace={props.workspace}
+                  now={props.now}
+                  choice={trailingChoice()}
+                />
               </If>
-              <RowTrailing
-                workspace={props.workspace}
-                now={props.now}
-                choice={store.sidebarPrefs().trailing ?? "diff"}
-              />
             </View>
-            <If when={shownMeta().length > 0}>
-              <WorkspaceMetaRow items={shownMeta()} />
+            <If when={hasSecondLine()}>
+              <View class="flex-row items-center justify-between gap-2">
+                <View class="min-w-0 flex-1">
+                  <WorkspaceMetaRow items={shownMeta()} />
+                </View>
+                <If when={showTrailing()}>
+                  <RowTrailing
+                    workspace={props.workspace}
+                    now={props.now}
+                    choice={trailingChoice()}
+                  />
+                </If>
+              </View>
             </If>
           </View>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <WorkspaceMenuItems workspace={props.workspace} store={store} />
+          <WorkspaceMenuItems workspace={props.workspace} store={store} pinnedList={props.pinnedList} />
         </ContextMenuContent>
       </ContextMenu>
     </View>
   );
 
-  return (
-    <View
-      class={
-        isMobileLayout()
-          ? "group mx-3 my-1 flex-row items-center rounded-xl hover:bg-ait-hover active:bg-ait-hover"
-          : "group mx-2 my-[1px] flex-row items-center rounded-lg hover:bg-ait-hover"
-      }
-      classList={{ "bg-ait-selected": active() }}
-    >
+  const rowClass = () =>
+    isMobileLayout()
+      ? `group relative mx-3 my-1 flex-row items-center rounded-xl ${PANE_ROW.hover} ${PANE_ROW.pressed}`
+      : `group relative mx-2 my-[1px] flex-row items-center rounded-lg ${PANE_ROW.hover}`;
+  const showDesktopMenuButton = () =>
+    !isMobileLayout() && (active() || (platform.desktop && (hovered() || menuOpen())));
+  const body = () => (
+    <>
       <If when={platform.desktop} else={main()}>
         <View class="min-w-0 flex-1">
           <HoverCard openDelay={500}>
@@ -193,29 +227,94 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
           </HoverCard>
         </View>
       </If>
-      {/* Pointer: fades in on hover, always visible on the selected row. Touch: active row only. */}
-      <If when={platform.desktop || active()}>
+      {/* Active row shows its `⋯` button; hover-only buttons on other rows overlay without reserving space. */}
+      <If when={showDesktopMenuButton()}>
         <View
-          class="pr-1"
-          classList={{
-            "opacity-0 group-hover:opacity-100": platform.desktop && !isMobileLayout() && !active(),
-          }}
+          class={active() ? "shrink-0 pr-1" : "rounded-md bg-ait-hover"}
+          style={
+            active()
+              ? undefined
+              : {
+                  position: "absolute",
+                  right: 4,
+                  top: 4,
+                  zIndex: 5,
+                }
+          }
         >
-          <Menu>
+          <Menu open={menuOpen()} onOpenChange={(next) => menuOpen.set(next)}>
             <MenuTrigger
               variant="ghost"
-              size={isMobileLayout() ? "md" : "sm"}
+              size="sm"
               icon={IconEllipsis}
               accessibilityLabel="Workspace actions"
             />
             <MenuContent align="end">
-              <WorkspaceMenuItems workspace={props.workspace} store={store} />
+              <WorkspaceMenuItems workspace={props.workspace} store={store} pinnedList={props.pinnedList} />
             </MenuContent>
           </Menu>
         </View>
       </If>
-    </View>
+    </>
   );
+  // A pinned row of a touch list is its own drag handle (its `ItemGroup` owns the reorder).
+  const row = () => (
+    <If
+      when={props.reorderable}
+      else={
+        <View
+          class={rowClass()}
+          classList={{ [PANE_ROW.selected]: active() }}
+          onMouseEnter={() => hovered.set(true)}
+          onMouseLeave={() => hovered.set(false)}
+        >
+          {body()}
+        </View>
+      }
+    >
+      <Item
+        selectable={false}
+        class={`${rowClass()} gap-0 px-0 py-0`}
+        classList={{ [PANE_ROW.selected]: active() }}
+      >
+        {body()}
+      </Item>
+    </If>
+  );
+
+  // Phone: swipe right pins, swipe left archives (a confirmation dialog follows); the long-press
+  // menu carries everything else, so the row has no `⋯` button.
+  return (
+    <If when={isMobileLayout()} else={row()}>
+      <SwipeActions>
+        <If when={may("workspace.pin.set.request")}>
+          <SwipeActionsLeading>
+            <SwipeAction
+              tone="primary"
+              icon={IconPin}
+              onPress={() => store.toggleWorkspacePin(props.workspace.id, props.workspace.serverId)}
+            >
+              {props.workspace.pinned ? "Unpin" : "Pin"}
+            </SwipeAction>
+          </SwipeActionsLeading>
+        </If>
+        <If when={may("workspace.archive.request")}>
+          <SwipeActionsTrailing>
+            <SwipeAction tone="destructive" onPress={() => setArchiveTarget(props.workspace)}>
+              Archive
+            </SwipeAction>
+          </SwipeActionsTrailing>
+        </If>
+        {row()}
+      </SwipeActions>
+    </If>
+  );
+}
+
+/** The diff worth showing: an unchanged tree says nothing, as in the original. */
+function changes(workspace: WorkspaceDescriptor) {
+  const stats = workspace.diffStats;
+  return stats != null && (stats.additions > 0 || stats.deletions > 0) ? stats : undefined;
 }
 
 /** "Viewer" only for that role: a custom grant may be read-only without being it. */
@@ -232,7 +331,7 @@ function RowTrailing(props: {
 }) {
   return (
     <>
-      <If when={props.choice === "diff" ? props.workspace.diffStats : undefined}>
+      <If when={props.choice === "diff" ? changes(props.workspace) : undefined}>
         {(stats) => (
           <View class="flex-row items-center gap-1.5">
             <Text class="text-xs text-success">+{stats().additions}</Text>
@@ -253,7 +352,7 @@ function RowTrailing(props: {
 function WorkspaceDiffStat(props: { workspace: WorkspaceDescriptor; now: number }) {
   return (
     <If
-      when={props.workspace.diffStats}
+      when={changes(props.workspace)}
       else={
         <Text class="text-xs text-muted-foreground">
           {relativeTime(props.workspace.updatedAt, props.now)}
@@ -333,7 +432,14 @@ function MetaValue(props: { item: MetaItem }) {
           <If
             when={props.item.kind === "pr"}
             else={
-              <Text class={`truncate ${textClass()}`}>
+              <Text
+                class={`truncate ${textClass()}`}
+                style={
+                  props.item.key === "branch"
+                    ? { numberOfLines: 1, textOverflow: "ellipsis-middle" }
+                    : undefined
+                }
+              >
                 {props.item.text}
               </Text>
             }
@@ -359,7 +465,7 @@ function MetaValue(props: { item: MetaItem }) {
 }
 
 /** The actions shared by the row's context menu and its ellipsis menu. */
-function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort }) {
+function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort; pinnedList?: readonly WorkspaceDescriptor[] }) {
   const ws = () => props.workspace;
   const host = () => (props.store.allHosts?.() ?? props.store.hosts()).find((h) => h.id === ws().serverId);
   const isLocalHost = () => host()?.isLocal === true;
@@ -385,28 +491,63 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
       <MenuItem disabled={!may("workspace.title.set.request")} onSelect={() => setRenameTarget(ws())}>
         Rename…
       </MenuItem>
-      <MenuItem onSelect={() => props.store.markWorkspaceRead(ws().id, !ws().unread, ws().serverId)}>
-        {ws().unread ? "Mark as read" : "Mark as unread"}
-      </MenuItem>
-      <MenuItem onSelect={() => props.store.toggleWorkspacePin(ws().id, ws().serverId)}>
-        {ws().pinned ? "Unpin" : "Pin"}
-      </MenuItem>
-      <MenuSub>
-        <MenuSubTrigger>Labels</MenuSubTrigger>
-        <MenuSubContent>
-          <Each of={effectiveLabels(props.store, ws().serverId)} key={(l) => l.id}>
-            {(label) => (
-              <MenuCheckboxItem
-                checked={effectiveLabelIds(ws()).includes(label().id)}
-                onCheckedChange={() => toggleWorkspaceLabel(props.store, ws(), label().id)}
+      <If when={may(ws().unread ? "workspace.mark_unread.request" : "workspace.clear_attention.request")}>
+        <MenuItem onSelect={() => props.store.markWorkspaceRead(ws().id, !ws().unread, ws().serverId)}>
+          {ws().unread ? "Mark as read" : "Mark as unread"}
+        </MenuItem>
+      </If>
+      <If when={may("workspace.pin.set.request")}>
+        <MenuItem onSelect={() => props.store.toggleWorkspacePin(ws().id, ws().serverId)}>
+          {ws().pinned ? "Unpin" : "Pin"}
+        </MenuItem>
+      </If>
+      <If when={props.pinnedList && props.pinnedList.length > 1 ? props.pinnedList : undefined}>
+        {(list) => {
+          const idx = () => list().findIndex((one) => one.id === ws().id && one.serverId === ws().serverId);
+          return (
+            <>
+              <MenuItem
+                disabled={idx() <= 0}
+                onSelect={() => {
+                  const i = idx();
+                  if (i > 0) reorderPinned(list(), i, i - 1);
+                }}
               >
-                {label().name}
-              </MenuCheckboxItem>
-            )}
-          </Each>
-          <MenuItem onSelect={() => setLabelManagerOpen(true)}>Manage labels…</MenuItem>
-        </MenuSubContent>
-      </MenuSub>
+                Move up
+              </MenuItem>
+              <MenuItem
+                disabled={idx() < 0 || idx() >= list().length - 1}
+                onSelect={() => {
+                  const i = idx();
+                  if (i >= 0 && i < list().length - 1) reorderPinned(list(), i, i + 1);
+                }}
+              >
+                Move down
+              </MenuItem>
+            </>
+          );
+        }}
+      </If>
+      <If when={may("workspace.label.assignment.set.request")}>
+        <MenuSub>
+          <MenuSubTrigger>Labels</MenuSubTrigger>
+          <MenuSubContent>
+            <Each of={effectiveLabels(props.store, ws().serverId)} key={(l) => l.id}>
+              {(label) => (
+                <MenuCheckboxItem
+                  checked={effectiveLabelIds(ws()).includes(label().id)}
+                  onCheckedChange={() => toggleWorkspaceLabel(props.store, ws(), label().id)}
+                >
+                  {label().name}
+                </MenuCheckboxItem>
+              )}
+            </Each>
+            <If when={may("workspace.label.update.request")}>
+              <MenuItem onSelect={() => setLabelManagerOpen(true, ws().serverId)}>Manage labels…</MenuItem>
+            </If>
+          </MenuSubContent>
+        </MenuSub>
+      </If>
       <If when={ws().members}>
         <MenuItem onSelect={() => setMembersTarget(ws())}>Projects…</MenuItem>
       </If>

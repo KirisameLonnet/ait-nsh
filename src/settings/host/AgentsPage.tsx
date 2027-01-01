@@ -4,12 +4,13 @@
 import { signal, Text, View } from "nsh";
 
 import type { DaemonConfigPatch } from "@/contracts/host-settings";
-import { Button, Input, Separator } from "@/ui";
+import { Button, Input } from "@/ui";
 
 import { AgentProfilesSection } from "../AgentProfilesSection";
 import { AgentSkillsSection } from "../AgentSkillsSection";
 import { ConfigGate, HostCard, HostRow, SwitchRow } from "./common";
 import { type HostConfig, useDaemonConfig } from "./state";
+import { SettingsDivider } from "../settings-ui";
 
 function SystemPrompt(props: { readonly host: HostConfig }) {
   const saved = () => props.host.config()?.appendSystemPrompt ?? "";
@@ -89,7 +90,7 @@ export function HostAgentsSettingsPage(props: { readonly serverId: string }) {
             disabled={busy()}
             onChange={(next) => patch("Unable to save", { mcp: { injectIntoAgents: next } })}
           />
-          <Separator />
+          <SettingsDivider />
           <SwitchRow
             title="Let agents on your other hosts use this host"
             description="When on, agents on any host of this account can create and control agents here. Turn it on only if you trust all of those hosts."
@@ -99,7 +100,7 @@ export function HostAgentsSettingsPage(props: { readonly serverId: string }) {
             disabled={busy()}
             onChange={(next) => patch("Unable to save", { mcp: { acceptPeers: next } })}
           />
-          <Separator />
+          <SettingsDivider />
           <SwitchRow
             title="Browser tools"
             description="Allow agents to access and control Ait browser tabs, including logged-in browser state. Only enable this for agents you trust."
@@ -109,7 +110,7 @@ export function HostAgentsSettingsPage(props: { readonly serverId: string }) {
             onChange={(next) => patch("Unable to save", { browserTools: { enabled: next } })}
           />
           <If when={config()?.backgroundAgentNotifications !== undefined}>
-            <Separator />
+            <SettingsDivider />
             <SwitchRow
               title="Notify when background agents finish"
               description="Send a notification when an agent started by another agent, a schedule or a Bot finishes, or when a scheduled run on one of your agents finishes. Errors and permission requests always notify."
@@ -122,7 +123,7 @@ export function HostAgentsSettingsPage(props: { readonly serverId: string }) {
             />
           </If>
           <If when={config()?.promptSuggestions !== undefined}>
-            <Separator />
+            <SettingsDivider />
             <SwitchRow
               title="Suggest a follow-up prompt"
               description="After a turn, show the next prompt you are likely to send as grey text in the empty message box of agents you started. Claude Code and Codex predict it with the chat's own model, and each suggestion is one more model request on your plan. Other providers show none. Claude Code makes none in plan mode or while your requests are billed to extra usage."
@@ -132,7 +133,7 @@ export function HostAgentsSettingsPage(props: { readonly serverId: string }) {
               onChange={(next) => patch("Unable to update prompt suggestions", { promptSuggestions: next })}
             />
           </If>
-          <Separator />
+          <SettingsDivider />
           <SystemPrompt host={host} />
         </HostCard>
         <If when={busy()}>

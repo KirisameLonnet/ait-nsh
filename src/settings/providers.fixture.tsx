@@ -16,11 +16,18 @@ import { type ProvidersPort, ProvidersPortContext } from "./providers-port";
 initThemeBus(BUILTIN_THEME_PRESETS);
 
 // The Host's answer, as the store reloads it after a write.
+const serverIdSig = signal("s1");
 const status = signal<HostConnectionStatus>("online");
 const empty = signal(false);
 const enabled = signal(true);
 const customPresent = signal(true);
 const last = signal("none");
+const lastServer = signal("none");
+// An open sheet covers the buttons, so the test arms the switch and a diagnostic call makes it.
+let switchOnDiagnostic = false;
+let diagnostics = 0;
+// A native dialog holds every press until it is answered: its title reading the name switches.
+let switchOnNameRead = false;
 const mockStore = createMockAitStore();
 
 const codex = (): ProviderDescriptor => ({
@@ -35,7 +42,13 @@ const codex = (): ProviderDescriptor => ({
 
 const myAcp = (): ProviderDescriptor => ({
   id: "my-acp",
-  name: "My ACP",
+  get name() {
+    if (switchOnNameRead) {
+      switchOnNameRead = false;
+      queueMicrotask(() => serverIdSig.set("s2"));
+    }
+    return "My ACP";
+  },
   status: "available",
   enabled: true,
   source: "custom",
@@ -69,19 +82,31 @@ const unused = async (): Promise<never> => {
 const port: ProvidersPort = {
   supports: (_serverId, feature) => feature === "providerRemoval",
   config: async () => ({}),
-  patchProvider: async (_serverId, providerId, patch) => {
+  patchProvider: async (serverId, providerId, patch) => {
+    lastServer.set(serverId);
     last.set(`${providerId}=${String(patch.enabled)}`);
     if (patch.enabled !== undefined) enabled.set(patch.enabled);
   },
-  removeProvider: async (_serverId, providerId) => {
+  removeProvider: async (serverId, providerId) => {
+    lastServer.set(serverId);
     last.set(`remove:${providerId}`);
     if (providerId === "my-acp") customPresent.set(false);
   },
-  addCatalogProvider: async (_serverId, entry) => {
+  addCatalogProvider: async (serverId, entry) => {
+    lastServer.set(serverId);
     last.set(`catalog:${entry.id}`);
   },
-  diagnostic: async (_serverId, providerId) => `diag ok for ${providerId}`,
-  reloadProviders: () => {
+  diagnostic: async (serverId, providerId) => {
+    lastServer.set(serverId);
+    diagnostics += 1;
+    if (switchOnDiagnostic) {
+      switchOnDiagnostic = false;
+      serverIdSig.set("s2");
+    }
+    return `diag ok for ${providerId}@${serverId} #${diagnostics}`;
+  },
+  reloadProviders: (serverId) => {
+    lastServer.set(serverId);
     last.set("reloaded");
   },
   refresh: unused,
@@ -127,9 +152,24 @@ mount(() => (
               >
                 Reset fixture
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => serverIdSig.set(serverIdSig() === "s1" ? "s2" : "s1")}
+              >
+                Switch host
+              </Button>
+              <Button size="sm" variant="outline" onPress={() => (switchOnDiagnostic = true)}>
+                Switch on diagnostic
+              </Button>
+              <Button size="sm" variant="outline" onPress={() => (switchOnNameRead = true)}>
+                Switch on confirm
+              </Button>
             </View>
+            <Text>{`shown:${serverIdSig()}`}</Text>
             <Text>{`last:${last()}`}</Text>
-            <ProvidersPage serverId="s1" />
+            <Text>{`last-server:${lastServer()}`}</Text>
+            <ProvidersPage serverId={serverIdSig()} />
           </View>
         </ProvidersPortContext.Provider>
       </AitStoreContext.Provider>

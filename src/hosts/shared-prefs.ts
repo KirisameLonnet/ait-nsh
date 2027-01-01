@@ -179,11 +179,15 @@ export function hideSharedHosts(store: AitStorePort): AitStorePort {
   };
 }
 
-/** Moves the selection off a Host the user just hid, so nothing acts on it by default. */
+/**
+ * Moves the selection off a Host the user just hid, so nothing acts on it by default. The store
+ * follows the selected workspace; with none elsewhere, the facade above already shows none.
+ */
 export function leaveHiddenHost(store: AitStorePort): void {
   const active = store.activeServerId();
   const host = store.hosts().find((one) => one.id === active);
   if (!host || isSharedHostVisible(host)) return;
-  const next = visibleHosts(store.hosts())[0];
-  if (next) store.selectHost(next.id);
+  const shown = new Set(visibleHosts(store.hosts()).map((one) => one.id));
+  const next = store.workspaces().find((one) => shown.has(one.serverId));
+  if (next) store.selectWorkspace(next.serverId, next.id);
 }

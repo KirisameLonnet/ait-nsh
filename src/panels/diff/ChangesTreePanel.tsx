@@ -1,6 +1,7 @@
 // Explorer list of changed files; a press opens the working diff at that file.
 import { computed, signal, Text, token, View } from "nsh";
 
+import { desktopLine } from "@/theme";
 import { AitStoreContext, DaemonClientContext, type PanelRegistration, type PanelRenderContext } from "@/contracts";
 import { bumpDiffRevision, errorMessage, isReadOnly, RefreshIcon, ToolAction } from "@/panels/files";
 import { Spinner } from "@/ui";
@@ -68,7 +69,7 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
       </View>
       <If when={git && workspace()?.branch ? git : null}>
         {() => (
-          <View class="flex-row items-center gap-1.5 border-b border-border px-2.5 pb-1.5">
+          <View class={`flex-row items-center gap-1.5 ${desktopLine("border-b border-border")} px-2.5 pb-1.5`}>
             <View
               role="button"
               accessibilityLabel="Switch branch"

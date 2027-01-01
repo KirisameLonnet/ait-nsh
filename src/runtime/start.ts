@@ -1,21 +1,26 @@
 // Assembles the real ports and starts the core. The only module the app entry needs.
 
 import { Account, Core } from "ait-client-core";
-import { cleanup, effect, lifecycle, signal, Storage, UrlScheme } from "nsh";
+import { cleanup, effect, lifecycle, signal, Storage } from "nsh";
 
 import type { DaemonClientPort } from "../contracts/transport";
+import {
+  startDeepLinkAndOpenProjectRouting,
+  startDesktopNotifications,
+} from "./desktop-bridge";
+import { createDesktopOpenerPort } from "../desktop/opener";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
 import { hideSharedHosts, leaveHiddenHost, setActiveSharedAccount } from "../hosts/shared-prefs";
-import { APP_REDIRECT } from "../settings/account";
-import { startNotificationWatcher } from "../settings/app-prefs";
 import { syncBuiltIn } from "../settings/host-sync";
 import { createAgentProfilesPort } from "./agent-profiles";
 import { createAgentSkillsPort } from "./agent-skills";
 import { createAgentStatisticsPort } from "./agent-statistics";
 import { createAssistantImagePort } from "./assistant-image";
 import { createBotPort } from "./bots";
+import { createFileDownloadPort } from "./downloads";
 import { createFileWatchPort } from "./file-watch";
 import { createHostSettingsPort } from "./host-settings";
+import { localProjectOpener } from "./open-local-project";
 import { createDaemonClient } from "./daemon";
 import { createImportSessionPreviewPort } from "./import-preview";
 import { createProvidersPort } from "./providers";
@@ -57,6 +62,8 @@ export function createRuntime() {
   const fileWatch = createFileWatchPort(Core);
   const terminalRename = createTerminalRenamePort(Core);
   const sharing = createSharingPort(Core, Account, { onAccountKey: setActiveSharedAccount });
+  const downloads = createFileDownloadPort(Core);
+  const opener = createDesktopOpenerPort();
 
   /** Schedules and usage are lists the Host does not push: load them again after a change. */
   const after = <T>(action: Promise<T>, serverId: string, name: string): Promise<T> =>
@@ -110,7 +117,7 @@ export function createRuntime() {
     });
     effect(state.presence);
     effect(() => leaveHiddenHost(state.store));
-    startNotificationWatcher(state.store);
+    startDesktopNotifications(state.store);
     startAccount();
     effect(() => {
       if (lifecycle() === "background") return;
@@ -121,20 +128,24 @@ export function createRuntime() {
   }
 
   function startAccount(): void {
-    // A phone's browser returns through the app's scheme; the core checks the address.
-    cleanup(
-      UrlScheme.on("open", ({ url }) => {
-        if (url.startsWith(APP_REDIRECT)) void Account.completeLogin(url).catch(() => {});
-      }),
-    );
+    // Route `ait://auth/callback`, agent/workspace/usage deep links, share invitations,
+    // and CLI / file-manager open-project directories through cold-start queues.
+    startDeepLinkAndOpenProjectRouting({
+      store: state.store,
+      opener,
+      onAuthCallback: (url) => {
+        void Account.completeLogin(url).catch(() => {});
+      },
+      onOpenProjectPath: localProjectOpener(state.store, daemon),
+    });
     if (!daemonPort().isSupported()) return;
     // The built-in daemon is published to the account by default.
-    const daemon = useLocalDaemon();
+    const builtIn = useLocalDaemon();
     const account = signal(Account.view());
     cleanup(Account.onChange((view) => account.set(view)));
     let publishing = false;
     effect(() => {
-      const serverId = daemon.status()?.serverId;
+      const serverId = builtIn.status()?.serverId;
       if (account().phase !== "online" || !serverId || publishing) return;
       if (state.store.hostSnapshot(serverId)?.status !== "online") return;
       const name = state.store.hosts().find((host) => host.id === serverId)?.name ?? serverId;
@@ -172,6 +183,8 @@ export function createRuntime() {
     fileWatch,
     terminalRename,
     sharing,
+    downloads,
+    opener,
     interaction: createInteraction(Core, createDraftStorage(Storage)),
     start,
   };

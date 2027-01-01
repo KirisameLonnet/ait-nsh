@@ -51,7 +51,36 @@ describe("ProvidersPage", () => {
     await app.press("Configure >> nth=0");
     await app.waitFor("label:Refresh diagnostic");
     await app.press("label:Refresh diagnostic");
-    await app.waitFor("diag ok for codex");
+    await app.waitUntil(() => app.texts().join("\n").includes("diag ok for codex@s1"));
+    app.dispose();
+  });
+
+  test("remove confirmation and ProviderSheet stay bound to the host they opened on", async () => {
+    const app = await open("providers.fixture.tsx", { width: 800, height: 900, platform: "linux" });
+    await app.waitFor("My ACP");
+
+    // ProviderSheet opened on s1 keeps targeting s1 even if serverId changes to s2.
+    await app.press("Switch on diagnostic");
+    await app.press("Configure >> nth=0");
+    await app.waitFor("label:Refresh diagnostic");
+    await app.press("label:Refresh diagnostic");
+    await app.waitFor("text:shown:s2");
+    const diagnosed = () => app.texts().join("\n").match(/diag ok for codex@(s\d) #(\d+)/);
+    const first = Number((await app.waitUntil(() => diagnosed() !== null), diagnosed())![2]);
+    await app.press("label:Refresh diagnostic");
+    await app.waitUntil(() => Number(diagnosed()?.[2]) > first);
+    expect(diagnosed()![1]).toBe("s1");
+    await app.press("Done");
+    await app.waitUntil(() => !app.shows("label:Refresh diagnostic"));
+
+    // Switch back to s1 and open Remove there; the Host moves to s2 while it asks.
+    await app.press("Switch host");
+    await app.press("Switch on confirm");
+    app.onDialog(() => "Remove");
+    await app.press("label:Remove My ACP");
+    await app.waitFor("text:shown:s2");
+    await app.waitFor("text:last:remove:my-acp");
+    await app.waitFor("text:last-server:s1");
     app.dispose();
   });
 });

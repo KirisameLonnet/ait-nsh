@@ -95,11 +95,16 @@ impl AccountRuntime {
         let own_node = own.as_ref().map(|node| node.node_id.as_str());
         let own_host = own.as_ref().and_then(|node| node.host_id.as_deref());
         let mut desired = Vec::new();
+        // Hosts of the account that cannot be reached now: they stay listed, without the relay.
+        let mut offline = Vec::new();
         for host in &hosts {
-            if Some(host.host_id.as_str()) == own_host
-                || host.node_id.as_deref() == own_node
-                || host.state == HostState::Offline
-            {
+            if Some(host.host_id.as_str()) == own_host || host.node_id.as_deref() == own_node {
+                continue;
+            }
+            if host.state == HostState::Offline {
+                if let Some(server_id) = &host.server_id {
+                    offline.push((server_id.clone(), host.name.clone()));
+                }
                 continue;
             }
             if let (Some(server_id), Some(node_id)) = (&host.server_id, &host.node_id) {
@@ -161,7 +166,7 @@ impl AccountRuntime {
             became
         };
         let servers: Vec<String> = desired.iter().map(|host| host.server_id.clone()).collect();
-        core.apply_relays(desired);
+        core.apply_relays(desired, offline);
         if became_ready {
             for server in servers {
                 if let Ok(host) = core.host(&server)

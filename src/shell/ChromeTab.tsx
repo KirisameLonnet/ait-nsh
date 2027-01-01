@@ -2,60 +2,83 @@
 // the content's colour joined to what is below it, the others have no fill until the pointer is on
 // them and are told apart by short vertical rules.
 
-import { Text, token, View } from "nsh";
+import { signal, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 
 import type { OpenWorkspacePanel } from "@/contracts";
-import { CloseIcon, hasProviderIcon, Icon, ProviderIcon, Spinner, type IconNode } from "@/ui";
+import {
+  CloseIcon,
+  hasProviderIcon,
+  Icon,
+  OverflowText,
+  ProviderIcon,
+  Spinner,
+  type IconNode,
+  PlusIcon,
+  SquarePenIcon,
+  MessageSquareIcon,
+  BotIcon,
+  SquareTerminalIcon,
+  GlobeIcon,
+  FileDiffIcon,
+  GitCommitHorizontalIcon,
+  GitPullRequestIcon,
+  FilesIcon,
+  FileIcon,
+  CalendarClockIcon,
+  SettingsIcon,
+  StickyNoteIcon,
+  LayoutDashboardIcon,
+  HistoryIcon,
+} from "@/ui";
 
 import { useShell } from "./actions";
 import { panelTitle } from "./PanelHost";
 
-/** The narrowest and widest a tab gets; past the narrowest, the strip scrolls. */
-export const TAB_MIN_WIDTH = 84;
+/** Minimum width of inactive tabs, active tab, and maximum tab width; past these the strip scrolls. */
+export const TAB_MIN_WIDTH = 72;
+export const ACTIVE_TAB_MIN_WIDTH = 140;
 export const TAB_MAX_WIDTH = 220;
-
-const path = (d: string): IconNode[number] => ["path", { d }];
-const FILE: IconNode = [path("M14 3H6v18h12V7z"), path("M14 3v4h4")];
-const FOLDER: IconNode = [path("M3 6h6l2 2h10v11H3z")];
-const TERMINAL: IconNode = [path("m5 8 4 4-4 4"), path("M12 17h7")];
-const GLOBE: IconNode = [
-  ["circle", { cx: "12", cy: "12", r: "9" }],
-  path("M3 12h18"),
-  path("M12 3c5 5 5 13 0 18-5-5-5-13 0-18"),
-];
-const DIFF: IconNode = [path("M12 4v10"), path("M7 9h10"), path("M7 19h10")];
-const BOT: IconNode = [path("M5 8h14v12H5z"), path("M12 4v4"), path("M9 13v1"), path("M15 13v1")];
-const BOARD: IconNode = [path("M4 4h6v16H4z"), path("M14 4h6v9h-6z")];
-const NOTE: IconNode = [path("M5 3h14v18H5z"), path("M9 8h6"), path("M9 12h6")];
-const CHAT: IconNode = [path("M7.9 20A9 9 0 1 0 4 16.1L2 22Z")];
 
 function kindIcon(kind: OpenWorkspacePanel["target"]["kind"]): IconNode {
   switch (kind) {
+    case "new_tab":
+      return PlusIcon;
+    case "draft":
+      return SquarePenIcon;
+    case "agent":
+      return MessageSquareIcon;
+    case "provider_subagent":
+    case "bot":
+    case "bots":
+      return BotIcon;
     case "terminal":
-      return TERMINAL;
+    case "setup":
+      return SquareTerminalIcon;
     case "browser":
-      return GLOBE;
-    case "files":
-      return FOLDER;
-    case "file":
-      return FILE;
+      return GlobeIcon;
     case "changes_tree":
     case "working_diff":
     case "turn_file_diff":
+      return FileDiffIcon;
     case "commit_diff":
+      return GitCommitHorizontalIcon;
     case "pull_request":
-      return DIFF;
-    case "bot":
-    case "bots":
-    case "provider_subagent":
-      return BOT;
-    case "taskboard":
-      return BOARD;
+      return GitPullRequestIcon;
+    case "files":
+      return FilesIcon;
+    case "file":
+      return FileIcon;
+    case "schedule":
+      return CalendarClockIcon;
+    case "settings":
+      return SettingsIcon;
     case "notebook":
-      return NOTE;
-    default:
-      return CHAT;
+      return StickyNoteIcon;
+    case "taskboard":
+      return LayoutDashboardIcon;
+    case "sessions":
+      return HistoryIcon;
   }
 }
 
@@ -72,7 +95,7 @@ function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
     return hasProviderIcon(id) ? id : undefined;
   };
   return (
-    <View class="h-4 w-4 items-center justify-center">
+    <View class="h-4 w-4 shrink-0 items-center justify-center">
       <If
         when={agent()?.status === "running"}
         else={
@@ -110,18 +133,21 @@ export function ChromeTab(props: {
   onClose?: () => void;
 }) {
   const shell = useShell();
+  const hovered = signal(false);
   const title = () => panelTitle(shell, props.panel);
-  // The fade under the title's end takes the colour of whatever the tab is filled with.
-  const fade = () =>
-    props.active
-      ? "from-background/0 to-background"
-      : "from-ait-hover/0 to-ait-hover group-hover:from-ait-selected/0 group-hover:to-ait-selected";
+
   return (
     <View
-      class="h-[34px] flex-row items-center"
-      style={{ width: props.width }}
-      onMouseEnter={() => props.onHover(true)}
-      onMouseLeave={() => props.onHover(false)}
+      class="h-[34px] shrink-0 flex-row items-center"
+      style={{ width: props.width, minWidth: props.width, flexShrink: 0 }}
+      onMouseEnter={() => {
+        hovered.set(true);
+        props.onHover(true);
+      }}
+      onMouseLeave={() => {
+        hovered.set(false);
+        props.onHover(false);
+      }}
       onAuxClick={(event) => {
         if (event.button === "middle") props.onClose?.();
       }}
@@ -138,25 +164,19 @@ export function ChromeTab(props: {
         }`}
       >
         <TabIcon panel={props.panel} active={props.active} />
-        <View class="min-w-0 flex-1 flex-row overflow-hidden">
-          <Text
-            class={`text-[13px] whitespace-nowrap ${
-              props.active ? "text-foreground" : "text-muted-foreground"
-            }`}
-            style={{ numberOfLines: 1, textOverflow: "clip" }}
-          >
-            {title()}
-          </Text>
-          <View
-            style={{ pointerEvents: "none" }}
-            class={`absolute top-0 right-0 bottom-0 w-5 bg-linear-to-r ${fade()}`}
-          />
-        </View>
+        <OverflowText
+          text={title()}
+          align="start"
+          trigger="hover"
+          class={`text-[13px] ${props.active ? "text-foreground" : "text-muted-foreground"}`}
+          fadeWidth={18}
+          surfaceToken={props.active ? "background" : hovered() ? "ait-selected" : "ait-hover"}
+        />
         <If when={props.onClose != null}>
           <BaseButton
             accessibilityLabel={`Close ${title()}`}
             hitSlop={5}
-            class={`h-[18px] w-[18px] items-center justify-center rounded-full hover:bg-ait-selected ${
+            class={`h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full hover:bg-ait-selected ${
               // An inactive tab's title has the button's room until the pointer is on the tab.
               props.active ? "" : "hidden group-hover:flex"
             }`}
