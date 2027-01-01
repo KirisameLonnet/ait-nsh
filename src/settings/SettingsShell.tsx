@@ -46,14 +46,13 @@ type CompactSettingsRoute =
   | { readonly kind: "app"; readonly section: AppSettingsSectionId }
   | { readonly kind: "host"; readonly section: HostSettingsSectionId };
 
-const APP_SECTION_IDS = new Set<string>(APP_SETTINGS_SECTIONS.map((s) => s.id));
-const HOST_SECTION_IDS = new Set<string>(HOST_SETTINGS_SECTIONS.map((s) => s.id));
-
+// The section lists are read when called, never at module load: the welcome screen in `@/hosts`
+// opens this shell, which makes an import cycle.
 export function resolveInitialSettingsSelection(section?: string): SettingsSelection {
-  if (section && HOST_SECTION_IDS.has(section)) {
+  if (HOST_SETTINGS_SECTIONS.some((s) => s.id === section)) {
     return { scope: "host", section: section as HostSettingsSectionId };
   }
-  if (section && APP_SECTION_IDS.has(section)) {
+  if (APP_SETTINGS_SECTIONS.some((s) => s.id === section)) {
     return { scope: "app", section: section as AppSettingsSectionId };
   }
   return { scope: "app", section: "general" };

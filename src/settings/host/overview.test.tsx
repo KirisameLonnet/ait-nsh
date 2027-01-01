@@ -14,4 +14,17 @@ describe("host overview", () => {
     await app.waitFor("Restarting...");
     app.dispose();
   });
+
+  test("the built-in daemon card shows only where there is an aitd to run", async () => {
+    const without = await start("ready", "host");
+    await without.app.waitFor("label:Restart daemon");
+    expect(without.app.texts()).not.toContain("Manage built-in daemon");
+    without.app.dispose();
+
+    const bundled = await start("ready", null);
+    await bundled.app.press("text:bundle aitd");
+    await bundled.app.press("text:page host");
+    await bundled.app.waitFor("Manage built-in daemon");
+    bundled.app.dispose();
+  });
 });

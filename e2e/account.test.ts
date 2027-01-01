@@ -33,7 +33,7 @@ describe("the account against a local center", () => {
 
       await step("open the account sign-in", async () => {
         await app.waitFor("Welcome to Ait", slow);
-        await app.press("Add host");
+        await app.press("Direct connection");
         await app.press("Account Relay");
         await app.waitFor("Sign in / Register", slow);
         // The suite has no session bus, so no key store.
@@ -103,7 +103,7 @@ describe("the account against a local center", () => {
         // The account's host leaves with it, and the welcome screen comes back.
         await app.waitFor("Welcome to Ait", slow);
         ask("signed-out");
-        await app.press("Add host");
+        await app.press("Direct connection");
         await app.press("Account Relay");
         await app.waitFor("Sign in / Register", slow);
         expect(shows("Ada E2E")).toBe(false);

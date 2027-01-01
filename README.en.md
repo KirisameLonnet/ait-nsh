@@ -17,7 +17,7 @@ Features and structure follow the original Ait one to one; the only deliberate o
 
 ## What you can do
 
-- **Multiple hosts**: connect by address or over SSH, run a local `aitd` on desktop, or sign in to an Ait account to reach remote hosts through the Hub.
+- **Multiple hosts**: connect to an existing Ait desktop app or server by address or over SSH, or sign in to an Ait account to reach remote hosts through the Hub.
 - **Conversations and approvals**: follow agent timelines; send, queue, or interrupt messages; answer permission, plan, and question prompts; manage subagents; rewind and export sessions.
 - **Workbench**: projects and Git worktrees, terminals, diff review, Git actions and pull requests, a code editor, file tree, notepad, and a built-in browser (which can tunnel to a remote `localhost`).
 - **Automation and management**: task board, schedules, Workspace Bots, usage statistics, and Provider, Skills, and host settings.
@@ -69,33 +69,21 @@ cd ait-nsh
 **Manual**:
 
 - Git and Node.js 24 or later
-- Rust, at the version in `vendor/ait/rust-toolchain.toml` (building `aitd` needs rustup or that same version)
+- Rust, at the version in `vendor/ait/rust-toolchain.toml`
 - [nsh](https://github.com/longbridge/nsh/releases) 0.12
 - On Linux, also the ALSA development package (such as `libasound2-dev`); the built-in browser needs WebKitGTK
 
 The repository scripts use only Node built-ins, so running the app needs no `npm install`.
 
-### 3. Build `aitd`
+### 3. Run the client
 
-```bash
-npm run build:aitd -- --release   # writes resources/bin/aitd
-```
-
-### 4. Run the client
+This version is a client: it connects to an existing Ait desktop app or server.
 
 ```bash
 nsh run                           # desktop app for the current system
 ```
 
-`nsh run --target ios`, `android`, or `web` runs other targets (unverified, see above).
-
-To connect to a standalone daemon, start one in another terminal:
-
-```bash
-./resources/bin/aitd run --data-dir ~/.ait-nsh-dev --listen 127.0.0.1:7317
-```
-
-Then choose **Add host** in the client, enter port `7317`, and use the contents of `~/.ait-nsh-dev/local-api.token` as the password. A separate data directory and port keep your existing Ait untouched.
+`nsh run --target ios`, `android`, or `web` runs other targets (unverified, see above). Then choose **Direct connection**, **Online Service**, or **Remote SSH** on the welcome screen.
 
 ### Package
 

@@ -46,7 +46,7 @@ describe("scrolling and what survives a restart", () => {
 
     await step("open the long conversation at its end", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await addHost();
       await app.waitFor("Seeded space", slow);
       await app.press("Seeded space");
@@ -119,7 +119,7 @@ describe("scrolling and what survives a restart", () => {
       await app.press("label:Settings");
       await app.waitFor("role:combobox >> nth=0", slow);
       await app.press("role:combobox >> nth=0");
-      await app.press("+ Add host");
+      await app.press("Add host");
       await addHost();
       await app.waitUntil(() => !shown().includes("HTTP 401"), slow);
       // The dialog says it is connected before it leaves.

@@ -16,7 +16,9 @@ export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
 
   const daemon = useLocalDaemon();
   // The built-in daemon's own host, or one the core knows as this machine.
-  const isBuiltIn = () => host()?.isLocal === true || daemon.status()?.serverId === props.serverId;
+  const isBuiltIn = () =>
+    daemon.available() &&
+    (host()?.isLocal === true || daemon.status()?.serverId === props.serverId);
 
   const memPercent = computed(() => {
     const m = snapshot()?.metrics;

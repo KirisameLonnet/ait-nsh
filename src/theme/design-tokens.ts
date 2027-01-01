@@ -243,8 +243,30 @@ export const AIT_THEME_CONTROLS: ThemePatch["controls"] = {
   },
   switch: {
     size: { pointer: [36, 20] },
-    thumb: { size: { pointer: 16 } },
+    // The knob is white (the `thumb` token's value; the switch recipe takes no such color name) on
+    // and off. The Apple base paints it with `primary-foreground`,
+    // which is black on a dark palette's light primary.
+    thumb: { size: { pointer: 16 }, face: "#ffffff", checked: { face: "#ffffff" } },
   },
+  // The system accent colors primary actions, on switches, focus rings and marks only. Rows in
+  // menus, lists and pickers take a translucent wash (white in dark, black in light) and keep
+  // their own text color.
+  list: {
+    item: {
+      highlight: { color: "foreground", alpha: 0.06 },
+      hover: { color: "foreground", alpha: 0.06 },
+      selected: { color: "foreground", alpha: 0.12 },
+      selectedHover: { color: "foreground", alpha: 0.16 },
+      // AppKit's selection material is tinted with the accent; `null` keeps the wash.
+      selectedMaterial: null as unknown as undefined,
+    },
+    option: {
+      highlight: { color: "foreground", alpha: 0.06 },
+      selected: { color: "foreground", alpha: 0.12 },
+    },
+  },
+  // A dark field (and a picker's trigger) is a faint lift of what is under it, not a black box.
+  field: { face: { dark: { color: "foreground", alpha: 0.06 } } },
 };
 
 /** Interactive press feedback injected via `defineTheme()` across all platforms. */

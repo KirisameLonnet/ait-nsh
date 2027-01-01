@@ -208,3 +208,9 @@ export const SettingsIcon: IconNode = [
   ["circle", { cx: "12", cy: "12", r: "3" }],
 ];
 export const PlayIcon: IconNode = [path("m6 3 14 9-14 9V3z")];
+export const LinkIcon: IconNode = [
+  path("M9 17H7A5 5 0 0 1 7 7h2"),
+  path("M15 7h2a5 5 0 1 1 0 10h-2"),
+  path("M8 12h8"),
+];
+export const TerminalIcon: IconNode = [path("M12 19h8"), path("m4 17 6-6-6-6")];
