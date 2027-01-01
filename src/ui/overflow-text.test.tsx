@@ -28,19 +28,22 @@ describe("overflow-text helpers", () => {
     expect(shouldRunMarquee(18, true, true)).toBe(false);
   });
 
-  test("builds alpha mask and flat edge fade gradients", () => {
-    expect(overflowMaskGradient(18, false, false)).toBe("none");
-    expect(overflowMaskGradient(18, false, true)).toBe(
-      "linear-gradient(to right, black 0px, black calc(100% - 18px), transparent 100%)",
+  test("builds percentage alpha mask and flat edge fade gradients without calc()", () => {
+    expect(overflowMaskGradient(18, false, false, 150)).toBe("none");
+    expect(overflowMaskGradient(18, false, true, 150)).toBe(
+      "linear-gradient(to right, black 0%, black 88%, transparent 100%)",
     );
-    expect(overflowMaskGradient(18, true, true)).toBe(
-      "linear-gradient(to right, transparent 0px, black 18px, black calc(100% - 18px), transparent 100%)",
+    expect(overflowMaskGradient(18, true, true, 150)).toBe(
+      "linear-gradient(to right, transparent 0%, black 12%, black 88%, transparent 100%)",
+    );
+    expect(overflowMaskGradient(18, true, false, 150)).toBe(
+      "linear-gradient(to right, transparent 0%, black 12%, black 100%)",
     );
     expect(overflowEdgeGradient("#18181bff", "end")).toBe(
-      "linear-gradient(to left, #18181bff 0px, #18181b00 100%)",
+      "linear-gradient(to left, #18181bff 0%, #18181b00 100%)",
     );
     expect(overflowEdgeGradient("#ffffff", "start")).toBe(
-      "linear-gradient(to right, #ffffff 0px, #ffffff00 100%)",
+      "linear-gradient(to right, #ffffff 0%, #ffffff00 100%)",
     );
   });
 });

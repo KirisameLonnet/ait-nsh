@@ -331,7 +331,7 @@ function StreamCodeBlock(props: {
               class="relative"
               style={
                 isMobileLayout() && !props.block.wrap && SUPPORTS_MASK_IMAGE
-                  ? { maskImage: "linear-gradient(to right, black 0px, black calc(100% - 28px), transparent 100%)" }
+                  ? { maskImage: "linear-gradient(to right, black 0%, black 90%, transparent 100%)" }
                   : undefined
               }
             >

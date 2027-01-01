@@ -22,11 +22,36 @@ export interface ScrollEdgeFadeProps {
   readonly inset?: number;
   /** Surface token used for the translucent veil. Defaults to `"background"`. */
   readonly surfaceToken?: "background" | "card" | "popover" | "ait-sidebar";
+  /** Hide the fade when the scroll view is already at this edge. Defaults to `true`. */
+  readonly active?: boolean;
+}
+
+/** How far past floating chrome its content returns to full opacity (points). */
+const MASK_RUN = { top: 32, bottom: 40 } as const;
+/** Remaining opacity of scrolling content where floating chrome starts. */
+const MASK_AT_CHROME = "rgba(0, 0, 0, 0.12)";
+
+/**
+ * Alpha mask for a scroll container behind floating chrome (matches Mac sidebar v2 benchmark).
+ * `top` and `bottom` are the overlapped chrome heights, or `0` when scrolled to that edge.
+ */
+export function scrollEdgeMask(height: number, top: number, bottom: number): string | undefined {
+  if (height <= 0 || (top <= 0 && bottom <= 0)) return undefined;
+  const from =
+    top > 0
+      ? `transparent 0px, ${MASK_AT_CHROME} ${top}px, black ${top + MASK_RUN.top}px`
+      : "black 0px";
+  const to =
+    bottom > 0
+      ? `black ${height - bottom - MASK_RUN.bottom}px, ${MASK_AT_CHROME} ${height - bottom}px, transparent ${height}px`
+      : `black ${height}px`;
+  return `linear-gradient(to bottom, ${from}, ${to})`;
 }
 
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
   const spec = computed(() => scrollEdgeFade(props.edge, mobile() ? "mobile" : "desktop"));
+  const active = () => props.active !== false;
   const inset = () => (mobile() ? (props.inset ?? 0) : 0);
   const band = () => inset() + spec().extension;
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
@@ -40,7 +65,7 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   };
 
   return (
-    <If when={spec().kind !== "none"}>
+    <If when={active() && spec().kind !== "none"}>
       <If when={spec().kind === "progressive-blur"}>
         <ProgressiveBlur
           edge={props.edge}

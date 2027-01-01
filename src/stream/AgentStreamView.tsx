@@ -32,7 +32,7 @@ import {
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { compactHeaderInset, floatingChromeSurface } from "@/theme";
+import { COMPACT_BUBBLE, compactHeaderInset, floatingChromeSurface } from "@/theme";
 import {
   AIT_SPRING_SNAPPY,
   Badge,
@@ -147,6 +147,42 @@ function rowSearchText(row: TimelineRow): string {
   }
 }
 
+function isTraceRow(row: TimelineRow): boolean {
+  return (
+    row.kind === "thought_group" ||
+    row.kind === "tool_group" ||
+    (row.kind === "item" && (row.item.kind === "thought" || row.item.kind === "tool_call"))
+  );
+}
+
+/**
+ * Per-row bottom spacing following upstream `vendor/ait/apps/mobile/src/agent-stream/spacing.ts`:
+ * keeps consecutive thought/tool rows tight (`4pt`), breathes around task cards (`8-12pt`),
+ * and reserves `16pt` between turns.
+ */
+function gapBelowTimelineRow(row: TimelineRow, next: TimelineRow | undefined): number {
+  if (!next) return 0;
+  const isTodo = (r: TimelineRow) => r.kind === "item" && r.item.kind === "todo_list";
+  const isUser = (r: TimelineRow) => r.kind === "item" && r.item.kind === "user_message";
+  const isAssistant = (r: TimelineRow) => r.kind === "item" && r.item.kind === "assistant_message";
+
+  if (isUser(row) && isUser(next)) return 6;
+  if (isTraceRow(row) && isTraceRow(next)) return 4;
+  if (isTraceRow(row) && isTodo(next)) return 8;
+  if (isTodo(row) && isTraceRow(next)) return 8;
+  if (isTodo(row) && isAssistant(next)) return 12;
+  if (isTraceRow(row) && isAssistant(next)) return 8;
+  if (isAssistant(row) && (isTraceRow(next) || isTodo(next))) return 8;
+  if (isUser(row) && isAssistant(next)) return 12;
+  return 16;
+}
+
+const JUMP_BUBBLE_PAD = 3;
+const JUMP_BUBBLE_MOBILE = COMPACT_BUBBLE.size;
+const JUMP_BUBBLE_MOBILE_INNER = JUMP_BUBBLE_MOBILE - JUMP_BUBBLE_PAD * 2;
+const JUMP_BUBBLE_DESKTOP = 36;
+const JUMP_BUBBLE_DESKTOP_INNER = JUMP_BUBBLE_DESKTOP - JUMP_BUBBLE_PAD * 2;
+
 function statusTone(status: Agent["status"]): "neutral" | "info" | "warning" | "destructive" {
   switch (status) {
     case "running":
@@ -204,6 +240,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const showJumpSig = signal(false);
   const followingSig = signal(true);
   const nearStartSig = signal(false);
+  const atTopSig = signal(false);
+  const atBottomSig = signal(true);
   let served = 0;
   let offsetNow = 0;
   let contentHeight = 0;
@@ -362,10 +400,18 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     if (follow) untracked(() => apply(follow.request(reason)));
   }
 
+  function syncEdgeBounds(offsetY: number, vpHeight: number, totalHeight: number) {
+    const canScroll = totalHeight > vpHeight + 2;
+    atTopSig.set(!canScroll || offsetY <= 2);
+    atBottomSig.set(!canScroll || offsetY + vpHeight >= totalHeight - 2);
+  }
+
   function handleScroll(e: ScrollEvent) {
     viewportHeight = e.size.height;
+    contentHeight = e.contentSize.height;
     offsetNow = e.offset.y;
     nearStartSig.set(e.offset.y <= 96);
+    syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
     if (!follow) return;
     apply(
       follow.scrolled({
@@ -381,6 +427,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   function resized(next: { content?: number; viewport?: number }) {
     contentHeight = next.content ?? contentHeight;
     viewportHeight = next.viewport ?? viewportHeight;
+    if (viewportHeight > 0 && contentHeight > 0) {
+      syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
+    }
     if (follow && viewportHeight > 0) apply(follow.resized(viewportHeight, contentHeight));
     // A history read after the view was built still opens at its end. The list holds an end it
     // was already at, and one that had no rows or no size was at none.
@@ -847,16 +896,20 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           onScroll={handleScroll}
           onContentSizeChange={(e) => resized({ content: e.size.height })}
           onLayout={(e) => resized({ viewport: e.bounds.size.height })}
+          scrollbarInset={
+            isCompact()
+              ? { top: compactHeaderInset(), bottom: bottomHeightSig() }
+              : undefined
+          }
           contentStyle={{
             paddingTop: topPad(),
             paddingBottom: bottomPad(),
             paddingHorizontal: horizontalPad(),
-            gap: isCompact() ? 20 : 16,
           }}
           empty={<View class="items-center justify-center py-16">{renderEmpty()}</View>}
         >
-          {(row) => (
-            <View>
+          {(row, index) => (
+            <View style={{ marginBottom: gapBelowTimelineRow(row(), rows()[index() + 1]) }}>
               <MessageTurnRow
                 agentId={props.agentId}
                 row={row()}
@@ -877,9 +930,13 @@ export function AgentStreamView(props: AgentStreamViewProps) {
         </List>
 
         {/* Top & bottom screen-edge transition (blur+veil on mobile, hairline veil on desktop bottom). */}
-        <ScrollEdgeFade edge="top" inset={isCompact() ? compactHeaderInset() : 0} />
+        <ScrollEdgeFade
+          edge="top"
+          inset={isCompact() ? compactHeaderInset() : 0}
+          active={!atTopSig()}
+        />
         <If when={!floatsBottom()}>
-          <ScrollEdgeFade edge="bottom" />
+          <ScrollEdgeFade edge="bottom" active={!atBottomSig()} />
         </If>
 
         {renderFloatingFindBar()}
@@ -913,29 +970,19 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           </If>
         </If>
 
-        <If when={showJumpSig()}>
+        <If when={!floatsBottom() && showJumpSig()}>
           <View
             style={{
               position: "absolute",
               left: 0,
               right: 0,
-              bottom: floatsBottom() ? bottomHeightSig() + 14 : 16,
+              bottom: 12,
               alignItems: "center",
               pointerEvents: "box-none",
               zIndex: 15,
             }}
           >
-            <SpringReveal from="up" distance={8}>
-              <FloatingChrome chromeRole="dock-pill" interactive class="rounded-full">
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  icon={ICON_CHEVRON_DOWN}
-                  accessibilityLabel="Scroll to bottom"
-                  onPress={() => void jumpToBottom()}
-                />
-              </FloatingChrome>
-            </SpringReveal>
+            {renderJumpToBottomBubble()}
           </View>
         </If>
 
@@ -1015,6 +1062,42 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     };
   });
 
+  function renderJumpToBottomBubble() {
+    const outer = () => (isCompact() ? JUMP_BUBBLE_MOBILE : JUMP_BUBBLE_DESKTOP);
+    const inner = () => (isCompact() ? JUMP_BUBBLE_MOBILE_INNER : JUMP_BUBBLE_DESKTOP_INNER);
+    return (
+      <SpringReveal from="up" distance={6} spring={AIT_SPRING_SNAPPY}>
+        <FloatingChrome
+          chromeRole="header-bubble"
+          interactive
+          class="items-center justify-center rounded-full"
+          style={{
+            width: outer(),
+            height: outer(),
+            padding: JUMP_BUBBLE_PAD,
+            overflow: "hidden",
+          }}
+        >
+          <IconButton
+            round
+            size={isCompact() ? "md" : "sm"}
+            variant="ghost"
+            icon={ICON_CHEVRON_DOWN}
+            accessibilityLabel="Scroll to bottom"
+            style={{
+              width: inner(),
+              height: inner(),
+              minWidth: inner(),
+              minHeight: inner(),
+              borderRadius: inner() / 2,
+            }}
+            onPress={() => void jumpToBottom()}
+          />
+        </FloatingChrome>
+      </SpringReveal>
+    );
+  }
+
   function renderBottomTray() {
     const maxWidth = () => store.settings().readingMaxWidth || 820;
     return (
@@ -1041,25 +1124,33 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             </Button>
           </View>
         </If>
-        <PermissionQueuePanel
-          agentId={props.agentId}
-          onViewSession={() => void jumpToBottom()}
-          renderToolDetail={(detail) => (
-            <ToolDetailBody
-              detail={detail}
-              agentId={props.agentId}
-              onOpenTarget={openTarget}
-              maxHeight={180}
-              hideHeader
-            />
-          )}
-        />
+        <If when={pendingPerms().length > 0}>
+          <PermissionQueuePanel
+            agentId={props.agentId}
+            onViewSession={() => void jumpToBottom()}
+            renderToolDetail={(detail) => (
+              <ToolDetailBody
+                detail={detail}
+                agentId={props.agentId}
+                onOpenTarget={openTarget}
+                maxHeight={180}
+                hideHeader
+              />
+            )}
+          />
+        </If>
         <If when={props.renderComposer != null}>
           {props.renderComposer?.(composerSlotProps)}
         </If>
       </View>
     );
   }
+
+  const hasBottomTray = () =>
+    pendingPerms().length > 0 ||
+    quotaResumeTarget() != null ||
+    props.renderComposer != null ||
+    syncFailed();
 
   return (
     <If
@@ -1069,7 +1160,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
         <ReadingCanvas variant="canvas" class="flex-1 flex-col min-h-0">
           {renderTimelineScroller()}
 
-          <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null || syncFailed()}>
+          <If when={hasBottomTray()}>
             <View class="bg-background px-3 pt-1 pb-3">
               {renderBottomTray()}
             </View>
@@ -1081,8 +1172,10 @@ export function AgentStreamView(props: AgentStreamViewProps) {
       <ReadingCanvas variant="canvas" class="relative flex-1 min-h-0">
         {renderTimelineScroller()}
 
-        <If when={pendingPerms().length > 0 || quotaResumeTarget() != null || props.renderComposer != null || syncFailed()}>
-          <ScrollEdgeFade edge="bottom" inset={bottomHeightSig()} />
+        <If when={hasBottomTray() || showJumpSig()}>
+          <If when={hasBottomTray()}>
+            <ScrollEdgeFade edge="bottom" inset={bottomHeightSig()} active={!atBottomSig()} />
+          </If>
           <View
             style={{
               position: "absolute",
@@ -1094,12 +1187,30 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               zIndex: 20,
               pointerEvents: "box-none",
             }}
-            onLayout={(e) => {
-              const h = Math.round(e.bounds.size.height);
-              if (h !== bottomHeightSig()) bottomHeightSig.set(h);
-            }}
           >
-            {renderBottomTray()}
+            <If when={showJumpSig()}>
+              <View
+                style={{
+                  alignItems: "center",
+                  marginBottom: hasBottomTray() ? 8 : 0,
+                  pointerEvents: "box-none",
+                }}
+              >
+                {renderJumpToBottomBubble()}
+              </View>
+            </If>
+            <If when={hasBottomTray()}>
+              <View
+                style={{ pointerEvents: "box-none" }}
+                onLayout={(e) => {
+                  const pad = isCompact() ? safeArea().bottom + 12 : 12;
+                  const h = Math.round(e.bounds.size.height) + pad;
+                  if (h !== bottomHeightSig()) bottomHeightSig.set(h);
+                }}
+              >
+                {renderBottomTray()}
+              </View>
+            </If>
           </View>
         </If>
       </ReadingCanvas>
