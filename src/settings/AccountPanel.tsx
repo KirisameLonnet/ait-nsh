@@ -1,7 +1,7 @@
 // The account panel of Settings and of "Add Host": sign in with the browser, choose the center,
 // and what a signed-in account can do. Behaviour of the original `account-host-panel.tsx`.
 
-import { computed, effect, linkedSignal, openUrl, signal, Text, token, View } from "nsh";
+import { cleanup, computed, effect, linkedSignal, openUrl, signal, Text, token, View } from "nsh";
 
 import {
   AlertDialog,
@@ -15,13 +15,21 @@ import {
   Badge,
   Button,
   ExternalLinkIcon,
-  Icon,
   Input,
   RotateCwIcon,
   Spinner,
 } from "@/ui";
 
-import { ChoiceSelect, isNarrow, SettingsDivider, SettingsRow } from "./settings-ui";
+import {
+  ChoiceSelect,
+  isNarrow,
+  SettingsAction,
+  SettingsChoiceRow,
+  SettingsGroup,
+  SettingsPageBody,
+  SettingsRow,
+  settingsCardPadX,
+} from "./settings-ui";
 import { steadyLink } from "./steady";
 
 import {
@@ -39,6 +47,13 @@ import {
 
 export const NO_KEY_STORE =
   "No system keyring is available. You will need to sign in again after closing the app. On Linux, check your system keyring.";
+
+const SERVICE_ENTRY_OPTIONS = [
+  { value: "auto", label: "Automatic" },
+  { value: "cn", label: "Mainland China" },
+  { value: "global", label: "Global" },
+  { value: "custom", label: "Custom URL" },
+] as const;
 
 export interface AccountPanelProps {
   /** A sign-in started here succeeded. */
@@ -105,27 +120,36 @@ export function AccountPanel(props: AccountPanelProps) {
     }
   });
 
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
+
   const info = signal<AccountInfo | null>(null);
   const infoFailed = signal(false);
-  const identity = computed(() => (props.details ? view().userName ?? null : null));
-  const online = computed(() => view().phase === "online");
-  const link = steadyLink(online, () => view().userName ?? null);
+  const identity = computed(() => (props.details ? view()?.userName ?? null : null));
+  const online = computed(() => view()?.phase === "online");
+  const link = steadyLink(online, () => view()?.userName ?? null);
   const loadInfo = async () => {
     const owner = identity();
     try {
       const next = await accountInfo(port);
-      if (identity() !== owner) return;
+      if (disposed || identity() !== owner) return;
       info.set(next);
       infoFailed.set(false);
     } catch {
       // What was read before still holds; only a page with nothing to show says so.
-      if (identity() === owner && info() == null) infoFailed.set(true);
+      if (!disposed && identity() === owner && info() == null) infoFailed.set(true);
     }
   };
   effect(() => {
     online();
     const owner = identity();
-    queueMicrotask(() => (owner == null ? info.set(null) : void loadInfo()));
+    queueMicrotask(() => {
+      if (disposed) return;
+      if (owner == null) info.set(null);
+      else void loadInfo();
+    });
   });
 
   const proStatus = (expiresAt: string | null) => {
@@ -140,7 +164,61 @@ export function AccountPanel(props: AccountPanelProps) {
     };
   };
 
-  const service = () => (
+  const statusText = () =>
+    link() === "up" ? "Online" : view().phase === "failed" ? "Disconnected" : "Connecting…";
+
+  const renderRefreshButton = () => (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={RotateCwIcon}
+      disabled={busy()}
+      accessibilityLabel="Refresh"
+      onPress={() => void run(loadInfo)}
+    >
+      Refresh
+    </Button>
+  );
+
+  const renderCustomUrlRow = () => (
+    <View class="min-h-[52px] justify-center gap-1.5 py-2.5">
+      <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <View class="min-w-[140px] flex-1 gap-0.5">
+          <Text class="text-sm font-medium text-foreground">Service URL</Text>
+          <If when={signedIn(view())}>
+            <Text class="text-xs text-muted-foreground">
+              Takes effect the next time you sign in.
+            </Text>
+          </If>
+        </View>
+        <View
+          class={
+            isNarrow()
+              ? "w-full flex-row items-center gap-2"
+              : "w-[280px] flex-row items-center gap-2"
+          }
+        >
+          <View class="flex-1">
+            <Input
+              size="sm"
+              testID="account-center"
+              accessibilityLabel="Service URL"
+              value={url()}
+              placeholder="https://your-server.example/api"
+              onValueChange={(next) => url.set(next)}
+            />
+          </View>
+          <SettingsAction
+            label="Save"
+            disabled={busy() || !url().trim() || url().trim() === savedUrl()}
+            onPress={() => void run(saveCustom)}
+          />
+        </View>
+      </View>
+    </View>
+  );
+
+  const renderDialogService = () => (
     <View class="gap-2">
       <If when={!isNarrow()}>
         <Text class="text-xs font-medium text-muted-foreground">Service entry</Text>
@@ -150,12 +228,7 @@ export function AccountPanel(props: AccountPanelProps) {
         label="Service entry"
         placeholder="Service entry"
         value={kind()}
-        options={[
-          { value: "auto", label: "Automatic" },
-          { value: "cn", label: "Mainland China" },
-          { value: "global", label: "Global" },
-          { value: "custom", label: "Custom URL" },
-        ]}
+        options={SERVICE_ENTRY_OPTIONS}
         onChange={(next) => chooseKind(next)}
       />
       <If when={kind() === "custom"}>
@@ -192,6 +265,235 @@ export function AccountPanel(props: AccountPanelProps) {
 
   const message = () => failure() ?? view().error?.message ?? null;
 
+  const renderDeleteDialog = () => (
+    <AlertDialog
+      open={confirmingDelete()}
+      onOpenChange={(open) => confirmingDelete.set(open)}
+      onAction={(id) => {
+        if (id !== "confirm-delete") return;
+        void run(async () => {
+          if (!(await deleteAccount(port))) {
+            notice.set(
+              "Finish deleting your account in the browser. You will be signed out here once you confirm.",
+            );
+          }
+        });
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete your account?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Your account will be deleted and you will be signed out. Connected hosts will lose
+            access to the online service. This cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction id="confirm-delete" role="destructive">
+            Delete account
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+
+  if (props.details) {
+    return (
+      <SettingsPageBody testID="account-panel">
+        <If when={view().credentialPersistenceUnavailable}>
+          <Text class={`${settingsCardPadX()} text-xs text-warning`}>{NO_KEY_STORE}</Text>
+        </If>
+
+        <If
+          when={signedIn(view())}
+          else={
+            <SettingsGroup title="Account">
+              <SettingsRow
+                title="Sign in"
+                description={
+                  waiting()
+                    ? "Waiting for browser sign-in…"
+                    : "Sign in to access computers connected to your online service."
+                }
+                wrapDescription
+                trailing={
+                  <If
+                    when={waiting()}
+                    else={
+                      <Button
+                        size="sm"
+                        icon={ExternalLinkIcon}
+                        disabled={busy() || (kind() === "custom" && !url().trim())}
+                        onPress={startSignIn}
+                      >
+                        Sign in / Register
+                      </Button>
+                    }
+                  >
+                    <View class="flex-row items-center gap-2">
+                      <Spinner tint={token("muted-foreground")} />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        accessibilityLabel="Cancel sign-in"
+                        onPress={() => port.cancelLogin()}
+                      >
+                        Cancel
+                      </Button>
+                    </View>
+                  </If>
+                }
+              />
+
+              <SettingsChoiceRow
+                title="Service entry"
+                value={kind()}
+                options={SERVICE_ENTRY_OPTIONS}
+                onChange={(next) => chooseKind(next)}
+              />
+
+              <If when={kind() === "custom"}>{renderCustomUrlRow()}</If>
+            </SettingsGroup>
+          }
+        >
+          <SettingsPageBody>
+            <SettingsGroup title="Account" action={renderRefreshButton()}>
+              <SettingsRow
+                title={view().userName ?? ""}
+                badge={
+                  <Badge size="sm" class={link() === "up" ? "text-success" : undefined}>
+                    {statusText()}
+                  </Badge>
+                }
+                trailing={
+                  <SettingsAction
+                    label="Sign out"
+                    disabled={busy()}
+                    onPress={() => void run(() => port.logout())}
+                  />
+                }
+              />
+            </SettingsGroup>
+
+            <SettingsGroup title="Service">
+              <SettingsChoiceRow
+                title="Service entry"
+                value={kind()}
+                options={SERVICE_ENTRY_OPTIONS}
+                onChange={(next) => chooseKind(next)}
+              />
+              <If when={kind() === "custom"}>{renderCustomUrlRow()}</If>
+              <If when={view().centerUrl}>
+                {(center) => (
+                  <SettingsRow
+                    title="Current endpoint"
+                    trailing={
+                      <Text class="text-xs text-muted-foreground">{center()}</Text>
+                    }
+                  />
+                )}
+              </If>
+            </SettingsGroup>
+
+            <SettingsGroup title="Account information">
+              <SettingsRow
+                title="Login name"
+                trailing={
+                  <Text class="text-xs text-muted-foreground">{info()?.loginName ?? "—"}</Text>
+                }
+              />
+              <If
+                when={info()}
+                else={
+                  <SettingsRow
+                    title="Pro"
+                    trailing={<Text class="text-xs text-muted-foreground">—</Text>}
+                  />
+                }
+              >
+                {(known) => {
+                  const status = proStatus(known().expiresAt);
+                  return (
+                    <SettingsRow
+                      title="Pro"
+                      description={status.hint}
+                      wrapDescription
+                      trailing={
+                        <If when={status.active} else={<Badge size="sm">Inactive</Badge>}>
+                          <Badge size="sm" class="text-success">
+                            Active
+                          </Badge>
+                        </If>
+                      }
+                    />
+                  );
+                }}
+              </If>
+              <SettingsRow
+                title="Unified login portal"
+                description="Open the unified login page in your system's default browser."
+                wrapDescription
+                trailing={
+                  <SettingsAction
+                    label="Open in browser"
+                    accessibilityLabel="Open unified login portal in browser"
+                    icon={ExternalLinkIcon}
+                    onPress={() => void run(() => openUrl(LOGIN_PORTAL))}
+                  />
+                }
+              />
+              <If when={infoFailed()}>
+                <View class="pb-2.5">
+                  <Text class="text-xs text-destructive">
+                    Could not load account information. Use Refresh to try again.
+                  </Text>
+                </View>
+              </If>
+            </SettingsGroup>
+
+            <If when={notice()}>
+              {(text) => (
+                <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>{text()}</Text>
+              )}
+            </If>
+            <If when={message()}>
+              {(text) => (
+                <Text class={`${settingsCardPadX()} text-xs text-destructive`}>{text()}</Text>
+              )}
+            </If>
+
+            {/* Alone at the bottom, well away from Sign out: it cannot be undone. */}
+            <SettingsGroup title="Danger zone">
+              <SettingsRow
+                title="Account deletion"
+                description="Disconnects all hosts and permanently removes your account."
+                wrapDescription
+                trailing={
+                  <SettingsAction
+                    label="Delete account"
+                    destructive
+                    disabled={busy()}
+                    onPress={() => confirmingDelete.set(true)}
+                  />
+                }
+              />
+            </SettingsGroup>
+          </SettingsPageBody>
+        </If>
+
+        <If when={!signedIn(view()) && notice()}>
+          <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>{notice()}</Text>
+        </If>
+        <If when={!signedIn(view()) && message()}>
+          <Text class={`${settingsCardPadX()} text-xs text-destructive`}>{message()}</Text>
+        </If>
+
+        {renderDeleteDialog()}
+      </SettingsPageBody>
+    );
+  }
+
   return (
     <View class="gap-5" testID="account-panel">
       <If when={view().credentialPersistenceUnavailable}>
@@ -205,7 +507,7 @@ export function AccountPanel(props: AccountPanelProps) {
             <Text class="text-xs text-muted-foreground">
               Sign in to access computers connected to your online service.
             </Text>
-            {service()}
+            {renderDialogService()}
             <View class="flex-row items-center justify-end gap-2">
               <If when={waiting()}>
                 <Spinner tint={token("muted-foreground")} />
@@ -229,15 +531,11 @@ export function AccountPanel(props: AccountPanelProps) {
               <If when={!waiting()}>
                 <Button
                   size="sm"
+                  icon={ExternalLinkIcon}
                   disabled={busy() || (kind() === "custom" && !url().trim())}
                   onPress={startSignIn}
                 >
-                  <View class="flex-row items-center gap-1.5">
-                    <Icon icon={ExternalLinkIcon} size={14} tint={token("primary-foreground")} />
-                    <Text class="text-sm font-medium text-primary-foreground">
-                      Sign in / Register
-                    </Text>
-                  </View>
+                  Sign in / Register
                 </Button>
               </If>
             </View>
@@ -250,20 +548,9 @@ export function AccountPanel(props: AccountPanelProps) {
               {view().userName ?? ""}
             </Text>
             <Text class={`flex-1 text-xs ${link() === "up" ? "text-success" : "text-muted-foreground"}`}>
-              {link() === "up" ? "Online" : view().phase === "failed" ? "Disconnected" : "Connecting…"}
+              {statusText()}
             </Text>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy()}
-              accessibilityLabel="Refresh"
-              onPress={() => void run(loadInfo)}
-            >
-              <View class="flex-row items-center gap-1.5">
-                <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
-                <Text class="text-xs text-muted-foreground">Refresh</Text>
-              </View>
-            </Button>
+            {renderRefreshButton()}
             <Button
               size="sm"
               variant={isNarrow() ? "ghost" : "outline"}
@@ -274,7 +561,7 @@ export function AccountPanel(props: AccountPanelProps) {
             </Button>
           </View>
 
-          {service()}
+          {renderDialogService()}
 
           <If when={view().centerUrl}>
             {(center) => (
@@ -282,73 +569,6 @@ export function AccountPanel(props: AccountPanelProps) {
                 Current endpoint: {center()}
               </Text>
             )}
-          </If>
-
-          <If when={props.details}>
-            <View class="gap-1">
-              <Text class="text-xs font-semibold text-muted-foreground">Account information</Text>
-              <SettingsRow
-                title="Login name"
-                trailing={
-                  <Text class="text-xs text-muted-foreground">{info()?.loginName ?? "—"}</Text>
-                }
-              />
-              <SettingsDivider />
-              <If
-                when={info()}
-                else={
-                  <SettingsRow
-                    title="Pro"
-                    trailing={<Text class="text-xs text-muted-foreground">—</Text>}
-                  />
-                }
-              >
-                {(known) => {
-                  const status = proStatus(known().expiresAt);
-                  return (
-                    <SettingsRow
-                      title="Pro"
-                      description={status.hint}
-                      trailing={
-                        <If
-                          when={status.active}
-                          else={<Badge size="sm" variant="outline">Inactive</Badge>}
-                        >
-                          <Badge size="sm" variant="outline" class="border-success/40 text-success">
-                            Active
-                          </Badge>
-                        </If>
-                      }
-                    />
-                  );
-                }}
-              </If>
-              <If when={infoFailed()}>
-                <Text class="text-xs text-destructive">
-                  Could not load account information. Use Refresh to try again.
-                </Text>
-              </If>
-            </View>
-          </If>
-
-          <If when={props.details}>
-            <SettingsRow
-              title="Unified login portal"
-              description="Open the unified login page in your system's default browser."
-              trailing={
-                <Button
-                  size="sm"
-                  variant={isNarrow() ? "ghost" : "outline"}
-                  accessibilityLabel="Open unified login portal in browser"
-                  onPress={() => void run(() => openUrl(LOGIN_PORTAL))}
-                >
-                  <View class="flex-row items-center gap-1.5">
-                    <Icon icon={ExternalLinkIcon} size={14} tint={token("muted-foreground")} />
-                    <Text class="text-xs text-foreground">Open in browser</Text>
-                  </View>
-                </Button>
-              }
-            />
           </If>
         </View>
       </If>
@@ -358,50 +578,7 @@ export function AccountPanel(props: AccountPanelProps) {
       </If>
       <If when={message()}>{(text) => <Text class="text-xs text-destructive">{text()}</Text>}</If>
 
-      {/* Alone at the bottom, well away from Sign out: it cannot be undone. */}
-      <If when={props.details && signedIn(view())}>
-        <View class="mt-8 flex-row">
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={busy()}
-            onPress={() => confirmingDelete.set(true)}
-          >
-            Delete account
-          </Button>
-        </View>
-      </If>
-
-      <AlertDialog
-        open={confirmingDelete()}
-        onOpenChange={(open) => confirmingDelete.set(open)}
-        onAction={(id) => {
-          if (id !== "confirm-delete") return;
-          void run(async () => {
-            if (!(await deleteAccount(port))) {
-              notice.set(
-                "Finish deleting your account in the browser. You will be signed out here once you confirm.",
-              );
-            }
-          });
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete your account?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Your account will be deleted and you will be signed out. Connected hosts will lose
-              access to the online service. This cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction id="confirm-delete" role="destructive">
-              Delete account
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {renderDeleteDialog()}
     </View>
   );
 }

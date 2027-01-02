@@ -11,6 +11,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   Icon,
+  type IconNode,
   InfoIcon,
   Menu,
   MenuContent,
@@ -44,8 +45,16 @@ export const isNarrow = () =>
 export const settingsCardPadX = () => (isNarrow() ? "px-4" : "px-5");
 
 /** Top-level vertical rhythm of every settings page. */
-export function SettingsPageBody(props: { readonly class?: string; readonly children: JSX.Element }) {
-  return <View class={`gap-6 ${props.class ?? ""}`.trim()}>{props.children}</View>;
+export function SettingsPageBody(props: {
+  readonly testID?: string;
+  readonly class?: string;
+  readonly children: JSX.Element;
+}) {
+  return (
+    <View testID={props.testID} class={`gap-6 ${props.class ?? ""}`.trim()}>
+      {props.children}
+    </View>
+  );
 }
 
 /** A group of rows: one quiet tint without a frame and without dividers. */
@@ -571,6 +580,8 @@ export function SettingsSegmentedRow(props: {
 /** A secondary or destructive action: a button in a wide pane, flush right-aligned text in a narrow one. */
 export function SettingsAction(props: {
   readonly label: string;
+  readonly accessibilityLabel?: string;
+  readonly icon?: IconNode;
   readonly destructive?: boolean;
   readonly disabled?: boolean;
   readonly pending?: boolean;
@@ -583,10 +594,11 @@ export function SettingsAction(props: {
         <Button
           size="sm"
           variant={isNarrow() ? "ghost" : props.destructive ? "destructive" : "outline"}
+          icon={props.icon}
           style={isNarrow() ? { paddingHorizontal: 0, minHeight: 40, height: 40 } : undefined}
           disabled={props.disabled}
           pending={props.pending}
-          accessibilityLabel={props.label}
+          accessibilityLabel={props.accessibilityLabel ?? props.label}
           onPress={() => props.onPress()}
         >
           {props.label}
@@ -596,10 +608,11 @@ export function SettingsAction(props: {
       <Button
         size="sm"
         variant="ghost"
+        icon={props.icon}
         style={{ paddingHorizontal: 0, minHeight: 40, height: 40 }}
         disabled={props.disabled}
         pending={props.pending}
-        accessibilityLabel={props.label}
+        accessibilityLabel={props.accessibilityLabel ?? props.label}
         onPress={() => props.onPress()}
       >
         <Text class="text-xs font-medium text-destructive">{props.label}</Text>
