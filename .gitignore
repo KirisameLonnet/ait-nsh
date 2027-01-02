@@ -8,3 +8,6 @@ node_modules/
 e2e/env-*.generated.ts
 resources/bin/
 .direnv/
+
+# Written by scripts/shots.mjs.
+scripts/shots/out.generated.ts

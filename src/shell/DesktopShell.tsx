@@ -493,6 +493,27 @@ function DockWorkspace(props: {
     const center = topGroups(current.center);
     return rightOpen() ? [...center, ...topGroups(current.right!.layout)] : center;
   };
+  // The handles lie over the panes and take no room, so a pane with a neighbor on its left leaves
+  // the gap itself. Above a pane its own tab bar already shows the base.
+  const insetPanels = computed(() => {
+    const found = new Set<string>();
+    const visit = (node: DockNode, inset: boolean) => {
+      if (node.type === "tabs") {
+        if (inset) for (const id of node.panels) found.add(id);
+        return;
+      }
+      node.children.forEach((child, index) =>
+        visit(child, inset || (node.axis === "horizontal" && index > 0)),
+      );
+    };
+    const current = layout();
+    visit(current.center, false);
+    if (current.right) visit(current.right.layout, true);
+    if (current.bottom) visit(current.bottom.layout, false);
+    return found;
+  });
+  const edgeGap = (panelId: string) =>
+    insetPanels().has(panelId) ? DESKTOP_TOKENS.windowPaneGap : 0;
   const holds = (group: { panels: string[] } | undefined, panelId: string) =>
     group?.panels.includes(panelId) ?? false;
   const inTopRow = (panelId: string) => topRow().some((group) => holds(group, panelId));
@@ -565,7 +586,7 @@ function DockWorkspace(props: {
       contentClass="bg-transparent"
       contentStyle={{ backgroundColor: "transparent" }}
       handleClass="bg-transparent hover:bg-foreground/10 active:bg-foreground/16"
-      handleStyle={{ flexBasis: DESKTOP_TOKENS.windowPaneGap, backgroundColor: "transparent" }}
+      handleStyle={{ backgroundColor: "transparent" }}
       handleThumbClass="bg-transparent"
       handleThumbStyle={{ opacity: 0 }}
       renderPanel={(panel) => {
@@ -574,6 +595,7 @@ function DockWorkspace(props: {
           <View
             class="min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
             style={{
+              marginLeft: edgeGap(panel.id),
               borderRadius: DESKTOP_TOKENS.windowPaneRadius,
               borderTopLeftRadius: isFirstTab() ? 0 : DESKTOP_TOKENS.windowPaneRadius,
               ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
@@ -633,7 +655,7 @@ function DockWorkspace(props: {
         </If>
       )}
       renderTabBarPrefix={(tab) => (
-        <View class="relative h-10 flex-row items-center">
+        <View class="relative h-10 flex-row items-center" style={{ paddingLeft: edgeGap(tab.panel) }}>
           <If when={leftmost(tab.panel) && props.sidebarToggle}>
             <TitleBar class="h-10 items-center pr-1 pl-2">{props.sidebarToggle?.()}</TitleBar>
           </If>

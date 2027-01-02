@@ -111,6 +111,9 @@ export const PANE_TINT = {
   light: "rgba(255, 255, 255, 0.66)",
 } as const;
 
+/** Ait's own sidebar colors, as `ait-sidebar` resolves in the default theme. */
+const DEFAULT_SIDEBAR = { dark: "#19191b", light: "#fafafa" } as const;
+
 /** Reads optional runtime accessibility flags when exposed by the host runtime. */
 export function prefersOpaqueSurface(ctx?: Pick<SurfacePlatformContext, "reducedTransparency" | "highContrast">): boolean {
   if (ctx?.reducedTransparency || ctx?.highContrast) return true;
@@ -130,11 +133,13 @@ export function computeBackdropTint(
   sidebarColor: string,
   opaque: boolean,
 ): string {
-  const fallback = dark ? "#19191b" : "#fafafa";
+  const fallback = dark ? DEFAULT_SIDEBAR.dark : DEFAULT_SIDEBAR.light;
   const base = sidebarColor && /^#[0-9a-fA-F]{6,8}$/.test(sidebarColor.trim())
     ? sidebarColor.trim()
     : fallback;
   if (opaque) return base.length === 9 ? base.slice(0, 7) : base;
+  // Ait's own theme keeps the tint approved on real Mac windows; other palettes tint with their own.
+  if (base.toLowerCase() === fallback) return dark ? PANE_TINT.dark : PANE_TINT.light;
   return withAlpha(base, dark ? BACKDROP_TINT_ALPHA.dark : BACKDROP_TINT_ALPHA.light);
 }
 
@@ -189,7 +194,7 @@ export function computeFloatingChromeSurface(
           ? ""
           : "border border-ait-divider";
     return {
-      tier: tier === "flat-crisp" ? tier : tier,
+      tier,
       class: `glass-none ${bgClass} ${borderClass}`.trim(),
       style: {
         glassEffect: "none",
