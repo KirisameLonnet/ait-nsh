@@ -24,7 +24,10 @@ export function pagePath(shell: ShellActions): readonly string[] {
   return [workspace.projectName, workspace.title].filter(Boolean);
 }
 
-/** Every part gives way as the room shrinks, the last one least. */
+/** An outer part keeps its name up to this width; the last part gives way instead. */
+const OUTER_MAX_WIDTH = 80;
+
+/** The last part shrinks as the room does: a short project name never loses a letter to it. */
 export function Breadcrumb(props: { path: readonly string[]; maxWidth?: number }) {
   const last = () => props.path.length - 1;
   return (
@@ -40,7 +43,7 @@ export function Breadcrumb(props: { path: readonly string[]; maxWidth?: number }
         {(part, index) => (
           <View
             class="min-w-0 flex-row items-center gap-1"
-            style={{ flexShrink: index() === last() ? 1 : 3 }}
+            style={index() === last() ? { flexShrink: 1 } : { flexShrink: 0, maxWidth: OUTER_MAX_WIDTH }}
           >
             <If when={index() > 0}>
               <Icon icon={ChevronRightIcon} size={12} tint={token("muted-foreground")} />
