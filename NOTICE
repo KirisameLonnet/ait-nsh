@@ -23,6 +23,13 @@ Third-party source kept in this repository carries its own license:
 
   ext/vendor/mermaid-rs-renderer - see the LICENSE file in that directory.
 
+Material You color generation and image quantization in src/theme/material.ts use:
+
+  @material/material-color-utilities 0.3.0
+  Copyright 2021 Google LLC
+  Licensed under the Apache License, Version 2.0.
+  https://github.com/material-foundation/material-color-utilities
+
 The Ait name and logo belong to their owners. The Apache License does not grant
 rights to use them as trademarks, and this project is not an official Ait release.
 
