@@ -110,7 +110,6 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
   const editing = signal<Edit | null>(null);
   const draftName = signal("");
   const notice = signal("");
-  const treeHeight = signal(0);
 
   const entryByPath = computed(() => {
     const map = new Map<string, FileNodeEntry>();
@@ -468,52 +467,9 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     );
   };
 
-  const visibleRowCount = computed(() => {
-    const openSet = new Set(expanded());
-    const count = (nodes: readonly TreeItem[]): number => {
-      let total = 0;
-      for (const node of nodes) {
-        total += 1;
-        if (node.children && openSet.has(node.id)) total += count(node.children);
-      }
-      return total;
-    };
-    return count(items());
-  });
-  const canScroll = computed(
-    () => treeHeight() > 0 && visibleRowCount() * 30 + 64 > treeHeight(),
-  );
-
   return (
-    <View
-      class="relative min-h-0 flex-1 flex-col bg-background overflow-hidden"
-      onLayout={(event) => {
-        const h = Math.round(event.bounds.size.height);
-        if (h > 0 && h !== treeHeight()) treeHeight.set(h);
-      }}
-    >
-      <Tree
-        items={items()}
-        expanded={[...expanded()]}
-        onExpandedChange={(next) => setExpanded(next)}
-        selected={selected()}
-        onSelectedChange={(id) => selected.set(id)}
-        onItemPress={(id, details) => {
-          const entry = entryByPath().get(id);
-          if (entry && !entry.isDir && details.clicks < 2 && editing() === null) open(id);
-        }}
-        accessibilityLabel="Files"
-        renderItem={(entry) => <Row entry={entry} />}
-        class="min-h-0 flex-1"
-        listStyle={{ paddingTop: canScroll() ? 56 : 48, paddingBottom: 16 }}
-        style={{ borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", boxShadow: "none" }}
-      />
-      <ScrollEdgeFade edge="top" floating inset={44} active={canScroll()} />
-      <ScrollEdgeFade edge="bottom" floating active={canScroll()} />
-      <View
-        class="min-h-11 flex-row items-center gap-1 px-2.5 py-1.5"
-        style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 20 }}
-      >
+    <View class="min-h-0 flex-1 flex-col bg-background overflow-hidden">
+      <View class="min-h-11 flex-row items-center gap-1 px-2.5 py-1.5">
         <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{workspace()?.title ?? "Files"}</Text>
         <If when={mayCreate()}>
           <View class="flex-row items-center gap-1">
@@ -541,11 +497,33 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
           </MenuContent>
         </Menu>
       </View>
-      <If when={notice()}>
-        <View style={{ position: "absolute", top: 44, left: 0, right: 0, zIndex: 20 }}>
-          <Text class="truncate bg-background/90 px-3 py-1 text-xs text-muted-foreground">{notice()}</Text>
-        </View>
-      </If>
+      {/* Its own box, so that rows stop at the header also when the list is pulled past its end. */}
+      <View testID="file-tree-list" class="relative min-h-0 flex-1 overflow-hidden">
+        <Tree
+          items={items()}
+          expanded={[...expanded()]}
+          onExpandedChange={(next) => setExpanded(next)}
+          selected={selected()}
+          onSelectedChange={(id) => selected.set(id)}
+          onItemPress={(id, details) => {
+            const entry = entryByPath().get(id);
+            if (entry && !entry.isDir && details.clicks < 2 && editing() === null) open(id);
+          }}
+          accessibilityLabel="Files"
+          renderItem={(entry) => <Row entry={entry} />}
+          class="min-h-0 flex-1"
+          listStyle={{ paddingTop: 8, paddingBottom: 16 }}
+          style={{ borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", boxShadow: "none" }}
+        />
+        {/* The tree does not say where it is scrolled to: these fit in its own padding at rest. */}
+        <ScrollEdgeFade edge="top" floating />
+        <ScrollEdgeFade edge="bottom" floating />
+        <If when={notice()}>
+          <View style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 20 }}>
+            <Text class="truncate bg-background/90 px-3 py-1 text-xs text-muted-foreground">{notice()}</Text>
+          </View>
+        </If>
+      </View>
     </View>
   );
 }

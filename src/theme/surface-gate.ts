@@ -530,6 +530,8 @@ export const MOBILE_EDGE_FADE_BOTTOM = 40;
 export const MOBILE_EDGE_BLUR_RADIUS = 12;
 /** The only desktop edge: a narrow linear fade directly above the composer, never blur. */
 export const DESKTOP_EDGE_FADE_BOTTOM = 12;
+/** Inside an opaque desktop pane or menu: short enough to leave the first and last line readable. */
+export const DESKTOP_PANE_EDGE_FADE = 16;
 
 /** Whether the platform renderer supports CSS/native `backdropFilter` (excludes Linux GPUI). */
 export function supportsBackdropFilter(os: SurfacePlatformOs): boolean {
@@ -547,16 +549,20 @@ export const SUPPORTS_MASK_IMAGE = supportsMaskImage(platform.os);
 export interface ScrollEdgeFadeOptions {
   /** Floating chrome overlaps this edge (e.g. title bar, sidebar footer, composer, mobile bubbles). */
   readonly floating?: boolean;
-  /** Whether this edge wants system-native backdrop blur (`true` by default; `false` forces fade-only). */
+  /**
+   * `true`: system-native blur where supported. `false`: a fade of the same length. Unset: blur on a
+   * phone; on desktop the short fade of a pane, as blur there is only for the see-through window base
+   * and what floats over the conversation.
+   */
   readonly blur?: boolean;
 }
 
 /**
  * Edge transition of a scrolling column, gated by a single capability (`supportsBackdropFilter`).
  *
- * - Mobile or `floating` edge: uses `progressive-blur` (system-native compositor blur) when
- *   `blur !== false` and `supportsBackdropFilter(ctx.os)` is true, falling back to `linear-fade`
- *   otherwise.
+ * - Mobile, or a `floating` desktop edge with `blur: true`: `progressive-blur` (system-native
+ *   compositor blur) where `supportsBackdropFilter(ctx.os)`, `linear-fade` otherwise.
+ * - `floating` desktop edge without `blur`: the short `linear-fade` of an opaque pane or menu.
  * - Desktop non-floating edge: no top fade; hairline `linear-fade` above the composer.
  */
 export function computeScrollEdgeFade(
@@ -568,6 +574,9 @@ export function computeScrollEdgeFade(
   if (formFactor === "desktop" && options?.floating !== true) {
     if (edge === "top") return { kind: "none", extension: 0, blur: 0 };
     return { kind: "linear-fade", extension: DESKTOP_EDGE_FADE_BOTTOM, blur: 0 };
+  }
+  if (formFactor === "desktop" && options?.blur === undefined) {
+    return { kind: "linear-fade", extension: DESKTOP_PANE_EDGE_FADE, blur: 0 };
   }
   const extension = edge === "top" ? MOBILE_EDGE_FADE_TOP : MOBILE_EDGE_FADE_BOTTOM;
   if (options?.blur !== false && supportsBackdropFilter(ctx.os)) {

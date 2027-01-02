@@ -35,6 +35,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   ProviderIcon,
+  menuEdgeMask,
   ScrollEdgeFade,
   SearchInput,
   SegmentedControl,
@@ -655,6 +656,7 @@ function ModelBrowser(props: {
       <View class="relative overflow-hidden">
       <Scroll
         class="max-h-72"
+        style={menuEdgeMask(scrollBounds)}
         onScroll={scrollBounds.onScroll}
         onLayout={scrollBounds.onLayout}
       >

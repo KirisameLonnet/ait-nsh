@@ -1,6 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 
-import { scrollEdgeInset, scrollEdgeMask, scrollEdgeRun } from "./scroll-edge-fade";
+import { menuEdgeMask, scrollEdgeInset, scrollEdgeMask, scrollEdgeRun } from "./scroll-edge-fade";
 
 describe("scroll-edge-fade", () => {
   test("the fade past the chrome shrinks with a short view", () => {
@@ -14,6 +14,19 @@ describe("scroll-edge-fade", () => {
     expect(scrollEdgeInset(160, 112, false)).toBe(112);
     expect(scrollEdgeInset(160, 112, true)).toBe(160);
     expect(scrollEdgeInset(100, 112, false)).toBe(100);
+  });
+
+  test("a menu's list dissolves only on the sides it goes on", () => {
+    const at = (top: boolean, bottom: boolean, height = 200) =>
+      menuEdgeMask({ atTop: () => top, atBottom: () => bottom, height: () => height }, true);
+    expect(at(true, true)).toEqual({});
+    expect(at(false, false, 0)).toEqual({});
+    expect(at(true, false).maskImage).toBe(
+      "linear-gradient(to bottom, black 0px, black 184px, transparent 200px)",
+    );
+    expect(at(false, true).maskImage).toBe(
+      "linear-gradient(to bottom, transparent 0px, black 16px, black 200px)",
+    );
   });
 
   test("scrollEdgeMask dissolves top and bottom bands cleanly", () => {

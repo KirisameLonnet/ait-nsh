@@ -3,7 +3,7 @@
 import type { Suggestion, SuggestionList } from "ait-client-core";
 import { effect, Scroll, type ScrollRef, Text, View } from "nsh";
 
-import { AIT_SPRING_SNAPPY, createScrollEdgeBounds, ScrollEdgeFade, SpringReveal } from "@/ui";
+import { AIT_SPRING_SNAPPY, createScrollEdgeBounds, menuEdgeMask, ScrollEdgeFade, SpringReveal } from "@/ui";
 
 import type { Field } from "./field";
 
@@ -38,7 +38,7 @@ export function Suggestions(props: { list: SuggestionList; field: Field }) {
         <View class="relative overflow-hidden">
           <Scroll
             ref={(node) => (scroll = node)}
-            style={{ maxHeight: ROWS * ROW_HEIGHT }}
+            style={{ ...menuEdgeMask(bounds), maxHeight: ROWS * ROW_HEIGHT }}
             onScroll={bounds.onScroll}
             onLayout={bounds.onLayout}
           >

@@ -34,6 +34,7 @@ import {
   computeScrollEdgeFade,
   computeSolidReadingSurface,
   DESKTOP_EDGE_FADE_BOTTOM,
+  DESKTOP_PANE_EDGE_FADE,
   edgeVeilGradient,
   MOBILE_EDGE_BLUR_RADIUS,
   MOBILE_EDGE_FADE_BOTTOM,
@@ -225,8 +226,8 @@ describe("surface-gate six-platform hard material split", () => {
       extension: MOBILE_EDGE_FADE_BOTTOM,
       blur: 0,
     });
-    // Desktop: non-floating keeps hairline bottom fade; floating edges use native blur when
-    // supported unless `blur: false` forces fade-only (e.g. desktop chat top edge).
+    // Desktop: non-floating keeps hairline bottom fade; a floating edge is a pane's
+    // short fade unless it asks for native blur; `blur: false` is a long fade (chat top edge).
     for (const os of ["macos", "windows", "linux", "web"]) {
       expect(computeScrollEdgeFade({ os, version: "26.0" }, "top", "desktop")).toEqual({
         kind: "none",
@@ -250,6 +251,12 @@ describe("surface-gate six-platform hard material split", () => {
       });
       expect(
         computeScrollEdgeFade({ os, version: "26.0" }, "bottom", "desktop", { floating: true }),
+      ).toEqual({ kind: "linear-fade", extension: DESKTOP_PANE_EDGE_FADE, blur: 0 });
+      expect(
+        computeScrollEdgeFade({ os, version: "26.0" }, "bottom", "desktop", {
+          floating: true,
+          blur: true,
+        }),
       ).toEqual(
         supportsBackdropFilter(os)
           ? {
