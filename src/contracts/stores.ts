@@ -188,6 +188,7 @@ export interface AitStorePort {
   // Review Comments, Scripts & Terminal Profiles
   readonly reviewCommentDrafts: (workspaceId: string, serverId?: string) => readonly ReviewCommentDraft[];
   addReviewCommentDraft(workspaceId: string, draft: ReviewCommentDraft, serverId?: string): void;
+  updateReviewCommentDraft(workspaceId: string, draftId: string, body: string, serverId?: string): void;
   removeReviewCommentDraft(workspaceId: string, draftId: string, serverId?: string): void;
   clearReviewCommentDrafts(workspaceId: string, serverId?: string): void;
   readonly workspaceScripts: (

@@ -960,6 +960,13 @@ export function createMockAitStore(): AitStorePort {
         [wKey]: [...(map[wKey] ?? []), stamped],
       }));
     },
+    updateReviewCommentDraft(workspaceId, draftId, body, serverId) {
+      const wKey = workspaceKey(workspaceId, serverId);
+      reviewDraftsSig.update((map) => ({
+        ...map,
+        [wKey]: (map[wKey] ?? []).map((d) => (d.id === draftId ? { ...d, body } : d)),
+      }));
+    },
     removeReviewCommentDraft(workspaceId, draftId, serverId) {
       const wKey = workspaceKey(workspaceId, serverId);
       reviewDraftsSig.update((map) => ({

@@ -251,4 +251,35 @@ describe("Shard F-UI browser panel & bridge", () => {
     consumeBrowserElementPick(seq);
     expect(pendingBrowserElementPick()).toBe(null);
   });
+
+  test("BrowserPanel shows Annotate element (without fake devtools/screenshot buttons) and opens annotation card before attaching", async () => {
+    const app = await open("./annotate.fixture.tsx", {
+      width: 960,
+      height: 680,
+      platform: "linux",
+    });
+
+    await app.waitFor("label:Annotate element");
+    // No fake buttons for unsupported WebView/bridge capabilities.
+    expect(app.shows("label:Open browser dev tools")).toBe(false);
+    expect(app.shows("label:Screenshot element")).toBe(false);
+
+    // Trigger picked element -> opens BrowserElementAnnotationCard; Cancel dismisses without attaching.
+    await app.press("Simulate element pick");
+    await app.waitFor("text:Annotate element");
+    await app.waitFor("text:<button> · Checkout");
+    await app.press("text:Cancel");
+    await app.waitUntil(() => !app.texts().includes("Annotate element"));
+    expect(app.texts()).toContain("attached:");
+
+    // Pick again, write a note, and press Attach -> attaches browser_element with custom note.
+    await app.press("Simulate element pick");
+    await app.waitFor("label:Message to the agent about this element…");
+    await app.type("label:Message to the agent about this element…", "Fix button alignment");
+    await app.press("text:Attach");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Fix button alignment")));
+    expect(app.texts().some((t) => t.includes("button.checkout"))).toBe(true);
+
+    app.dispose();
+  });
 });

@@ -23,5 +23,10 @@ export {
   scriptWorkspaceUnknownOutcome,
   summarizeWorkspaceScripts,
 } from "./ScriptsMenu";
-export { registerShownTerminal, type ShownTerminal, shownTerminal } from "./shown-terminal";
+export {
+  registerShownTerminal,
+  type ShownTerminal,
+  shownTerminal,
+  shownTerminalTitle,
+} from "./shown-terminal";
 export { ownTerminals, TerminalPanel, terminalPanelRegistration } from "./TerminalPanel";

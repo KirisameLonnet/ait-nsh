@@ -1,4 +1,4 @@
-export { composerTarget } from "./composer";
+export { type ComposerRecipient, composerTarget, composerTargets } from "./composer";
 export { FileTreePanel, filesPanelRegistration } from "./FileTreePanel";
 export {
   openQuickOpen,

@@ -99,14 +99,13 @@ describe("createWorkspaceSetupPort", () => {
 });
 
 describe("SetupPanel view", () => {
-  test("shows setup commands with normalized CR logs and managed worktrees", async () => {
+  test("shows setup commands with normalized CR logs without duplicate header or embedded Worktrees section", async () => {
     const app = await open("./setup.fixture.tsx", { width: 900, height: 900, platform: "linux" });
-    await app.waitFor("Workspace setup");
     await app.waitFor("npm ci");
     await app.waitFor("added 120 packages");
-    await app.waitFor("Worktrees");
-    await app.waitFor("/tmp/repo-wt");
-    await app.waitFor("Archive");
+    expect(app.shows("text:Workspace setup")).toBe(false);
+    expect(app.shows("text:Worktrees")).toBe(false);
+    expect(app.shows("text:New worktree")).toBe(false);
     app.dispose();
   });
 
