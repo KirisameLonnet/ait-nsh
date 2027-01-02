@@ -16,6 +16,8 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
     return core.host(serverId).agent(agentId);
   };
   const kept = new Set<string>();
+  const liveDrafts = new Map<string, ComposerModel>();
+  const restoredDrafts = new Set<string>();
 
   /** Puts the saved draft back once, then saves every change of the composer. */
   function keep(name: string, model: ComposerModel): ComposerModel {
@@ -30,6 +32,7 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
       const saved = drafts.get(name);
       const view = model.view();
       restored = true;
+      restoredDrafts.add(name);
       // What was typed before the store answered wins.
       if (saved && view.text === "" && view.attachments.length === 0) {
         for (const attachment of saved.attachments) model.attach(attachment);
@@ -39,12 +42,28 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
     return model;
   }
 
-  const draft = (serverId: string, draftId: string, config: Parameters<InteractionPort["draft"]>[2]) =>
-    keep(`draft:${serverId}/${draftId}`, core.host(serverId).draft(draftId, config));
+  const draft = (serverId: string, draftId: string, config: Parameters<InteractionPort["draft"]>[2]) => {
+    const name = `draft:${serverId}/${draftId}`;
+    const model = keep(name, core.host(serverId).draft(draftId, config));
+    liveDrafts.set(name, model);
+    return model;
+  };
 
   return {
     composer: (id) => keep(`agent:${id}`, agent(id).composer()),
     draft,
+    hasDraftContent(serverId, draftId) {
+      const name = `draft:${serverId}/${draftId}`;
+      const live = liveDrafts.get(name);
+      if (live) {
+        const view = live.view();
+        if (view.text.trim().length > 0 || view.attachments.length > 0) return true;
+        if (restoredDrafts.has(name)) return false;
+      }
+      const saved = drafts.get(name);
+      if (!saved) return false;
+      return saved.text.trim().length > 0 || saved.attachments.length > 0;
+    },
     async createFromDraft(serverId, draftId, workspaceId, config) {
       const composer = draft(serverId, draftId, {
         cwd: config.cwd,

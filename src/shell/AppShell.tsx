@@ -61,7 +61,7 @@ export function AppShell() {
   const downloads = FileDownloadPortContext();
   const opener = DesktopOpenerContext();
   const mode = computed(shellMode);
-  const shell = createShellActions(store, daemon, panels, () => mode());
+  const shell = createShellActions(store, daemon, panels, () => mode(), interaction);
   useShellCommands(commands, shell);
   useWorkspaceTabs(store, daemon);
   // An action nobody awaits says why it failed.

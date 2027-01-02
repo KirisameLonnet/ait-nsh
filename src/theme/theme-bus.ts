@@ -159,6 +159,7 @@ function resolveBusEffectivePreset(
       seedHex: cfg.seedHex,
       variant: cfg.variant,
       contrast: cfg.contrast,
+      opaqueBase: !IS_APPLE_PLATFORM,
     });
   }
   const seedPreset = findMaterialSeedPreset(activeId);
@@ -169,6 +170,7 @@ function resolveBusEffectivePreset(
       seedHex: seedPreset.seedHex,
       variant: cfg.variant,
       contrast: cfg.contrast,
+      opaqueBase: !IS_APPLE_PLATFORM,
     });
   }
   return resolveEffectivePreset({

@@ -48,7 +48,65 @@ export function toDiffResult(files: readonly unknown[], baseRef?: string): DiffR
   };
 }
 
-/** The diff of a turn, from the edit and write calls of its timeline rows (the protocol has none). */
+export interface TurnSnapshotFile {
+  readonly path: string;
+  readonly status: DiffFileSummary["status"];
+  readonly additions: number;
+  readonly deletions: number;
+  readonly patch?: string;
+}
+
+/** A path inside the checkout: not absolute and not climbing out of it. */
+function isCheckoutPath(path: string): boolean {
+  return !/^(?:[A-Za-z]:|[\\/])/.test(path) && !path.split(/[\\/]/).some((part) => part === ".." || part === ".");
+}
+
+/**
+ * The files the Host recorded for a turn (a plugin entry of `ait`, kind `turn-changes`); undefined
+ * for any other entry and for one that cannot be read. An empty list says the turn changed nothing.
+ */
+export function readTurnSnapshot(wire: unknown): readonly TurnSnapshotFile[] | undefined {
+  const entry = obj(wire);
+  if (entry.pluginId !== "ait" || entry.kind !== "turn-changes" || entry.version !== 1) return undefined;
+  const raw = obj(entry.data).files;
+  if (!Array.isArray(raw)) return undefined;
+  const files: TurnSnapshotFile[] = [];
+  for (const one of raw.map(obj)) {
+    const path = str(one.path);
+    if (!path || !isCheckoutPath(path)) return undefined;
+    files.push({
+      path,
+      status: one.deleted === true ? "deleted" : one.added === true ? "added" : "modified",
+      additions: num(one.additions) ?? 0,
+      deletions: num(one.deletions) ?? 0,
+      patch: str(one.patch),
+    });
+  }
+  return files;
+}
+
+/** The recorded diff of a turn, of one file when `path` is given; undefined without its patch. */
+export function snapshotDiff(files: readonly TurnSnapshotFile[], path?: string): DiffResult | undefined {
+  const shown = files.filter((file) => path === undefined || file.path === path);
+  if (shown.length === 0 || (path !== undefined && !shown[0]!.patch)) return undefined;
+  return {
+    patch: shown
+      .map(({ path: file, status, patch }) => {
+        const at = (patch ?? "").search(/^@@ /m);
+        const hunks = at < 0 ? "" : `${patch!.slice(at).replace(/\r?\n$/, "")}\n`;
+        return [
+          `diff --git a/${file} b/${file}\n`,
+          status === "added" ? "--- /dev/null\n" : `--- a/${file}\n`,
+          status === "deleted" ? "+++ /dev/null\n" : `+++ b/${file}\n`,
+          hunks,
+        ].join("");
+      })
+      .join(""),
+    files: shown.map(({ patch: _, ...file }) => file),
+  };
+}
+
+/** The diff of a turn without a recorded one, from the edit and write calls of its timeline rows. */
 export function turnDiff(
   calls: readonly { detail: Record<string, unknown> }[],
   path?: string,

@@ -138,16 +138,26 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
         return;
       }
       if (targetId === "main" || targetId === undefined) selected.set(ids[ids.length - 1]);
-      // A tab kept from before its terminal ended never takes over another one.
-      else if (ids.includes(targetId)) selected.set(targetId);
+      // A tab kept from before its terminal ended never takes over another one; a shell we just
+      // created may not have arrived in the list push yet.
+      else if (ids.includes(targetId) || createdHere.has(targetId)) selected.set(targetId);
       else props.ctx.closeSelf();
       return;
     }
     const slot = `${serverId}|${workspaceId}|${targetId}`;
     const made = created.get(slot);
     if (made !== undefined) {
-      if (ids.includes(made)) selected.set(made);
-      else props.ctx.closeSelf();
+      if (ids.includes(made) || createdHere.has(made)) {
+        selected.set(made);
+        store.replaceWorkspacePanel(
+          workspaceId,
+          props.ctx.panelId,
+          { kind: "terminal", terminalId: made },
+          serverId,
+        );
+      } else {
+        props.ctx.closeSelf();
+      }
       return;
     }
     if (!mayCreate()) {
@@ -155,7 +165,15 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     }
     const profile = store.terminalProfiles(serverId).find((one) => one.id === request.profileId);
     void create(profile).then((id) => {
-      if (id !== undefined) created.set(slot, id);
+      if (id !== undefined) {
+        created.set(slot, id);
+        store.replaceWorkspacePanel(
+          workspaceId,
+          props.ctx.panelId,
+          { kind: "terminal", terminalId: id },
+          serverId,
+        );
+      }
     });
   };
 

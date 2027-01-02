@@ -132,7 +132,10 @@ function persistable(panels: Readonly<Record<string, readonly OpenWorkspacePanel
       if (panel.target.kind === "settings" && settingsArePage()) continue;
       // Its terminal gets a tab of its own again when the Host lists it.
       if (panel.target.kind === "terminal" && NEW_TERMINAL.test(panel.target.terminalId)) continue;
-      if (!out.has(panel.panelId)) out.set(panel.panelId, panel);
+      if (!out.has(panel.panelId)) {
+        const { replacedFromPanelId: _, ...clean } = panel;
+        out.set(panel.panelId, clean);
+      }
     }
     if (out.size) kept[workspaceId] = [...out.values()];
     if (chosen[workspaceId] && !out.has(chosen[workspaceId]!)) chosen[workspaceId] = [...out.keys()].at(-1) ?? null;
@@ -389,7 +392,11 @@ export function createClientState(
         panels.update(scopeKey, (list) =>
           list
             .filter((one) => one.panelId === panelId || one.panelId !== next)
-            .map((one) => (one.panelId === panelId ? { ...one, panelId: next, target } : one)),
+            .map((one) =>
+              one.panelId === panelId
+                ? { ...one, panelId: next, target, replacedFromPanelId: panelId }
+                : one,
+            ),
         );
         if (active()[scopeKey] === panelId) active.update((map) => ({ ...map, [scopeKey]: next }));
       });

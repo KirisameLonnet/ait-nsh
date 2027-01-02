@@ -15,6 +15,7 @@ import type {
 } from "../../contracts/models";
 import type { AgentStreamState } from "../../contracts/stores";
 import { list, num, obj, str } from "../wire";
+import { readTurnSnapshot } from "./diff";
 
 export function toToolStatus(status: ToolCallView["status"]): ToolCallStatus {
   return status === "completed" ? "done" : status === "running" ? "running" : "error";
@@ -225,17 +226,10 @@ function convert(row: TimelineRow): StreamItem | null {
         status: "done",
       };
     }
-    case "plugin": {
-      const wire = obj(body.wire);
-      return {
-        ...base,
-        kind: "plugin",
-        pluginId: str(wire.pluginId) ?? "",
-        title: str(wire.title) ?? str(wire.pluginId) ?? "Plugin",
-        subtitle: str(wire.subtitle),
-        payload: wire,
-      };
-    }
+    // `turn-changes` shows as the files under the turn's answer. Like the original, no other entry
+    // of a plugin has a view of its own.
+    case "plugin":
+      return null;
     // Shown as part of the turn's last answer, or not at all: the adapter asks for `detailed`.
     case "turn_footer":
     case "tool_group":
@@ -270,6 +264,28 @@ function withFooter(item: StreamItem, footer: TimelineRow): StreamItem {
   return next;
 }
 
+/** An answer with the files the Host recorded for its turn, cached by both rows. */
+const changed = new WeakMap<StreamItem, { row: TimelineRow; item: StreamItem }>();
+
+function withChanges(item: StreamItem, row: TimelineRow): StreamItem {
+  if (item.kind !== "assistant_message" || row.body.kind !== "plugin") return item;
+  const hit = changed.get(item);
+  if (hit?.row === row) return hit.item;
+  const files = readTurnSnapshot(row.body.wire);
+  if (!files?.length) return item;
+  const next: StreamItem = {
+    ...item,
+    changes: {
+      turnId: item.turnId,
+      files: files.map(({ patch: _, ...file }) => file),
+      totalAdditions: files.reduce((sum, file) => sum + file.additions, 0),
+      totalDeletions: files.reduce((sum, file) => sum + file.deletions, 0),
+    },
+  };
+  changed.set(item, { row, item: next });
+  return next;
+}
+
 export function toStreamState(snapshot: {
   rows: readonly TimelineRow[];
   epoch?: string | null;
@@ -286,6 +302,12 @@ export function toStreamState(snapshot: {
     if (row.body.kind === "turn_footer") {
       if (last && last.turnId === (row.turnId ?? "")) {
         last.list[last.index] = withFooter(last.list[last.index]!, row);
+      }
+      continue;
+    }
+    if (row.body.kind === "plugin") {
+      if (last && (!row.turnId || last.turnId === row.turnId)) {
+        last.list[last.index] = withChanges(last.list[last.index]!, row);
       }
       continue;
     }
