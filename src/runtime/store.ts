@@ -758,9 +758,13 @@ export function createAitStore(deps: StoreDeps) {
     removeModelPreset(presetId, serverId) {
       const sid = currentServer(serverId);
       const all = untracked(() => toModelPresets(config(sid).value()));
-      const removed = all.find((one) => one.id === presetId);
+      const removed = all.find(
+        (one) => one.id === presetId || `${one.providerId}:${one.name}` === presetId,
+      );
       if (!removed) return;
-      const others = all.filter((one) => one.providerId === removed.providerId && one.id !== presetId);
+      const others = all.filter(
+        (one) => one.providerId === removed.providerId && one.id !== removed.id,
+      );
       setConfig(sid, { providers: { [removed.providerId]: { modelPresets: others.map(fromModelPreset) } } });
     },
 

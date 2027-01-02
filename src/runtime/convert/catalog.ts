@@ -418,15 +418,16 @@ export function fromAgentProfile(profile: AgentProfile): Record<string, unknown>
   });
 }
 
-/** Ait-managed presets of every provider; their id is `provider:name`. */
+/** Ait-managed presets of every provider; keyed by `(provider, source, name)`. */
 export function toModelPresets(config: unknown): ModelPreset[] {
   const providers = obj(obj(obj(config).config ?? config).providers);
   return Object.entries(providers).flatMap(([providerId, provider]) =>
     list(obj(provider).modelPresets).map((raw) => {
       const one = obj(raw);
+      const name = str(one.name) ?? "";
       return compact({
-        id: `${providerId}:${str(one.name) ?? ""}`,
-        name: str(one.name) ?? "",
+        id: `${providerId}:ait:${name}`,
+        name,
         providerId,
         modelId: str(one.model) ?? "",
         thinkingOptionId: str(one.thinkingOptionId),

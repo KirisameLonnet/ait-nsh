@@ -6,16 +6,21 @@ import type {
   AgentFeatureValues,
   AgentHistoryPage,
   AgentModeId,
+  AgentModelPresetContext,
   AgentTimelinePromptIndex,
   ComposerAttachment,
+  CreateAgentModelPreset,
   DiffFileSummary,
   DiffMode,
   FileNodeEntry,
   ForgeSearchItem,
   ForgeSearchOptions,
   ImportableSessionList,
+  ModelPresetSelection,
   PermissionStatusCheck,
   ProjectDescriptor,
+  ProviderPresetListResult,
+  ProviderPresetSaveInput,
   RewindScope,
   ScheduleEntry,
   TerminalProfile,
@@ -66,6 +71,7 @@ export interface CreateAgentOptions {
   readonly speedOptionId?: string;
   readonly featureValues?: AgentFeatureValues;
   readonly profileId?: string;
+  readonly modelPreset?: CreateAgentModelPreset;
 }
 
 export interface CreateWorkspacePayload {
@@ -218,6 +224,32 @@ export interface DaemonClientPort {
   setAgentModel(agentId: string, providerId: string, modelId: string, thinkingOptionId?: string): Promise<void>;
   setAgentSpeed(agentId: string, speedOptionId: string): Promise<void>;
   setAgentFeature(agentId: string, featureId: string, value: unknown): Promise<void>;
+  /** Applies a coordinated model/thinking/feature config update in a single request (`agent.config.apply.request`). */
+  applyAgentConfig?(
+    agentId: string,
+    config: {
+      readonly modelId?: string;
+      readonly thinkingOptionId?: string | null;
+      readonly featureValues?: AgentFeatureValues;
+    },
+  ): Promise<void>;
+  /** Reads the Host's authoritative preset list and selection identity for an existing agent. */
+  getAgentModelPresetContext?(agentId: string): Promise<AgentModelPresetContext>;
+  /** Selects a model preset by identity on an existing agent (`agent.model_preset.select.request`). */
+  selectAgentModelPreset?(agentId: string, preset: ModelPresetSelection): Promise<void>;
+  /** Lists presets for a provider in a working directory (`provider.presets.list.request`). */
+  listProviderPresets?(
+    serverId: string,
+    providerId: string,
+    cwd?: string,
+  ): Promise<ProviderPresetListResult>;
+  /** Saves a provider preset (`provider.presets.save.request`), e.g. "Save as preset…". */
+  saveProviderPreset?(
+    serverId: string,
+    providerId: string,
+    preset: ProviderPresetSaveInput,
+    opts?: { readonly cwd?: string; readonly original?: string },
+  ): Promise<void>;
   /** Features a draft would get with these settings (before an agent exists). */
   listProviderFeatures(draft: ProviderFeatureDraft): Promise<readonly AgentFeature[]>;
   startBtw(agentId: string, prompt: string): Promise<string>;

@@ -121,6 +121,9 @@ export interface HostFeatureFlags {
   readonly hostStats?: boolean;
   readonly agentTimelineExport?: boolean;
   readonly agentTimelinePromptIndex?: boolean;
+  readonly providerPresets?: boolean;
+  readonly agentModelPresetSelection?: boolean;
+  readonly agentConfigApply?: boolean;
 }
 
 export interface HostRuntimeSnapshot {
@@ -299,6 +302,8 @@ export interface AgentSelectOption {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
+  readonly isDefault?: boolean;
+  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 /** A provider-defined on/off switch (upstream `AgentFeatureToggle`). */
@@ -353,6 +358,12 @@ export interface AgentProfile {
 
 export type ModelPresetSource = "ait" | "global" | "project";
 
+/** Canonical selection identity of a model preset on the Host (ADR-301). */
+export interface ModelPresetSelection {
+  readonly name: string;
+  readonly source: ModelPresetSource;
+}
+
 /** A provider model preset (upstream `ProviderPresetEntrySchema`). */
 export interface ModelPreset {
   readonly id: string;
@@ -365,6 +376,49 @@ export interface ModelPreset {
   readonly source?: ModelPresetSource;
   /** `false` for presets owned by a read-only native store. */
   readonly editable?: boolean;
+}
+
+/** Host-authoritative preset context for an existing agent (`agent.model_preset.context.response`). */
+export interface AgentModelPresetContext {
+  readonly agentId: string;
+  readonly provider: string;
+  readonly presets: readonly ModelPreset[];
+  readonly selectedModelPreset: ModelPresetSelection | null;
+  readonly selectedAvailable: boolean;
+  readonly error: string | null;
+}
+
+/** Result of `provider.presets.list.request` for a provider and working directory. */
+export interface ProviderPresetListResult {
+  readonly presets: readonly ModelPreset[];
+  readonly error: string | null;
+}
+
+/** Preset payload written via `provider.presets.save.request`. */
+export interface ProviderPresetSaveInput {
+  readonly name: string;
+  readonly model: string;
+  readonly thinkingOptionId?: string;
+  readonly featureValues?: AgentFeatureValues;
+}
+
+/** Preset reference attached to `agent.create.request` with baseline values for restoring on exit. */
+export interface CreateAgentModelPreset {
+  readonly name: string;
+  readonly source: ModelPresetSource;
+  readonly baseFeatureValues: AgentFeatureValues;
+  readonly baseThinkingOptionId?: string | null;
+}
+
+/** Draft-local preset selection identity and baseline captured before applying the preset. */
+export interface DraftModelPresetSelection {
+  readonly providerId: string;
+  readonly cwd: string;
+  readonly name: string;
+  readonly source: ModelPresetSource;
+  readonly baseFeatureValues: AgentFeatureValues;
+  readonly baseModelId?: string;
+  readonly baseThinkingOptionId?: string | null;
 }
 
 export interface ProviderDescriptor {
@@ -441,6 +495,11 @@ export interface Agent {
   readonly status: AgentStatus;
   readonly providerId: string;
   readonly modelId: string;
+  readonly cwd?: string;
+  /** Monotonic host configuration revision; increments when model/preset config changes. */
+  readonly modelPresetRevision?: number;
+  /** Whether the agent currently has a host-selected model preset (even for guests without context). */
+  readonly hasSelectedModelPreset?: boolean;
   /** The provider takes a model only when it creates the session, which has happened. */
   readonly modelLocked?: boolean;
   /** Readonly planner/executor pairing reported by the host; absent means never guess. */
@@ -1016,6 +1075,7 @@ export interface DraftAgentConfig {
   readonly featureValues?: AgentFeatureValues;
   readonly profileId?: string;
   readonly presetId?: string;
+  readonly modelPreset?: DraftModelPresetSelection;
 }
 
 export interface BrowserElementAnnotation {

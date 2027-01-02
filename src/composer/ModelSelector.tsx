@@ -15,12 +15,14 @@ import type {
 import { isMobileLayout } from "@/theme";
 import { PANE_ROW } from "@/theme/surface-gate";
 import {
+  BookmarkIcon,
   ChevronDownIcon,
   Icon,
   OverflowText,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  tooltipBubble,
 } from "@/ui";
 
 import { CapsuleChoice } from "./CapsuleChoice";
@@ -33,6 +35,11 @@ import {
   resolveInitialModelBrowserView,
   resolveSelectedModelLabel,
 } from "./model-browser-logic";
+import {
+  PRESET_CONTROLLED_HINT,
+  PRESET_EDIT_IN_SETTINGS,
+  type ModelPresetIdentity,
+} from "./model-presets";
 import { createModelBrowserController, ModelBrowser, ProviderGlyph } from "./ModelBrowser";
 
 export interface ModelSelectorProps {
@@ -48,7 +55,13 @@ export interface ModelSelectorProps {
   readonly disabled?: boolean;
   readonly profiles?: readonly AgentProfile[];
   readonly presets?: readonly ModelPreset[];
+  readonly activePreset?: ModelPresetIdentity | null;
   readonly activePresetId?: string | null;
+  readonly presetSelectionSupported?: boolean;
+  readonly presetSelectionKnown?: boolean;
+  readonly presetActive?: boolean;
+  readonly presetContextUnavailable?: boolean;
+  readonly requirePresetSource?: boolean;
   readonly presetPermissionDenied?: boolean;
   readonly orchestrationConfig?: AgentOrchestrationConfiguration | null;
   /** Controlled open state (optional); omit for self-managed open state. */
@@ -59,6 +72,9 @@ export interface ModelSelectorProps {
   readonly onApplyProfile?: (profile: AgentProfile) => void;
   readonly onEditProfiles?: () => void;
   readonly onApplyPreset?: (preset: ModelPreset) => void;
+  readonly onEditPreset?: (preset: ModelPreset) => void;
+  readonly canSavePreset?: boolean;
+  readonly onSaveAsPreset?: () => void;
   readonly onRetryProvider?: (providerId: string) => void;
   readonly onOpenProviderSettings?: (providerId: string) => void;
   /** Visual style of the built-in trigger when `renderTrigger` is omitted. */
@@ -153,14 +169,19 @@ export function ModelSelector(props: ModelSelectorProps) {
 
   const close = () => handleOpenChange(false);
 
+  const presetInForce = () =>
+    Boolean(props.activePreset && props.activePreset.providerId === props.selectedProviderId) ||
+    Boolean(props.activePresetId) ||
+    props.presetActive === true;
+
   const handleSelectModel = (providerId: string, modelId: string, model?: ProviderModelOption) => {
-    const presetActive = Boolean(props.activePresetId) || props.presetPermissionDenied === true;
     const staysOpen =
       Boolean(props.onSelectThinking) &&
+      props.presetSelectionKnown !== false &&
       modelPickAwaitsThinking({
         providers: browserProviders(),
         selected:
-          presetActive || !props.selectedModelId
+          presetInForce() || !props.selectedModelId
             ? null
             : { providerId: props.selectedProviderId, modelId: props.selectedModelId },
         next: { providerId, modelId },
@@ -188,6 +209,16 @@ export function ModelSelector(props: ModelSelectorProps) {
     close();
   };
 
+  const handleEditPreset = (preset: ModelPreset) => {
+    close();
+    props.onEditPreset?.(preset);
+  };
+
+  const handleSaveAsPreset = () => {
+    close();
+    props.onSaveAsPreset?.();
+  };
+
   const handleEditProfiles = () => {
     close();
     props.onEditProfiles?.();
@@ -198,13 +229,21 @@ export function ModelSelector(props: ModelSelectorProps) {
     props.onOpenProviderSettings?.(providerId);
   };
 
-  const thinkingDisabled = () =>
-    Boolean(props.activePresetId) || props.presetPermissionDenied === true;
+  const thinkingDisabled = () => presetInForce() || props.presetSelectionKnown === false;
 
   const builtInTrigger = () => {
     const isField = (props.triggerVariant ?? "field") === "field";
-    const summary = () =>
+    const activePresetName = () =>
+      props.activePreset && props.activePreset.providerId === props.selectedProviderId
+        ? props.activePreset.name
+        : null;
+    const triggerTitle = () => activePresetName() ?? displayLabel();
+    const actualSummary = () =>
       [displayLabel(), effectiveThinkingLabel()].filter(Boolean).join(" · ");
+    const summary = () =>
+      activePresetName()
+        ? `${activePresetName()} (${actualSummary()})`
+        : actualSummary();
 
     return (
       <View
@@ -213,6 +252,7 @@ export function ModelSelector(props: ModelSelectorProps) {
         focusable
         disabled={props.disabled}
         accessibilityLabel={props.accessibilityLabel ?? `Model: ${summary()}`}
+        tooltip={activePresetName() ? tooltipBubble(actualSummary()) : undefined}
         class={
           isField
             ? `${isMobileLayout() ? "min-h-[40px] rounded-xl" : "h-8 rounded-md"} flex-row items-center justify-between gap-2 bg-ait-secondary px-2.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`
@@ -228,7 +268,7 @@ export function ModelSelector(props: ModelSelectorProps) {
             />
           </If>
           <OverflowText
-            text={displayLabel()}
+            text={triggerTitle()}
             align="start"
             shrink
             trigger="hover"
@@ -236,7 +276,7 @@ export function ModelSelector(props: ModelSelectorProps) {
             fadeWidth={14}
             surfaceToken={isField ? "popover" : "card"}
           />
-          <If when={effectiveThinkingLabel()}>
+          <If when={!activePresetName() && effectiveThinkingLabel()}>
             {(label) => <Text class="shrink-0 text-[13px] text-muted-foreground">{label()}</Text>}
           </If>
         </View>
@@ -273,7 +313,13 @@ export function ModelSelector(props: ModelSelectorProps) {
               isLoading={props.isLoading}
               profiles={scopedProfiles()}
               presets={props.presets}
+              activePreset={props.activePreset}
               activePresetId={props.activePresetId}
+              presetSelectionSupported={props.presetSelectionSupported}
+              presetSelectionKnown={props.presetSelectionKnown}
+              presetActive={props.presetActive}
+              presetContextUnavailable={props.presetContextUnavailable}
+              requirePresetSource={props.requirePresetSource}
               presetPermissionDenied={props.presetPermissionDenied}
               orchestrationConfig={props.orchestrationConfig}
               canSwitchProvider={props.canSwitchProvider}
@@ -284,6 +330,7 @@ export function ModelSelector(props: ModelSelectorProps) {
               onApplyProfile={props.onApplyProfile ? handleApplyProfile : undefined}
               onEditProfiles={props.onEditProfiles ? handleEditProfiles : undefined}
               onApplyPreset={props.onApplyPreset ? handleApplyPreset : undefined}
+              onEditPreset={props.onEditPreset ? handleEditPreset : undefined}
               onRetryProvider={props.onRetryProvider}
               onOpenProviderSettings={
                 props.onOpenProviderSettings ? handleOpenProviderSettings : undefined
@@ -292,18 +339,45 @@ export function ModelSelector(props: ModelSelectorProps) {
 
             <If when={props.onSelectThinking && thinkingOptions().length > 0}>
               <View class="gap-1.5 pt-1" testID="agent-thinking-selector">
-                <Text class="px-2 text-xs font-medium text-muted-foreground">Thinking</Text>
+                <View class="flex-row items-center justify-between gap-2 px-2">
+                  <Text class="text-xs font-medium text-muted-foreground">Thinking</Text>
+                  <If when={presetInForce()}>
+                    <Text
+                      testID="thinking-preset-controlled"
+                      class="text-[11px] text-muted-foreground"
+                    >
+                      {PRESET_CONTROLLED_HINT}
+                    </Text>
+                  </If>
+                </View>
                 <CapsuleChoice
                   options={thinkingOptions()}
                   value={effectiveThinkingId() ?? undefined}
                   disabled={thinkingDisabled()}
-                  accessibilityLabel="Thinking level"
+                  accessibilityLabel={
+                    presetInForce()
+                      ? `Thinking level. ${PRESET_EDIT_IN_SETTINGS}`
+                      : "Thinking level"
+                  }
                   optionTestID={(id) => `agent-thinking-option-${id}`}
                   onPick={(id) => {
                     if (id) handleSelectThinking(id);
                     else if (awaitingThinking()) close();
                   }}
                 />
+              </View>
+            </If>
+
+            <If when={props.canSavePreset && props.onSaveAsPreset}>
+              <View
+                role="button"
+                testID="model-selector-save-preset"
+                accessibilityLabel="Save as preset"
+                onPress={handleSaveAsPreset}
+                class={`min-h-[32px] flex-row items-center gap-2 rounded-lg px-2.5 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+              >
+                <Icon icon={BookmarkIcon} size={13} tint={token("muted-foreground")} />
+                <Text class="text-xs font-medium text-muted-foreground">Save as preset…</Text>
               </View>
             </If>
 
