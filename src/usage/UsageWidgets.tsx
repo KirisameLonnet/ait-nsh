@@ -47,6 +47,9 @@ export interface PinnedUsageWindowEntry {
   readonly item: PinnedUsageItem;
   /** Shortened label without repeating the provider name (or single model group). */
   readonly displayLabel: string;
+  /** The two halves of `displayLabel`, when it names a model group: the group gives way, the window never. */
+  readonly modelGroup?: string;
+  readonly windowName?: string;
 }
 
 export interface PinnedUsageProviderGroup {
@@ -174,6 +177,9 @@ export function groupPinnedUsageByProvider(
 
     const windows: PinnedUsageWindowEntry[] = parsed.map((entry) => ({
       item: entry.item,
+      ...(showModelGroup && entry.modelGroup && entry.windowName
+        ? { modelGroup: entry.modelGroup, windowName: entry.windowName }
+        : {}),
       displayLabel:
         showModelGroup && entry.modelGroup
           ? `${entry.modelGroup} · ${entry.windowName}`
@@ -321,16 +327,23 @@ export function UsageDetailPopoverBody(props: {
                     return (
                       <View class="min-w-0 gap-1.5">
                         <View class="min-w-0 flex-row items-center justify-between gap-3">
-                          <View class="min-w-0 flex-1">
-                            <OverflowText
-                              text={entry().displayLabel}
-                              align="start"
-                              shrink
-                              trigger="hover"
-                              fadeWidth={14}
-                              surfaceToken="popover"
-                              class="text-xs text-foreground"
-                            />
+                          <View class="min-w-0 flex-1 flex-row items-center">
+                            <View class="min-w-0 shrink">
+                              <OverflowText
+                                text={entry().modelGroup ?? entry().displayLabel}
+                                align="start"
+                                shrink
+                                trigger="hover"
+                                fadeWidth={14}
+                                surfaceToken="popover"
+                                class="text-xs text-foreground"
+                              />
+                            </View>
+                            <If when={entry().windowName}>
+                              {(name) => (
+                                <Text class="shrink-0 whitespace-nowrap text-xs text-foreground">{` · ${name()}`}</Text>
+                              )}
+                            </If>
                           </View>
                           <Text
                             class={`shrink-0 text-xs font-medium ${usageToneTextClass(tone())}`}
