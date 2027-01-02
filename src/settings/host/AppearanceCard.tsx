@@ -44,7 +44,7 @@ function BadgeColors(props: {
             tooltip={tooltipBubble(HOST_COLOR_LABELS[color()])}
             disabled={props.disabled}
             onPress={() => props.onChange(color())}
-            class={`size-6 items-center justify-center rounded-full ${props.value === color() ? "bg-ait-selected" : "hover:bg-ait-hover"}`}
+            class={`size-6 items-center justify-center rounded-full ${props.value === color() ? "bg-ait-selected" : "hover:bg-foreground/6"}`}
           >
             <View class={`size-3 rounded-full ${HOST_COLOR_DOT_CLASS[color()]}`} />
           </View>

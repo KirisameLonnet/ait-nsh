@@ -269,7 +269,7 @@ export function SettingsRow(props: SettingsRowProps) {
             disabled={props.disabled}
             accessibilityLabel={props.accessibilityLabel ?? props.title}
             onPress={() => props.onPress?.()}
-            class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-4 rounded-xl px-2.5 py-2.5 hover:bg-ait-hover active:bg-ait-hover"
+            class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-4 rounded-xl px-2.5 py-2.5 hover:bg-foreground/6 active:bg-foreground/16"
           >
             <View class="min-w-0 flex-1 flex-row items-center gap-3">
               <If when={props.leading != null}>
@@ -294,7 +294,7 @@ export function SettingsRow(props: SettingsRowProps) {
           </View>
         }
       >
-        <View class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-3 rounded-xl px-2.5 hover:bg-ait-hover">
+        <View class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-3 rounded-xl px-2.5 hover:bg-foreground/6">
           <View
             role="button"
             accessible
@@ -521,6 +521,7 @@ export function SettingsChoiceRow(props: {
 export function SettingsSegmentedRow(props: {
   readonly title: string;
   readonly description?: string;
+  readonly wrapDescription?: boolean;
   readonly value: string;
   readonly options: readonly Choice[];
   readonly size?: "sm" | "md";
@@ -534,6 +535,7 @@ export function SettingsSegmentedRow(props: {
         <SettingsRow
           title={props.title}
           description={props.description}
+          wrapDescription={props.wrapDescription}
           trailing={
             <SegmentedControl
               size={props.size ?? "md"}
@@ -557,6 +559,7 @@ export function SettingsSegmentedRow(props: {
       <NarrowChoiceRow
         title={props.title}
         description={props.description}
+        wrapDescription={props.wrapDescription}
         value={props.value}
         options={props.options}
         onChange={props.onChange}
