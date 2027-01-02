@@ -7,6 +7,33 @@ const draftJson = (app: Awaited<ReturnType<typeof open>>) =>
   JSON.parse(app.texts("id:draft-json").join("") || "{}") as Record<string, unknown>;
 
 describe("Model presets selection, lifecycle, and picker UI", () => {
+  test("a draft changes permission lists with its provider and sends the chosen mode", async () => {
+    const app = await open("./model-presets-ui.fixture.tsx", desktop);
+    try {
+      await app.press("label:Scene composer draft");
+      await app.waitFor("label:Mode: Accept Edits");
+      await app.press("label:Mode: Accept Edits");
+      await app.press("text:Plan");
+      await app.waitFor("label:Mode: Plan");
+      await app.press("label:Sonnet 4.6 Low");
+      await app.press("id:model-provider-codex");
+      await app.press("id:model-row-codex-gpt-5.4");
+      await app.press("id:agent-thinking-option-high");
+      await app.waitFor("label:Mode: Auto");
+      await app.press("label:Mode: Auto");
+      await app.waitFor("text:Read Only");
+      expect(app.shows("text:Accept Edits")).toBe(false);
+      await app.press("text:Read Only");
+      await app.waitFor("label:Mode: Read Only");
+      expect(draftJson(app).modeId).toBe("read-only");
+      await app.type("label:Message", "check the files");
+      await app.press("label:Send");
+      await app.waitUntil(() => log(app).includes("create-mode:codex:read-only"));
+    } finally {
+      app.dispose();
+    }
+  });
+
   test("live agent: same-name sources, select by identity, edit reflection, manual exit, stale revision & invalid presets", async () => {
     const app = await open("./model-presets-ui.fixture.tsx", desktop);
     try {

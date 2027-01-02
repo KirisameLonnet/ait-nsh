@@ -37,6 +37,8 @@ const PROVIDERS: readonly ProviderDescriptor[] = [
   {
     id: "claude",
     name: "Claude Code",
+    defaultModeId: "acceptEdits",
+    modes: [{ id: "acceptEdits", label: "Accept Edits" }, { id: "plan", label: "Plan" }],
     status: "available",
     enabled: true,
     authState: "authenticated",
@@ -88,6 +90,11 @@ const PROVIDERS: readonly ProviderDescriptor[] = [
   {
     id: "codex",
     name: "Codex",
+    defaultModeId: "auto",
+    modes: [
+      { id: "read-only", label: "Read Only", description: "No edits" },
+      { id: "auto", label: "Auto" },
+    ],
     status: "available",
     enabled: true,
     authState: "authenticated",
@@ -378,8 +385,9 @@ const interaction = {
     _server: string,
     _draftId: string,
     workspaceId: string,
-    config: { provider: string; model?: string; modelPreset?: unknown },
+    config: { provider: string; model?: string; modelPreset?: unknown; modeId?: string },
   ) {
+    record(`create-mode:${config.provider}:${config.modeId ?? ""}`);
     record(
       `createFromDraft:${workspaceId}:${config.provider}:${config.model ?? ""}:${JSON.stringify(config.modelPreset ?? null)}`,
     );

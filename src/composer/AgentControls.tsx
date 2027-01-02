@@ -43,7 +43,7 @@ import {
 import { AgentFeaturePage, AgentFeatureRows, type AgentFeaturesProps } from "./AgentFeatures";
 import { ChevronDownIcon, LockIcon, modeIcon, ZapIcon } from "./icons";
 import { CapsuleChoice } from "./CapsuleChoice";
-import { pickThinking, shortModelName } from "./logic";
+import { draftModeId, pickThinking, shortModelName } from "./logic";
 import {
   buildBrowserProviders,
   filterProfilesForProviders,
@@ -181,13 +181,12 @@ export function AgentControls(props: AgentControlsProps) {
     const draft = draftConfig();
     const fallbackProv = defaultProvider();
     const providerId = current?.providerId ?? draft?.providerId ?? fallbackProv?.id ?? "";
-    const modelId = current?.modelId ?? draft?.modelId ?? fallbackProv?.models[0]?.id ?? "";
+    const models = providers().find((provider) => provider.id === providerId)?.models;
+    const modelId = current?.modelId ?? draft?.modelId ??
+      models?.find((item) => item.isDefault)?.id ?? models?.[0]?.id ?? "";
     const thinkingOptionId = current?.thinkingOptionId ?? draft?.thinkingOptionId ?? "";
     return JSON.stringify([ownerKey(), providerId, modelId, thinkingOptionId]);
   });
-  const storedMode = computed(() =>
-    JSON.stringify([ownerKey(), agent()?.modeId ?? draftConfig()?.modeId ?? "acceptEdits"]),
-  );
   const storedSpeed = computed(() => {
     const current = agent();
     const draft = draftConfig();
@@ -206,7 +205,19 @@ export function AgentControls(props: AgentControlsProps) {
     ownerKey();
     return null;
   });
-  const mode = linkedSignal<AgentModeId>(() => (JSON.parse(storedMode()) as string[])[1]);
+  const activeProvider = computed(
+    () => providers().find((p) => p.id === choice().providerId) ?? null,
+  );
+  const modes = computed(() =>
+    props.agentId ? store.agentModes(props.agentId) : activeProvider()?.modes ?? [],
+  );
+  const storedMode = computed(() => {
+    const selected = props.agentId
+      ? agent()?.modeId
+      : draftModeId(activeProvider(), draftConfig()?.modeId);
+    return JSON.stringify([ownerKey(), choice().providerId, selected ?? ""]);
+  });
+  const mode = linkedSignal<AgentModeId>(() => (JSON.parse(storedMode()) as string[])[2]);
   const speed = linkedSignal<string>(() => (JSON.parse(storedSpeed()) as string[])[1] || "normal");
 
   const locked = () => agent()?.modelLocked === true;
@@ -423,9 +434,6 @@ export function AgentControls(props: AgentControlsProps) {
     return choice().thinkingOptionId;
   });
 
-  const activeProvider = computed(
-    () => providers().find((p) => p.id === choice().providerId) ?? null,
-  );
   const model = computed(
     () => findModelByReference(activeProvider()?.models, effectiveModelId()),
   );
@@ -445,7 +453,7 @@ export function AgentControls(props: AgentControlsProps) {
     if (!options?.length || !chosen) return undefined;
     return options.find((option) => option.id === chosen)?.label;
   };
-  const modeLabel = () => store.agentModes().find((m) => m.id === mode())?.label ?? (mode() || "Mode");
+  const modeLabel = () => modes().find((m) => m.id === mode())?.label ?? (mode() || "Mode");
 
   const refreshPresets = () => {
     contextNonce.update((n) => n + 1);
@@ -473,7 +481,7 @@ export function AgentControls(props: AgentControlsProps) {
       .listProviderFeatures({
         providerId: choice().providerId,
         modelId: effectiveModelId() || undefined,
-        modeId: mode(),
+        modeId: mode() || undefined,
         thinkingOptionId: effectiveThinkingChoice(),
         featureValues: draftConfig()?.featureValues,
         cwd: cwd() || undefined,
@@ -593,12 +601,14 @@ export function AgentControls(props: AgentControlsProps) {
             featureValues: prevPreset.baseFeatureValues,
           })
         : prevDraft?.featureValues;
+      const changedProvider = providerId !== choice().providerId;
       choice.set({ providerId, modelId, thinkingOptionId: nextThinking });
       store.updateDraftConfig(props.draftId, {
         providerId,
         modelId,
         thinkingOptionId: nextThinking,
         ...(prevPreset ? { featureValues: restoredFeatures } : {}),
+        ...(changedProvider ? { modeId: undefined } : {}),
         presetId: undefined,
         modelPreset: undefined,
       });
@@ -627,11 +637,11 @@ export function AgentControls(props: AgentControlsProps) {
   };
 
   const pickMode = async (next: string) => {
-    if (!next || next === mode()) return;
+    if (!next || next === mode() || !modes().some((item) => item.id === next)) return;
     const before = mode();
     mode.set(next);
     if (isDraft() && props.draftId) {
-      store.updateDraftConfig(props.draftId, { modeId: next });
+      store.updateDraftConfig(props.draftId, { providerId: choice().providerId, modeId: next });
       return;
     }
     const agentId = props.agentId;
@@ -696,7 +706,8 @@ export function AgentControls(props: AgentControlsProps) {
           profileId: profile.id,
           providerId: profile.providerId,
           modelId: targetModelId,
-          modeId: profile.modeId ?? mode(),
+          modeId: draftModeId(targetProvider, profile.modeId ??
+            (profile.providerId === choice().providerId ? draftConfig()?.modeId : undefined)),
           thinkingOptionId: profile.thinkingOptionId,
           speedOptionId: profile.speedOptionId,
           featureValues: profile.featureValues,
@@ -750,6 +761,7 @@ export function AgentControls(props: AgentControlsProps) {
         choice().providerId === preset.providerId ? currentDraft?.featureValues : undefined,
         config,
       );
+      const changedProvider = preset.providerId !== choice().providerId;
       choice.set({
         providerId: preset.providerId,
         modelId: config.modelId,
@@ -759,6 +771,7 @@ export function AgentControls(props: AgentControlsProps) {
         providerId: preset.providerId,
         modelId: config.modelId,
         thinkingOptionId: config.thinkingOptionId ?? undefined,
+        ...(changedProvider ? { modeId: undefined } : {}),
         featureValues: mergedFeatures,
         presetId: presetIdentityKey(preset.providerId, preset.source, preset.name),
         modelPreset: {
@@ -931,11 +944,11 @@ export function AgentControls(props: AgentControlsProps) {
       <If when={hasFeaturesOrSpeed()}>
         <View class="pt-1">{featuresAndSpeedBody()}</View>
       </If>
-      <If when={props.includeModeInPopover}>
+      <If when={props.includeModeInPopover && modes().length > 0}>
         <View class="gap-1.5 pt-1">
           <Text class="px-2 text-xs font-medium text-muted-foreground">Mode</Text>
           <View class="flex-row flex-wrap gap-1 px-1">
-            <Each of={store.agentModes()} key={(m) => m.id}>
+            <Each of={modes()} key={(m) => m.id}>
               {(item) => (
                 <View
                   role="radio"
@@ -1031,7 +1044,7 @@ export function AgentControls(props: AgentControlsProps) {
       </MenuTrigger>
       <MenuContent side="top" align="start">
         <MenuRadioGroup value={mode()} onValueChange={(next) => void pickMode(next)}>
-          <Each of={store.agentModes()} key={(m) => m.id}>
+          <Each of={modes()} key={(m) => m.id}>
             {(item) => (
               <MenuRadioItem value={item().id} description={item().description}>
                 {item().label}
@@ -1206,24 +1219,26 @@ export function AgentControls(props: AgentControlsProps) {
 
       <If when={hasFeaturesOrSpeed()}>{featuresAndSpeedBody()}</If>
 
-      <View class="gap-1.5">
-        <Text class="px-2 text-xs font-medium text-muted-foreground">Mode</Text>
-        <Each of={store.agentModes()} key={(m) => m.id}>
-          {(item) => (
-            <View
-              role="radio"
-              accessibilityState={{ checked: mode() === item().id }}
-              onPress={() => void pickMode(item().id)}
-              class={`min-h-[48px] justify-center gap-1 rounded-xl px-3.5 py-3 ${mode() === item().id ? PANE_ROW.selected : PANE_ROW.hover} ${PANE_ROW.pressed}`}
-            >
-              <Text class="text-[15px] font-medium text-foreground">{item().label}</Text>
-              <If when={item().description}>
-                <Text class="text-xs text-muted-foreground">{item().description ?? ""}</Text>
-              </If>
-            </View>
-          )}
-        </Each>
-      </View>
+      <If when={modes().length > 0}>
+        <View class="gap-1.5">
+          <Text class="px-2 text-xs font-medium text-muted-foreground">Mode</Text>
+          <Each of={modes()} key={(m) => m.id}>
+            {(item) => (
+              <View
+                role="radio"
+                accessibilityState={{ checked: mode() === item().id }}
+                onPress={() => void pickMode(item().id)}
+                class={`min-h-[48px] justify-center gap-1 rounded-xl px-3.5 py-3 ${mode() === item().id ? PANE_ROW.selected : PANE_ROW.hover} ${PANE_ROW.pressed}`}
+              >
+                <Text class="text-[15px] font-medium text-foreground">{item().label}</Text>
+                <If when={item().description}>
+                  <Text class="text-xs text-muted-foreground">{item().description ?? ""}</Text>
+                </If>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
     </View>
   );
 
@@ -1233,7 +1248,7 @@ export function AgentControls(props: AgentControlsProps) {
         when={horizontalSizeClass() === "compact"}
         else={
           <View class="min-w-0 shrink flex-row items-center gap-1.5">
-            <If when={showMode()}>{modeTrigger()}</If>
+            <If when={showMode() && modes().length > 0}>{modeTrigger()}</If>
             <If when={showModel()}>{modelPopover()}</If>
           </View>
         }

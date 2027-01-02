@@ -63,7 +63,7 @@ import {
   showComposerFailureLine,
   sideQuestionFailure,
 } from "./failure";
-import { isAgentBusy, resolveComposerToolbarLayout, SEND_BEHAVIOR_LABEL } from "./logic";
+import { draftModeId, isAgentBusy, resolveComposerToolbarLayout, SEND_BEHAVIOR_LABEL } from "./logic";
 import { readLocalFiles } from "./local-files";
 import { CapsuleDock, type TodoItem } from "./CapsuleDock";
 import { Suggestions } from "./Suggestions";
@@ -214,6 +214,10 @@ export function ComposerBar(props: ComposerBarProps) {
     const all = store.providers(serverId());
     return (all.find((p) => p.enabled && p.models.length > 0) ?? all[0])?.id ?? "";
   };
+  const draftMode = (selected: string | undefined) => {
+    const providerId = draftProvider();
+    return draftModeId(store.providers(serverId()).find((p) => p.id === providerId), selected);
+  };
   // A string, so that an unrelated change of the store does not reach the core.
   const completionConfig = computed(() => {
     if (!isDraft() || !own.draftId) return "";
@@ -222,7 +226,7 @@ export function ComposerBar(props: ComposerBarProps) {
       cwd: own.cwd ?? workspace()?.path ?? "",
       provider: draftProvider(),
       model: chosen.modelId ?? null,
-      modeId: chosen.modeId ?? null,
+      modeId: draftMode(chosen.modeId) ?? null,
     };
     return JSON.stringify(config);
   });
@@ -454,7 +458,9 @@ export function ComposerBar(props: ComposerBarProps) {
           attachments,
           attachmentFiles,
           providerId: draftProvider(),
-          draftConfig: draftId ? store.draftConfig(draftId) : {},
+          draftConfig: draftId
+            ? { ...store.draftConfig(draftId), modeId: draftMode(store.draftConfig(draftId).modeId) }
+            : {},
           clear,
         }),
       ).catch((cause: unknown) => {
@@ -508,7 +514,7 @@ export function ComposerBar(props: ComposerBarProps) {
         provider,
         cwd: own.cwd ?? workspace()?.path ?? "",
         model: chosen.modelId,
-        modeId: chosen.modeId,
+        modeId: draftMode(chosen.modeId),
         thinkingOptionId: chosen.thinkingOptionId,
         featureValues: chosen.speedOptionId
           ? { ...chosen.featureValues, fast_mode: chosen.speedOptionId === "fast" }

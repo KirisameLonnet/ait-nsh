@@ -432,6 +432,9 @@ export interface ProviderDescriptor {
   /** The Host is still probing it: its models are not known yet. */
   readonly loading?: boolean;
   readonly models: readonly ProviderModelOption[];
+  /** Permission choices for a new agent on this Host. Some providers have no modes. */
+  readonly modes?: readonly AgentModeOption[];
+  readonly defaultModeId?: AgentModeId;
   /** Model ids checked by the user in Settings → Providers; empty/absent shows all models. */
   readonly shownModels?: readonly string[];
   /** Draft-time features for the default model; live agents report theirs on `Agent.features`. */

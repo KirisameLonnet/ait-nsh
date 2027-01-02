@@ -71,13 +71,32 @@ describe("providers port", () => {
     expect(reloaded).toContain("s1:config");
   });
 
-  test("a presets read reports the store's refusal with its descriptor", async () => {
+  test("an existing preset stays visible even when the store cannot create new ones", async () => {
     const { core } = recordingCore();
     const port = createProvidersPort(core, () => {});
     const store = await port.presetStore("s1", "codex");
     expect(store.error).toBeNull();
-    expect(store.presets).toEqual([]);
+    expect(store.presets).toHaveLength(1);
+    expect(store.presets[0]).toMatchObject({ name: "fast", model: "m1", source: "ait" });
     expect(store.descriptor.canCreate).toBe(false);
+  });
+
+  test("keeps draft permissions scoped to the provider snapshot", () => {
+    const [codex, other] = toProviders({
+      entries: [
+        { provider: "codex", defaultModeId: "auto", modes: [
+          { id: "read-only", label: "Read Only", description: "No edits" },
+          { id: "auto", label: "Auto" },
+          { label: "Missing id" },
+        ] },
+        { provider: "other" },
+      ],
+    });
+    expect(codex?.defaultModeId).toBe("auto");
+    expect(codex?.modes?.map((mode) => mode.id)).toEqual(["read-only", "auto"]);
+    expect(codex?.modes?.[0]?.description).toBe("No edits");
+    expect(other?.modes).toEqual([]);
+    expect(other?.defaultModeId).toBeUndefined();
   });
 
   test("toProviders applies daemon config enabled override and preserves source", () => {

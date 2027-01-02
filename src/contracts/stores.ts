@@ -129,7 +129,7 @@ export interface AitStorePort {
 
   // Providers, Modes, Profiles & Presets
   readonly providers: (serverId: string) => readonly ProviderDescriptor[];
-  readonly agentModes: () => readonly AgentModeOption[];
+  readonly agentModes: (agentId?: string) => readonly AgentModeOption[];
   readonly agentProfiles: (serverId?: string) => readonly AgentProfile[];
   upsertAgentProfile(profile: AgentProfile, serverId?: string): void;
   removeAgentProfile(profileId: string, serverId?: string): void;

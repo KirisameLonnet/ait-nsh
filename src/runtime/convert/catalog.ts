@@ -2,6 +2,7 @@
 // daemon configuration, side questions.
 
 import type {
+  AgentModeOption,
   AgentProfile,
   BtwSession,
   ModelPreset,
@@ -25,6 +26,15 @@ import type {
 import { key } from "../keys";
 import { compact, list, num, obj, str, time } from "../wire";
 
+export function toAgentModes(raw: unknown): AgentModeOption[] {
+  return list(raw).flatMap((value) => {
+    const mode = obj(value);
+    const id = str(mode.id);
+    if (!id?.trim()) return [];
+    return [{ id, label: str(mode.label) || id, description: str(mode.description) }];
+  });
+}
+
 export function toProviders(result: unknown, configResult?: unknown): ProviderDescriptor[] {
   const configured = obj(obj(obj(configResult).config ?? configResult).providers);
   return list(obj(result).entries).map((raw) => {
@@ -42,6 +52,8 @@ export function toProviders(result: unknown, configResult?: unknown): ProviderDe
     return {
       id,
       name: str(entry.label) ?? id,
+      modes: toAgentModes(entry.modes),
+      defaultModeId: str(entry.defaultModeId),
       status: !enabled ? "disabled" : status === "error" ? "error" : status === "unavailable" ? "not_installed" : "available",
       enabled,
       source: source === "custom" || source === "builtin" ? source : undefined,

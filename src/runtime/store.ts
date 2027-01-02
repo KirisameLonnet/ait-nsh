@@ -26,6 +26,7 @@ import {
   fromAgentProfile,
   fromModelPreset,
   labelColor,
+  toAgentModes,
   toAgentProfiles,
   toBtwSessions,
   toCommands,
@@ -575,24 +576,15 @@ export function createAitStore(deps: StoreDeps) {
     });
   }
 
-  function agentModes(): readonly AgentModeOption[] {
+  function agentModes(agentId?: string): readonly AgentModeOption[] {
+    if (agentId) return toAgentModes(obj(agentViews().get(agentId)?.wire).availableModes);
     const workspaceId = activeWorkspaceId();
     const panelId = workspaceId ? client.members.activePanelId(workspaceId) : null;
     const target = workspaceId
       ? client.members.openPanels(workspaceId).find((one) => one.panelId === panelId)?.target
       : undefined;
     const wire = target?.kind === "agent" ? agentViews().get(target.agentId)?.wire : undefined;
-    let modes = list(obj(wire).availableModes).map(obj);
-    if (modes.length === 0) {
-      const serverId = currentServer();
-      if (serverId) providersOf(serverId).value();
-      modes = [];
-    }
-    return modes.map((mode) => ({
-      id: str(mode.id) ?? "",
-      label: str(mode.label) ?? str(mode.id) ?? "",
-      description: str(mode.description),
-    }));
+    return toAgentModes(obj(wire).availableModes);
   }
 
   const store: AitStorePort = {

@@ -6,6 +6,18 @@ import type {
   ProviderModelOption,
 } from "@/contracts";
 
+/** Pick only a mode the draft's own provider advertises, including after a catalog refresh. */
+export function draftModeId(
+  provider: ProviderDescriptor | null | undefined,
+  selected: string | undefined,
+): string | undefined {
+  const modes = provider?.modes;
+  if (!modes?.length) return undefined;
+  return modes.find((item) => item.id === selected)?.id
+    ?? modes.find((item) => item.id === provider?.defaultModeId)?.id
+    ?? modes[0]?.id;
+}
+
 export function isAgentBusy(status: AgentStatus | undefined): boolean {
   return status === "running" || status === "waiting_permission";
 }
