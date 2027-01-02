@@ -48,7 +48,12 @@ import {
   ProjectCreatePortContext,
 } from "@/sidebar";
 import { type AssistantImagePort, AssistantImagePortContext } from "@/stream";
-import { applyAppearancePreferences, BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import {
+  applyAppearancePreferences,
+  BUILTIN_THEME_PRESETS,
+  initThemeBus,
+  installDisplayScaleMonitor,
+} from "@/theme";
 import { listInstalledSystemFonts } from "@/settings/system-fonts";
 import { ProjectIconLoaderContext } from "@/ui";
 import { VoiceControlsContext, type VoiceControlsPort } from "@/voice";
@@ -102,7 +107,7 @@ export function createAitAppRoot(ports: AitAppPorts) {
 
   return function AitAppRoot() {
     let pendingSync = false;
-    effect(() => {
+    const syncAppearance = () => {
       const s = store.settings();
       const snapshot = {
         uiFontFamily: s.uiFontFamily,
@@ -119,6 +124,13 @@ export function createAitAppRoot(ports: AitAppPorts) {
           installedFonts: listInstalledSystemFonts(),
         });
       });
+    };
+
+    cleanup(installDisplayScaleMonitor(syncAppearance));
+
+    effect(() => {
+      store.settings();
+      syncAppearance();
     });
 
     return (

@@ -659,10 +659,9 @@ function UserMessageView(props: {
             const uiSize = () => store.settings().uiFontSize;
             const isDefault = () =>
               bodySize() === DEFAULT_BODY_FONT_SIZE && uiSize() === DEFAULT_UI_FONT_SIZE;
-            const targetSize = () => userMessageTargetFontSize(bodySize());
+            const pt = () => compensateUiFontScale(userMessageTargetFontSize(bodySize()), uiSize());
             return (
               <Text
-                allowFontScaling={uiSize() === DEFAULT_UI_FONT_SIZE}
                 class={
                   isMobileLayout()
                     ? "text-[15px] leading-[22px] text-foreground"
@@ -673,8 +672,8 @@ function UserMessageView(props: {
                     ? { userSelect: "text" }
                     : {
                         userSelect: "text",
-                        fontSize: targetSize(),
-                        lineHeight: Math.round(targetSize() * (isMobileLayout() ? 1.47 : 1.4)),
+                        fontSize: pt(),
+                        lineHeight: Math.round(pt() * (isMobileLayout() ? 1.47 : 1.4)),
                       }
                 }
               >

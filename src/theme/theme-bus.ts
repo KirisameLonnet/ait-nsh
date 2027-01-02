@@ -25,17 +25,21 @@ import {
   isFontFamilyInstalled,
   normalizeFontFamily,
   normalizeUiDensity,
-  resolveUiFontScale,
+  resolveSystemMultipliedFontScale,
   type UiDensity,
 } from "@/contracts";
 
 import {
   AIT_THEME_FEEDBACK,
   AIT_THEME_MOTION,
+  autoDisplayScale,
   buildThemeControls,
   buildThemeMetrics,
+  resolveUiDensityScale,
+  setAutoDisplayScale,
   setUiDensity,
 } from "./design-tokens";
+import { currentSystemFontScale, noteFontScaleMode } from "./display-scale";
 import {
   applyGrayscaleHierarchy,
   publishThemeContrastWarnings,
@@ -143,6 +147,7 @@ const syntaxThemeIdSig = signal<SyntaxThemeId | null>(null);
 const uiFontFamilyOverrideSig = signal<string>("");
 const monoFontFamilyOverrideSig = signal<string>("");
 const uiDensityOverrideSig = signal<UiDensity>(DEFAULT_UI_DENSITY);
+const appliedComponentScaleSig = signal<number>(1);
 const materialConfigSig = signal<MaterialPaletteConfig>({
   seedHex: DEFAULT_MATERIAL_SEED,
   variant: DEFAULT_MATERIAL_VARIANT,
@@ -288,6 +293,7 @@ export interface ThemeTypographyOverrides {
   readonly uiFontFamily?: string;
   readonly monoFontFamily?: string;
   readonly uiDensity?: UiDensity;
+  readonly autoDisplayScale?: number;
 }
 
 /**
@@ -322,6 +328,8 @@ export function compileThemeJson(
   const density = normalizeUiDensity(
     typography?.uiDensity !== undefined ? typography.uiDensity : uiDensityOverrideSig(),
   );
+  const resolvedAutoScale =
+    typography?.autoDisplayScale !== undefined ? typography.autoDisplayScale : autoDisplayScale();
 
   const compiled = defineTheme({
     id,
@@ -356,8 +364,8 @@ export function compileThemeJson(
             },
           }),
     },
-    metrics: buildThemeMetrics(density),
-    controls: buildThemeControls(density),
+    metrics: buildThemeMetrics(density, resolvedAutoScale),
+    controls: buildThemeControls(density, resolvedAutoScale),
     feedback: AIT_THEME_FEEDBACK,
     motion: AIT_THEME_MOTION,
     surfaces: surfaceGateThemeSurfaces(),
@@ -394,7 +402,7 @@ function busApplyKey(activeId: string): string {
     activeId,
     syntaxThemeId: syntaxThemeIdSig(),
   });
-  return `${base}|${cfg.seedHex}|${cfg.variant}|${cfg.contrast}|${uiFontFamilyOverrideSig()}|${monoFontFamilyOverrideSig()}|${uiDensityOverrideSig()}`;
+  return `${base}|${cfg.seedHex}|${cfg.variant}|${cfg.contrast}|${uiFontFamilyOverrideSig()}|${monoFontFamilyOverrideSig()}|${uiDensityOverrideSig()}|${appliedComponentScaleSig()}`;
 }
 
 function persistMaterialConfig(): void {
@@ -569,13 +577,15 @@ export interface AppearancePreferencesInput {
   readonly monoFontFamily?: unknown;
   readonly uiFontSize?: unknown;
   readonly uiDensity?: unknown;
+  readonly autoDisplayScale?: number;
+  readonly systemFontScale?: number;
   readonly installedFonts?: readonly { readonly family: string }[];
 }
 
 /**
- * Applies user font family, UI font scale (`setFontScale`), and component density preferences
- * app-wide in a single atomic frame. Safe on invalid/out-of-range inputs and idempotent when
- * nothing changed.
+ * Applies user font family, system-multiplied UI font scale (`setFontScale`), and component
+ * density / Auto display scale preferences app-wide in a single atomic frame.
+ * Safe on invalid/out-of-range inputs and idempotent when nothing changed.
  */
 export function applyAppearancePreferences(input: AppearancePreferencesInput): boolean {
   const rawUiFont = normalizeFontFamily(input.uiFontFamily);
@@ -586,24 +596,39 @@ export function applyAppearancePreferences(input: AppearancePreferencesInput): b
   const nextMonoFont =
     installed.length > 0 && !isFontFamilyInstalled(rawMonoFont, installed) ? "" : rawMonoFont;
   const nextDensity = normalizeUiDensity(input.uiDensity);
+  const nextAutoScale =
+    input.autoDisplayScale !== undefined
+      ? setAutoDisplayScale(input.autoDisplayScale)
+      : autoDisplayScale();
+  const sysFontScale =
+    input.systemFontScale !== undefined ? input.systemFontScale : currentSystemFontScale();
 
-  // Apply text scale immediately (default 13pt -> "system" so mobile respects OS text sizing).
-  const scale = resolveUiFontScale(input.uiFontSize ?? DEFAULT_UI_FONT_SIZE);
+  // Compose OS text scale × Auto display scale (when Auto) × user text-size ratio.
+  const scale = resolveSystemMultipliedFontScale({
+    uiFontSize: input.uiFontSize ?? DEFAULT_UI_FONT_SIZE,
+    uiDensity: nextDensity,
+    autoDisplayScale: nextAutoScale,
+    systemFontScale: sysFontScale,
+  });
+  noteFontScaleMode(scale === "system");
   setFontScale(scale);
 
   // Apply density token signal so reactive `designTokens()` readers update immediately.
   setUiDensity(nextDensity);
 
+  const nextComponentScale = resolveUiDensityScale(nextDensity, nextAutoScale);
   const themeChanged =
     uiFontFamilyOverrideSig() !== nextUiFont ||
     monoFontFamilyOverrideSig() !== nextMonoFont ||
-    uiDensityOverrideSig() !== nextDensity;
+    uiDensityOverrideSig() !== nextDensity ||
+    Math.abs(appliedComponentScaleSig() - nextComponentScale) > 1e-4;
 
   if (!themeChanged) return true;
 
   uiFontFamilyOverrideSig.set(nextUiFont);
   monoFontFamilyOverrideSig.set(nextMonoFont);
   uiDensityOverrideSig.set(nextDensity);
+  appliedComponentScaleSig.set(nextComponentScale);
 
   const effective = resolveBusEffectivePreset(activeThemeIdSig(), allThemePresets());
   return effective ? commitEffectiveTheme(activeThemeIdSig(), effective, false) : true;

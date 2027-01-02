@@ -18,9 +18,14 @@ import { AppShell, registerAllPanels } from "@/shell";
 import { MessageTurnRow } from "@/stream";
 import {
   applyAppearancePreferences,
+  autoDisplayScale,
   BUILTIN_THEME_PRESETS,
+  currentSystemFontScale,
   initThemeBus,
+  refreshDisplayScale,
   resetAppearancePreferences,
+  resetDisplayScaleState,
+  setSystemFontScale,
 } from "@/theme";
 import { Button, DiffView, Editor, IconButton, Input, PlusIcon } from "@/ui";
 
@@ -108,18 +113,112 @@ mount(() => (
                   </Button>
                   <Button
                     size="sm"
-                    onPress={() =>
+                    onPress={() => {
+                      resetDisplayScaleState();
                       applyPreset({
                         uiFontFamily: "",
                         monoFontFamily: "",
                         uiFontSize: 13,
                         bodyFontSize: 14,
                         codeFontSize: 13,
-                        uiDensity: "default",
-                      })
-                    }
+                        uiDensity: "auto",
+                      });
+                    }}
                   >
                     Preset Default
+                  </Button>
+                  <Button
+                    size="sm"
+                    onPress={() => {
+                      setSystemFontScale(1);
+                      refreshDisplayScale({
+                        platformOs: "linux",
+                        display: {
+                          id: "0000000000000001",
+                          bounds: { origin: { x: 0, y: 0 }, size: { width: 2560, height: 1440 } },
+                          visibleBounds: { origin: { x: 0, y: 0 }, size: { width: 2560, height: 1440 } },
+                          primary: true,
+                          name: "DP-1",
+                          scaleFactor: 1,
+                          cutouts: [],
+                        },
+                        hostInfo: {
+                          systemFontScale: 1,
+                          monitors: [
+                            {
+                              displayId: "0000000000000001",
+                              altDisplayIds: [],
+                              widthMm: 530,
+                              heightMm: 290,
+                              logicalWidth: 2560,
+                              logicalHeight: 1440,
+                              scaleFactor: 1,
+                            },
+                          ],
+                        },
+                      });
+                      applyPreset({
+                        uiFontSize: 13,
+                        bodyFontSize: 14,
+                        codeFontSize: 13,
+                        uiDensity: "auto",
+                      });
+                    }}
+                  >
+                    Preset Auto 1.10
+                  </Button>
+                  <Button
+                    size="sm"
+                    onPress={() => {
+                      setSystemFontScale(1);
+                      refreshDisplayScale({
+                        platformOs: "linux",
+                        display: {
+                          id: "0000000000000002",
+                          bounds: { origin: { x: 2560, y: 0 }, size: { width: 2560, height: 1440 } },
+                          visibleBounds: { origin: { x: 2560, y: 0 }, size: { width: 2560, height: 1440 } },
+                          primary: false,
+                          name: "DP-2",
+                          scaleFactor: 1,
+                          cutouts: [],
+                        },
+                        hostInfo: {
+                          systemFontScale: 1,
+                          monitors: [
+                            {
+                              displayId: "0000000000000002",
+                              altDisplayIds: [],
+                              widthMm: 597,
+                              heightMm: 336,
+                              logicalWidth: 2560,
+                              logicalHeight: 1440,
+                              scaleFactor: 1,
+                            },
+                          ],
+                        },
+                      });
+                      applyPreset({
+                        uiFontSize: 13,
+                        bodyFontSize: 14,
+                        codeFontSize: 13,
+                        uiDensity: "auto",
+                      });
+                    }}
+                  >
+                    Preset Auto 1.00
+                  </Button>
+                  <Button
+                    size="sm"
+                    onPress={() => {
+                      setSystemFontScale(1.25);
+                      applyPreset({
+                        uiFontSize: 19,
+                        bodyFontSize: 14,
+                        uiDensity: "auto",
+                      });
+                    }}
+                  >
+                    Preset Sys125 Ui19
                   </Button>
                   <Button
                     size="sm"
@@ -238,6 +337,8 @@ mount(() => (
                           bodyFontSize: store.settings().bodyFontSize,
                           codeFontSize: store.settings().codeFontSize,
                           uiDensity: store.settings().uiDensity,
+                          autoDisplayScale: autoDisplayScale(),
+                          systemFontScale: currentSystemFontScale(),
                           fontScale: Number(fontScale().toFixed(3)),
                           tokenSans: String(token("font-sans")),
                           tokenMono: String(token("font-mono")),

@@ -10,6 +10,7 @@ import { computed, platform, signal, Text, View } from "nsh";
 
 import {
   AitStoreContext,
+  compensateUiFontScale,
   DEFAULT_BODY_FONT_SIZE,
   DEFAULT_CODE_FONT_SIZE,
   DEFAULT_READING_MAX_WIDTH,
@@ -37,6 +38,7 @@ import {
 } from "@/sidebar/nav-order";
 import {
   applyAppearancePreferences,
+  autoDisplayScale,
   DEFAULT_SYNTAX_THEME_ID,
   effectiveMonoFontFamily,
   resolvedColorScheme,
@@ -352,6 +354,11 @@ export function TypographyAndSizeCard() {
 
       <SettingsSegmentedRow
         title="Interface size"
+        description={
+          density() === "auto" && autoDisplayScale() !== 1
+            ? `Using ${autoDisplayScale().toFixed(2)}× for this display`
+            : undefined
+        }
         size="sm"
         value={density()}
         options={UI_DENSITY_OPTIONS}
@@ -534,15 +541,21 @@ export function AppearanceDiffPreview() {
 
   const colorFor = (role: PreviewSpan["role"]) => palette()[role];
 
+  const bodyPreviewPt = computed(() =>
+    compensateUiFontScale(store.settings().bodyFontSize, store.settings().uiFontSize),
+  );
+  const codePreviewPt = computed(() =>
+    compensateUiFontScale(store.settings().codeFontSize, store.settings().uiFontSize),
+  );
+
   return (
     <View
       class={`overflow-hidden py-2 ${isNarrow() ? "rounded-lg bg-card" : ""}`}
       accessibilityLabel="Live preview of content typography, syntax theme, and code font"
     >
       <Text
-        allowFontScaling={store.settings().uiFontSize === DEFAULT_UI_FONT_SIZE}
         class="px-3 pb-2 text-foreground"
-        style={{ fontSize: store.settings().bodyFontSize }}
+        style={{ fontSize: bodyPreviewPt() }}
       >
         Readable content and code preview
       </Text>
@@ -558,7 +571,6 @@ export function AppearanceDiffPreview() {
             }`}
           >
             <Text
-              allowFontScaling={store.settings().uiFontSize === DEFAULT_UI_FONT_SIZE}
               class={`font-mono ${
                 row().kind === "add"
                   ? "text-success"
@@ -567,17 +579,16 @@ export function AppearanceDiffPreview() {
                     : "text-muted-foreground"
               }`}
               style={{
-                fontSize: store.settings().codeFontSize,
+                fontSize: codePreviewPt(),
                 ...(codeFamily() ? { fontFamily: codeFamily() } : {}),
               }}
             >
               {row().marker}
             </Text>
             <Text
-              allowFontScaling={store.settings().uiFontSize === DEFAULT_UI_FONT_SIZE}
               class="flex-1 font-mono"
               style={{
-                fontSize: store.settings().codeFontSize,
+                fontSize: codePreviewPt(),
                 ...(codeFamily() ? { fontFamily: codeFamily() } : {}),
               }}
             >
