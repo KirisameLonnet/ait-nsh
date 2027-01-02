@@ -11,7 +11,38 @@ export {
 } from "./DiffPanel";
 export { DiffSurface, type DiffSurfaceProps } from "./DiffSurface";
 export { CommitsSection } from "./CommitsSection";
-export { GitActionsMenu } from "./GitActionsMenu";
+export {
+  autoMergeLabel,
+  checkGitWorkspaceStatus,
+  clearGitWorkspaceState,
+  computeGitActionsModel,
+  executeGitActionOnce,
+  GIT_ACTION_CONFIRM,
+  GIT_ACTION_LABELS,
+  GIT_ACTION_METHODS,
+  GIT_ACTION_PROMPTS,
+  type ComputeGitActionsInput,
+  type GitActionsModel,
+  type GitPrimaryActionKind,
+  type GitPrimaryDecision,
+  type GitSummaryInfo,
+  type GitUnknownOutcome,
+  gitWorkspaceUnknownOutcome,
+  isGitWorkspace,
+  isGitWorkspaceBusy,
+  isGitWorkspaceLocked,
+  MERGE_METHODS,
+  type MergeMethod,
+  mergePrLabel,
+  selectedMergeMethod,
+  setSelectedMergeMethod,
+  workspaceGitActionsModel,
+} from "./git-actions-model";
+export {
+  createGitActionController,
+  type GitActionController,
+  GitActionsMenu,
+} from "./GitActionsMenu";
 export { type GitPort, GitPortContext, useGitPort } from "./git-port";
 export { annotationLine, contextLines, locateLine, parsePatch } from "./patch";
 export { PullRequestPanel, pullRequestPanelRegistration } from "./PullRequestPanel";

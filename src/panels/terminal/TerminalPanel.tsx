@@ -44,7 +44,6 @@ import { KeyBar } from "./KeyBar";
 import { linksIn, newTerminalRequest, selectionAfter } from "./logic";
 import { TerminalRenamePortContext } from "./rename-port";
 import { RenameTerminalDialog } from "./RenameTerminalDialog";
-import { ScriptsMenu } from "./ScriptsMenu";
 import { TerminalScreen } from "./TerminalScreen";
 
 /** The terminal each "New terminal" target became, so that showing its panel again adds none. */
@@ -294,11 +293,6 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
             </Button>
           </If>
         </If>
-        <ScriptsMenu
-          workspaceId={workspaceId}
-          readOnly={readOnly()}
-          onOpenTerminal={(terminalId) => selected.set(terminalId.slice(terminalId.lastIndexOf("/") + 1))}
-        />
       </View>
 
       <If when={failure()}>
