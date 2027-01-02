@@ -97,7 +97,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
   const checker = createWriter();
   const archiver = createWriter();
   const compacted = signal<string | null>(null);
-  const checked = signal<string | null>(null);
+  const checked = signal<{ readonly text: string; readonly failed: boolean } | null>(null);
 
   effect(() => {
     if (!supported() || data.value()?.state !== "scanning" || data.loading()) return;
@@ -158,7 +158,11 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
   const doctor = () =>
     void checker.run("Could not check", async () => {
       checked.set(null);
-      checked.set(doctorText((await port.doctorStorage(props.serverId)).outcomes));
+      const { outcomes } = await port.doctorStorage(props.serverId);
+      checked.set({
+        text: doctorText(outcomes),
+        failed: outcomes.some((one) => !one.ok),
+      });
     });
 
   /** One at a time, once: a lost answer stops the run, and what is left is not sent. */
@@ -451,6 +455,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
                       ? "Compaction is recommended to reclaim freed storage space."
                       : "Reclaim freed blocks from shared storage.")
                   }
+                  wrapDescription
                   trailing={
                     <Button
                       size="sm"
@@ -464,7 +469,9 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
                 />
                 <SettingsRow
                   title="Storage health"
-                  description={checked() ?? "Verify deduplicated storage integrity."}
+                  description={checked()?.text ?? "Verify deduplicated storage integrity."}
+                  descriptionTone={checked()?.failed ? "destructive" : "muted"}
+                  wrapDescription
                   trailing={
                     <Button
                       size="sm"

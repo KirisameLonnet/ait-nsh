@@ -54,6 +54,17 @@ const world = {
     ],
   } as DaemonConfig,
   rules: [] as readonly AccessRule[],
+  shares: [
+    {
+      settingId: SHARE,
+      shareId: SHARE,
+      resourceKind: "project" as const,
+      permission: "viewer" as const,
+      displayName: "Demo project",
+      state: "accepted" as const,
+    },
+  ] as readonly import("@/contracts/host-settings").ShareSetting[],
+  doctorFailed: false,
   storage: { state: "idle", entries: [] } as WorkspaceStorage,
   workspaces: [] as readonly StorageWorkspace[],
 };
@@ -99,16 +110,7 @@ const port: HostSettingsPort = {
     }),
   shares: () =>
     read(() => ({
-      shares: [
-        {
-          settingId: SHARE,
-          shareId: SHARE,
-          resourceKind: "project" as const,
-          permission: "viewer",
-          displayName: "Demo project",
-          state: "accepted" as const,
-        },
-      ],
+      shares: world.shares,
       groups: [],
       recentDevices: [],
     })),
@@ -118,7 +120,18 @@ const port: HostSettingsPort = {
     write("compact", [], () => ({
       outcomes: [{ pool: "p", freedBytes: 1048576, physicalBytesBefore: 3145728, physicalBytesAfter: 2097152, busyWorkspaces: 0 }],
     })),
-  doctorStorage: () => write("doctor", [], () => ({ outcomes: [{ pool: "p", ok: true }] })),
+  doctorStorage: () =>
+    write("doctor", [], () => ({
+      outcomes: [
+        world.doctorFailed
+          ? {
+              pool: "p",
+              ok: false,
+              message: "corrupted blob 0123456789abcdef in pool-p; run manual recovery before compacting",
+            }
+          : { pool: "p", ok: true },
+      ],
+    })),
   workspaces: () => world.workspaces,
   archiveWorkspace: (_serverId, workspaceId) => write("archive", [workspaceId], () => {}),
   restartDaemon: () => write("restart", [], () => {}),
@@ -142,6 +155,34 @@ const SCENARIOS: Record<string, () => void> = {
     world.workspaces = [
       { id: "w1", name: "feature", directory: "/wt/big", kind: "worktree", archiving: false, dirty: true },
       { id: "w2", name: "main", directory: "/repo", kind: "local_checkout", archiving: false, dirty: false },
+    ];
+  },
+  doctorFailed: () => {
+    world.doctorFailed = true;
+    world.storage = measured;
+    world.workspaces = [
+      { id: "w1", name: "feature", directory: "/wt/big", kind: "worktree", archiving: false, dirty: true },
+      { id: "w2", name: "main", directory: "/repo", kind: "local_checkout", archiving: false, dirty: false },
+    ];
+  },
+  legacyCustom: () => {
+    world.shares = [
+      {
+        settingId: SHARE,
+        shareId: SHARE,
+        resourceKind: "node",
+        permission: "operate",
+        displayName: "Legacy node",
+        state: "accepted",
+      },
+      {
+        settingId: "00000000-0000-4000-8000-000000000002",
+        shareId: "00000000-0000-4000-8000-000000000002",
+        resourceKind: "project",
+        permission: { agents: "own" },
+        displayName: "Custom project",
+        state: "accepted",
+      },
     ];
   },
   offline: () => {
@@ -325,6 +366,7 @@ const hostList = signal([
 const store = {
   ...mock,
   hosts: () => hostList(),
+  openSettings: (section?: string, serverId?: string) => record("openSettings", section, serverId),
   removeHost: (id: string) => {
     record("removeHost", id);
     hostList.update((list) => list.filter((one) => one.id !== id));

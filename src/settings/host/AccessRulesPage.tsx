@@ -11,8 +11,14 @@ import { HostSharingSheet } from "@/sharing";
 import {
   Badge,
   Button,
+  ExternalLinkIcon,
   IconButton,
   Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  MoreIcon,
   Select,
   SelectContent,
   SelectItem,
@@ -53,6 +59,7 @@ import {
   SettingsGroup,
   SettingsPageBody,
   SettingsRow,
+  settingsCardPadX,
 } from "../settings-ui";
 
 interface Loaded {
@@ -214,6 +221,15 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
   const sharesList = () => data.value()?.shares.shares ?? [];
   const rulesList = () => data.value()?.rules ?? [];
   const denialsList = () => data.value()?.denials ?? [];
+  const hasCustomShare = computed(() =>
+    sharesList().some((share) => typeof share.permission === "object"),
+  );
+  const customNote = computed(
+    () => customScope() || (scope() === ALL_SHARES && hasCustomShare()),
+  );
+  const hasLegacyAccess = computed(() =>
+    sharesList().some((share) => share.permission === "operate"),
+  );
 
   return (
     <SettingsPageBody>
@@ -246,14 +262,33 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
           bare={sharesList().length === 0}
           action={
             <If when={!isGuest()}>
-              <Button
-                size="sm"
-                variant="outline"
-                accessibilityLabel="Share this node"
-                onPress={() => sharingOpen.set(true)}
-              >
-                Share…
-              </Button>
+              <View class="flex-row items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  accessibilityLabel="Share this node"
+                  onPress={() => sharingOpen.set(true)}
+                >
+                  Share…
+                </Button>
+                <Menu>
+                  <MenuTrigger
+                    size="sm"
+                    variant="ghost"
+                    icon={MoreIcon}
+                    accessibilityLabel="Sharing actions"
+                  />
+                  <MenuContent align="end">
+                    <MenuItem
+                      icon={ExternalLinkIcon}
+                      accessibilityLabel="Edit in Shared"
+                      onSelect={() => store.openSettings("sharing", props.serverId)}
+                    >
+                      Edit in Shared
+                    </MenuItem>
+                  </MenuContent>
+                </Menu>
+              </View>
             </If>
           }
         >
@@ -315,6 +350,8 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
                   <SettingsRow
                     title={sentence()}
                     description={detail()}
+                    wrapTitle
+                    wrapDescription
                     trailing={
                       <IconButton
                         size="sm"
@@ -406,6 +443,12 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
                 </View>
               </If>
 
+              <If when={customNote()}>
+                <Text class="text-xs text-muted-foreground">
+                  Global rules can only restrict custom permissions.
+                </Text>
+              </If>
+
               <View class="flex-row items-center justify-end gap-2">
                 <Button
                   size="sm"
@@ -430,6 +473,18 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
           </If>
         </SettingsGroup>
 
+        <If when={hasCustomShare() && !composerOpen()}>
+          <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>
+            Global rules can only restrict custom permissions.
+          </Text>
+        </If>
+        <If when={hasLegacyAccess()}>
+          <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>
+            Guests with legacy full Host access can still update, restart or stop the service. Read
+            and write rules do not restrict these three actions.
+          </Text>
+        </If>
+
         <If when={denialsList().length > 0}>
           <SettingsGroup title="Recently blocked">
             <Each of={denialsList()}>
@@ -437,6 +492,8 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
                 <SettingsRow
                   title={denialLine(denial(), denialsList())}
                   description={denialContext(data.value()!.shares, denial())}
+                  wrapTitle
+                  wrapDescription
                 />
               )}
             </Each>

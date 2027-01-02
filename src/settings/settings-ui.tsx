@@ -158,6 +158,10 @@ export interface SettingsRowProps {
   readonly badge?: JSX.Element;
   readonly description?: string;
   readonly descriptionTone?: "muted" | "destructive" | "warning";
+  /** Allow the title to wrap onto multiple lines instead of truncating to one line. */
+  readonly wrapTitle?: boolean;
+  /** Allow the description to wrap freely instead of clamping at two lines. */
+  readonly wrapDescription?: boolean;
   /** Longer details moved out of the row description into a hover tooltip. */
   readonly tooltip?: string;
   readonly trailing?: JSX.Element;
@@ -180,12 +184,18 @@ function RowTextColumn(props: {
   readonly badge?: JSX.Element;
   readonly description?: string;
   readonly descriptionTone?: SettingsRowProps["descriptionTone"];
+  readonly wrapTitle?: boolean;
+  readonly wrapDescription?: boolean;
   readonly tooltip?: string;
 }) {
   return (
     <View class="min-w-0 flex-1 gap-0.5">
       <View class="flex-row items-center gap-2">
-        <Text class="min-w-0 shrink truncate text-sm font-medium text-foreground">{props.title}</Text>
+        <Text
+          class={`min-w-0 shrink ${props.wrapTitle ? "" : "truncate "}text-sm font-medium text-foreground`.trim()}
+        >
+          {props.title}
+        </Text>
         <If when={props.badge != null}>
           <View class="shrink-0">{props.badge}</View>
         </If>
@@ -195,7 +205,9 @@ function RowTextColumn(props: {
       </View>
       <If when={props.description}>
         {(desc) => (
-          <Text class={`line-clamp-2 text-xs ${descriptionToneClass(props.descriptionTone)}`}>
+          <Text
+            class={`${props.wrapDescription ? "" : "line-clamp-2 "}text-xs ${descriptionToneClass(props.descriptionTone)}`.trim()}
+          >
             {desc()}
           </Text>
         )}
@@ -222,6 +234,8 @@ export function SettingsRow(props: SettingsRowProps) {
               badge={props.badge}
               description={props.description}
               descriptionTone={props.descriptionTone}
+              wrapTitle={props.wrapTitle}
+              wrapDescription={props.wrapDescription}
               tooltip={props.tooltip}
             />
           </View>
@@ -257,6 +271,8 @@ export function SettingsRow(props: SettingsRowProps) {
                 badge={props.badge}
                 description={props.description}
                 descriptionTone={props.descriptionTone}
+                wrapTitle={props.wrapTitle}
+                wrapDescription={props.wrapDescription}
                 tooltip={props.tooltip}
               />
             </View>
@@ -286,6 +302,8 @@ export function SettingsRow(props: SettingsRowProps) {
               badge={props.badge}
               description={props.description}
               descriptionTone={props.descriptionTone}
+              wrapTitle={props.wrapTitle}
+              wrapDescription={props.wrapDescription}
               tooltip={props.tooltip}
             />
           </View>
