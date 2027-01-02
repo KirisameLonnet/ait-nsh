@@ -413,6 +413,8 @@ describe("projectWorkGroup across 4 levels × running / completed / error / wait
       });
       expect(p.status).toBe("error");
       expect(p.surfacedItems.map((t) => t.id)).toEqual(["tc2"]);
+      // The closing list must not spring under the row that takes its place.
+      expect(p.surfacesOnCollapse).toBe(true);
     }
 
     const verbose = projectWorkGroup({
@@ -524,6 +526,24 @@ describe("projectWorkGroup across 4 levels × running / completed / error / wait
         manualGroupOpen: null,
       }).headerReasoningPreview,
     ).toBe("Planning refactor");
+  });
+
+  test("a step opened while Detailed shows steps flat keeps its group open as the turn ends", () => {
+    const project = (isActive: boolean, open: boolean, manual: boolean | null = null) =>
+      projectWorkGroup({
+        items: completedItems,
+        level: "detailed",
+        turnState: { ...turnStateFor(computeTurnStates(completedItems), "t1"), isActive },
+        closedByFollowingItem: true,
+        autoExpandReasoning: false,
+        manualGroupOpen: manual,
+        hasOpenItem: () => open,
+      }).groupExpanded;
+    expect(project(true, true)).toBe(true);
+    expect(project(false, true)).toBe(true);
+    expect(project(false, false)).toBe(false);
+    // Closing the group by hand wins over the step left open in it.
+    expect(project(false, true, false)).toBe(false);
   });
 
   test("manual expand/collapse override is preserved across mode transitions", () => {

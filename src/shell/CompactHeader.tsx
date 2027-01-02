@@ -386,10 +386,6 @@ function TabSwitcherSheet() {
   const done = () => setSwitcherOpen(false);
   const swipeGroup = createSwipeGroup();
   const listBounds = createScrollEdgeBounds();
-  const activeAgentId = () => {
-    const panel = shell.currentPanel();
-    return panel?.target.kind === "agent" ? panel.target.agentId : undefined;
-  };
   const workspace = () => store.activeWorkspace();
   const hostName = () => {
     const sid = workspace()?.serverId ?? store.activeServerId();

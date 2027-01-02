@@ -68,6 +68,14 @@ export function scrollEdgeRun(full: number, viewport: number | undefined): numbe
   return Math.min(full, Math.max(12, Math.round(viewport * 0.05)));
 }
 
+/**
+ * Where the fade begins above the bottom chrome: at the message box while only narrow capsules sit
+ * over it, at the top of the whole tray when cards fill the row.
+ */
+export function scrollEdgeInset(tray: number, box: number, cards: boolean): number {
+  return box > 0 && !cards ? Math.min(tray, box) : tray;
+}
+
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
   const overlaid = () => mobile() || props.floating === true;

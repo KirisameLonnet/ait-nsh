@@ -196,6 +196,7 @@ export function WorkGroup(props: WorkGroupProps) {
       closedByFollowingItem: props.closedByFollowingItem,
       autoExpandReasoning: store.settings().autoExpandReasoning,
       manualGroupOpen: groupOpenSig()(),
+      hasOpenItem: () => visibleItems().some((item) => itemOpenSig(item.id)() === true),
     }),
   );
 
@@ -450,7 +451,12 @@ export function WorkGroup(props: WorkGroupProps) {
                   else={
                     <View class="gap-0.5">
                       <Trace>
+                        {/* A springing list would be drawn over the rows that take its place. */}
                         <TraceCollapsible
+                          reveal={
+                            !projection().surfacesOnCollapse &&
+                            projection().headerReasoningPreview == null
+                          }
                           open={projection().groupExpanded}
                           onOpenChange={(open) => groupOpenSig().set(open)}
                         >

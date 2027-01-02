@@ -137,7 +137,7 @@ Chrome Content Budget & Spacing Discipline。原版 Ait 被批评“满屏都是
 
 ### 正文与动效
 
-- 对话流居中，列宽 760–820pt。工具默认 `overview` 单行折叠，思考块默认收起。
+- 对话流居中，列宽 760–820pt。工作过程分 Compact / Standard / Detailed / Verbose 四档，默认 Standard：每组一行，思考块收起；出错、待审批、提问的行任何一档都不藏。
 - 弹簧只用于有因果的交互，位移 6–8pt，并遵守 `reduceMotion()`。用 `<SpringReveal>` 和 `<SpringPress>`，不自写。
 
 ## 测试

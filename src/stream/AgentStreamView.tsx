@@ -61,6 +61,7 @@ import {
   PencilIcon,
   ReadingCanvas,
   ScrollEdgeFade,
+  scrollEdgeInset,
   Sheet,
   SheetContent,
   SheetHeader,
@@ -1224,9 +1225,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   // and the fade begins at the box. Cards that fill the row count as chrome.
   const bottomFadeInset = () => {
     if (!hasBottomTray()) return 0;
-    const box = composerBoxSig();
     const cards = isArchived() || pendingPerms().length > 0 || quotaResumeTarget() != null || syncFailed();
-    return box > 0 && !cards ? Math.min(bottomHeightSig(), box + trayPadding()) : bottomHeightSig();
+    const box = composerBoxSig();
+    return scrollEdgeInset(bottomHeightSig(), box > 0 ? box + trayPadding() : 0, cards);
   };
   const trayPadding = () => (isCompact() ? safeArea().bottom + 12 : 12);
 

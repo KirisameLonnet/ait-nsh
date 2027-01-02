@@ -205,8 +205,14 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
     await commit(target.serverId, next, "Unable to remove profile.");
   };
 
+  /** The dialog shows the section's failure: it must not open on one from before. */
+  const openEditor = (state: NonNullable<ReturnType<typeof editor>>) => {
+    failure.set(null);
+    editor.set(state);
+  };
+
   const openCreate = () =>
-    editor.set({ mode: "create", serverId: props.serverId, list: profiles() });
+    openEditor({ mode: "create", serverId: props.serverId, list: profiles() });
 
   return (
     <If when={port}>
@@ -287,7 +293,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                             tooltip={profile().notes}
                             accessibilityLabel={`Edit ${profile().name}`}
                             onPress={() =>
-                              editor.set({
+                              openEditor({
                                 mode: "edit",
                                 serverId: props.serverId,
                                 profile: profile(),
@@ -308,7 +314,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                                     icon={PencilIcon}
                                     accessibilityLabel={`Edit ${profile().name}`}
                                     onSelect={() =>
-                                      editor.set({
+                                      openEditor({
                                         mode: "edit",
                                         serverId: props.serverId,
                                         profile: profile(),
@@ -322,7 +328,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                                     icon={CopyIcon}
                                     accessibilityLabel={`Duplicate ${profile().name}`}
                                     onSelect={() =>
-                                      editor.set({
+                                      openEditor({
                                         mode: "duplicate",
                                         serverId: props.serverId,
                                         profile: profile(),

@@ -516,6 +516,8 @@ export interface WorkGroupProjectionInput {
   readonly closedByFollowingItem: boolean;
   readonly autoExpandReasoning: boolean;
   readonly manualGroupOpen: boolean | null;
+  /** Whether the user opened a step of this group while its steps were shown flat. */
+  readonly hasOpenItem?: () => boolean;
 }
 
 export interface WorkGroupProjection {
@@ -531,6 +533,8 @@ export interface WorkGroupProjection {
   readonly headerReasoningPreview: string | null;
   /** Error, pending-approval, or question tools surfaced even while the group is collapsed. */
   readonly surfacedItems: readonly ToolCallStreamItem[];
+  /** Whether closing the group puts rows right under its header, where the closing list still is. */
+  readonly surfacesOnCollapse: boolean;
   /** Display mode for individual thought rows when rendered. */
   readonly thoughtDisplay: ThoughtDisplayMode;
   /** Whether individual tool rows display detailed arguments/summaries. */
@@ -628,7 +632,9 @@ export function projectWorkGroup(input: WorkGroupProjectionInput): WorkGroupProj
       ? true
       : manualGroupOpen !== null
         ? manualGroupOpen
-        : isThoughtOnly && effectiveExpandReasoning;
+        : (isThoughtOnly && effectiveExpandReasoning) ||
+          // What the user is reading stays open as the turn ends and its steps fold up.
+          (level === "detailed" && (input.hasOpenItem?.() ?? false));
 
   const thoughtDisplay: ThoughtDisplayMode =
     effectiveExpandReasoning
@@ -688,6 +694,7 @@ export function projectWorkGroup(input: WorkGroupProjectionInput): WorkGroupProj
     headerLiveDetail,
     headerReasoningPreview,
     surfacedItems,
+    surfacesOnCollapse: tools.some(isAlwaysVisibleTool),
     thoughtDisplay,
     denseToolTitles,
     status,

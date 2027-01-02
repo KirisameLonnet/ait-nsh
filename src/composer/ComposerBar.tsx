@@ -636,6 +636,12 @@ export function ComposerBar(props: ComposerBarProps) {
       }}
     >
       <CapsuleDock agentId={own.agentId ?? ""} todos={latestTodos()} />
+      {/* What the conversation fades out under: the box and the lines of text right above it. */}
+      <View
+        class="gap-2"
+        style={isMobileLayout() ? { pointerEvents: "box-none" } : undefined}
+        onLayout={(event) => own.onBoxHeight?.(Math.round(event.bounds.size.height))}
+      >
       <If when={voicePort()}>
         <RealtimeVoiceBar
           onToggleMute={(muted) => void voiceAction(() => voicePort()?.setRealtimeMuted(muted))}
@@ -656,7 +662,6 @@ export function ComposerBar(props: ComposerBarProps) {
 
       <FloatingChrome
         chromeRole="composer"
-        onLayout={(event) => own.onBoxHeight?.(Math.round(event.bounds.size.height))}
         class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 rounded-2xl p-2"}
       >
         <If
@@ -880,6 +885,7 @@ export function ComposerBar(props: ComposerBarProps) {
           />
         </If>
       </FloatingChrome>
+      </View>
 
       <Dialog open={fullscreen()} onOpenChange={(next) => fullscreen.set(next)}>
         <DialogContent width={760} scroll={false} autoFocus>

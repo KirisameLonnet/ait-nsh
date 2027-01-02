@@ -24,8 +24,15 @@ export function pagePath(shell: ShellActions): readonly string[] {
   return [workspace.projectName, workspace.title].filter(Boolean);
 }
 
-/** An outer part keeps its name up to this width; the last part gives way instead. */
-const OUTER_MAX_WIDTH = 80;
+/** A long outer part gives way down to this width. */
+const OUTER_MIN_WIDTH = 72;
+
+/** About as wide as ten Latin letters: too short to gain anything from cutting it. */
+function isShort(name: string): boolean {
+  let units = 0;
+  for (const char of name) units += char.charCodeAt(0) > 0x2e7f ? 2 : 1;
+  return units <= 10;
+}
 
 /** The last part shrinks as the room does: a short project name never loses a letter to it. */
 export function Breadcrumb(props: { path: readonly string[]; maxWidth?: number }) {
@@ -43,7 +50,13 @@ export function Breadcrumb(props: { path: readonly string[]; maxWidth?: number }
         {(part, index) => (
           <View
             class="min-w-0 flex-row items-center gap-1"
-            style={index() === last() ? { flexShrink: 1 } : { flexShrink: 0, maxWidth: OUTER_MAX_WIDTH }}
+            style={
+              index() === last()
+                ? { flexShrink: 1 }
+                : isShort(part())
+                  ? { flexShrink: 0 }
+                  : { flexShrink: 3, minWidth: OUTER_MIN_WIDTH }
+            }
           >
             <If when={index() > 0}>
               <Icon icon={ChevronRightIcon} size={12} tint={token("muted-foreground")} />
