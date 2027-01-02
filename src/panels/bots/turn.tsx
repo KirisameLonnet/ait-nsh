@@ -3,7 +3,7 @@
 import { Text, token, View } from "nsh";
 import { TextView } from "nsh/base";
 
-import { Spinner } from "@/ui";
+import { WorkingDots } from "@/ui";
 
 import { ErrorText, Hint } from "./common";
 import { copy } from "./copy";
@@ -57,7 +57,7 @@ export function TurnView(props: {
       </If>
       <If when={pending()}>
         <View class="flex-row items-center gap-2">
-          <Spinner diameter={12} tint={token("muted-foreground")} />
+          <WorkingDots />
           <Hint text={copy.status[props.turn.status]} />
         </View>
       </If>

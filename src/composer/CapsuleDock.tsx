@@ -1,5 +1,5 @@
 // The capsules above the composer: subagents, queued messages and tasks, in one row that scrolls
-// sideways. A capsule's panel opens above the row, one at a time.
+// sideways. The panels of subagents and tasks float over the conversation; one is open at a time.
 
 import { computed, linkedSignal, Scroll, Text, token, View } from "nsh";
 
@@ -7,12 +7,10 @@ import type { StreamItem } from "@/contracts";
 import { createSubagentsDock } from "@/subagents";
 import { isMobileLayout } from "@/theme";
 import {
-  AIT_SPRING_SNAPPY,
-  Capsule,
   CheckIcon,
   Icon,
   ListTodoIcon,
-  SpringReveal,
+  TrackPill,
 } from "@/ui";
 
 import { createQueueDock, type OpenCapsule } from "./QueueDock";
@@ -26,8 +24,7 @@ export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[]
   const subagents = createSubagentsDock({
     agentId: () => props.agentId,
     open: () => open() === "subagents",
-    toggle: () => toggle("subagents"),
-    close: () => open.set(null),
+    setOpen: (next) => open.set(next ? "subagents" : null),
   });
   const queue = createQueueDock({
     agentId: () => props.agentId,
@@ -38,19 +35,14 @@ export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[]
 
   return (
     <View class="gap-2" style={{ pointerEvents: "box-none" }}>
-      {subagents.panel()}
       {queue.panel()}
-      <If when={open() === "tasks" && props.todos.length > 0}>
-        <SpringReveal from="up" distance={6} spring={AIT_SPRING_SNAPPY}>
-          <TodoList items={props.todos} />
-        </SpringReveal>
-      </If>
       <Scroll horizontal scrollbar={false} fadingEdgeLength={{ start: 12, end: 20 }} contentClass="flex-row items-center gap-2">
         {subagents.capsule()}
         {queue.capsule()}
         <If when={props.todos.length > 0}>
-          <Capsule
-            label={`${done()}/${props.todos.length} tasks`}
+          <TrackPill
+            title="Tasks"
+            segments={[{ text: `${done()}/${props.todos.length} tasks` }]}
             accessibilityLabel={`${done()} of ${props.todos.length} tasks`}
             leading={
               <Icon
@@ -59,9 +51,11 @@ export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[]
                 tint={token("muted-foreground")}
               />
             }
-            expanded={open() === "tasks"}
-            onPress={() => toggle("tasks")}
-          />
+            open={open() === "tasks"}
+            onOpenChange={(next) => open.set(next ? "tasks" : null)}
+          >
+            <TodoList items={props.todos} />
+          </TrackPill>
         </If>
       </Scroll>
     </View>
@@ -71,13 +65,7 @@ export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[]
 /** The agent's latest todo list. */
 function TodoList(props: { readonly items: readonly TodoItem[] }) {
   return (
-    <View
-      class={
-        isMobileLayout()
-          ? "gap-2 rounded-2xl bg-ait-card-header px-4 py-3"
-          : "gap-1 rounded-xl bg-ait-card-header px-3 py-2"
-      }
-    >
+    <View class={isMobileLayout() ? "gap-2 px-1" : "gap-1 px-2 py-1"}>
       <Each of={props.items} key={(item) => item.id}>
         {(item) => (
           <View class="flex-row items-center gap-2 py-0.5">
@@ -94,7 +82,7 @@ function TodoList(props: { readonly items: readonly TodoItem[] }) {
               <Icon icon={CheckIcon} size={12} tint={token("success")} />
             </If>
             <Text
-              class={`min-w-0 flex-1 text-xs ${
+              class={`min-w-0 shrink grow text-xs ${
                 item().status === "completed"
                   ? "text-muted-foreground line-through"
                   : "text-foreground"

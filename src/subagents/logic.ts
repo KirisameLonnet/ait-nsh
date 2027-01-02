@@ -1,4 +1,11 @@
-import type { SubagentSummary, WorkspaceTabTarget } from "@/contracts";
+import type {
+  Agent,
+  AgentModeOption,
+  ProviderDescriptor,
+  SubagentSummary,
+  WorkspaceTabTarget,
+} from "@/contracts";
+import type { TrackSegment } from "@/ui";
 
 export interface SubagentRow {
   readonly node: SubagentSummary;
@@ -20,28 +27,58 @@ export function isSubagentActive(node: SubagentSummary): boolean {
   return node.status === "running" || node.status === "waiting_permission";
 }
 
-/** `"1 needs input · 2 working"`, or a plain count when nothing is in motion. */
-export function summarizeSubagents(rows: readonly SubagentRow[]): string {
+/**
+ * What the pill says: every state something is in, with its own mark and count, the most urgent
+ * first. A plain count once nothing is happening.
+ */
+export function subagentSegments(rows: readonly SubagentRow[]): readonly TrackSegment[] {
   const count = (status: SubagentSummary["status"]) =>
     rows.filter((row) => row.node.status === status).length;
   const waiting = count("waiting_permission");
-  const running = count("running");
   const failed = count("error");
-  const parts = [
-    waiting ? `${waiting} ${waiting === 1 ? "needs" : "need"} input` : "",
-    failed ? `${failed} failed` : "",
-    running ? `${running} working` : "",
-  ].filter(Boolean);
-  if (parts.length) return parts.join(" · ");
-  return `${rows.length} ${rows.length === 1 ? "subagent" : "subagents"}`;
+  const running = count("running");
+  const segments: TrackSegment[] = [];
+  if (waiting) {
+    segments.push({ mark: "needs_input", text: `${waiting} ${waiting === 1 ? "needs" : "need"} input` });
+  }
+  if (failed) segments.push({ mark: "failed", text: `${failed} failed` });
+  if (running) segments.push({ mark: "running", text: `${running} working` });
+  if (segments.length) return segments;
+  return [{ text: `${rows.length} ${rows.length === 1 ? "subagent" : "subagents"}` }];
 }
 
-/** The collapsed pill: as few words as possible; the dot and tooltip carry the rest. */
-export function subagentPillLabel(rows: readonly SubagentRow[]): string {
-  const active = rows.filter((row) => isSubagentActive(row.node)).length;
-  if (active) return `${active} active`;
-  const failed = rows.filter((row) => row.node.status === "error").length;
-  return failed ? `${failed} failed` : `${rows.length} done`;
+const tokens = (count: number) =>
+  count >= 1_000_000
+    ? `${Math.round(count / 1_000_000)}m`
+    : count >= 1_000
+      ? `${Math.round(count / 1_000)}k`
+      : String(Math.round(count));
+
+/** `"bypassPermissions"` -> `"Bypass permissions"`, for a mode of a provider whose labels are not here. */
+const sentence = (id: string) => {
+  const words = id.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** The quiet line under a subagent's title: model, thinking, mode and how full its context is. */
+export function subagentFacts(
+  agent: Agent | undefined,
+  providers: readonly ProviderDescriptor[],
+  modes: readonly AgentModeOption[],
+): string {
+  if (!agent?.modelId) return "";
+  const model = providers
+    .find((one) => one.id === agent.providerId)
+    ?.models.find((one) => one.id === agent.modelId);
+  const levels = model?.thinkingOptions ?? [];
+  const thinking = (levels.find((one) => one.id === agent.thinkingOptionId) ?? levels[0])?.label;
+  const mode = modes.find((one) => one.id === agent.modeId)?.label ?? sentence(agent.modeId);
+  const usage = agent.contextUsage;
+  const context =
+    usage && usage.maxTokens > 0
+      ? `${tokens(usage.usedTokens)} / ${tokens(usage.maxTokens)} tokens (${Math.min(100, Math.round(usage.percent))}%)`
+      : "";
+  return [model?.label ?? agent.modelId, thinking, mode, context].filter(Boolean).join(" · ");
 }
 
 export function subagentTarget(node: SubagentSummary): WorkspaceTabTarget {

@@ -1,7 +1,16 @@
 // Runtime lifecycle bridges for desktop notifications (with foreground suppression, click
 // routing, and badge sync), `ait://` deep links, and CLI / file-manager open-project routing.
 
-import { cleanup, effect, lifecycle, Notifications, signal, untracked, UrlScheme } from "nsh";
+import {
+  cleanup,
+  effect,
+  lifecycle,
+  Notifications,
+  platform,
+  signal,
+  untracked,
+  UrlScheme,
+} from "nsh";
 import { Application, isAvailable as desktopAvailable, Window, windowState } from "nsh/desktop";
 
 import type { AitStorePort } from "@/contracts";
@@ -51,6 +60,15 @@ function readForegroundContext(store: AitStorePort): ForegroundContext {
     serverId,
     agentId: panel?.target.kind === "agent" ? panel.target.agentId : null,
   };
+}
+
+/**
+ * `nsh.json` sets macOS's traffic lights as far from the window's left edge as from its top. The
+ * same key would inset Windows' caption buttons, which belong in the corner, so it is undone there.
+ */
+export function placeWindowControls(): void {
+  if (!desktopAvailable || platform.os !== "windows") return;
+  Window.get("main")?.set({ titleBar: { style: "hidden", height: 44, controlsOffset: null } });
 }
 
 function focusMainWindow(): void {

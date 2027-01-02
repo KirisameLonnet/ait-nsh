@@ -12,7 +12,7 @@
     "title": "Ait",
     "defaultSize": { "width": 1360, "height": 860 },
     "minSize": { "width": 380, "height": 560 },
-    "titleBar": { "style": "hidden", "height": 44 }
+    "titleBar": { "style": "hidden", "height": 44, "controlsOffset": { "x": 15, "y": 15 } }
   },
   "application": {
     "quitMode": "platform"

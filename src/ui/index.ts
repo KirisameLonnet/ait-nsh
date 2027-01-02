@@ -87,6 +87,8 @@ export * from "./lib/measure";
 export * from "./lib/press-stretch";
 export * from "./provider-icon";
 export * from "./capsule";
+export * from "./status-ring";
+export * from "./track-pill";
 export * from "./icon-action";
 export * from "./scroll-edge-fade";
 export * from "./scroll-bounds";

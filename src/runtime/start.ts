@@ -6,6 +6,7 @@ import { cleanup, effect, lifecycle, signal, Storage } from "nsh";
 import type { DaemonClientPort } from "../contracts/transport";
 import {
   startDeepLinkAndOpenProjectRouting,
+  placeWindowControls,
   startDesktopNotifications,
 } from "./desktop-bridge";
 import { createDesktopOpenerPort } from "../desktop/opener";
@@ -117,6 +118,7 @@ export function createRuntime() {
     });
     effect(state.presence);
     effect(() => leaveHiddenHost(state.store));
+    placeWindowControls();
     startDesktopNotifications(state.store);
     startAccount();
     effect(() => {

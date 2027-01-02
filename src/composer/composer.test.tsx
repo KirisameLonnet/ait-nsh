@@ -7,7 +7,7 @@ describe("composer dock", () => {
   test("stays quiet: collapsed pills, short model name, mode label on wide desktop", async () => {
     const app = await open("./composer.fixture.tsx", desktop);
     const texts = app.texts();
-    expect(texts).toContain("2 active");
+    expect(texts).toContain("1 needs input");
     expect(texts).toContain("2 queued");
     expect(texts).toContain("Gemini Pro");
     expect(texts).toContain("Accept Edits");
@@ -82,7 +82,8 @@ describe("composer dock", () => {
     const app = await open("./composer.fixture.tsx", desktop);
     await app.press("2 queued");
     expect(app.texts()).toContain("queued message 1");
-    await app.press("2 active");
+    expect(app.texts()).toContain("1 needs input");
+    await app.press("label:1 needs input, 1 working");
     expect(app.texts()).toContain("Worker a");
   });
 
@@ -165,9 +166,8 @@ describe("composer dock", () => {
 
   test("stops a subagent only after confirming", async () => {
     const app = await open("./composer.fixture.tsx", desktop);
-    await app.press("2 active");
-    await app.press("label:Actions for Worker a");
-    await app.press("Stop");
+    await app.press("label:1 needs input, 1 working");
+    await app.press("label:Stop Worker a");
     expect(log(app)).not.toContain("stop:a");
     expect(app.texts()).toContain("Stop this agent?");
     await app.press("text:Stop");

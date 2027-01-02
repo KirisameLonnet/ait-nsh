@@ -37,7 +37,8 @@ import {
   PinOffIcon,
   SettingsIcon,
   Share2Icon,
-  Spinner,
+  AlertMark,
+  StatusRing,
   SwipeAction,
   SwipeActions,
   SwipeActionsLeading,
@@ -387,26 +388,32 @@ function WorkspaceDiffStat(props: { workspace: WorkspaceDescriptor; now: number 
   );
 }
 
-/** Leading 16pt status slot: one dot, or a spinner while running. */
+/** Leading 16pt status slot: a turning ring while an agent works, an alert when it waits for the
+ * person, green when there is something to read, red when it failed. */
 export function StatusGlyph(props: { workspace: WorkspaceDescriptor }) {
   const dotClass = () => {
     switch (props.workspace.status) {
-      case "needs_input":
-        return "size-2 rounded-full bg-warning";
       case "failed":
         return "size-2 rounded-full bg-destructive";
       case "attention":
-        return "size-2 rounded-full bg-primary";
+        return "size-2 rounded-full bg-success";
       default:
         return props.workspace.unread
-          ? "size-2 rounded-full bg-primary"
+          ? "size-2 rounded-full bg-success"
           : "size-1.5 rounded-full bg-muted-foreground opacity-40";
     }
   };
   return (
     <View class="mt-0.5 size-4 items-center justify-center">
-      <If when={props.workspace.status === "running"} else={<View class={dotClass()} />}>
-        <Spinner size="sm" tint={token("muted-foreground")} />
+      <If
+        when={props.workspace.status === "running"}
+        else={
+          <If when={props.workspace.status === "needs_input"} else={<View class={dotClass()} />}>
+            <AlertMark />
+          </If>
+        }
+      >
+        <StatusRing />
       </If>
     </View>
   );

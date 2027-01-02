@@ -19,7 +19,7 @@ const NAMES = `
   Palette PanelLeft PanelRight PanelsTopLeft Paperclip Pencil Pilcrow Pin PinOff Play Plus Power Quote RefreshCw
   Rocket RotateCw Rows2 Save Search Send Server Settings Settings2 Share2 Shield ShieldAlert ShieldCheck
   ShieldEllipsis ShieldOff SlidersHorizontal Sparkles Split Square SquarePen SquareTerminal Star
-  StickyNote Stethoscope Tag Terminal TestTube TextAlignStart Trash2 TriangleAlert Undo2 Upload Users
+  StickyNote Stethoscope Tag Terminal TestTube TextAlignStart Trash2 TriangleAlert Undo2 Unlink Upload Users
   User WrapText Wrench X Zap ShieldPlus
 `
   .split(/\s+/)

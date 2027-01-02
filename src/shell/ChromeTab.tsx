@@ -12,7 +12,7 @@ import {
   Icon,
   OverflowText,
   ProviderIcon,
-  Spinner,
+  AgentStatusIcon,
   type IconNode,
   PlusIcon,
   SquarePenIcon,
@@ -82,7 +82,7 @@ function kindIcon(kind: OpenWorkspacePanel["target"]["kind"]): IconNode {
   }
 }
 
-/** What leads a tab's title: an agent shows its run state or its provider, the rest their kind. */
+/** What leads a tab's title: an agent shows its provider with its state on the corner, the rest their kind. */
 function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
   const { store } = useShell();
   const agent = () =>
@@ -96,29 +96,14 @@ function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
   };
   return (
     <View class="h-4 w-4 shrink-0 items-center justify-center">
-      <If
-        when={agent()?.status === "running"}
-        else={
-          <If
-            when={agent()?.status === "waiting_permission" || agent()?.status === "error"}
-            else={
-              <If
-                when={branded()}
-                else={<Icon icon={kindIcon(props.panel.target.kind)} size={14} tint={tint()} />}
-              >
-                {(id) => <ProviderIcon providerId={id()} size={14} tint={tint()} />}
-              </If>
-            }
-          >
-            <View
-              class={`h-2 w-2 rounded-full ${agent()?.status === "error" ? "bg-destructive" : "bg-warning"}`}
-              accessibilityLabel={agent()?.status === "error" ? "Failed" : "Waiting for approval"}
-            />
-          </If>
-        }
-      >
-        <Spinner diameter={12} tint={tint()} />
-      </If>
+      <AgentStatusIcon status={agent()?.status} unread={agent()?.unread && !props.active}>
+        <If
+          when={branded()}
+          else={<Icon icon={kindIcon(props.panel.target.kind)} size={14} tint={tint()} />}
+        >
+          {(id) => <ProviderIcon providerId={id()} size={14} tint={tint()} />}
+        </If>
+      </AgentStatusIcon>
     </View>
   );
 }

@@ -1,24 +1,29 @@
 import type { JSX } from "nsh";
-import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
+import { computed, horizontalSizeClass, signal, Text, token, View } from "nsh";
 
 import type { SubagentSummary } from "@/contracts";
 import { AitStoreContext, DaemonClientContext } from "@/contracts";
-import { desktopLine, isMobileLayout } from "@/theme";
+import { isMobileLayout } from "@/theme";
 import {
+  AgentStatusIcon,
+  ArchiveIcon,
+  BotIcon,
   Button,
-  Capsule,
-  CapsuleDot,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
-  createScrollEdgeBounds,
+  hasProviderIcon,
+  Icon,
+  type IconNode,
   IconButton,
   Input,
   MenuItem,
   MenuSeparator,
-  MoreIcon,
-  OverflowText,
-  ScrollEdgeFade,
+  MessageSquareIcon,
+  ProviderIcon,
+  StopIcon,
+  TrackPill,
+  UnlinkIcon,
 } from "@/ui";
 
 import {
@@ -26,10 +31,10 @@ import {
   isSubagentActive,
   type SubagentAction,
   subagentActions,
-  subagentPillLabel,
+  subagentFacts,
   type SubagentRow,
+  subagentSegments,
   subagentTarget,
-  summarizeSubagents,
 } from "./logic";
 
 const ACTION_LABEL: Record<SubagentAction, string> = {
@@ -39,34 +44,27 @@ const ACTION_LABEL: Record<SubagentAction, string> = {
   archive: "Archive",
 };
 
-const DOT_CLASS: Record<SubagentSummary["status"], string> = {
-  waiting_permission: "bg-warning",
-  error: "bg-destructive",
-  running: "bg-info",
-  idle: "bg-muted-foreground",
-  archived: "bg-muted",
+const ACTION_ICON: Record<SubagentAction, IconNode> = {
+  guide: MessageSquareIcon,
+  stop: StopIcon,
+  detach: UnlinkIcon,
+  archive: ArchiveIcon,
 };
 
 /**
- * The subagents capsule and its panel, apart, for the composer to lay out; neither draws anything
- * while the agent has no subagents.
+ * The subagents pill, with the panel it opens, for the composer to lay out. It draws nothing while
+ * the agent has no subagents.
  */
 export function createSubagentsDock(props: {
   readonly agentId: () => string;
   readonly open: () => boolean;
-  readonly toggle: () => void;
-  readonly close: () => void;
-}): { readonly capsule: () => JSX.Element; readonly panel: () => JSX.Element } {
+  readonly setOpen: (open: boolean) => void;
+}): { readonly capsule: () => JSX.Element } {
   const store = AitStoreContext();
   const rows = computed(() => flattenSubagents(store.agentById(props.agentId())?.subagents ?? []));
-  const dot = () => {
-    if (rows().some((r) => r.node.status === "waiting_permission")) return "bg-warning";
-    if (rows().some((r) => r.node.status === "error")) return "bg-destructive";
-    return rows().some((r) => r.node.status === "running") ? "bg-info" : "bg-muted-foreground";
-  };
 
   const openSubagent = (node: SubagentSummary) => {
-    props.close();
+    props.setOpen(false);
     const agent = store.agentById(props.agentId());
     if (!agent) return;
     const target = subagentTarget(node);
@@ -84,43 +82,35 @@ export function createSubagentsDock(props: {
 
   const capsule = () => (
     <If when={rows().length > 0}>
-      <Capsule
-        label={subagentPillLabel(rows())}
-        accessibilityLabel={summarizeSubagents(rows())}
-        leading={<CapsuleDot class={dot()} />}
-        expanded={props.open()}
-        onPress={props.toggle}
-      />
+      <TrackPill
+        title="Subagents"
+        segments={subagentSegments(rows())}
+        open={props.open()}
+        onOpenChange={props.setOpen}
+      >
+        <SubagentList rows={rows()} onOpen={openSubagent} />
+      </TrackPill>
     </If>
   );
 
-  const panel = () => (
-    <If when={props.open() && rows().length > 0}>
-      <View class="rounded-xl bg-ait-card-header p-2">
-        <SubagentList agentId={props.agentId()} rows={rows()} onOpen={openSubagent} />
-      </View>
-    </If>
-  );
-
-  return { capsule, panel };
+  return { capsule };
 }
 
 /** The action awaiting input or confirmation; one at a time, inline (no nested overlays). */
 interface Pending {
   readonly id: string;
-  readonly step: "menu" | "guide" | "confirm-stop" | "confirm-archive";
+  readonly step: "guide" | "confirm-stop" | "confirm-archive";
 }
 
 function SubagentList(props: {
-  agentId: string;
   rows: readonly SubagentRow[];
   onOpen: (node: SubagentSummary) => void;
 }) {
+  const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const pending = signal<Pending | null>(null);
   const guidance = signal("");
   const error = signal("");
-  const scrollBounds = createScrollEdgeBounds();
   const busy = signal(false);
   const progress = signal<{ done: number; total: number } | null>(null);
   const failed = signal<readonly string[]>([]);
@@ -187,174 +177,204 @@ function SubagentList(props: {
     busy.set(false);
   };
 
-  const footerLabel = () => {
+  const archiveNote = () => {
     const current = progress();
-    if (current) return `Archiving ${current.done}/${current.total}…`;
-    if (failed().length) return `Retry ${failed().length} failed`;
-    return `Archive finished (${finished().length})`;
+    if (current) return `${current.done}/${current.total}`;
+    return failed().length ? `Retry (${failed().length})` : "";
   };
 
-  return (
-    <View class="gap-1">
-      <View class="relative overflow-hidden">
-        <Scroll
-          class="max-h-80"
-          onScroll={scrollBounds.onScroll}
-          onLayout={scrollBounds.onLayout}
+  const facts = (node: SubagentSummary) => {
+    const agent = store.agentById(node.id);
+    const line = subagentFacts(agent, agent ? store.providers(agent.serverId) : [], store.agentModes());
+    return line || node.role || "";
+  };
+  const hostName = (node: SubagentSummary) =>
+    node.remoteHostId
+      ? (store.hosts().find((host) => host.id === node.remoteHostId)?.name ?? node.remoteHostId)
+      : "";
+
+  const rowContent = (node: () => SubagentSummary) => (
+    <>
+      <AgentStatusIcon status={node().status}>
+        <If
+          when={hasProviderIcon(store.agentById(node().id)?.providerId)}
+          else={<Icon icon={BotIcon} size={14} tint={token("muted-foreground")} />}
         >
-        <Each of={props.rows} key={(row) => row.node.id}>
-          {(row) => {
-            const node = () => row().node;
-            const step = () => (pending()?.id === node().id ? pending()?.step : undefined);
-            return (
-              <View class="gap-1 py-0.5" style={{ paddingLeft: row().depth * 14 }}>
-                <If
-                  when={isMobileLayout()}
-                  else={
-                    <View class="flex-row items-center gap-1">
-                      <View
-                        role="button"
-                        accessibilityLabel={`Open ${node().title}, ${node().status.replace("_", " ")}`}
-                        onPress={() => props.onOpen(node())}
-                        class="min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-ait-hover"
-                      >
-                        <View class={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASS[node().status]}`} />
-                        <OverflowText
-                          text={node().title}
-                          align="start"
-                          shrink
-                          trigger="hover"
-                          class="text-sm text-foreground"
-                          fadeWidth={14}
-                          surfaceToken="card"
-                        />
-                        <If when={node().role || node().remoteHostId}>
-                          <Text class="truncate text-xs text-muted-foreground">
-                            {[node().role, node().remoteHostId].filter(Boolean).join(" · ")}
-                          </Text>
-                        </If>
-                      </View>
-                      <IconButton
-                        size="sm"
-                        icon={MoreIcon}
-                        accessibilityLabel={`Actions for ${node().title}`}
-                        onPress={() => pending.set(step() ? null : { id: node().id, step: "menu" })}
-                      />
-                    </View>
-                  }
-                >
-                  {/* Phone: long-press opens every subagent action; no inline ellipsis button. */}
-                  <ContextMenu>
-                    <ContextMenuTrigger
-                      class="min-h-[48px] flex-row items-center gap-2.5 rounded-xl px-3 py-2.5 hover:bg-ait-hover active:bg-ait-hover"
-                      accessibilityLabel={`Open ${node().title}, ${node().status.replace("_", " ")}`}
-                      onPress={() => props.onOpen(node())}
-                    >
-                      <View class={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASS[node().status]}`} />
-                      <OverflowText
-                        text={node().title}
-                        align="start"
-                        shrink
-                        trigger="hover"
-                        class="text-sm text-foreground"
-                        fadeWidth={14}
-                        surfaceToken="card"
-                      />
-                      <If when={node().role || node().remoteHostId}>
-                        <Text class="truncate text-xs text-muted-foreground">
-                          {[node().role, node().remoteHostId].filter(Boolean).join(" · ")}
-                        </Text>
-                      </If>
-                    </ContextMenuTrigger>
-                    <ContextMenuContent>
-                      <MenuItem onSelect={() => props.onOpen(node())}>Open</MenuItem>
-                      <MenuSeparator />
-                      <Each of={subagentActions(node())} key={(action) => action}>
-                        {(action) => (
-                          <MenuItem
-                            destructive={action() === "stop" || action() === "archive"}
-                            disabled={busy()}
-                            onSelect={() => choose(node(), action())}
-                          >
-                            {ACTION_LABEL[action()]}
-                          </MenuItem>
-                        )}
-                      </Each>
-                    </ContextMenuContent>
-                  </ContextMenu>
-                </If>
-                <If when={step() === "menu"}>
-                  <View class="flex-row flex-wrap justify-end gap-1">
-                    <Each of={subagentActions(node())} key={(action) => action}>
-                      {(action) => (
-                        <Button size="sm" variant="ghost" disabled={busy()} onPress={() => choose(node(), action())}>
-                          {ACTION_LABEL[action()]}
-                        </Button>
-                      )}
-                    </Each>
-                  </View>
-                </If>
-                <If when={step() === "guide"}>
-                  <View class="gap-1">
-                    <Input
-                      multiline
-                      grow
-                      autoFocus
-                      placeholder="Guidance for the running agent"
-                      accessibilityLabel="Guidance"
-                      value={guidance()}
-                      onValueChange={(value) => guidance.set(value)}
-                    />
-                    <View class="flex-row justify-end gap-1">
-                      <Button size="sm" variant="ghost" onPress={() => pending.set(null)}>Cancel</Button>
-                      <Button size="sm" disabled={busy() || !guidance().trim()} onPress={() => sendGuidance(node())}>
-                        Send
-                      </Button>
-                    </View>
-                  </View>
-                </If>
-                <If when={step() === "confirm-stop" || step() === "confirm-archive"}>
-                  <View class="flex-row items-center justify-end gap-1">
-                    <Text class="min-w-0 shrink text-xs text-muted-foreground">
-                      {step() === "confirm-stop" ? "Stop this agent?" : "Still running. Archive anyway?"}
-                    </Text>
-                    <Button size="sm" variant="ghost" onPress={() => pending.set(null)}>Cancel</Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={busy()}
-                      onPress={() => {
-                        const current = node();
-                        const stopping = step() === "confirm-stop";
-                        void run(() =>
-                          stopping
-                            ? daemon.stopSubagent(current.parentAgentId, current.id)
-                            : daemon.archiveSubagent(current.parentAgentId, current.id),
-                        );
-                      }}
-                    >
-                      {step() === "confirm-stop" ? "Stop" : "Archive"}
-                    </Button>
-                  </View>
-                </If>
-              </View>
-            );
-          }}
-        </Each>
-        </Scroll>
-        <ScrollEdgeFade edge="top" floating surfaceToken="card" active={!scrollBounds.atTop()} />
-        <ScrollEdgeFade edge="bottom" floating surfaceToken="card" active={!scrollBounds.atBottom()} />
+          <ProviderIcon
+            providerId={store.agentById(node().id)?.providerId ?? ""}
+            size={14}
+            tint={token("muted-foreground")}
+          />
+        </If>
+      </AgentStatusIcon>
+      {/* Grows from its own width, so the panel is as wide as its longest row. */}
+      <View class="min-w-0 shrink grow">
+        <Text class="truncate text-sm text-foreground">
+          {node().title}
+        </Text>
+        <If when={hostName(node())}>
+          <Text class="truncate text-xs text-muted-foreground">
+            {hostName(node())}
+          </Text>
+        </If>
+        <If when={facts(node())}>
+          <Text class="truncate text-xs text-muted-foreground">
+            {facts(node())}
+          </Text>
+        </If>
       </View>
-      <If when={error()}>
-        <Text class="px-2 text-xs text-destructive">{error()}</Text>
-      </If>
+    </>
+  );
+  const rowLabel = (node: SubagentSummary) => `Open ${node.title}, ${node.status.replace("_", " ")}`;
+
+  return (
+    <View>
+      {/* Above the rows, as the pointer comes from the pill below: it acts on all of them. */}
       <If when={finished().length > 0 || progress()}>
-        <View class={`flex-row justify-end ${desktopLine("border-t border-border")} pt-1`}>
-          <Button size="sm" variant="ghost" disabled={busy()} onPress={() => void archiveFinished()}>
-            {footerLabel()}
-          </Button>
+        <View
+          role="button"
+          accessible
+          focusable
+          accessibilityLabel="Archive finished subagents"
+          accessibilityState={{ disabled: busy() }}
+          onPress={() => void archiveFinished()}
+          class={`mb-1 flex-row items-center gap-2 rounded-md px-2 hover:bg-ait-hover active:bg-ait-hover ${
+            isMobileLayout() ? "min-h-[48px]" : "min-h-8"
+          }`}
+        >
+          <Icon icon={ArchiveIcon} size={14} tint={token("muted-foreground")} />
+          <Text class="truncate min-w-0 shrink grow text-sm text-foreground">
+            Archive finished subagents
+          </Text>
+          <If when={archiveNote()}>
+            <Text class="text-xs text-muted-foreground">{archiveNote()}</Text>
+          </If>
         </View>
       </If>
+      <If when={error()}>
+        <Text class="px-2 py-1 text-xs text-destructive">{error()}</Text>
+      </If>
+      <Each of={props.rows} key={(row) => row.node.id}>
+        {(row) => {
+          const node = () => row().node;
+          const step = () => (pending()?.id === node().id ? pending()?.step : undefined);
+          return (
+            <View style={{ paddingLeft: row().depth * 14 }}>
+              <If
+                when={isMobileLayout()}
+                else={
+                  <View class="group relative flex-row items-center gap-2 rounded-md pr-1 hover:bg-ait-hover">
+                    <View
+                      role="button"
+                      accessible
+                      focusable
+                      accessibilityLabel={rowLabel(node())}
+                      onPress={() => props.onOpen(node())}
+                      class="min-h-8 min-w-0 shrink grow flex-row items-center gap-2 py-1 pl-2"
+                    >
+                      {rowContent(node)}
+                    </View>
+                    <View
+                      class={`flex-row items-center group-hover:opacity-100 focus-within:opacity-100 ${
+                        step() ? "opacity-100" : "opacity-0"
+                      }`}
+                    >
+                      <Each of={subagentActions(node())} key={(action) => action}>
+                        {(action) => (
+                          <IconButton
+                            size="sm"
+                            icon={ACTION_ICON[action()]}
+                            disabled={busy()}
+                            accessibilityLabel={`${ACTION_LABEL[action()]} ${node().title}`}
+                            onPress={() => choose(node(), action())}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  </View>
+                }
+              >
+                {/* Phone: a long press has the actions. */}
+                <ContextMenu>
+                  <ContextMenuTrigger
+                    class="min-h-[48px] flex-row items-center gap-2.5 rounded-xl px-3 py-2 active:bg-ait-hover"
+                    accessibilityLabel={rowLabel(node())}
+                    onPress={() => props.onOpen(node())}
+                  >
+                    {rowContent(node)}
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <MenuItem onSelect={() => props.onOpen(node())}>Open</MenuItem>
+                    <MenuSeparator />
+                    <Each of={subagentActions(node())} key={(action) => action}>
+                      {(action) => (
+                        <MenuItem
+                          destructive={action() === "stop" || action() === "archive"}
+                          disabled={busy()}
+                          onSelect={() => choose(node(), action())}
+                        >
+                          {ACTION_LABEL[action()]}
+                        </MenuItem>
+                      )}
+                    </Each>
+                  </ContextMenuContent>
+                </ContextMenu>
+              </If>
+              <If when={step() === "guide"}>
+                <View class="gap-1 px-2 pb-1">
+                  <Input
+                    multiline
+                    grow
+                    autoFocus
+                    placeholder="Guidance for the running agent"
+                    accessibilityLabel="Guidance"
+                    value={guidance()}
+                    onValueChange={(value) => guidance.set(value)}
+                  />
+                  <View class="flex-row justify-end gap-1">
+                    <Button size="sm" variant="ghost" onPress={() => pending.set(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={busy() || !guidance().trim()}
+                      onPress={() => sendGuidance(node())}
+                    >
+                      Send
+                    </Button>
+                  </View>
+                </View>
+              </If>
+              <If when={step() === "confirm-stop" || step() === "confirm-archive"}>
+                <View class="flex-row items-center justify-end gap-1 pb-1 pl-2">
+                  <Text class="min-w-0 shrink text-xs text-muted-foreground">
+                    {step() === "confirm-stop" ? "Stop this agent?" : "Still running. Archive anyway?"}
+                  </Text>
+                  <Button size="sm" variant="ghost" onPress={() => pending.set(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy()}
+                    onPress={() => {
+                      const current = node();
+                      const stopping = step() === "confirm-stop";
+                      void run(() =>
+                        stopping
+                          ? daemon.stopSubagent(current.parentAgentId, current.id)
+                          : daemon.archiveSubagent(current.parentAgentId, current.id),
+                      );
+                    }}
+                  >
+                    {step() === "confirm-stop" ? "Stop" : "Archive"}
+                  </Button>
+                </View>
+              </If>
+            </View>
+          );
+        }}
+      </Each>
     </View>
   );
 }
