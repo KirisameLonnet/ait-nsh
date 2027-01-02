@@ -60,6 +60,39 @@
             platforms = builtins.attrNames nshAssets;
           };
         };
+        # On Linux, bake buildInputs' Nix library dirs into linked Rust binaries'
+        # RUNPATH via NIX_LDFLAGS so Cargo/nsh executables (e.g. describe, linux-host)
+        # find libasound, gtk4, etc. without polluting LD_LIBRARY_PATH for host tools.
+        linuxShellHook = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+          for flag in $NIX_LDFLAGS -L${pkgs.stdenv.cc.cc.lib}/lib; do
+            case "$flag" in
+              -L/nix/store/*)
+                dir="''${flag#-L}"
+                case " $NIX_LDFLAGS " in
+                  *" -rpath $dir "*) ;;
+                  *) NIX_LDFLAGS="$NIX_LDFLAGS -rpath $dir" ;;
+                esac
+                ;;
+            esac
+          done
+          export NIX_LDFLAGS
+        '';
+
+        # On macOS, nsh (macOS/iOS targets, actool, codesign, swiftc) and libghostty
+        # rely on the host Xcode installation and system frameworks (CoreAudio,
+        # Security, Metal, AppKit). mkShellNoCC keeps Nix's cc-wrapper and apple-sdk
+        # from shadowing host Xcode or pinning SDKROOT across macOS/iOS builds.
+        darwinShellHook = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+          case "''${DEVELOPER_DIR:-}" in /nix/store/*) unset DEVELOPER_DIR ;; esac
+          case "''${SDKROOT:-}" in /nix/store/*) unset SDKROOT ;; esac
+          unset NIX_CFLAGS_COMPILE NIX_LDFLAGS
+          if [ ! -x /usr/bin/xcode-select ] || ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
+            echo "warning: Xcode / Command Line Tools not found — install Xcode for macOS/iOS builds" >&2
+          fi
+        '';
+
+        mkShell =
+          if pkgs.stdenv.hostPlatform.isDarwin then pkgs.mkShellNoCC else pkgs.mkShell;
       in
       {
         packages = {
@@ -67,7 +100,7 @@
           default = nsh;
         };
 
-        devShells.default = pkgs.mkShell {
+        devShells.default = mkShell {
           packages = [
             nsh
             # Client-side Rust `nshm` modules (ext/) and standalone aitd build (scripts/build-aitd.sh)
@@ -79,11 +112,16 @@
             pkgs.zig_0_15
             pkgs.git
             pkgs.pkg-config
-          ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+          ];
+
+          buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             pkgs.gtk4
+            pkgs.alsa-lib
           ];
 
           shellHook = ''
+            ${linuxShellHook}
+            ${darwinShellHook}
             echo "nsh $(nsh --version 2>/dev/null) ready — try: nsh check"
           '';
         };
