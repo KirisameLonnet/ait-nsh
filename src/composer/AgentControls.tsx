@@ -69,6 +69,16 @@ export interface AgentControlsProps {
   section?: "all" | "mode" | "model";
   /** Collapses the desktop mode button to icon + chevron in narrow panes. */
   compactModeLabel?: boolean;
+  /** Collapses the desktop mode button to icon only (no chevron) in tighter panes. */
+  hideModeChevron?: boolean;
+  /** Collapses the desktop model button to its provider icon only. */
+  iconOnlyModel?: boolean;
+  /** Hides the thinking level suffix next to the model label. */
+  hideThinkingLabel?: boolean;
+  /** Hides the chevron on the desktop model button. */
+  hideModelChevron?: boolean;
+  /** Shows the permission mode picker inside the model popover when the standalone mode trigger is folded. */
+  includeModeInPopover?: boolean;
   /** Omit when the transport cannot switch speed; the toggle then stays hidden. */
   onFastModeChange?: (fast: boolean) => void;
   onError?: (message: string) => void;
@@ -440,16 +450,35 @@ export function AgentControls(props: AgentControlsProps) {
       <If when={hasFeaturesOrSpeed()}>
         <View class="border-t border-border pt-2">{featuresAndSpeedBody()}</View>
       </If>
+      <If when={props.includeModeInPopover}>
+        <View class="gap-1.5 border-t border-border pt-2">
+          <Text class="px-1 text-xs font-medium text-muted-foreground">Mode</Text>
+          <View class="flex-row flex-wrap gap-1">
+            <Each of={store.agentModes()} key={(m) => m.id}>
+              {(item) => (
+                <View
+                  role="radio"
+                  accessibilityState={{ checked: mode() === item().id }}
+                  onPress={() => void pickMode(item().id)}
+                  class={`flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-ait-hover ${mode() === item().id ? "bg-ait-selected" : ""}`}
+                >
+                  <Text class="text-xs text-foreground">{item().label}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+        </View>
+      </If>
     </View>
   );
 
   const triggerLabel = () =>
     locked() ? `${modelLabel()}. ${MODEL_LOCKED}` : [modelLabel(), thinkingLabel()].join(" ").trim();
 
-  // What the next turn runs on. A long name gives way; the thinking level is never cut.
+  // What the next turn runs on. A long name gives way; narrow tiers collapse to provider icon only.
   const modelSummary = (withChevron: boolean) => (
     <View class="min-w-0 shrink flex-row items-center gap-1.5">
-      <If when={locked()}>
+      <If when={locked() && !props.iconOnlyModel}>
         <Icon icon={LockIcon} size={12} tint={token("muted-foreground")} />
       </If>
       <If
@@ -458,24 +487,26 @@ export function AgentControls(props: AgentControlsProps) {
       >
         <ProviderIcon providerId={choice().providerId} size={14} tint={token("foreground")} />
       </If>
-      <OverflowText
-        text={modelLabel()}
-        align="start"
-        shrink
-        trigger="hover"
-        class="text-[13px] text-foreground"
-        fadeWidth={14}
-        surfaceToken="card"
-      />
-      <If when={thinkingLabel()}>
+      <If when={!props.iconOnlyModel}>
+        <OverflowText
+          text={modelLabel()}
+          align="start"
+          shrink
+          trigger="hover"
+          class="text-[13px] text-foreground"
+          fadeWidth={14}
+          surfaceToken="card"
+        />
+      </If>
+      <If when={!props.hideThinkingLabel && thinkingLabel()}>
         {(label) => <Text class="shrink-0 text-[13px] text-muted-foreground">{label()}</Text>}
       </If>
-      <If when={speed() === "fast"}>
+      <If when={!props.iconOnlyModel && speed() === "fast"}>
         <View accessibilityLabel="Fast mode">
           <Icon icon={ZapIcon} size={12} tint={token("warning")} />
         </View>
       </If>
-      <If when={withChevron}>
+      <If when={withChevron && !props.hideModelChevron}>
         <Icon icon={ChevronDownIcon} size={12} tint={token("muted-foreground")} />
       </If>
     </View>
@@ -494,13 +525,19 @@ export function AgentControls(props: AgentControlsProps) {
           focusable
           accessibilityLabel={`Mode: ${modeLabel()}`}
           tooltip={tooltipBubble(`Mode: ${modeLabel()}`)}
-          class="h-7 shrink-0 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-ait-hover"
+          class={
+            props.hideModeChevron
+              ? "h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-ait-hover"
+              : "h-7 shrink-0 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-ait-hover"
+          }
         >
           <Icon icon={modeIcon(mode(), choice().providerId)} size={14} tint={token("muted-foreground")} />
           <If when={!props.compactModeLabel}>
             <Text class="text-[13px] text-muted-foreground">{modeLabel()}</Text>
           </If>
-          <Icon icon={ChevronDownIcon} size={12} tint={token("muted-foreground")} />
+          <If when={!props.hideModeChevron}>
+            <Icon icon={ChevronDownIcon} size={12} tint={token("muted-foreground")} />
+          </If>
         </View>
       </MenuTrigger>
       <MenuContent side="top" align="start">
@@ -526,7 +563,12 @@ export function AgentControls(props: AgentControlsProps) {
           accessible
           focusable
           accessibilityLabel={triggerLabel()}
-          class="h-7 min-w-0 shrink flex-row items-center rounded-full px-2 hover:bg-ait-hover"
+          tooltip={props.iconOnlyModel ? tooltipBubble(triggerLabel()) : undefined}
+          class={
+            props.iconOnlyModel
+              ? "h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-ait-hover"
+              : "h-7 min-w-0 shrink flex-row items-center rounded-full px-2 hover:bg-ait-hover"
+          }
         >
           {modelSummary(true)}
         </View>

@@ -1,7 +1,7 @@
 // Desktop: resizable sidebar, a `DockArea` with center / right / bottom panes, and the status bar.
 
 import type { JSX } from "nsh";
-import { batch, computed, effect, signal, Text, token, untracked, View } from "nsh";
+import { batch, computed, effect, signal, Text, token, untracked, View, windowSize } from "nsh";
 import {
   createNavStack,
   NavPage,
@@ -44,6 +44,16 @@ import { useShell } from "./actions";
 import { AppPanel, appPanel } from "./AppPanel";
 import { ACTIVE_TAB_MIN_WIDTH, ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
 import {
+  applyViewportConstraintsToDockLayout,
+  canDesktopAppSidebarShare,
+  canExplorerDockFit,
+  MAX_SIDEBAR_WIDTH,
+  MIN_DESKTOP_CENTER_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  resolveDesktopAppContentMinimum,
+  resolveDesktopSidebarWidth,
+} from "./desktop-layout";
+import {
   closeDocks,
   enforceAllowedZones,
   keepDockOpenState,
@@ -82,7 +92,6 @@ export function DesktopShell() {
   // Settings is a page: its directory takes the sidebar's place and the workspace waits behind it,
   // hidden but mounted, so coming back finds the same tab at the same scroll position.
   const settingsOpen = () => store.settingsRoute() != null;
-  const sidebarShown = () => !focus() && sidebarVisible();
   const explorerOpenDesktop = computed(() => {
     if (focus()) return false;
     const workspaceId = store.activeWorkspaceId();
@@ -91,6 +100,37 @@ export function DesktopShell() {
     const saved = getDockLayout(workspaceId, serverId);
     if (saved?.right) return saved.right.open ?? true;
     return store.openPanels(workspaceId, serverId).some((p) => p.zone === "right");
+  });
+  const viewportWidth = () => windowSize().width;
+  const canShareSidebar = computed(() =>
+    canDesktopAppSidebarShare({
+      contentMinimumWidth: resolveDesktopAppContentMinimum({
+        isSettingsRoute: settingsOpen(),
+        explorerOpen: explorerOpenDesktop(),
+      }),
+      requestedSidebarWidth: sidebarWidth(),
+      viewportWidth: viewportWidth(),
+    }),
+  );
+  const resolvedSidebarIdeal = computed(() =>
+    resolveDesktopSidebarWidth({
+      requestedWidth: sidebarWidth(),
+      viewportWidth: viewportWidth(),
+    }),
+  );
+  const resolvedSidebarMax = computed(() =>
+    viewportWidth() > 0
+      ? Math.max(
+          MIN_SIDEBAR_WIDTH,
+          Math.min(MAX_SIDEBAR_WIDTH, viewportWidth() - MIN_DESKTOP_CENTER_WIDTH),
+        )
+      : MAX_SIDEBAR_WIDTH,
+  );
+  const sidebarShown = () => !focus() && sidebarVisible() && canShareSidebar();
+  const detailWidth = computed(() => {
+    const total = viewportWidth();
+    if (total <= 0) return 0;
+    return settingsOpen() || sidebarShown() ? Math.max(0, total - resolvedSidebarIdeal()) : total;
   });
   const workspaceScopes = computed<readonly WorkspaceScope[]>(() => {
     const workspaceId = store.activeWorkspaceId();
@@ -114,10 +154,10 @@ export function DesktopShell() {
 
   return (
     <SplitView
-      sidebarWidth={{ min: 240, ideal: sidebarWidth(), max: 600 }}
+      sidebarWidth={{ min: MIN_SIDEBAR_WIDTH, ideal: resolvedSidebarIdeal(), max: resolvedSidebarMax() }}
       columnVisibility={settingsOpen() || sidebarShown() ? "all" : "detailOnly"}
       onColumnVisibilityChange={(visibility) => {
-        if (!focus() && !settingsOpen()) setSidebarVisible(visibility !== "detailOnly");
+        if (!focus() && !settingsOpen() && canShareSidebar()) setSidebarVisible(visibility !== "detailOnly");
       }}
       sidebar={
         <NavStack state={sidebarStack}>
@@ -190,7 +230,8 @@ export function DesktopShell() {
                           serverId={scope().serverId}
                           workspaceId={scope().workspaceId}
                           sidebarToggle={sidebarShown() ? undefined : sidebarToggle}
-                          explorerOpen={explorerOpenDesktop()}
+                          explorerOpen={explorerOpenDesktop() && canExplorerDockFit(detailWidth())}
+                          detailWidth={detailWidth()}
                         />
                       )}
                     </Each>
@@ -260,6 +301,7 @@ function DockWorkspace(props: {
   /** Set while the sidebar is hidden: the leftmost tab bar then starts with this. */
   sidebarToggle?: () => JSX.Element;
   explorerOpen: boolean;
+  detailWidth: number;
 }) {
   const shell = useShell();
   const { store } = shell;
@@ -304,9 +346,13 @@ function DockWorkspace(props: {
     if (next !== saved) untracked(() => setDockLayout(workspaceId, next, serverId));
   });
 
+  const dockWidth = signal(0);
+  const effectiveDetailWidth = () => (dockWidth() > 0 ? dockWidth() : props.detailWidth);
+
   const layout = computed(() => {
     const saved = getDockLayout(workspaceId, serverId) ?? reconciled(undefined, false);
-    return store.settings().focusMode ? closeDocks(saved) : saved;
+    const base = store.settings().focusMode ? closeDocks(saved) : saved;
+    return applyViewportConstraintsToDockLayout(base, effectiveDetailWidth());
   });
 
   const onLayoutChange = (reported: DockAreaLayout) => {
@@ -316,10 +362,11 @@ function DockWorkspace(props: {
       allowedZonesFor,
       (id) => byId(id)?.zone ?? "center",
     );
+    const forceClosed = store.settings().focusMode || !canExplorerDockFit(effectiveDetailWidth());
     batch(() => {
       setDockLayout(
         workspaceId,
-        store.settings().focusMode
+        forceClosed
           ? keepDockOpenState(normalized, getDockLayout(workspaceId, serverId))
           : normalized,
         serverId,
@@ -411,6 +458,13 @@ function DockWorkspace(props: {
   };
 
   return (
+    <View
+      class="min-h-0 flex-1"
+      onLayout={(event) => {
+        const w = Math.round(event.bounds.size.width);
+        if (w > 0) dockWidth.set(w);
+      }}
+    >
     <DockArea
       ref={(node) => (area = node)}
       class="min-h-0 flex-1"
@@ -568,5 +622,6 @@ function DockWorkspace(props: {
         </View>
       )}
     />
+    </View>
   );
 }

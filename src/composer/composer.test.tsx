@@ -223,4 +223,57 @@ describe("composer dock", () => {
     expect(log(app)).toContain("create:wks-foundation:");
     expect(log(app)).toContain(":review");
   });
+
+  test("collapses controls progressively on narrow desktop widths without overlap or overflow", async () => {
+    const assertNoOverlap = (app: Awaited<ReturnType<typeof open>>, maxRight: number, selectors: string[]) => {
+      const boxes = selectors
+        .map((sel) => ({ sel, box: app.layout(sel) }))
+        .filter((entry): entry is { sel: string; box: NonNullable<ReturnType<typeof app.layout>> } => entry.box != null && !entry.box.hidden && entry.box.width > 0);
+      expect(boxes.length).toBeGreaterThanOrEqual(2);
+      boxes.sort((a, b) => a.box.x - b.box.x);
+      for (let i = 0; i < boxes.length; i += 1) {
+        const cur = boxes[i]!;
+        expect(cur.box.x).toBeGreaterThanOrEqual(-1);
+        expect(cur.box.x + cur.box.width).toBeLessThanOrEqual(maxRight + 1);
+        if (i > 0) {
+          const prev = boxes[i - 1]!;
+          expect(prev.box.x + prev.box.width).toBeLessThanOrEqual(cur.box.x + 1);
+        }
+      }
+    };
+
+    // Medium-narrow desktop pane (320px inside 900px window): drops mode & model text labels to icons only; nothing overlaps.
+    const app = await open("./composer.fixture.tsx", { width: 900, height: 640, platform: "macos" });
+    await app.press("label:Set width 320");
+    await app.waitUntil(() => !app.texts().includes("Gemini Pro"));
+    expect(app.texts()).not.toContain("Accept Edits");
+    expect(app.texts()).not.toContain("High");
+    assertNoOverlap(app, 332, [
+      "label:Attach",
+      "label:Mode: Accept Edits",
+      "label:Gemini Pro High",
+      "label:Context window details",
+      "label:Dictate",
+      "label:Stop turn",
+      "label:Queue",
+    ]);
+
+    // Very narrow split pane (200px): folds secondary controls into a single popover trigger; nothing overlaps.
+    await app.press("label:Set width 200");
+    await app.waitUntil(() => !app.shows("label:Mode: Accept Edits"));
+    expect(app.texts()).not.toContain("Accept Edits");
+    expect(app.texts()).not.toContain("Gemini Pro");
+    expect(app.shows("label:Context window details")).toBe(false);
+    assertNoOverlap(app, 212, [
+      "label:Attach",
+      "label:Gemini Pro High",
+      "label:Stop turn",
+      "label:Queue",
+    ]);
+    // Collapsed controls remain reachable inside the popover.
+    await app.press("label:Gemini Pro High");
+    await app.waitFor("Mode");
+    expect(app.texts()).toContain("Accept Edits");
+    app.dispose();
+  });
 });

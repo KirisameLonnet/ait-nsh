@@ -86,3 +86,77 @@ const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?)$/i;
 export function isImageName(name: string, mimeType?: string): boolean {
   return mimeType?.startsWith("image/") === true || IMAGE_EXTENSION.test(name);
 }
+
+export type ComposerToolbarTier = "full" | "compact-mode" | "icons-only" | "overflow";
+
+export interface ComposerToolbarLayout {
+  readonly tier: ComposerToolbarTier;
+  readonly showModeLabel: boolean;
+  readonly showModeChevron: boolean;
+  readonly showModelLabel: boolean;
+  readonly showThinkingLabel: boolean;
+  readonly showModelChevron: boolean;
+  readonly showSeparateMode: boolean;
+  readonly showContextRing: boolean;
+  readonly showDictate: boolean;
+}
+
+/**
+ * Progressive collapse order for the desktop composer footer:
+ * >= 500pt: full labels
+ * 380–499pt: mode button drops its label (icon + chevron)
+ * 260–379pt: mode and model buttons drop text/chevrons to icons only
+ * < 260pt: secondary controls fold into the single agent settings popover so controls never overlap
+ */
+export function resolveComposerToolbarLayout(width: number): ComposerToolbarLayout {
+  if (width <= 0 || width >= 500) {
+    return {
+      tier: "full",
+      showModeLabel: true,
+      showModeChevron: true,
+      showModelLabel: true,
+      showThinkingLabel: true,
+      showModelChevron: true,
+      showSeparateMode: true,
+      showContextRing: true,
+      showDictate: true,
+    };
+  }
+  if (width >= 380) {
+    return {
+      tier: "compact-mode",
+      showModeLabel: false,
+      showModeChevron: true,
+      showModelLabel: true,
+      showThinkingLabel: true,
+      showModelChevron: true,
+      showSeparateMode: true,
+      showContextRing: true,
+      showDictate: true,
+    };
+  }
+  if (width >= 260) {
+    return {
+      tier: "icons-only",
+      showModeLabel: false,
+      showModeChevron: false,
+      showModelLabel: false,
+      showThinkingLabel: false,
+      showModelChevron: false,
+      showSeparateMode: true,
+      showContextRing: true,
+      showDictate: true,
+    };
+  }
+  return {
+    tier: "overflow",
+    showModeLabel: false,
+    showModeChevron: false,
+    showModelLabel: false,
+    showThinkingLabel: false,
+    showModelChevron: false,
+    showSeparateMode: false,
+    showContextRing: false,
+    showDictate: false,
+  };
+}

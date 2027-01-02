@@ -1,6 +1,6 @@
 // Navigation and tab lifecycle shared by every frame, the menus and the shortcuts.
 
-import { batch, context } from "nsh";
+import { batch, context, windowSize } from "nsh";
 
 import {
   type AitStorePort,
@@ -15,6 +15,7 @@ import {
 } from "@/contracts";
 import { toast } from "@/ui";
 
+import { shouldYieldExplorerToNavigation } from "./desktop-layout";
 import { closeDocks, displayedPanels, tabGroups } from "./dock-layout";
 import {
   drawerOpen,
@@ -31,6 +32,7 @@ import {
   setSidebarVisible,
   setSwitcherOpen,
   sidebarVisible,
+  sidebarWidth,
 } from "./state";
 import { applyTabOrder, savedTabOrder } from "./tab-order";
 
@@ -339,6 +341,31 @@ export function createShellActions(
       if (mode() === "compact") {
         setDrawerOpen(!drawerOpen());
         return;
+      }
+      if (mode() === "desktop") {
+        const scope = activeScope();
+        const layout = scope ? getDockLayout(scope.workspaceId, scope.serverId) : undefined;
+        const rightOpen = layout?.right ? (layout.right.open ?? true) : false;
+        if (
+          scope &&
+          layout?.right &&
+          shouldYieldExplorerToNavigation({
+            isCompact: false,
+            explorerOpen: rightOpen,
+            requestedSidebarWidth: sidebarWidth(),
+            viewportWidth: windowSize().width,
+          })
+        ) {
+          batch(() => {
+            setDockLayout(
+              scope.workspaceId,
+              { ...layout, right: { ...layout.right!, open: false } },
+              scope.serverId,
+            );
+            setSidebarVisible(true);
+          });
+          return;
+        }
       }
       setSidebarVisible(!sidebarVisible());
     },

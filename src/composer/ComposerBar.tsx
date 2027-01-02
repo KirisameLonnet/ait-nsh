@@ -53,7 +53,7 @@ import {
 } from "./drafts";
 import { createField } from "./field";
 import { ArrowUpIcon, MicIcon, StopIcon, WaveIcon } from "./icons";
-import { isAgentBusy, SEND_BEHAVIOR_LABEL } from "./logic";
+import { isAgentBusy, resolveComposerToolbarLayout, SEND_BEHAVIOR_LABEL } from "./logic";
 import { readLocalFiles } from "./local-files";
 import { CapsuleDock, type TodoItem } from "./CapsuleDock";
 import { Suggestions } from "./Suggestions";
@@ -129,7 +129,7 @@ export function ComposerBar(props: ComposerBarProps) {
   const finishingDictation = signal(false);
   const preparing = signal(0);
   const composerWidth = signal(0);
-  const compactDesktop = () => composerWidth() > 0 && composerWidth() < 520;
+  const toolbar = computed(() => resolveComposerToolbarLayout(composerWidth()));
 
   // Local state resets on an agent/draft switch only, not whenever the caller's expression re-runs.
   const composerKey = computed(() => own.agentId ?? own.draftId ?? "");
@@ -638,15 +638,15 @@ export function ComposerBar(props: ComposerBarProps) {
               <View
                 class={
                   isMobileLayout()
-                    ? "flex-row items-center justify-between gap-2 px-2.5 pt-0.5 pb-2"
-                    : "flex-row items-center justify-between gap-2 px-1.5 pt-0.5 pb-0.5"
+                    ? "flex-row items-center justify-between gap-2 overflow-hidden px-2.5 pt-0.5 pb-2"
+                    : "flex-row items-center justify-between gap-1.5 overflow-hidden px-1.5 pt-0.5 pb-0.5"
                 }
               >
                 <View
                   class={
                     isMobileLayout()
                       ? "-ml-[7px] min-w-0 shrink flex-row items-center gap-2"
-                      : "min-w-0 shrink flex-row items-center gap-1.5"
+                      : "min-w-0 shrink flex-row items-center gap-1"
                   }
                 >
                   <AttachmentMenu
@@ -661,16 +661,19 @@ export function ComposerBar(props: ComposerBarProps) {
                   <If
                     when={isMobileLayout()}
                     else={
-                      <AgentControls
-                        section="mode"
-                        compactModeLabel={compactDesktop()}
-                        agentId={own.agentId}
-                        draftId={own.draftId}
-                        serverId={serverId() || undefined}
-                        workspaceId={workspaceId()}
-                        onFastModeChange={own.onFastModeChange}
-                        onError={(message) => error.set(message)}
-                      />
+                      <If when={toolbar().showSeparateMode}>
+                        <AgentControls
+                          section="mode"
+                          compactModeLabel={!toolbar().showModeLabel}
+                          hideModeChevron={!toolbar().showModeChevron}
+                          agentId={own.agentId}
+                          draftId={own.draftId}
+                          serverId={serverId() || undefined}
+                          workspaceId={workspaceId()}
+                          onFastModeChange={own.onFastModeChange}
+                          onError={(message) => error.set(message)}
+                        />
+                      </If>
                     }
                   >
                     <AgentControls
@@ -688,12 +691,16 @@ export function ComposerBar(props: ComposerBarProps) {
                   class={
                     isMobileLayout()
                       ? "shrink-0 flex-row items-center gap-2 pr-1.5"
-                      : "min-w-0 shrink flex-row items-center gap-1.5 pr-1"
+                      : "min-w-0 shrink-0 flex-row items-center gap-1 pr-0.5"
                   }
                 >
                   <If when={!isMobileLayout()}>
                     <AgentControls
                       section="model"
+                      iconOnlyModel={!toolbar().showModelLabel}
+                      hideThinkingLabel={!toolbar().showThinkingLabel}
+                      hideModelChevron={!toolbar().showModelChevron}
+                      includeModeInPopover={!toolbar().showSeparateMode}
                       agentId={own.agentId}
                       draftId={own.draftId}
                       serverId={serverId() || undefined}
@@ -702,14 +709,14 @@ export function ComposerBar(props: ComposerBarProps) {
                       onError={(message) => error.set(message)}
                     />
                   </If>
-                  <If when={own.agentId}>
+                  <If when={own.agentId && (isMobileLayout() || toolbar().showContextRing)}>
                     <ContextWindowMeter
                       serverId={serverId()}
                       agentId={own.agentId!}
                       usage={agent()?.contextUsage ?? null}
                     />
                   </If>
-                  <If when={voicePort() && features()?.dictation}>
+                  <If when={voicePort() && features()?.dictation && (isMobileLayout() || toolbar().showDictate)}>
                     <IconButton
                       size="md"
                       round
