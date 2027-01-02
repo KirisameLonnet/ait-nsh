@@ -60,7 +60,6 @@ import {
   OverflowText,
   PencilIcon,
   ReadingCanvas,
-  menuEdgeMask,
   ScrollEdgeFade,
   scrollEdgeInset,
   Sheet,
