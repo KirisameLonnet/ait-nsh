@@ -370,16 +370,6 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                         );
                       }}
                     </Each>
-                    <If when={failure()}>
-                      {(text) => (
-                        <View class="mb-2 flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-muted px-3.5 py-2">
-                          <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
-                          <Button size="sm" variant="outline" onPress={checkStatus}>
-                            Check status
-                          </Button>
-                        </View>
-                      )}
-                    </If>
                   </View>
                 </If>
               }
@@ -395,6 +385,17 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
             </If>
           </Loading>
 
+          <If when={failure()}>
+            {(text) => (
+              <View class="mt-2 mb-2 flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-muted px-3.5 py-2">
+                <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
+                <Button size="sm" variant="outline" onPress={checkStatus}>
+                  Check status
+                </Button>
+              </View>
+            )}
+          </If>
+
           <If when={editor()}>
             {(state) => (
               <AgentProfileEditorModal
@@ -402,6 +403,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
                 isCompact={isCompact()}
                 providers={providers()}
                 saving={busy()}
+                error={failure()}
                 onSave={async (record) => {
                   const currentState = state();
                   const current = latest(currentState);
@@ -456,6 +458,7 @@ function AgentProfileEditorModal(props: {
   readonly isCompact: boolean;
   readonly providers: readonly ProviderDescriptor[];
   readonly saving: boolean;
+  readonly error: string | null;
   readonly onSave: (record: AgentProfileRecord) => Promise<void>;
   readonly onClose: () => void;
 }) {
@@ -655,6 +658,10 @@ function AgentProfileEditorModal(props: {
           onValueChange={(value: string) => notes.set(value)}
         />
       </View>
+
+      <If when={props.error}>
+        {(message) => <Text class="text-xs text-destructive">{message()}</Text>}
+      </If>
     </View>
   );
 

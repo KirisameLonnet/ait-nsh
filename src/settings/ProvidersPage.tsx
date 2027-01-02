@@ -31,9 +31,12 @@ import {
   Menu,
   MenuContent,
   MenuItem,
+  MenuSeparator,
   MenuTrigger,
   MoreIcon,
+  PowerIcon,
   ProviderIcon,
+  SlidersIcon,
   Switch,
   toast,
   tooltipBubble,
@@ -53,12 +56,12 @@ import {
 type GroupId = "attention" | "available" | "notInstalled";
 const GROUP_ORDER: readonly GroupId[] = ["attention", "available", "notInstalled"];
 
-/** Disabled installed providers stay in the available group so their switch remains reachable. */
+/** Disabled providers stay in the available group so their off switch remains reachable. */
 export function providerGroup(provider: Pick<ProviderDescriptor, "status" | "enabled">): GroupId {
-  if (provider.status === "not_installed") return "notInstalled";
   if (!provider.enabled) return "available";
   if (provider.status === "error") return "attention";
-  return "available";
+  if (provider.status === "available") return "available";
+  return "notInstalled";
 }
 
 const GROUP_TITLE: Record<GroupId, string> = {
@@ -218,6 +221,7 @@ export function ProvidersPage(props: ProvidersPageProps) {
         }
         description={description()}
         descriptionTone={hasError() ? "destructive" : "muted"}
+        wrapDescription={hasError()}
         accessibilityLabel={`Configure ${provider().name}`}
         onPress={() => sheetTarget.set({ serverId: props.serverId, providerId: provider().id })}
         trailing={
@@ -268,16 +272,23 @@ export function ProvidersPage(props: ProvidersPageProps) {
     const guide = () => installGuideFor(provider());
     const isAitAgent = () => provider().id === "ait-agent";
     const canRemove = () => canRemoveFeature() && provider().source === "custom";
+    const errorMessage = () => provider().errorMessage?.trim() || null;
+    const menuServerId = signal(props.serverId);
 
     return (
       <SettingsRow
         leading={<ProviderMark id={provider().id} muted />}
         title={provider().name}
         description={
-          isAitAgent()
+          errorMessage() ??
+          (isAitAgent()
             ? "Add a model connection on this host to enable"
-            : guide().command ?? "Install on this host, then check status"
+            : guide().command ?? "Install on this host, then check status")
         }
+        descriptionTone={errorMessage() ? "destructive" : "muted"}
+        wrapDescription={errorMessage() !== null}
+        accessibilityLabel={`Configure ${provider().name}`}
+        onPress={() => sheetTarget.set({ serverId: props.serverId, providerId: provider().id })}
         trailing={
           <View class="flex-row items-center gap-1.5">
             <If
@@ -304,29 +315,48 @@ export function ProvidersPage(props: ProvidersPageProps) {
                 Set up
               </Button>
             </If>
-            <If when={canRemove()}>
-              <Menu>
-                <MenuTrigger
-                  size="sm"
-                  variant="ghost"
-                  icon={MoreIcon}
-                  disabled={pending() !== null}
-                  accessibilityLabel={`More actions for ${provider().name}`}
-                />
-                <MenuContent align="end">
+            <Menu
+              onOpenChange={(open) => {
+                if (open) menuServerId.set(props.serverId);
+              }}
+            >
+              <MenuTrigger
+                size="sm"
+                variant="ghost"
+                icon={MoreIcon}
+                disabled={pending() !== null}
+                accessibilityLabel={`More actions for ${provider().name}`}
+              />
+              <MenuContent align="end">
+                <MenuItem
+                  icon={SlidersIcon}
+                  onSelect={() =>
+                    sheetTarget.set({ serverId: menuServerId(), providerId: provider().id })
+                  }
+                >
+                  Configure
+                </MenuItem>
+                <MenuItem
+                  icon={PowerIcon}
+                  accessibilityLabel={`${provider().enabled ? "Disable" : "Enable"} ${provider().name}`}
+                  onSelect={() => void setEnabled(provider(), !provider().enabled)}
+                >
+                  {provider().enabled ? "Disable" : "Enable"}
+                </MenuItem>
+                <If when={canRemove()}>
+                  <MenuSeparator />
                   <MenuItem
                     destructive
                     icon={Trash2Icon}
-                    accessibilityLabel={`Remove ${provider().name}`}
                     onSelect={() =>
-                      confirmRemove.set({ serverId: props.serverId, provider: provider() })
+                      confirmRemove.set({ serverId: menuServerId(), provider: provider() })
                     }
                   >
                     Remove
                   </MenuItem>
-                </MenuContent>
-              </Menu>
-            </If>
+                </If>
+              </MenuContent>
+            </Menu>
           </View>
         }
       />

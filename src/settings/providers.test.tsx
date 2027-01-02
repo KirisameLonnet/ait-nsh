@@ -10,15 +10,35 @@ describe("ProvidersPage", () => {
     app.dispose();
   });
 
-  test("uninstalled providers sit in Not installed without a switch or raw status string", async () => {
+  test("uninstalled providers show errorMessage, keep Configure, and can be disabled and re-enabled", async () => {
     const app = await open("providers.fixture.tsx", { width: 800, height: 700, platform: "linux" });
     await app.waitFor("Not installed");
     await app.waitFor("Claude Code");
+    await app.waitFor("CLI binary `claude` not found in PATH");
     expect(app.count("label:Enable Claude Code")).toBe(0);
     expect(app.texts().some((text) => text.includes("not_installed"))).toBe(false);
+
+    // Install dialog works.
     await app.press("label:Install Claude Code");
-    await app.waitFor("Install Claude Code");
+    await app.waitFor("text:Install Claude Code");
     await app.press("Done");
+    await app.waitUntil(() => !app.shows("text:Install Claude Code"));
+
+    // Configure entry (ProviderSheet) stays reachable for uninstalled providers.
+    await app.press("label:Configure Claude Code");
+    await app.waitFor("label:Refresh diagnostic");
+    await app.press("Done");
+    await app.waitUntil(() => !app.shows("label:Refresh diagnostic"));
+
+    // Disable from row menu moves it to Available (off switch) so it can be re-enabled.
+    await app.press("label:More actions for Claude Code");
+    await app.waitFor("label:Disable Claude Code");
+    await app.press("label:Disable Claude Code");
+    await app.waitFor("text:last:claude=false");
+    await app.waitFor("label:Enable Claude Code");
+    await app.press("label:Enable Claude Code");
+    await app.waitFor("text:last:claude=true");
+    await app.waitFor("label:Install Claude Code");
     app.dispose();
   });
 

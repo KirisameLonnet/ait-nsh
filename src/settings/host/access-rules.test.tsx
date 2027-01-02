@@ -55,4 +55,26 @@ describe("access rules", () => {
     await lost.app.waitUntil(() => !lost.app.shows("text:Reload"));
     lost.app.dispose();
   });
+
+  test("restores Edit in Shared entry and shows custom and legacy full access warnings directly", async () => {
+    const { app, logged } = await start("legacyCustom", "access-rules");
+    await app.waitFor("Legacy node");
+    await app.waitFor("Custom project");
+    expect(app.shows("Global rules can only restrict custom permissions.")).toBe(true);
+    expect(
+      app
+        .texts()
+        .some(
+          (text) =>
+            text.includes("Guests with legacy full Host access can still update, restart or stop the service.") &&
+            text.includes("Read and write rules do not restrict these three actions."),
+        ),
+    ).toBe(true);
+
+    await app.press("label:Sharing actions");
+    await app.waitFor("label:Edit in Shared");
+    await app.press("label:Edit in Shared");
+    await logged('openSettings "sharing" "s1"');
+    app.dispose();
+  });
 });

@@ -20,6 +20,7 @@ const serverIdSig = signal("s1");
 const status = signal<HostConnectionStatus>("online");
 const empty = signal(false);
 const enabled = signal(true);
+const claudeEnabled = signal(true);
 const customPresent = signal(true);
 const last = signal("none");
 const lastServer = signal("none");
@@ -59,10 +60,11 @@ const myAcp = (): ProviderDescriptor => ({
 const missingClaude = (): ProviderDescriptor => ({
   id: "claude",
   name: "Claude Code",
-  status: "not_installed",
-  enabled: true,
+  status: claudeEnabled() ? "not_installed" : "disabled",
+  enabled: claudeEnabled(),
   source: "builtin",
   authState: "unknown",
+  errorMessage: claudeEnabled() ? "CLI binary `claude` not found in PATH" : undefined,
   models: [],
 });
 
@@ -100,7 +102,10 @@ const port: ProvidersPort = {
   patchProvider: async (serverId, providerId, patch) => {
     lastServer.set(serverId);
     last.set(`${providerId}=${String(patch.enabled)}`);
-    if (patch.enabled !== undefined) enabled.set(patch.enabled);
+    if (patch.enabled !== undefined) {
+      if (providerId === "codex") enabled.set(patch.enabled);
+      if (providerId === "claude") claudeEnabled.set(patch.enabled);
+    }
   },
   removeProvider: async (serverId, providerId) => {
     lastServer.set(serverId);
