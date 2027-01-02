@@ -15,33 +15,68 @@ import {
   MonitorSmartphoneIcon,
   RotateCwIcon,
   SpringPress,
+  tooltipBubble,
 } from "@/ui";
 
 import { AccountContext, errorText, signedIn, useAccount } from "./account";
-import { isNarrow, SettingsCard, SettingsDivider } from "./settings-ui";
+import {
+  SettingsAction,
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPageBody,
+  settingsCardPadX,
+} from "./settings-ui";
 
 type AccountNodeWithFingerprint = AccountNode & { readonly fingerprint?: string | null };
 
+const DEVICES_TIP =
+  "Devices keep their private keys locally. The server verifies signatures so shares can be restricted to a specific device.";
+
+const REVOKE_TIP = "Sign in again on that device to reconnect.";
+
 /** Formats a device fingerprint (or canonical nodeId fallback) into 4-character middle-dot groups. */
 export function formatDeviceFingerprint(
-  device: Pick<AccountNodeWithFingerprint, "nodeId" | "fingerprint">,
+  device: Partial<Pick<AccountNodeWithFingerprint, "nodeId" | "fingerprint">> | null | undefined,
 ): string | null {
-  const raw = (device.fingerprint?.trim() || device.nodeId.replace(/-/g, "").slice(0, 12)).trim();
+  const fingerprint = typeof device?.fingerprint === "string" ? device.fingerprint.trim() : "";
+  const nodeId =
+    typeof device?.nodeId === "string" ? device.nodeId.replace(/-/g, "").slice(0, 12).trim() : "";
+  const raw = fingerprint || nodeId;
   if (!raw) return null;
   return raw.match(/.{1,4}/g)?.join("·") ?? raw;
 }
 
-function deviceFamily(platformName: string): {
+function deviceFamily(platformName: string | null | undefined): {
   readonly label: string;
   readonly icon: typeof MonitorIcon;
 } {
-  if (/web|browser/i.test(platformName)) {
+  const normalized = typeof platformName === "string" ? platformName : "";
+  if (/web|browser/i.test(normalized)) {
     return { label: "Browser", icon: GlobeIcon };
   }
-  if (/ios|android|iphone|ipad/i.test(platformName)) {
+  if (/ios|android|iphone|ipad/i.test(normalized)) {
     return { label: "Mobile", icon: MonitorSmartphoneIcon };
   }
   return { label: "Desktop", icon: MonitorIcon };
+}
+
+export function normalizeDeviceRows(rows: unknown): AccountNodeWithFingerprint[] {
+  if (!Array.isArray(rows)) return [];
+  const valid: AccountNodeWithFingerprint[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const candidate = row as Partial<AccountNodeWithFingerprint>;
+    const nodeId = typeof candidate.nodeId === "string" ? candidate.nodeId : "";
+    valid.push({
+      nodeId,
+      name: typeof candidate.name === "string" ? candidate.name : "",
+      platform: typeof candidate.platform === "string" ? candidate.platform : "",
+      online: Boolean(candidate.online),
+      current: Boolean(candidate.current),
+      fingerprint: typeof candidate.fingerprint === "string" ? candidate.fingerprint : null,
+    });
+  }
+  return valid;
 }
 
 export function AccountDevices() {
@@ -52,11 +87,13 @@ export function AccountDevices() {
   const failure = signal<string | null>(null);
   const confirming = signal<string | null>(null);
   const copied = signal<string | null>(null);
-  const owner = computed(() => (signedIn(view()) ? view().userName : null));
-  const online = computed(() => view().phase === "online");
+  const owner = computed(() => (signedIn(view()) ? view()?.userName ?? null : null));
+  const online = computed(() => view()?.phase === "online");
 
+  let disposed = false;
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
   cleanup(() => {
+    disposed = true;
     if (copyTimer) clearTimeout(copyTimer);
   });
 
@@ -65,18 +102,19 @@ export function AccountDevices() {
     busy.set(true);
     failure.set(null);
     try {
-      const rows = await port.nodes();
-      if (owner() === account) devices.set(rows);
+      const rows = typeof port.nodes === "function" ? await port.nodes() : [];
+      if (!disposed && owner() === account) devices.set(normalizeDeviceRows(rows));
     } catch (error) {
-      if (owner() === account) failure.set(errorText(error));
+      if (!disposed && owner() === account) failure.set(errorText(error));
     } finally {
-      busy.set(false);
+      if (!disposed) busy.set(false);
     }
   };
   effect(() => {
     online();
     const account = owner();
     queueMicrotask(() => {
+      if (disposed) return;
       devices.set([]);
       confirming.set(null);
       copied.set(null);
@@ -85,100 +123,135 @@ export function AccountDevices() {
   });
 
   const remove = async (nodeId: string) => {
+    if (!nodeId) return;
     if (confirming() !== nodeId) {
       confirming.set(nodeId);
+      return;
+    }
+    if (typeof port.removeNode !== "function") {
+      failure.set("Revoking devices is unavailable.");
+      confirming.set(null);
       return;
     }
     busy.set(true);
     try {
       await port.removeNode(nodeId);
+      if (disposed) return;
       confirming.set(null);
       await load();
     } catch (error) {
+      if (disposed) return;
       failure.set(errorText(error));
       busy.set(false);
     }
   };
 
-  const handleCopy = (nodeId: string) => {
-    void Clipboard.writeText(nodeId)
-      .then(() => {
-        copied.set(nodeId);
-        if (copyTimer) clearTimeout(copyTimer);
-        copyTimer = setTimeout(() => {
-          if (copied() === nodeId) copied.set(null);
-        }, 2000);
-      })
-      .catch((error: unknown) => failure.set(errorText(error)));
+  const handleCopy = async (nodeId: string) => {
+    if (!nodeId) return;
+    try {
+      const result = await Clipboard.writeText(nodeId);
+      if (disposed) return;
+      if (result === "failed") {
+        failure.set("Could not copy device ID.");
+        return;
+      }
+      copied.set(nodeId);
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        if (!disposed && copied() === nodeId) copied.set(null);
+      }, 2000);
+    } catch (error) {
+      if (!disposed) failure.set(errorText(error));
+    }
   };
 
   const currentDevices = computed(() => devices().filter((d) => d.current));
   const otherDevices = computed(() => devices().filter((d) => !d.current));
 
-  const renderDeviceRow = (device: () => AccountNodeWithFingerprint, index: () => number) => {
-    const family = () => deviceFamily(device().platform);
-    const fingerprint = () => formatDeviceFingerprint(device());
-    const displayName = () => device().name || "Unnamed device";
-    const isCopied = () => copied() === device().nodeId;
-    const isConfirming = () => confirming() === device().nodeId;
+  const renderRefreshButton = () => (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={RotateCwIcon}
+      disabled={busy()}
+      accessibilityLabel="Refresh devices"
+      onPress={() => void load()}
+    >
+      {busy() ? "Refreshing..." : "Refresh"}
+    </Button>
+  );
+
+  const renderDeviceRow = (device: () => AccountNodeWithFingerprint) => {
+    const row = () => device();
+    const family = () => deviceFamily(row()?.platform);
+    const fingerprint = () => formatDeviceFingerprint(row());
+    const displayName = () => row()?.name || "Unnamed device";
+    const nodeId = () => row()?.nodeId ?? "";
+    const isCopied = () => nodeId().length > 0 && copied() === nodeId();
+    const isConfirming = () => nodeId().length > 0 && confirming() === nodeId();
 
     return (
-      <View>
-        <If when={index() > 0}>
-          <SettingsDivider />
-        </If>
-        <View class="flex-row items-center gap-3 py-3">
-          <Icon icon={family().icon} size={16} tint={token("muted-foreground")} />
+      <View class="min-h-[52px] flex-row items-center justify-between gap-4 py-2.5">
+        <View class="min-w-0 flex-1 flex-row items-center gap-3">
+          <View class="shrink-0">
+            <Icon icon={family().icon} size={16} tint={token("muted-foreground")} />
+          </View>
           <View class="min-w-0 flex-1 gap-0.5">
-            <Text class="line-clamp-1 text-sm font-medium text-foreground">{displayName()}</Text>
-            <View class="flex-row flex-wrap items-center gap-1.5">
-              <Text class="text-xs text-muted-foreground">
-                {`${family().label} · ${device().platform || "unknown"} · ${
+            <Text class="truncate text-sm font-medium text-foreground">{displayName()}</Text>
+            <View class="flex-row items-center gap-1.5">
+              <Text class="min-w-0 shrink text-xs text-muted-foreground">
+                {`${family().label} · ${row()?.platform || "unknown"} · ${
                   fingerprint() ? `Fingerprint ${fingerprint()}` : "Unverified"
                 }`}
               </Text>
-              <If when={device().nodeId.length > 0}>
+              <If when={nodeId().length > 0}>
                 <SpringPress
                   compact
                   accessibilityLabel={`${isCopied() ? "Copied" : "Copy device ID"} · ${displayName()}`}
-                  onPress={() => handleCopy(device().nodeId)}
-                  class="flex-row items-center gap-1 rounded px-1.5 py-0.5 hover:bg-ait-hover"
+                  tooltip={tooltipBubble(isCopied() ? "Copied" : "Copy device ID")}
+                  onPress={() => void handleCopy(nodeId())}
+                  class="flex-row items-center gap-1 rounded px-1 py-0.5 hover:bg-foreground/6 active:bg-foreground/12"
                 >
                   <Icon
                     icon={isCopied() ? CheckIcon : CopyIcon}
                     size={12}
                     tint={token(isCopied() ? "success" : "muted-foreground")}
                   />
-                  <Text class={`text-xs ${isCopied() ? "text-success" : "text-muted-foreground"}`}>
-                    {isCopied() ? "Copied" : "Copy device ID"}
-                  </Text>
+                  <If when={isCopied()}>
+                    <Text class="text-xs text-success">Copied</Text>
+                  </If>
                 </SpringPress>
               </If>
             </View>
           </View>
+        </View>
+        <View class="shrink-0 flex-row items-center justify-end gap-2">
           <If
-            when={device().current}
+            when={Boolean(row()?.current)}
             else={
               <View class="flex-row items-center gap-1.5">
                 <If when={isConfirming()}>
-                  <Button size="sm" variant="ghost" disabled={busy()} onPress={() => confirming.set(null)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy()}
+                    onPress={() => confirming.set(null)}
+                  >
                     Cancel
                   </Button>
                 </If>
-                <Button
-                  size="sm"
-                  variant={isConfirming() ? "destructive" : isNarrow() ? "ghost" : "outline"}
-                  disabled={busy()}
+                <SettingsAction
+                  label={isConfirming() ? "Confirm revocation" : "Revoke"}
                   accessibilityLabel={`${isConfirming() ? "Confirm revoking" : "Revoke"} ${displayName()}`}
-                  onPress={() => void remove(device().nodeId)}
-                >
-                  {isConfirming() ? "Confirm revocation" : "Revoke"}
-                </Button>
+                  destructive={isConfirming()}
+                  disabled={busy() || nodeId().length === 0}
+                  onPress={() => void remove(nodeId())}
+                />
               </View>
             }
           >
-            <Badge size="sm" variant="outline">
-              {device().online ? "Online" : "Offline"}
+            <Badge size="sm" class={row()?.online ? "text-success" : undefined}>
+              {row()?.online ? "Online" : "Offline"}
             </Badge>
           </If>
         </View>
@@ -187,64 +260,57 @@ export function AccountDevices() {
   };
 
   return (
-    <View class="gap-6">
+    <SettingsPageBody>
       <If
         when={owner() != null}
-        else={<Text class="text-sm text-muted-foreground">Sign in to see your account's devices.</Text>}
+        else={
+          <SettingsGroup title="Devices" bare>
+            <SettingsEmpty message="Sign in to see your account's devices." />
+          </SettingsGroup>
+        }
       >
-        <View class="gap-1">
-          <View class="flex-row items-center justify-between gap-2">
-            <Text class="text-sm font-semibold text-foreground">My devices</Text>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy()}
-              accessibilityLabel="Refresh devices"
-              onPress={() => void load()}
-            >
-              <View class="flex-row items-center gap-1.5">
-                <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
-                <Text class="text-xs text-muted-foreground">Refresh</Text>
-              </View>
-            </Button>
-          </View>
-          <Text class="text-xs text-muted-foreground">
-            Devices keep their private keys locally. The server verifies signatures so shares can be
-            restricted to a specific device.
-          </Text>
-        </View>
-
         <If when={currentDevices().length > 0}>
-          <View class="gap-2">
-            <Text class="text-xs font-semibold text-muted-foreground">This device</Text>
-            <SettingsCard class="px-5 py-1">
-              <Each of={currentDevices()} key={(device) => device.nodeId}>
-                {(device, index) => renderDeviceRow(device, index)}
-              </Each>
-            </SettingsCard>
-          </View>
+          <SettingsGroup
+            title="This device"
+            tooltip={DEVICES_TIP}
+            action={renderRefreshButton()}
+          >
+            <Each of={currentDevices()} key={(device, index) => device.nodeId || `current-${index}`}>
+              {(device) => renderDeviceRow(device)}
+            </Each>
+          </SettingsGroup>
         </If>
 
         <If when={otherDevices().length > 0}>
-          <View class="gap-2">
-            <Text class="text-xs font-semibold text-muted-foreground">Other devices</Text>
-            <SettingsCard class="px-5 py-1">
-              <Each of={otherDevices()} key={(device) => device.nodeId}>
-                {(device, index) => renderDeviceRow(device, index)}
-              </Each>
-            </SettingsCard>
-            <Text class="text-xs text-muted-foreground">
-              Revoking a device stops new tickets and disconnects it from hosts. Sign in again on
-              that device to reconnect.
-            </Text>
-          </View>
+          <SettingsGroup
+            title="Other devices"
+            description="Revoking a device stops new tickets and disconnects it from hosts."
+            tooltip={REVOKE_TIP}
+            action={currentDevices().length === 0 ? renderRefreshButton() : undefined}
+          >
+            <Each of={otherDevices()} key={(device, index) => device.nodeId || `other-${index}`}>
+              {(device) => renderDeviceRow(device)}
+            </Each>
+          </SettingsGroup>
         </If>
 
         <If when={devices().length === 0}>
-          <Text class="text-xs text-muted-foreground">{busy() ? "Loading…" : "No devices."}</Text>
+          <SettingsGroup
+            title="Devices"
+            tooltip={DEVICES_TIP}
+            bare
+            action={renderRefreshButton()}
+          >
+            <SettingsEmpty message={busy() ? "Loading…" : "No devices."} />
+          </SettingsGroup>
         </If>
       </If>
-      <If when={failure()}>{(text) => <Text class="text-xs text-destructive">{text()}</Text>}</If>
-    </View>
+
+      <If when={failure()}>
+        {(text) => (
+          <Text class={`${settingsCardPadX()} text-xs text-destructive`}>{text()}</Text>
+        )}
+      </If>
+    </SettingsPageBody>
   );
 }

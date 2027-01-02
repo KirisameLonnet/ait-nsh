@@ -7,6 +7,7 @@ import {
   type PanelRegistration,
   type PanelRenderContext,
 } from "@/contracts";
+import { effectiveMonoFontFamily } from "@/theme";
 import {
   baseName,
   bumpDiffRevision,
@@ -259,7 +260,9 @@ export function FileEditor(props: FileEditorProps) {
           language={name}
           readOnly={readOnly()}
           softWrap={wrap()}
+          fontFamily={effectiveMonoFontFamily()}
           fontSize={store.settings().codeFontSize}
+          lineHeight={Math.round(store.settings().codeFontSize * 1.5)}
           search={findOpen() ? search() : null}
           onSearchChange={(event) => result.set(event.result)}
           onSelectionChange={(event) => {
@@ -354,6 +357,7 @@ export function FileEditor(props: FileEditorProps) {
         path={path}
         diskContent={doc.diskContent() ?? ""}
         localContent={doc.content()}
+        fontFamily={effectiveMonoFontFamily()}
         fontSize={store.settings().codeFontSize}
         onOpenChange={(open) => diffOpen.set(open)}
         onReload={() => void confirmReload()}

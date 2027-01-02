@@ -174,6 +174,40 @@ describe("composer dock", () => {
     expect(log(app)).not.toContain("send:");
   });
 
+  test("retrying a failed send with the same error still shows a failure card", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Fail send immediately");
+    await app.press("label:Queue");
+    await app.waitFor("Host offline");
+    await app.press("label:Dismiss card only");
+    await app.waitUntil(() => !app.texts().includes("Host offline"));
+    await app.press("label:Queue");
+    await app.waitFor("Host offline");
+    app.dispose();
+  });
+
+  test("a failure right before switching agents stays attributed to the failed agent", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:Fail then switch agent");
+    await app.waitFor("Switch race");
+    // Typing in the newly selected agent must NOT dismiss the previous agent's failure card.
+    await app.type("label:Message", "in other");
+    expect(app.texts()).toContain("Switch race");
+    await app.press("label:Record last notification scope");
+    expect(log(app)).toContain("scope:host-local/wks-foundation/agent-foundation");
+    app.dispose();
+  });
+
+  test("queue dock failure card carries serverId and workspaceId in its scope", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("2 queued");
+    await app.press("label:Withdraw to draft >> nth=1");
+    await app.waitFor("Message not withdrawn");
+    await app.press("label:Record last notification scope");
+    expect(log(app)).toContain("scope:host-local/wks-foundation/agent-foundation");
+    app.dispose();
+  });
+
   test("stops a subagent only after confirming", async () => {
     const app = await open("./composer.fixture.tsx", desktop);
     await app.press("label:1 needs input, 1 working");

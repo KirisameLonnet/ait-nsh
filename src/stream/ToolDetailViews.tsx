@@ -1,12 +1,13 @@
 import { computed, Image, openUrl, Scroll, signal, Text, token, View } from "nsh";
 
-import type {
-  PanelHostZone,
-  ToolCallDetail,
-  ToolCallStatus,
-  WorkspaceTabTarget,
+import {
+  AitStoreContext,
+  type PanelHostZone,
+  type ToolCallDetail,
+  type ToolCallStatus,
+  type WorkspaceTabTarget,
 } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { effectiveMonoFontFamily, isMobileLayout } from "@/theme";
 import {
   Badge,
   Button,
@@ -130,7 +131,9 @@ function statusDotClass(status?: ToolCallStatus): string {
  * Always rendered on opaque reading surfaces (zero glass) with zero Vim mode.
  */
 export function ToolDetailBody(props: ToolDetailBodyProps) {
+  const store = AitStoreContext();
   const capHeight = computed(() => props.maxHeight ?? 320);
+  const codeSize = () => store.settings().codeFontSize;
 
   function openFile(path: string, lineStart?: number, lineEnd?: number) {
     props.onOpenTarget?.(
@@ -259,6 +262,9 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                     oldValue={hasPair ? (d.oldText ?? "") : undefined}
                     newValue={hasPair ? (d.newText ?? "") : undefined}
                     patch={!hasPair ? (d.patch ?? "") : undefined}
+                    fontFamily={effectiveMonoFontFamily()}
+                    fontSize={codeSize()}
+                    lineHeight={Math.round(codeSize() * 1.5)}
                     style={{ height: Math.min(capHeight(), 260) }}
                   />
                 </ReadingCanvas>
@@ -312,6 +318,9 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                     readOnly
                     lineNumbers
                     softWrap={false}
+                    fontFamily={effectiveMonoFontFamily()}
+                    fontSize={codeSize()}
+                    lineHeight={Math.round(codeSize() * 1.5)}
                     style={{ height: editorHeight }}
                   />
                 </ReadingCanvas>

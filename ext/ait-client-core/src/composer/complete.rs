@@ -23,12 +23,39 @@ pub(super) struct Command {
     skill: bool,
     /// Where it comes from; a shortcut of the same name may replace a `builtin` one.
     source: String,
+    /// Whether the command shows in the `/` autocomplete menu.
+    menu_visible: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Commands {
     pub(super) entries: Vec<Command>,
     pub(super) fetched_at_ms: Option<f64>,
+    pub(super) ownership_applicable: Option<bool>,
+    pub(super) ownership_complete: bool,
+}
+
+/// Parsed answer of `agent.commands.list(.v2).request`.
+pub(super) struct ParsedCommands {
+    pub(super) entries: Vec<Command>,
+    pub(super) ownership_applicable: Option<bool>,
+    pub(super) ownership_complete: bool,
+}
+
+/// Ownership state of the provider's command catalog, matching upstream `CommandOwnership`.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum CommandOwnership<'a> {
+    Legacy,
+    Unavailable,
+    Complete(&'a [Command]),
+}
+
+/// How `/btw` should be handled, matching upstream `routeBtwCommand`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BtwRoute {
+    Side,
+    Native,
+    Uncertain,
 }
 
 pub(super) struct ClientCommand {
@@ -90,7 +117,7 @@ pub(super) fn detect_trigger(text: &str, caret: u32) -> Option<Trigger> {
         .then(|| found(SuggestionTrigger::Slash, slash))
 }
 
-pub(super) fn parse_commands(answer: &Value) -> Vec<Command> {
+pub(super) fn parse_commands(answer: &Value) -> ParsedCommands {
     let text = |value: &Value, key: &str| {
         value
             .get(key)
@@ -98,15 +125,12 @@ pub(super) fn parse_commands(answer: &Value) -> Vec<Command> {
             .unwrap_or_default()
             .to_owned()
     };
-    answer
+    let entries = answer
         .get("commands")
         .and_then(Value::as_array)
         .map(|commands| {
             commands
                 .iter()
-                .filter(|command| {
-                    command.get("menuVisible").and_then(Value::as_bool) != Some(false)
-                })
                 .filter_map(|command| {
                     let name = text(command, "name");
                     let aliases = command
@@ -126,12 +150,21 @@ pub(super) fn parse_commands(answer: &Value) -> Vec<Command> {
                         argument_hint: text(command, "argumentHint"),
                         skill: text(command, "kind") == "skill",
                         source: text(command, "source"),
+                        menu_visible: command.get("menuVisible").and_then(Value::as_bool)
+                            != Some(false),
                         name,
                     })
                 })
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let ownership_applicable = answer.get("ownershipApplicable").and_then(Value::as_bool);
+    let ownership_complete = answer.get("ownershipComplete").and_then(Value::as_bool) == Some(true);
+    ParsedCommands {
+        entries,
+        ownership_applicable,
+        ownership_complete,
+    }
 }
 
 pub(super) fn parse_files(answer: &Value) -> Vec<Suggestion> {
@@ -166,11 +199,24 @@ pub(super) fn file_suggestions(files: &[Suggestion]) -> Vec<Suggestion> {
 
 impl Command {
     fn answers_to(&self, name: &str) -> bool {
-        self.name.eq_ignore_ascii_case(name)
-            || self
-                .aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(name))
+        let matches = |candidate: &str| candidate.trim_end_matches(':').eq_ignore_ascii_case(name);
+        matches(&self.name) || self.aliases.iter().any(|alias| matches(alias))
+    }
+}
+
+/// Derives `CommandOwnership` from host capability and catalog flags, matching upstream
+/// `commandOwnershipForCatalog`.
+pub(super) fn command_ownership(
+    supports_ownership: bool,
+    commands: &Commands,
+) -> CommandOwnership<'_> {
+    if !supports_ownership || commands.ownership_applicable == Some(false) {
+        return CommandOwnership::Legacy;
+    }
+    if commands.ownership_applicable == Some(true) && commands.ownership_complete {
+        CommandOwnership::Complete(&commands.entries)
+    } else {
+        CommandOwnership::Unavailable
     }
 }
 
@@ -181,9 +227,16 @@ fn claimed(commands: &[Command], name: &str) -> bool {
         .any(|command| command.source != "builtin" && command.answers_to(name))
 }
 
-/// Whether the user's own extension of the provider answers `/btw`. An entry that does not say
-/// where it comes from is the provider's interactive one, which a prompt cannot reach.
-fn side_question_claimed(commands: &[Command]) -> bool {
+/// Decides `/btw` routing from command ownership, matching upstream `routeBtwCommand`:
+/// - Legacy hosts / providers (`ownershipApplicable: false`) always route `/btw` to side questions.
+/// - Ownership-capable providers with an explicit `builtin` or user-owned source route to native.
+/// - Missing/ambiguous source or unavailable catalog is `Uncertain` (never queued as a prompt).
+pub(super) fn route_btw(ownership: CommandOwnership<'_>) -> BtwRoute {
+    let commands = match ownership {
+        CommandOwnership::Legacy => return BtwRoute::Side,
+        CommandOwnership::Unavailable => return BtwRoute::Uncertain,
+        CommandOwnership::Complete(commands) => commands,
+    };
     const OWN: [&str; 7] = [
         "extension",
         "skill",
@@ -193,10 +246,22 @@ fn side_question_claimed(commands: &[Command]) -> bool {
         "template",
         "prompt",
     ];
-    commands.iter().any(|command| {
-        command.answers_to(SIDE_QUESTION)
-            && (command.skill || OWN.contains(&command.source.as_str()))
-    })
+    let claims: Vec<&Command> = commands
+        .iter()
+        .filter(|command| command.answers_to(SIDE_QUESTION))
+        .collect();
+    if claims.is_empty() {
+        return BtwRoute::Side;
+    }
+    let all_builtin = claims.iter().all(|command| command.source == "builtin");
+    let all_native = claims
+        .iter()
+        .all(|command| command.skill || OWN.contains(&command.source.as_str()));
+    if all_builtin || all_native {
+        BtwRoute::Native
+    } else {
+        BtwRoute::Uncertain
+    }
 }
 
 fn rank(query: &str, name: &str) -> Option<u8> {
@@ -215,8 +280,10 @@ pub(super) fn command_suggestions(
     trigger: &Trigger,
     commands: &[Command],
     shortcuts: bool,
+    ownership: CommandOwnership<'_>,
 ) -> Vec<Suggestion> {
     let start = trigger.start == 0;
+    let btw_is_side = route_btw(ownership) == BtwRoute::Side;
     let suggestion = |name: &str, description: &str, hint: &str, source| Suggestion::Command {
         id: format!("{source:?}:{name}"),
         name: name.to_owned(),
@@ -233,7 +300,7 @@ pub(super) fn command_suggestions(
                 all.push((names.collect(), entry));
             }
         }
-        if !side_question_claimed(commands) {
+        if btw_is_side {
             let entry = suggestion(
                 SIDE_QUESTION,
                 "Ask a quick side question",
@@ -243,9 +310,10 @@ pub(super) fn command_suggestions(
             all.push((vec![SIDE_QUESTION], entry));
         }
     }
-    // The entry above stands for a provider's own `/btw` that a prompt cannot reach.
-    let hidden =
-        |command: &Command| command.answers_to(SIDE_QUESTION) && !side_question_claimed(commands);
+    // Hide the provider's `/btw` entry when Ait owns `/btw` as a side question.
+    let hidden = |command: &Command| {
+        !command.menu_visible || (btw_is_side && command.answers_to(SIDE_QUESTION))
+    };
     for command in commands
         .iter()
         .filter(|command| (start || command.skill) && !hidden(command))
@@ -280,12 +348,19 @@ pub(super) fn command_suggestions(
     ranked.into_iter().map(|(_, _, entry)| entry).collect()
 }
 
-/// The side question a message asks: `/btw question`, `/btw: question`, or `/btw` alone to see
-/// the earlier ones.
-pub(super) fn side_question(text: &str, commands: &[Command]) -> Option<ClientCommand> {
-    let rest = text.strip_prefix('/')?.strip_prefix(SIDE_QUESTION)?;
+/// Syntactically parses `/btw question`, `/btw: question`, or `/btw` alone (case-insensitive).
+/// Paths like `/btw/file` or words like `/btwx` are not side questions.
+pub(super) fn parse_btw(text: &str) -> Option<ClientCommand> {
+    let after_slash = text.strip_prefix('/')?;
+    if !after_slash
+        .get(..SIDE_QUESTION.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(SIDE_QUESTION))
+    {
+        return None;
+    }
+    let rest = &after_slash[SIDE_QUESTION.len()..];
     let separator = |character: char| character.is_whitespace() || character == ':';
-    if !(rest.is_empty() || rest.starts_with(separator)) || side_question_claimed(commands) {
+    if !(rest.is_empty() || rest.starts_with(separator)) {
         return None;
     }
     Some(ClientCommand {

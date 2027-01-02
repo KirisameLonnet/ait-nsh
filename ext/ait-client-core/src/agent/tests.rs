@@ -953,6 +953,7 @@ fn unknown_items_keep_their_place_and_tools_group() {
                 expanded,
                 running: false,
                 started_at_ms: None,
+                started_after_seq: None,
                 outcomes: &std::collections::HashMap::new(),
             },
         )
@@ -1112,6 +1113,63 @@ async fn a_steered_message_does_not_end_the_steps_before_it() {
     .await;
 }
 
+/// Even when live stream items omit `timestamp`, a steered response stays running while older
+/// historical turns remain completed.
+#[tokio::test(start_paused = true)]
+async fn a_steered_message_without_timestamps_still_stays_running() {
+    local(async {
+        let rig = rig(&[]).await;
+        follow(&rig, page("e1", &[user(1, "old", "a")], false, false)).await;
+        rig.daemon.push_event(
+            "agent.stream",
+            json!({
+                "agentId": "a1",
+                "event": {
+                    "type": "timeline",
+                    "epoch": "e1",
+                    "seq": 2,
+                    "item": { "type": "assistant_message", "text": "done", "messageId": "m1" }
+                }
+            }),
+        );
+        until("old turn ready", || {
+            rows(&rig.agent).contains(&"done".to_owned())
+        })
+        .await;
+        rig.daemon.push_event(
+            "agent.stream",
+            json!({ "agentId": "a1", "event": { "type": "turn_started" } }),
+        );
+        for (seq, item) in (3..).zip([
+            json!({ "type": "user_message", "text": "two", "messageId": "b" }),
+            chunk("working"),
+            json!({ "type": "user_message", "text": "also", "messageId": "c" }),
+        ]) {
+            rig.daemon.push_event(
+                "agent.stream",
+                json!({
+                    "agentId": "a1",
+                    "event": { "type": "timeline", "epoch": "e1", "seq": seq, "item": item }
+                }),
+            );
+        }
+        until("steered without timestamps shows", || {
+            rows(&rig.agent).contains(&"also".to_owned())
+        })
+        .await;
+        let by_id = footers(&rig.agent);
+        assert_eq!(
+            by_id,
+            vec![
+                ("turn:msg:a".to_owned(), false, Some(TurnOutcome::Completed)),
+                ("turn:msg:b".to_owned(), true, None),
+                ("turn:msg:c".to_owned(), true, None),
+            ]
+        );
+    })
+    .await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_compaction_without_an_id_is_one_row_from_start_to_end() {
     local(async {
@@ -1152,6 +1210,95 @@ async fn a_compaction_without_an_id_is_one_row_from_start_to_end() {
             );
             until("the row follows", || statuses(&rig.agent) == shown).await;
         }
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn compaction_merges_unkeyed_loading_into_keyed_end_but_not_across_turns() {
+    local(async {
+        let rig = rig(&[]).await;
+        follow(&rig, page("e1", &[user(1, "one", "a")], false, false)).await;
+        let compactions = |agent: &AgentRuntime| {
+            agent.flush_timeline_now();
+            agent
+                .timeline()
+                .rows
+                .iter()
+                .filter_map(|row| match &row.body {
+                    TimelineBody::Compaction { status, .. } => Some(*status),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Turn 1: loading without compactionId, completed WITH compactionId -> merges into 1 row.
+        rig.daemon.push_event(
+            "agent.stream",
+            stream(
+                "e1",
+                2,
+                &json!({ "type": "compaction", "status": "loading" }),
+            ),
+        );
+        until("loading shows", || {
+            compactions(&rig.agent) == vec![CompactionStatus::Loading]
+        })
+        .await;
+        rig.daemon.push_event(
+            "agent.stream",
+            stream(
+                "e1",
+                3,
+                &json!({
+                    "type": "compaction",
+                    "compactionId": "c1",
+                    "status": "completed",
+                    "trigger": "auto"
+                }),
+            ),
+        );
+        until("merged into completed", || {
+            compactions(&rig.agent) == vec![CompactionStatus::Completed]
+        })
+        .await;
+        // Orphaned loading in Turn 1 must NOT be overwritten by an unkeyed completed in Turn 2.
+        rig.daemon.push_event(
+            "agent.stream",
+            stream(
+                "e1",
+                4,
+                &json!({ "type": "compaction", "status": "loading" }),
+            ),
+        );
+        until("orphan loading shows", || {
+            compactions(&rig.agent) == vec![CompactionStatus::Completed, CompactionStatus::Loading]
+        })
+        .await;
+        rig.daemon.push_event(
+            "agent.stream",
+            stream(
+                "e1",
+                5,
+                &json!({ "type": "user_message", "text": "two", "messageId": "b" }),
+            ),
+        );
+        rig.daemon.push_event(
+            "agent.stream",
+            stream(
+                "e1",
+                6,
+                &json!({ "type": "compaction", "status": "completed" }),
+            ),
+        );
+        until("new turn compaction is separate", || {
+            compactions(&rig.agent)
+                == vec![
+                    CompactionStatus::Completed,
+                    CompactionStatus::Loading,
+                    CompactionStatus::Completed,
+                ]
+        })
+        .await;
     })
     .await;
 }

@@ -70,12 +70,19 @@ export function createQueueDock(props: QueueDockProps): {
 
   const run = async (id: string, failed: string, action: () => Promise<void>) => {
     if (pendingId() !== null) return;
+    const key = agentKey();
+    const agent = store.agentById(key);
+    const scope = {
+      serverId: agent?.serverId,
+      workspaceId: agent?.workspaceId,
+      agentId: key,
+    };
     pendingId.set(id);
-    hideComposerFailure(agentKey());
+    hideComposerFailure(key);
     try {
       await action();
     } catch (cause) {
-      showComposerFailure(agentKey(), failed, cause, { agentId: agentKey() });
+      showComposerFailure(key, failed, cause, scope);
     } finally {
       pendingId.set(null);
     }

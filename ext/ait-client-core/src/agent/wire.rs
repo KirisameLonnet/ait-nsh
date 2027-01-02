@@ -300,6 +300,10 @@ pub(super) fn parse_item(
                     Some("failed") => CompactionStatus::Failed,
                     _ => CompactionStatus::Completed,
                 },
+                trigger: match text(item, "trigger") {
+                    Some(trigger @ ("auto" | "manual")) => Some(trigger.to_owned()),
+                    _ => None,
+                },
                 pre_tokens: item.get("preTokens").and_then(Value::as_f64),
             }
         }
@@ -368,18 +372,54 @@ fn same_identity(item: &Item, next: &Item) -> bool {
                 || (item.client_message_id.is_some()
                     && item.client_message_id == next.client_message_id)
         }
-        (TimelineBody::Plugin { .. }, TimelineBody::Plugin { .. }) => {
+        (TimelineBody::Plugin { .. }, TimelineBody::Plugin { .. })
+        | (TimelineBody::Compaction { .. }, TimelineBody::Compaction { .. }) => {
             item.key.is_some() && item.key == next.key
         }
-        // Some providers name neither end of a compaction: its end then answers the one that runs.
-        (TimelineBody::Compaction { status: old, .. }, TimelineBody::Compaction { status, .. }) => {
-            if next.key.is_some() {
-                item.key == next.key
-            } else {
-                *old == CompactionStatus::Loading && *status != CompactionStatus::Loading
-            }
-        }
         _ => false,
+    }
+}
+
+/// Whether a finished compaction matches an in-progress one when one or both lack `compactionId`.
+fn matches_open_compaction(old: &Item, next: &Item) -> bool {
+    let (
+        TimelineBody::Compaction {
+            status: old_status, ..
+        },
+        TimelineBody::Compaction { status, .. },
+    ) = (&old.body, &next.body)
+    else {
+        return false;
+    };
+    let same_turn = old.turn_id.is_none() || next.turn_id.is_none() || old.turn_id == next.turn_id;
+    let missing_id = old.key.is_none() || next.key.is_none();
+    missing_id
+        && same_turn
+        && *old_status == CompactionStatus::Loading
+        && *status != CompactionStatus::Loading
+}
+
+fn preserve_compaction_fields(old: &TimelineBody, next: &mut TimelineBody) {
+    let (
+        TimelineBody::Compaction {
+            trigger: old_trigger,
+            pre_tokens: old_tokens,
+            ..
+        },
+        TimelineBody::Compaction {
+            trigger,
+            pre_tokens,
+            ..
+        },
+    ) = (old, next)
+    else {
+        return;
+    };
+    if trigger.is_none() {
+        trigger.clone_from(old_trigger);
+    }
+    if pre_tokens.is_none() {
+        *pre_tokens = *old_tokens;
     }
 }
 
@@ -451,11 +491,32 @@ fn preserve_user_images(old: &TimelineBody, next: &mut TimelineBody) {
 pub(super) fn apply_item(items: &mut Vec<Item>, mut next: Item, open: bool) {
     if let Some(old) = items.iter_mut().rev().find(|old| same_identity(old, &next)) {
         preserve_user_images(&old.body, &mut next.body);
+        preserve_compaction_fields(&old.body, &mut next.body);
         next.id.clone_from(&old.id);
         next.start = old.start.min(next.start);
         next.end = old.end.max(next.end);
         *old = next;
         return;
+    }
+    if matches!(next.body, TimelineBody::Compaction { .. }) {
+        // Fallback match only within the current response so an orphaned loading row from an
+        // earlier turn is never rewritten across intervening messages.
+        let since_turn = items
+            .iter()
+            .rposition(|item| matches!(item.body, TimelineBody::UserMessage { .. }))
+            .map_or(0, |index| index + 1);
+        if let Some(old) = items[since_turn..]
+            .iter_mut()
+            .rev()
+            .find(|old| matches_open_compaction(old, &next))
+        {
+            preserve_compaction_fields(&old.body, &mut next.body);
+            next.id.clone_from(&old.id);
+            next.start = old.start.min(next.start);
+            next.end = old.end.max(next.end);
+            *old = next;
+            return;
+        }
     }
     if let Some(old) = items
         .iter_mut()
@@ -492,6 +553,8 @@ pub(super) struct Projection<'a> {
     pub(super) running: bool,
     /// When the running turn began, if it was seen to begin.
     pub(super) started_at_ms: Option<f64>,
+    /// Last `seq` before the running turn began, for items without timestamps.
+    pub(super) started_after_seq: Option<u64>,
     pub(super) outcomes: &'a TurnOutcomes,
 }
 
@@ -507,17 +570,25 @@ fn starts_response(previous: &Item, next: &Item) -> bool {
 /// Whether a response another message of the user closed still belongs to the turn that runs: a
 /// message sent while the agent works steers that turn, it does not end it.
 fn steered(response: &[&Item], projection: &Projection<'_>) -> bool {
-    let Some(started_at_ms) = projection.started_at_ms.filter(|_| projection.running) else {
+    if !projection.running {
         return false;
-    };
+    }
     let ended = response
         .iter()
         .find_map(|item| item.turn_id.as_ref())
         .is_some_and(|turn| projection.outcomes.contains_key(turn));
-    !ended
-        && response.iter().any(|item| {
-            !matches!(item.body, TimelineBody::UserMessage { .. }) && item.at_ms >= started_at_ms
-        })
+    if ended {
+        return false;
+    }
+    response.iter().any(|item| {
+        !matches!(item.body, TimelineBody::UserMessage { .. })
+            && match (item.at_ms > 0.0, projection.started_at_ms) {
+                (true, Some(started)) => item.at_ms >= started,
+                _ => projection
+                    .started_after_seq
+                    .is_some_and(|seq| item.start > seq),
+            }
+    })
 }
 
 /// The footer under one response: its times, and how it ended once it has. Derived from the

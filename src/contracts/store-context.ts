@@ -3,7 +3,9 @@ import type { TerminalSession } from "ait-client-core";
 
 import type { CommandDescriptor, CommandRegistryPort } from "./commands";
 import {
+  DEFAULT_UI_DENSITY,
   DEFAULT_WORK_DETAIL_LEVEL,
+  normalizeAppearanceFields,
   normalizeWorkDetailLevel,
   type Agent,
   type AgentFeature,
@@ -125,6 +127,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   uiFontSize: 13,
   bodyFontSize: 14,
   codeFontSize: 13,
+  uiDensity: DEFAULT_UI_DENSITY,
   readingMaxWidth: 820,
   terminalScrollback: 5000,
   experimentalFeatures: true,
@@ -1021,9 +1024,12 @@ export function createMockAitStore(): AitStorePort {
       settingsSig.update((prev) => {
         const merged = { ...prev, ...patch };
         const level = normalizeWorkDetailLevel(merged.toolDetailDensity);
-        return level === merged.toolDetailDensity
-          ? merged
-          : { ...merged, toolDetailDensity: level };
+        const appearance = normalizeAppearanceFields(merged as unknown as Record<string, unknown>);
+        return {
+          ...merged,
+          toolDetailDensity: level,
+          ...appearance,
+        };
       });
     },
   };

@@ -15,8 +15,9 @@ use crate::{AgentStatus, AgentView, CoreError, SendBehavior, TransferProgress, U
 mod complete;
 
 use complete::{
-    ClientCommand, Commands, Trigger, client_command, command_suggestions, detect_trigger,
-    file_suggestions, parse_commands, parse_files, side_question, utf16_len, utf16_to_byte_offset,
+    BtwRoute, ClientCommand, CommandOwnership, Commands, ParsedCommands, Trigger, client_command,
+    command_ownership, command_suggestions, detect_trigger, file_suggestions, parse_btw,
+    parse_commands, parse_files, route_btw, utf16_len, utf16_to_byte_offset,
 };
 
 const FILE_DEBOUNCE: Duration = Duration::from_millis(180);
@@ -117,6 +118,12 @@ pub enum ComposerAction {
         name: String,
         /// What was typed after it.
         arguments: String,
+    },
+    /// The command catalog must be fetched before deciding whether to run `/btw` or submit;
+    /// keep the input intact and call `resolveCommand(behavior)`.
+    ResolveCommand {
+        /// Fallback send behavior if the command turns out to be native.
+        behavior: SendBehavior,
     },
 }
 
@@ -450,6 +457,7 @@ struct Context {
     pending_permissions: bool,
     can_steer: bool,
     queued: bool,
+    supports_ownership: bool,
 }
 
 #[derive(Default)]
@@ -472,6 +480,7 @@ struct ComposerInner {
     history_cursor: Option<usize>,
     saved_draft: String,
     sending: bool,
+    resolving: bool,
     error: Option<CoreError>,
     /// Raised to drop the answers of older completions.
     lookup: u64,
@@ -511,10 +520,14 @@ impl ComposerRuntime {
     }
 
     fn context(&self) -> Context {
+        let supports_ownership = self
+            .host
+            .implements_method("agent.commands.list.v2.request");
         let Some(agent) = self.agent() else {
             return Context {
                 draft: true,
                 can_steer: true,
+                supports_ownership,
                 ..Context::default()
             };
         };
@@ -531,6 +544,7 @@ impl ComposerRuntime {
                 .and_then(Value::as_bool)
                 != Some(false),
             queued: !screen.queue.items.is_empty(),
+            supports_ownership,
         }
     }
 
@@ -672,26 +686,30 @@ impl ComposerRuntime {
             .await
     }
 
-    fn fetch_commands(&self, lookup: u64) {
-        let Some((_, params)) = self.lookup_context() else {
-            return;
+    async fn request_commands(&self) -> Result<ParsedCommands, CoreError> {
+        let (_, params) = self.lookup_context().ok_or_else(CoreError::not_started)?;
+        let v2 = "agent.commands.list.v2.request";
+        let method = if self.host.implements_method(v2) {
+            v2
+        } else {
+            "agent.commands.list.request"
         };
+        self.host
+            .request(method, params, None)
+            .await
+            .and_then(|answer| match answer.get("error").and_then(Value::as_str) {
+                Some(error) => Err(CoreError::new("commands_unavailable", error, true)),
+                None => Ok(parse_commands(&answer)),
+            })
+    }
+
+    fn fetch_commands(&self, lookup: u64) {
+        if self.lookup_context().is_none() {
+            return;
+        }
         let runtime = self.clone();
         time::spawn_local(async move {
-            let v2 = "agent.commands.list.v2.request";
-            let method = if runtime.host.implements_method(v2) {
-                v2
-            } else {
-                "agent.commands.list.request"
-            };
-            let answer = runtime
-                .host
-                .request(method, params, None)
-                .await
-                .and_then(|answer| match answer.get("error").and_then(Value::as_str) {
-                    Some(error) => Err(CoreError::new("commands_unavailable", error, true)),
-                    None => Ok(parse_commands(&answer)),
-                });
+            let answer = runtime.request_commands().await;
             runtime.take_completion(
                 lookup,
                 SuggestionTrigger::Slash,
@@ -742,10 +760,12 @@ impl ComposerRuntime {
             let mut inner = self.inner.borrow_mut();
             let inner = &mut *inner;
             let error = match answer {
-                Ok(Completion::Commands(commands)) => {
+                Ok(Completion::Commands(parsed)) => {
                     inner.commands = Commands {
-                        entries: commands,
+                        entries: parsed.entries,
                         fetched_at_ms: Some(now_ms()),
+                        ownership_applicable: parsed.ownership_applicable,
+                        ownership_complete: parsed.ownership_complete,
                     };
                     None
                 }
@@ -824,32 +844,13 @@ impl ComposerRuntime {
         }
     }
 
-    fn enter(&self, primary: bool) -> ComposerAction {
-        let context = self.context();
-        let command = {
-            let inner = self.inner.borrow();
-            let (text, commands) = (inner.text.trim(), &inner.commands.entries);
-            if context.draft {
-                None
-            } else if inner.attachments.is_empty() {
-                side_question(text, commands).or_else(|| client_command(text, commands))
-            } else {
-                // The app says that a side question takes no files; it must not become a prompt.
-                side_question(text, commands)
-            }
-        };
-        if let Some(ClientCommand { name, arguments }) = command {
-            self.set_text(String::new());
-            return ComposerAction::ClientCommand { name, arguments };
-        }
-        if primary && context.queued && self.inner.borrow().text.trim().is_empty() {
-            return ComposerAction::SteerQueued;
-        }
-        let view = self.view();
-        if !view.can_submit {
-            return ComposerAction::Handled;
-        }
-        let behavior = if primary && context.running {
+    fn resolve_behavior(
+        &self,
+        primary: bool,
+        context: &Context,
+        view: &ComposerView,
+    ) -> SendBehavior {
+        if primary && context.running {
             if self.host.preferences().send_behavior == SendBehavior::Queue {
                 SendBehavior::Steer
             } else {
@@ -857,8 +858,175 @@ impl ComposerRuntime {
             }
         } else {
             view.primary.unwrap_or(SendBehavior::Steer)
-        };
+        }
+    }
+
+    fn decide_btw(
+        &self,
+        btw: ClientCommand,
+        behavior: SendBehavior,
+        route: BtwRoute,
+        unavailable: bool,
+        can_submit: bool,
+    ) -> ComposerAction {
+        match route {
+            BtwRoute::Side => {
+                self.set_text(String::new());
+                ComposerAction::ClientCommand {
+                    name: btw.name,
+                    arguments: btw.arguments,
+                }
+            }
+            BtwRoute::Native => {
+                if can_submit {
+                    ComposerAction::Submit { behavior }
+                } else {
+                    ComposerAction::Handled
+                }
+            }
+            BtwRoute::Uncertain => {
+                let message = if unavailable {
+                    "Cannot verify command ownership; try again."
+                } else {
+                    "Command ownership is ambiguous; no action was taken."
+                };
+                self.inner.borrow_mut().error = Some(CoreError::new(
+                    "command_ownership_ambiguous",
+                    message,
+                    false,
+                ));
+                self.notify();
+                ComposerAction::Handled
+            }
+        }
+    }
+
+    fn enter(&self, primary: bool) -> ComposerAction {
+        let context = self.context();
+        let view = self.view();
+        let behavior = self.resolve_behavior(primary, &context, &view);
+
+        if !context.draft {
+            enum Pending {
+                FetchBtw,
+                ReadyBtw(ClientCommand, BtwRoute),
+                Shortcut(ClientCommand),
+                None,
+            }
+            let pending = {
+                let inner = self.inner.borrow();
+                let text = inner.text.trim();
+                if let Some(btw) = parse_btw(text) {
+                    let ownership = command_ownership(context.supports_ownership, &inner.commands);
+                    if matches!(ownership, CommandOwnership::Unavailable) {
+                        Pending::FetchBtw
+                    } else {
+                        Pending::ReadyBtw(btw, route_btw(ownership))
+                    }
+                } else if inner.attachments.is_empty() {
+                    client_command(text, &inner.commands.entries)
+                        .map_or(Pending::None, Pending::Shortcut)
+                } else {
+                    Pending::None
+                }
+            };
+            match pending {
+                Pending::FetchBtw => {
+                    return ComposerAction::ResolveCommand { behavior };
+                }
+                Pending::ReadyBtw(btw, route) => {
+                    return self.decide_btw(btw, behavior, route, false, view.can_submit);
+                }
+                Pending::Shortcut(ClientCommand { name, arguments }) => {
+                    self.set_text(String::new());
+                    return ComposerAction::ClientCommand { name, arguments };
+                }
+                Pending::None => {}
+            }
+        }
+        if primary && context.queued && self.inner.borrow().text.trim().is_empty() {
+            return ComposerAction::SteerQueued;
+        }
+        if !view.can_submit {
+            return ComposerAction::Handled;
+        }
         ComposerAction::Submit { behavior }
+    }
+
+    /// Fetches the command catalog when missing and decides how a pending `/btw` input routes,
+    /// without clearing or losing the user's text while waiting.
+    pub(crate) async fn resolve_command(
+        &self,
+        behavior_override: Option<SendBehavior>,
+    ) -> ComposerAction {
+        let context = self.context();
+        let (text, text_revision, attachments_len, btw) = {
+            let mut inner = self.inner.borrow_mut();
+            if inner.resolving {
+                return ComposerAction::Handled;
+            }
+            let Some(btw) = parse_btw(inner.text.trim()) else {
+                return ComposerAction::None;
+            };
+            inner.resolving = true;
+            (
+                inner.text.clone(),
+                inner.text_revision,
+                inner.attachments.len(),
+                btw,
+            )
+        };
+        let fetched = self.request_commands().await;
+        let stale = {
+            let mut inner = self.inner.borrow_mut();
+            inner.resolving = false;
+            if let Ok(parsed) = fetched {
+                inner.commands = Commands {
+                    entries: parsed.entries,
+                    fetched_at_ms: Some(now_ms()),
+                    ownership_applicable: parsed.ownership_applicable,
+                    ownership_complete: parsed.ownership_complete,
+                };
+            } else if let Err(error) = fetched {
+                let unchanged = inner.text == text
+                    && inner.text_revision == text_revision
+                    && inner.attachments.len() == attachments_len;
+                if unchanged {
+                    inner.error = Some(CoreError::new(
+                        "commands_unavailable",
+                        if error.message == "Command catalog is unavailable" {
+                            error.message
+                        } else {
+                            "Cannot verify command ownership; try again.".to_owned()
+                        },
+                        true,
+                    ));
+                    drop(inner);
+                    self.notify();
+                    return ComposerAction::Handled;
+                }
+                return ComposerAction::None;
+            }
+            inner.text != text
+                || inner.text_revision != text_revision
+                || inner.attachments.len() != attachments_len
+        };
+        if stale {
+            return ComposerAction::None;
+        }
+        let view = self.view();
+        let behavior = behavior_override
+            .or(view.primary)
+            .unwrap_or(SendBehavior::Steer);
+        let (route, unavailable) = {
+            let inner = self.inner.borrow();
+            let ownership = command_ownership(context.supports_ownership, &inner.commands);
+            (
+                route_btw(ownership),
+                matches!(ownership, CommandOwnership::Unavailable),
+            )
+        };
+        self.decide_btw(btw, behavior, route, unavailable, view.can_submit)
     }
 
     /// The prompts of the conversation this composer belongs to, oldest first.
@@ -1265,7 +1433,7 @@ impl ComposerRuntime {
 }
 
 enum Completion {
-    Commands(Vec<complete::Command>),
+    Commands(ParsedCommands),
     Files(Vec<Suggestion>),
 }
 
@@ -1293,6 +1461,7 @@ fn suggestion_list(
             trigger,
             &inner.commands.entries,
             !context.draft && inner.attachments.is_empty(),
+            command_ownership(context.supports_ownership, &inner.commands),
         ),
         SuggestionTrigger::At => file_suggestions(&inner.files),
     };
@@ -1483,6 +1652,15 @@ impl ComposerModel {
     ) -> Result<SendReceipt, JsError> {
         let rt = this.with(|c| c.runtime.clone());
         rt.submit(behavior).await.map_err(CoreError::into_js_error)
+    }
+
+    /// Fetches the command catalog if missing and resolves a pending `/btw` action.
+    pub async fn resolve_command(
+        this: Instance<ComposerModel>,
+        behavior: Option<SendBehavior>,
+    ) -> Result<ComposerAction, JsError> {
+        let rt = this.with(|c| c.runtime.clone());
+        Ok(rt.resolve_command(behavior).await)
     }
 }
 

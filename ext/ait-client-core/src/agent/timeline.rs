@@ -85,6 +85,8 @@ pub(super) struct Timeline {
     /// The last message still takes chunks.
     open: bool,
     turn_started_ms: Option<f64>,
+    /// Last `seq` seen before the running turn began; separates steered items without timestamps.
+    turn_started_seq: Option<u64>,
     turn_running: bool,
     /// How the turns seen live ended; the history does not say.
     outcomes: TurnOutcomes,
@@ -151,6 +153,7 @@ impl Timeline {
         self.has_older = false;
         self.has_newer = false;
         self.open = false;
+        self.turn_started_seq = None;
     }
 
     /// Adds an item and settles the optimistic message it echoes.
@@ -614,9 +617,11 @@ impl AgentRuntime {
             if kind == "turn_started" {
                 timeline.turn_running = true;
                 timeline.turn_started_ms = at_ms;
+                timeline.turn_started_seq = timeline.end;
             } else {
                 timeline.turn_running = false;
                 timeline.turn_started_ms = None;
+                timeline.turn_started_seq = None;
                 let key = text(event, "turnId").map_or_else(
                     || format!("seq:{}", timeline.end.unwrap_or_default()),
                     str::to_owned,
@@ -665,7 +670,13 @@ impl AgentRuntime {
         let changed = {
             let mut inner = self.inner.borrow_mut();
             let running = status == AgentStatus::Running;
-            std::mem::replace(&mut inner.timeline.turn_running, running) != running
+            let was_running = std::mem::replace(&mut inner.timeline.turn_running, running);
+            if running && !was_running && inner.timeline.turn_started_seq.is_none() {
+                inner.timeline.turn_started_seq = inner.timeline.end;
+            } else if !running {
+                inner.timeline.turn_started_seq = None;
+            }
+            was_running != running
         };
         if changed {
             self.schedule_timeline_flush();
@@ -1046,6 +1057,7 @@ impl AgentRuntime {
                     expanded: &timeline.expanded,
                     running: timeline.turn_running,
                     started_at_ms: timeline.turn_started_ms.or(active_since),
+                    started_after_seq: timeline.turn_started_seq,
                     outcomes: &timeline.outcomes,
                 },
             );

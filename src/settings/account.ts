@@ -35,11 +35,13 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 /** The account now, following its changes for as long as the caller lives. */
 export function useAccount(port: AccountPort): () => AccountView {
   const view = signal<AccountView>(port.view());
-  cleanup(port.onChange((next) => view.set(next)));
+  if (typeof port.onChange === "function") {
+    cleanup(port.onChange((next) => view.set(next)));
+  }
   return () => view();
 }
 
-export const signedIn = (view: AccountView) => view.userName != null;
+export const signedIn = (view: AccountView | null | undefined) => view?.userName != null;
 
 async function openExternal(url: string): Promise<boolean> {
   try {

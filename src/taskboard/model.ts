@@ -6,19 +6,27 @@
 import type { Agent, PermissionRequest, SubagentSummary, WorkspaceDescriptor } from "../contracts";
 
 /** Lanes in display order: what needs the user first, finished work last. */
-export const TASK_LANES = ["needs_input", "running", "failed", "review", "done"] as const;
+export const TASK_LANES = ["needs_input", "running", "review", "done"] as const;
 export type TaskLane = (typeof TASK_LANES)[number];
+
+/** Distinct task states; failed tasks sit in the "To review" lane while keeping their failure state. */
+export const TASK_STATES = ["needs_input", "failed", "running", "review", "done"] as const;
+export type TaskState = (typeof TASK_STATES)[number];
 
 export type TaskSort = "recent" | "oldest";
 
 /** Lower wins when a parent takes the state of its most urgent descendant. */
-const LANE_PRIORITY: Record<TaskLane, number> = {
+const STATE_PRIORITY: Record<TaskState, number> = {
   needs_input: 0,
   failed: 1,
   running: 2,
   review: 3,
   done: 4,
 };
+
+export function taskLane(state: TaskState): TaskLane {
+  return state === "failed" ? "review" : state;
+}
 
 /** What a provider-native observation channel last said about its task. */
 export type TaskObservation = "running" | "completed" | "canceled" | "failed" | "unknown";
@@ -78,8 +86,11 @@ export interface BoardTask {
   readonly detail: TaskAgentDetail;
   /** Read-only: a provider-native child, or a child the host lists only as a summary. */
   readonly observed: boolean;
+  readonly ownState: TaskState;
+  /** The most urgent state in this task's family. */
+  readonly state: TaskState;
   readonly ownLane: TaskLane;
-  /** The most urgent lane in this task's family. */
+  /** The board column this task sits in (failed tasks go to "review"). */
   readonly lane: TaskLane;
   readonly permissions: readonly PermissionRequest[];
   readonly createdAt: number;
@@ -97,13 +108,13 @@ export function taskKey(serverId: string, agentId: string): string {
   return JSON.stringify([serverId, agentId]);
 }
 
-/** The lane an agent belongs to by itself, ignoring its children. */
-export function ownLane(
+/** The state an agent belongs to by itself, ignoring its children. */
+export function ownState(
   status: Agent["status"],
   unread: boolean,
   pendingPermissions: number,
   detail: TaskAgentDetail,
-): TaskLane {
+): TaskState {
   // A closed observation channel does not settle the native task's last known result.
   switch (detail.observation) {
     case "running":
@@ -130,7 +141,18 @@ export function ownLane(
   return (detail.requiresAttention ?? unread) ? "review" : "done";
 }
 
+/** The board lane an agent belongs to by itself (failed tasks go to "review"). */
+export function ownLane(
+  status: Agent["status"],
+  unread: boolean,
+  pendingPermissions: number,
+  detail: TaskAgentDetail,
+): TaskLane {
+  return taskLane(ownState(status, unread, pendingPermissions, detail));
+}
+
 interface Node extends BoardTask {
+  state: TaskState;
   lane: TaskLane;
   activityAt: number;
   children: Node[];
@@ -150,7 +172,8 @@ function lastSegment(path: string): string {
 function agentNode(host: TaskBoardHost, workspace: WorkspaceDescriptor, agent: Agent): Node {
   const detail = host.detail(agent.id) ?? {};
   const permissions = host.permissions(agent.id);
-  const lane = ownLane(agent.status, agent.unread, permissions.length, detail);
+  const state = ownState(agent.status, agent.unread, permissions.length, detail);
+  const lane = taskLane(state);
   return {
     key: taskKey(host.serverId, agent.id),
     serverId: host.serverId,
@@ -169,6 +192,8 @@ function agentNode(host: TaskBoardHost, workspace: WorkspaceDescriptor, agent: A
     branch: workspace.branch,
     detail,
     observed: detail.management === "observed" || detail.observation != null,
+    ownState: state,
+    state,
     ownLane: lane,
     lane,
     permissions,
@@ -183,10 +208,11 @@ function agentNode(host: TaskBoardHost, workspace: WorkspaceDescriptor, agent: A
 function summaryNode(parent: Node, summary: SubagentSummary, host: TaskBoardHost): Node {
   const permissions = host.permissions(summary.id);
   const detail = host.detail(summary.id) ?? {};
-  const lane =
+  const state: TaskState =
     summary.status === "archived"
       ? "done"
-      : ownLane(summary.status, false, permissions.length, detail);
+      : ownState(summary.status, false, permissions.length, detail);
+  const lane = taskLane(state);
   return {
     ...parent,
     key: taskKey(parent.serverId, summary.id),
@@ -196,6 +222,8 @@ function summaryNode(parent: Node, summary: SubagentSummary, host: TaskBoardHost
     thinkingOptionId: undefined,
     detail: { ...detail, management: "observed" },
     observed: true,
+    ownState: state,
+    state,
     ownLane: lane,
     lane,
     permissions,
@@ -287,7 +315,10 @@ export function buildTaskBoard(hosts: readonly TaskBoardHost[]): TaskBoardModel 
   const aggregate = (task: Node) => {
     for (const child of task.children) {
       aggregate(child);
-      if (LANE_PRIORITY[child.lane] < LANE_PRIORITY[task.lane]) task.lane = child.lane;
+      if (STATE_PRIORITY[child.state] < STATE_PRIORITY[task.state]) {
+        task.state = child.state;
+        task.lane = taskLane(child.state);
+      }
       task.activityAt = Math.max(task.activityAt, child.activityAt);
     }
     task.children.sort((a, b) => a.createdAt - b.createdAt || a.key.localeCompare(b.key));
@@ -314,8 +345,8 @@ export function taskActions(task: BoardTask, online: boolean): TaskActionSet {
   const writable = !observed && detail.supportsMessageSend !== false;
   const active = [task, ...taskDescendants(task)].some(
     (member) =>
-      member.ownLane === "running" ||
-      member.ownLane === "needs_input" ||
+      member.ownState === "running" ||
+      member.ownState === "needs_input" ||
       member.detail.observation === "unknown",
   );
   return {
@@ -323,8 +354,8 @@ export function taskActions(task: BoardTask, online: boolean): TaskActionSet {
     stop:
       writable &&
       detail.supportsCancel !== false &&
-      (task.ownLane === "running" || task.ownLane === "needs_input"),
-    markRead: task.ownLane === "review" && !observed,
+      (task.ownState === "running" || task.ownState === "needs_input"),
+    markRead: task.ownState === "review" && !observed,
     archive:
       !active &&
       // Read-only children archive only when the host says so and their state is terminal.
@@ -386,7 +417,7 @@ export function filterTaskBoard(
 
 /** Root tasks waiting on the user: asking for input, failed, or ready to review. */
 export function tasksNeedingYou(roots: readonly BoardTask[]): number {
-  return roots.filter((task) => task.lane !== "running" && task.lane !== "done").length;
+  return roots.filter((task) => task.state !== "running" && task.state !== "done").length;
 }
 
 /** `2m`, `3h`, `5d`: the card has room for one short token. */

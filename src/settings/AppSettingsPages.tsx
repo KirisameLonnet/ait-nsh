@@ -122,9 +122,9 @@ import {
 } from "./app-prefs";
 import {
   AppearanceDiffPreview,
-  FontFamilySettingsRows,
   SidebarNavSettingsSection,
   SyntaxThemeRow,
+  TypographyAndSizeCard,
 } from "./AppearanceExtras";
 import { collectAppDiagnosticReport, playTestAudioTone } from "./diagnostics";
 import { MicrophonePermissionRow, MicrophoneTestCard } from "./Microphone";
@@ -418,13 +418,7 @@ export function GeneralSettingsPage() {
 // ============================================================================
 
 export function OnlineServiceSettingsPage() {
-  return (
-    <View class="gap-7">
-      <SettingsCard class="p-5">
-        <AccountPanel details />
-      </SettingsCard>
-    </View>
-  );
+  return <AccountPanel details />;
 }
 
 // ============================================================================
@@ -552,84 +546,7 @@ export function AppearanceSettingsPage() {
 
       <SidebarNavSettingsSection />
 
-      {/* Typography & Reading Width Sliders */}
-      <SettingsCard class="gap-5 p-5">
-        <Text class="text-sm font-semibold text-foreground">Typography & Reading Width</Text>
-
-        <FontFamilySettingsRows />
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-medium text-foreground">Interface font size</Text>
-            <Text class="text-xs text-muted-foreground">{store.settings().uiFontSize}pt</Text>
-          </View>
-          <Slider
-            min={10}
-            max={21}
-            step={1}
-            value={store.settings().uiFontSize}
-            accessibilityLabel="Interface font size"
-            onValueChange={(v) => store.updateSettings({ uiFontSize: v })}
-          />
-        </View>
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-medium text-foreground">Body reading font size</Text>
-            <Text class="text-xs text-muted-foreground">{store.settings().bodyFontSize}pt</Text>
-          </View>
-          <Slider
-            min={10}
-            max={21}
-            step={1}
-            value={store.settings().bodyFontSize}
-            accessibilityLabel="Body reading font size"
-            onValueChange={(v) => store.updateSettings({ bodyFontSize: v })}
-          />
-        </View>
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-medium text-foreground">Code & terminal font size</Text>
-            <Text class="text-xs text-muted-foreground">{store.settings().codeFontSize}pt</Text>
-          </View>
-          <Slider
-            min={9}
-            max={22}
-            step={1}
-            value={store.settings().codeFontSize}
-            accessibilityLabel="Code font size"
-            onValueChange={(v) => store.updateSettings({ codeFontSize: v })}
-          />
-        </View>
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between gap-2">
-            <Text class="text-xs font-medium text-foreground">Content width</Text>
-            <View class="flex-row items-center gap-2">
-              <If when={store.settings().readingMaxWidth !== 820}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  accessibilityLabel="Reset content width to default"
-                  onPress={() => store.updateSettings({ readingMaxWidth: 820 })}
-                >
-                  Reset
-                </Button>
-              </If>
-              <Text class="text-xs text-muted-foreground">{store.settings().readingMaxWidth}px</Text>
-            </View>
-          </View>
-          <Slider
-            min={600}
-            max={4000}
-            step={20}
-            value={store.settings().readingMaxWidth}
-            accessibilityLabel="Content width in pixels"
-            onValueChange={(v) => store.updateSettings({ readingMaxWidth: v })}
-          />
-        </View>
-      </SettingsCard>
+      <TypographyAndSizeCard />
 
       {/* Syntax Highlighting & Live Diff Preview */}
       <SettingsCard class="gap-3 p-5">
@@ -1225,11 +1142,7 @@ export function PermissionsSettingsPage() {
 // ============================================================================
 
 export function DevicesSettingsPage() {
-  return (
-    <View class="gap-7">
-      <AccountDevices />
-    </View>
-  );
+  return <AccountDevices />;
 }
 
 // ============================================================================
@@ -1299,32 +1212,26 @@ export function DiagnosticsSettingsPage() {
           <Button
             size="sm"
             variant="ghost"
+            icon={CopyIcon}
             disabled={!reportSig() || loadingSig()}
             accessibilityLabel="Copy diagnostic"
             onPress={() => {
               void copyDiagnostic();
             }}
           >
-            <View class="flex-row items-center gap-1.5">
-              <Icon icon={CopyIcon} size={14} tint={token("muted-foreground")} />
-              <Text class="text-xs text-foreground">Copy</Text>
-            </View>
+            Copy
           </Button>
           <Button
             size="sm"
             variant="ghost"
+            icon={RotateCwIcon}
             disabled={loadingSig()}
             accessibilityLabel={loadingSig() ? "Refreshing diagnostic" : "Refresh diagnostic"}
             onPress={() => {
               void runDiagnostic();
             }}
           >
-            <View class="flex-row items-center gap-1.5">
-              <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
-              <Text class="text-xs text-foreground">
-                {loadingSig() ? "Refreshing..." : "Refresh"}
-              </Text>
-            </View>
+            {loadingSig() ? "Refreshing..." : "Refresh"}
           </Button>
         </View>
       </View>
@@ -1342,46 +1249,41 @@ export function DiagnosticsSettingsPage() {
   );
 
   return (
-    <View class="gap-7">
-      <View class="gap-2">
-        <Text class="text-xs font-semibold text-muted-foreground">Diagnostics</Text>
-        <SettingsCard class="px-5 py-2">
-          <SettingsRow
-            title="App diagnostic"
-            description="Collect connection, daemon, provider, desktop, and log details"
-            trailing={
-              <Button
-                size="sm"
-                variant={isNarrow() ? "ghost" : "outline"}
-                accessibilityLabel="Run app diagnostic"
-                onPress={openDiagnostic}
-              >
-                Run
-              </Button>
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            title="Test audio"
-            description={audioResultSig()?.message}
-            trailing={
-              <Button
-                size="sm"
-                variant={isNarrow() ? "ghost" : "outline"}
-                disabled={playingSig()}
-                accessibilityLabel="Play test audio"
-                onPress={() => {
-                  void handlePlayAudio();
-                }}
-              >
-                {playingSig() ? "Playing..." : "Play test"}
-              </Button>
-            }
-          />
-        </SettingsCard>
-      </View>
+    <SettingsPageBody>
+      <SettingsGroup title="Diagnostics">
+        <SettingsRow
+          title="App diagnostic"
+          description="Collect connection, daemon, provider, desktop, and log details."
+          wrapDescription
+          trailing={
+            <SettingsAction
+              label="Run"
+              accessibilityLabel="Run app diagnostic"
+              onPress={openDiagnostic}
+            />
+          }
+        />
+      </SettingsGroup>
 
-      <MicrophoneTestCard />
+      <SettingsGroup title="Audio">
+        <SettingsRow
+          title="Test audio"
+          description={audioResultSig()?.message ?? "Play a short tone to check speaker output."}
+          descriptionTone={audioResultSig() && !audioResultSig()!.ok ? "destructive" : "muted"}
+          wrapDescription
+          trailing={
+            <SettingsAction
+              label={playingSig() ? "Playing..." : "Play test"}
+              accessibilityLabel="Play test audio"
+              disabled={playingSig()}
+              onPress={() => {
+                void handlePlayAudio();
+              }}
+            />
+          }
+        />
+        <MicrophoneTestCard bare />
+      </SettingsGroup>
 
       <If
         when={isCompact()}
@@ -1421,7 +1323,7 @@ export function DiagnosticsSettingsPage() {
           </SheetContent>
         </Sheet>
       </If>
-    </View>
+    </SettingsPageBody>
   );
 }
 
@@ -1512,144 +1414,133 @@ export function AboutSettingsPage(props?: AboutSettingsPageProps) {
   };
 
   return (
-    <View class="gap-7">
-      <View class="gap-2">
-        <Text class="text-xs font-semibold text-muted-foreground">About</Text>
-        <SettingsCard class="px-5 py-2">
-          <SettingsRow
-            title="App version"
-            description="This device"
-            trailing={
-              <Text class="text-xs text-muted-foreground">
-                {formatClientVersionDescription(runtimeInfo, platform.os)}
-              </Text>
+    <SettingsPageBody>
+      <SettingsGroup title="About">
+        <SettingsRow
+          title="App version"
+          description="This device"
+          trailing={
+            <Text
+              class="text-xs text-muted-foreground"
+              style={{ fontVariant: ["tabular-nums"] }}
+            >
+              {formatClientVersionDescription(runtimeInfo, platform.os)}
+            </Text>
+          }
+        />
+
+        <If when={platform.desktop && updaterConfigured}>
+          <SettingsSegmentedRow
+            title="Release channel"
+            description="Switch to Beta to get updates sooner and help shape them."
+            wrapDescription
+            size="sm"
+            value={store.settings().updateChannel}
+            options={[
+              { value: "stable", label: "Stable" },
+              { value: "beta", label: "Beta" },
+            ]}
+            onChange={(v) =>
+              store.updateSettings({ updateChannel: v as "stable" | "beta" })
             }
           />
+        </If>
 
-          <If when={platform.desktop && updaterConfigured}>
-            <SettingsDivider />
-
-            <SettingsSegmentedRow
-              title="Release channel"
-              description="Switch to Beta to get updates sooner and help shape them"
-              size="sm"
-              value={store.settings().updateChannel}
-              options={[
-                { value: "stable", label: "Stable" },
-                { value: "beta", label: "Beta" },
-              ]}
-              onChange={(v) =>
-                store.updateSettings({ updateChannel: v as "stable" | "beta" })
-              }
+        <SettingsRow
+          title="Experimental features"
+          description="Enable features under testing, including Bots and remote desktop."
+          wrapDescription
+          trailing={
+            <Switch
+              checked={store.settings().experimentalFeatures}
+              accessibilityLabel="Experimental features"
+              onCheckedChange={(v) => store.updateSettings({ experimentalFeatures: v })}
             />
-          </If>
+          }
+        />
 
-          <SettingsDivider />
-
+        <If when={platform.desktop && updaterConfigured}>
           <SettingsRow
-            title="Experimental features"
-            description="Enable features under testing, including Bots and remote desktop."
+            title="App updates"
+            description={updateResultSig()?.message}
+            descriptionTone={updateResultSig() && !updateResultSig()!.ok ? "destructive" : "muted"}
+            wrapDescription
             trailing={
-              <Switch
-                checked={store.settings().experimentalFeatures}
-                accessibilityLabel="Experimental features"
-                onCheckedChange={(v) => store.updateSettings({ experimentalFeatures: v })}
-              />
-            }
-          />
-
-          <If when={platform.desktop && updaterConfigured}>
-            <SettingsDivider />
-
-            <SettingsRow
-              title="App updates"
-              description={updateResultSig()?.message}
-              trailing={
-                <View class="flex-row items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant={isNarrow() ? "ghost" : "outline"}
+              <If
+                when={availableUpdateSig()}
+                else={
+                  <SettingsAction
+                    label={checkingUpdateSig() ? "Checking..." : "Check"}
                     disabled={checkingUpdateSig() || installingUpdateSig()}
                     onPress={() => {
                       void handleCheckUpdate();
                     }}
+                  />
+                }
+              >
+                {(update) => (
+                  <Button
+                    size="sm"
+                    disabled={checkingUpdateSig() || installingUpdateSig()}
+                    onPress={() => {
+                      if (update().canInstall) confirmInstallSig.set(true);
+                      else void handleInstallUpdate();
+                    }}
                   >
-                    {checkingUpdateSig() ? "Checking..." : "Check"}
+                    {installingUpdateSig()
+                      ? "Installing..."
+                      : `Update to v${update().version.replace(/^v/i, "")}`}
                   </Button>
-                  <If when={availableUpdateSig()}>
-                    {(update) => (
-                      <Button
-                        size="sm"
-                        disabled={checkingUpdateSig() || installingUpdateSig()}
-                        onPress={() => {
-                          if (update().canInstall) confirmInstallSig.set(true);
-                          else void handleInstallUpdate();
-                        }}
-                      >
-                        {installingUpdateSig()
-                          ? "Installing..."
-                          : `Update to v${update().version.replace(/^v/i, "")}`}
-                      </Button>
-                    )}
-                  </If>
-                </View>
-              }
-            />
-          </If>
-        </SettingsCard>
-      </View>
+                )}
+              </If>
+            }
+          />
+        </If>
+      </SettingsGroup>
 
       <If when={store.hosts().length > 0}>
-        <View class="gap-2">
-          <Text class="text-xs font-semibold text-muted-foreground">Connected hosts</Text>
-          <SettingsCard class="px-5 py-2">
-            <Each of={store.hosts()} key={(h) => h.id}>
-              {(host, index) => {
-                const online = computed(() => store.hostSnapshot(host().id)?.status === "online");
-                const alignment = computed(() =>
-                  online() ? isHostVersionAligned(runtimeInfo.version, host().daemonVersion) : null,
-                );
-                return (
-                  <View>
-                    <If when={index() > 0}>
-                      <SettingsDivider />
-                    </If>
-                    <SettingsRow
-                      title={host().name}
-                      description={
-                        alignment() === false ? "Version differs from this device" : undefined
-                      }
-                      trailing={
-                        <Text
-                          class={`text-xs ${
-                            alignment() === false ? "text-warning" : "text-muted-foreground"
-                          }`}
-                        >
-                          {online() ? formatHostVersion(host().daemonVersion) : "Offline"}
-                        </Text>
-                      }
-                    />
-                  </View>
-                );
-              }}
-            </Each>
-          </SettingsCard>
-        </View>
+        <SettingsGroup title="Connected hosts">
+          <Each of={store.hosts()} key={(h) => h.id}>
+            {(host) => {
+              const online = computed(() => store.hostSnapshot(host().id)?.status === "online");
+              const alignment = computed(() =>
+                online() ? isHostVersionAligned(runtimeInfo.version, host().daemonVersion) : null,
+              );
+              return (
+                <SettingsRow
+                  title={host().name}
+                  description={
+                    alignment() === false ? "Version differs from this device" : undefined
+                  }
+                  descriptionTone={alignment() === false ? "warning" : "muted"}
+                  trailing={
+                    <Text
+                      class={`text-xs ${
+                        alignment() === false ? "text-warning" : "text-muted-foreground"
+                      }`}
+                      style={{ fontVariant: ["tabular-nums"] }}
+                    >
+                      {online() ? formatHostVersion(host().daemonVersion) : "Offline"}
+                    </Text>
+                  }
+                />
+              );
+            }}
+          </Each>
+        </SettingsGroup>
       </If>
 
-      <View class="flex-row items-center justify-center gap-2 pt-2">
+      <View class="flex-row items-center justify-center gap-2 pt-1">
         <Each of={COMMUNITY_LINKS} key={(link) => link.label}>
           {(link) => (
             <Button
               size="sm"
               variant="ghost"
+              icon={link().icon}
               accessibilityLabel={link().label}
               onPress={() => void openUrl(link().url)}
             >
-              <View class="flex-row items-center gap-1.5">
-                <Icon icon={link().icon} size={14} tint={token("muted-foreground")} />
-                <Text class="text-xs text-muted-foreground">{link().label}</Text>
-              </View>
+              {link().label}
             </Button>
           )}
         </Each>
@@ -1675,7 +1566,7 @@ export function AboutSettingsPage(props?: AboutSettingsPageProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </View>
+    </SettingsPageBody>
   );
 }
 
