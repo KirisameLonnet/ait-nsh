@@ -555,6 +555,8 @@ export type ToolCallDetail =
 
 export interface TurnChangesSummary {
   readonly turnId: string;
+  /** Timeline row id of the recorded `turn-changes` snapshot, when present. */
+  readonly anchorId?: string;
   readonly files: readonly DiffFileSummary[];
   readonly totalAdditions: number;
   readonly totalDeletions: number;
@@ -660,9 +662,14 @@ export type StreamItem =
   | (StreamItemBase & {
       readonly kind: "compaction";
       readonly status: "loading" | "completed" | "failed";
+      readonly trigger?: "auto" | "manual";
       readonly tokensBefore?: number;
       readonly tokensAfter?: number;
       readonly summary?: string;
+    })
+  | (StreamItemBase & {
+      readonly kind: "turn_changes";
+      readonly changes: TurnChangesSummary;
     })
   | (StreamItemBase & {
       readonly kind: "voice";

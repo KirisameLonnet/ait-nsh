@@ -211,6 +211,118 @@ async fn commands_are_listed_ranked_and_shortcuts_yield_to_the_provider() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn btw_fetches_command_ownership_first_keeps_input_and_never_queues_missing_source() {
+    local(async {
+        let rig = rig(&[]).await;
+        let composer = composing(&rig);
+        // Provider with ownershipApplicable: false (legacy, e.g. Claude Code) lists /btw with no
+        // source: pressing Enter before the catalog is fetched keeps the text and resolves to Side.
+        rig.daemon.push_action(
+            COMMANDS,
+            ScriptedAction::Respond(json!({
+                "agentId": "a1",
+                "error": null,
+                "ownershipApplicable": false,
+                "ownershipComplete": false,
+                "commands": [{ "name": "btw", "description": "Ask" }]
+            })),
+        );
+        typed(&composer, "/btw why");
+        assert_eq!(
+            composer.key(key(ComposerKeyName::Escape, false)),
+            ComposerAction::None
+        );
+        let action = composer.key(key(ComposerKeyName::Enter, false));
+        assert!(matches!(action, ComposerAction::ResolveCommand { .. }));
+        assert_eq!(composer.view().text, "/btw why");
+        assert_eq!(
+            composer.resolve_command(Some(SendBehavior::Steer)).await,
+            ComposerAction::ClientCommand {
+                name: "btw".to_owned(),
+                arguments: "why".to_owned()
+            }
+        );
+        assert_eq!(composer.view().text, "");
+
+        // Provider with ownershipApplicable: true & missing source: never becomes Submit.
+        composer.forget_commands();
+        rig.daemon.push_action(
+            COMMANDS,
+            ScriptedAction::Respond(json!({
+                "agentId": "a1",
+                "error": null,
+                "ownershipApplicable": true,
+                "ownershipComplete": true,
+                "commands": [{ "name": "btw", "description": "Ask" }]
+            })),
+        );
+        typed(&composer, "/btw why");
+        assert!(matches!(
+            composer.key(key(ComposerKeyName::Enter, false)),
+            ComposerAction::ResolveCommand { .. }
+        ));
+        assert_eq!(
+            composer.resolve_command(Some(SendBehavior::Steer)).await,
+            ComposerAction::Handled
+        );
+        assert_eq!(composer.view().text, "/btw why");
+        assert!(composer.view().error.is_some());
+
+        // Provider with ownershipApplicable: true & source: builtin routes to native Submit.
+        composer.forget_commands();
+        rig.daemon.push_action(
+            COMMANDS,
+            ScriptedAction::Respond(json!({
+                "agentId": "a1",
+                "error": null,
+                "ownershipApplicable": true,
+                "ownershipComplete": true,
+                "commands": [{ "name": "btw", "source": "builtin" }]
+            })),
+        );
+        typed(&composer, "/btw native");
+        assert!(matches!(
+            composer.key(key(ComposerKeyName::Enter, false)),
+            ComposerAction::ResolveCommand { .. }
+        ));
+        assert_eq!(
+            composer.resolve_command(Some(SendBehavior::Steer)).await,
+            ComposerAction::Submit {
+                behavior: SendBehavior::Steer
+            }
+        );
+
+        // Editing input while resolve_command waits preserves the user's new text.
+        composer.forget_commands();
+        rig.daemon.push_action(
+            COMMANDS,
+            ScriptedAction::Respond(json!({
+                "agentId": "a1",
+                "error": null,
+                "ownershipApplicable": false,
+                "ownershipComplete": false,
+                "commands": []
+            })),
+        );
+        typed(&composer, "/btw hold");
+        assert!(matches!(
+            composer.key(key(ComposerKeyName::Enter, false)),
+            ComposerAction::ResolveCommand { .. }
+        ));
+        let mut fut = Box::pin(composer.resolve_command(Some(SendBehavior::Steer)));
+        std::future::poll_fn(|cx| {
+            assert_eq!(fut.as_mut().poll(cx), std::task::Poll::Pending);
+            std::task::Poll::Ready(())
+        })
+        .await;
+        typed(&composer, "changed my mind");
+        assert_eq!(fut.await, ComposerAction::None);
+        assert_eq!(composer.view().text, "changed my mind");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_draft_lists_commands_with_its_config() {
     local(async {
         let rig = rig(&[]).await;

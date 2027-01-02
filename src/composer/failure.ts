@@ -14,8 +14,10 @@ const SIDE_QUESTION_REFUSALS: Readonly<Record<string, string>> = {
   busy: "A side question is still running. Wait for its answer or stop it first.",
   unsupported_provider: "This provider does not expose side conversations on this host.",
   invalid_question: "Enter a question within the side-question limit.",
-  context_limit: 
+  context_limit:
     "This side conversation has reached its context limit. Open it as a full conversation to continue.",
+  unknown_topic: "This side conversation is no longer available.",
+  topic_not_settled: "Wait for this answer before following up.",
 };
 
 const reason = (cause: unknown): string =>
@@ -49,10 +51,24 @@ export function showComposerFailure(
   });
 }
 
-export const hideComposerFailure = (key: string): void => dismissNotification(idOf(key));
+export const hideComposerFailure = (key: string): void => {
+  told.delete(key);
+  dismissNotification(idOf(key));
+};
 
 /** The refused send each composer has already told about; its view keeps it until the next send. */
 const told = new Map<string, string>();
+
+/** Splits a `"Title: detail"` error line and displays it under the captured composer `key` & `scope`. */
+export function showComposerFailureLine(
+  key: string,
+  message: string,
+  scope?: ComposerFailureScope,
+): void {
+  const at = message.indexOf(": ");
+  if (at < 0) showComposerFailure(key, message, undefined, scope);
+  else showComposerFailure(key, message.slice(0, at), message.slice(at + 2), scope);
+}
 
 /** Whether this refused send is news: a panel that mounts again reads the same one from the core. */
 export function isNewSendFailure(key: string, failure: string): boolean {
