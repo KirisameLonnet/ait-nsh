@@ -10,6 +10,7 @@ import {
   type ScheduleTemplateId,
 } from "@/contracts";
 import { HostFilter } from "@/hosts";
+import { notify } from "@/notifications";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -540,7 +541,16 @@ export function SchedulesView(props: SchedulesViewProps) {
       if (saved) store.upsertSchedule(saved);
       else store.upsertSchedule({ ...entry, status: pausing ? "paused" : "upcoming" });
     } catch (err) {
-      actionErrorSig.set(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      actionErrorSig.set(msg);
+      notify({
+        id: `schedule-action:${entry.id}`,
+        source: "schedule",
+        level: "error",
+        title: `${entry.name || "Schedule"} update failed`,
+        body: msg,
+        scope: { serverId: entry.serverId, scheduleId: entry.id },
+      });
     }
   };
 
@@ -551,7 +561,16 @@ export function SchedulesView(props: SchedulesViewProps) {
       await client.runScheduleNow(entry.serverId, entry.id);
       store.upsertSchedule({ ...entry, lastRunAt: Date.now() });
     } catch (err) {
-      actionErrorSig.set(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      actionErrorSig.set(msg);
+      notify({
+        id: `schedule-action:${entry.id}`,
+        source: "schedule",
+        level: "error",
+        title: `${entry.name || "Schedule"} run failed`,
+        body: msg,
+        scope: { serverId: entry.serverId, scheduleId: entry.id },
+      });
     } finally {
       runningIdSig.set(null);
     }
@@ -564,7 +583,16 @@ export function SchedulesView(props: SchedulesViewProps) {
       store.removeSchedule(entry.id);
       if (selectedEntryIdSig() === entry.id) selectedEntryIdSig.set(null);
     } catch (err) {
-      actionErrorSig.set(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      actionErrorSig.set(msg);
+      notify({
+        id: `schedule-action:${entry.id}`,
+        source: "schedule",
+        level: "error",
+        title: `Delete ${entry.name || "schedule"} failed`,
+        body: msg,
+        scope: { serverId: entry.serverId, scheduleId: entry.id },
+      });
     }
   };
 
@@ -909,7 +937,7 @@ export function SchedulesView(props: SchedulesViewProps) {
 
 export const schedulePanelRegistration: PanelRegistration<"schedule"> = {
   kind: "schedule",
-  allowedZones: ["center"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   title: () => "Schedules",

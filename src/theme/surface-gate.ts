@@ -77,20 +77,21 @@ export const SUPPORTS_INTERACTIVE_GLASS = supportsInteractiveGlassFor(
   platform.version,
 );
 
-const MACOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, MacOsBackdrop> = {
-  "window-backdrop": { material: "sidebar", blending: "behindWindow", state: "active" },
+const MACOS_MATERIAL_BY_ROLE: Record<Exclude<FloatingChromeRole, "window-backdrop" | "sidebar">, MacOsBackdrop> = {
   header: { material: "headerView", blending: "withinWindow", state: "active" },
   composer: { material: "hudWindow", blending: "withinWindow", state: "active" },
-  sidebar: { material: "sidebar", blending: "behindWindow", state: "active" },
   "dock-pill": { material: "hudWindow", blending: "withinWindow", state: "active" },
   "header-bubble": { material: "hudWindow", blending: "withinWindow", state: "active" },
   // A card inside the window blurs the window's own content, not what is behind the window.
-  popover: { material: "popover", blending: "withinWindow", state: "active" },
+  popover: { material: "hudWindow", blending: "withinWindow", state: "active" },
   sheet: { material: "sheet", blending: "withinWindow", state: "active" },
 };
 
-/** A menu is a window of its own over ours, so what it blurs is this app. */
-const MACOS_MENU_MATERIAL: MacOsBackdrop = { material: "menu", blending: "behindWindow", state: "active" };
+/**
+ * A menu is a window of its own over ours, so what it blurs is this app. The system's `menu`
+ * material is close to solid; the HUD one lets the conversation under a card show.
+ */
+const MACOS_MENU_MATERIAL: MacOsBackdrop = { material: "hudWindow", blending: "behindWindow", state: "active" };
 
 const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
   "window-backdrop": "regular",
@@ -103,22 +104,33 @@ const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
   sheet: "thick",
 };
 
-/** Approved translucent tint alphas over the window/sidebar/menu backdrop material. */
+/**
+ * The window base's material. The light `sidebar` material is close to solid, so the desktop never
+ * showed through; the HUD one does. In the dark it is the other way round: HUD is too clear to read on.
+ */
+function macosBaseBackdrop(dark: boolean): MacOsBackdrop {
+  return { material: dark ? "sidebar" : "hudWindow", blending: "behindWindow", state: "active" };
+}
+
+/**
+ * Tint over the window base's material, measured on a Mac over a rainbow: thin enough for the
+ * desktop's colors to show, thick enough for secondary text to keep 3:1 at the worst spot.
+ */
 export const BACKDROP_TINT_ALPHA = {
-  dark: 0.72,
-  light: 0.66,
+  dark: 0.35,
+  light: 0.35,
 } as const;
 
 /** Over a menu's or card's material: thin, or its blur would not show over this app's own panes. */
 export const OVERLAY_TINT_ALPHA = {
-  dark: 0.4,
-  light: 0.5,
+  dark: 0.18,
+  light: 0.26,
 } as const;
 
 /** Laid over a pane's material: near black in the dark, white in the light. */
 export const PANE_TINT = {
-  dark: "rgba(12, 12, 14, 0.72)",
-  light: "rgba(255, 255, 255, 0.66)",
+  dark: "rgba(12, 12, 14, 0.35)",
+  light: "rgba(255, 255, 255, 0.35)",
 } as const;
 
 /** Ait's own sidebar colors, as `ait-sidebar` resolves in the default theme. */
@@ -243,7 +255,7 @@ export function computeFloatingChromeSurface(
           ? { ios: { backdropMaterial: IOS_MATERIAL_BY_ROLE[role] } }
           : liquid
             ? {}
-            : { macos: { backdrop: MACOS_MATERIAL_BY_ROLE[role] } },
+            : { macos: { backdrop: macosBaseBackdrop(dark) } },
       enablesScrollRefraction: true,
     };
   }
@@ -269,8 +281,10 @@ export function computeFloatingChromeSurface(
             : dark
               ? "rgba(24, 24, 27, 0.08)"
               : "rgba(255, 255, 255, 0.08)",
-        borderWidth: 0.5,
-        borderColor: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)",
+        // Liquid Glass draws its own rim.
+        ...(role === "dock-pill" || role === "popover"
+          ? { borderWidth: 0 }
+          : { borderWidth: 0.5, borderColor: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)" }),
       },
       platformProps:
         ctx.os === "ios"
@@ -296,8 +310,9 @@ export function computeFloatingChromeSurface(
       ...(role === "popover"
         ? { backgroundColor: computeOverlayTint(dark, sidebarBase, false) }
         : {}),
-      borderWidth: 0.5,
-      borderColor: dark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.08)",
+      ...(role === "dock-pill"
+        ? { borderWidth: 0 }
+        : { borderWidth: 0.5, borderColor: dark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.08)" }),
     },
     platformProps:
       ctx.os === "macos"
@@ -330,7 +345,9 @@ export function computeOverlayBackdropSurface(ctx: SurfacePlatformContext): Over
       style: {
         glassEffect: "none",
         backgroundColor,
-        borderColor: token("border"),
+        ...(ctx.highContrast
+          ? { borderColor: token("border") }
+          : { borderWidth: 0, borderColor: "transparent" }),
       },
     };
   }
@@ -444,12 +461,15 @@ export function computeThemeSurfacesFor(
       hint: frostedOverlay,
     };
   }
+  // Floating overlays (cards, toasts, popovers) on flat platforms rely on fill and elevation shadow
+  // alone without a border; high-contrast mode restores the hairline outline.
+  const overlayBorder = options?.highContrast ? ("border" as const) : ("transparent" as const);
   const flatOverlay = {
     material: null,
     background: "popover" as const,
-    border: "border" as const,
-    light: { border: "border" as const },
-    dark: { border: "border" as const },
+    border: overlayBorder,
+    light: { border: overlayBorder },
+    dark: { border: overlayBorder },
   };
   return {
     chrome: {

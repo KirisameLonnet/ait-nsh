@@ -39,4 +39,14 @@ describe("workspace storage", () => {
     await app.waitFor("Connect to this host to see workspace storage");
     app.dispose();
   });
+
+  test("shows full health check failure details when storage doctor reports issues", async () => {
+    const { app } = await start("doctorFailed", "storage");
+    await app.waitFor("4 MiB in total");
+    await app.press("text:Health check");
+    await app.waitFor(
+      "Health check found issues: corrupted blob 0123456789abcdef in pool-p; run manual recovery before compacting",
+    );
+    app.dispose();
+  });
 });

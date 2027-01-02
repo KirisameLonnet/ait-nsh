@@ -20,12 +20,18 @@ import {
   type CommandCategory,
   CommandRegistryContext,
   type ComposerSendBehavior,
+  effectiveAutoExpandReasoning,
   type LayoutDestinationSource,
+  normalizeWorkDetailLevel,
   type PanelDestination,
   type ServiceUrlMode,
-  type ToolDetailDensity,
+  WORK_DETAIL_DESCRIPTIONS,
+  WORK_DETAIL_LABELS,
+  WORK_DETAIL_LEVELS,
+  type WorkDetailLevel,
 } from "@/contracts";
 import { hasConfiguredUpdater } from "@/desktop/updates";
+import { notify } from "@/notifications";
 import {
   activeThemeId,
   appearanceMode,
@@ -423,35 +429,103 @@ export function OnlineServiceSettingsPage() {
 // 3. Appearance (Material You Palette + Density + Typography + Syntax)
 // ============================================================================
 
+const WORK_DETAIL_OPTIONS = WORK_DETAIL_LEVELS.map((value) => ({
+  value,
+  label: WORK_DETAIL_LABELS[value],
+}));
+
+function WorkDetailsPreview(props: {
+  readonly level: WorkDetailLevel;
+  readonly alwaysExpandReasoning: boolean;
+}) {
+  return (
+    <View testID="work-details-preview" class="gap-1 pb-2 pl-2">
+      <If when={props.level === "compact"}>
+        <Text class="truncate text-xs text-muted-foreground">
+          Edited 2 files, ran 1 command
+        </Text>
+      </If>
+      <If when={props.level === "standard"}>
+        <>
+          <Text class="truncate text-xs text-muted-foreground">
+            Edited 2 files · Running npm test
+          </Text>
+          <Text class="truncate pl-2.5 text-xs text-muted-foreground/75">
+            Checking auth flow before updating tests…
+          </Text>
+        </>
+      </If>
+      <If when={props.level === "detailed"}>
+        <>
+          <Text class="truncate text-xs text-muted-foreground">
+            Thought · Checking auth flow before updating tests…
+          </Text>
+          <If when={props.alwaysExpandReasoning}>
+            <Text class="pl-2.5 text-xs text-muted-foreground/75">
+              Verify token refresh edge cases and update unit assertions.
+            </Text>
+          </If>
+          <Text class="truncate text-xs text-muted-foreground">Edited auth.ts</Text>
+          <Text class="truncate text-xs text-muted-foreground">Running npm test</Text>
+        </>
+      </If>
+      <If when={props.level === "verbose"}>
+        <>
+          <Text class="truncate text-xs text-muted-foreground">Thought for 1.4s</Text>
+          <Text class="pl-2.5 text-xs text-muted-foreground/75">
+            Checking auth flow before updating tests. Verify token refresh edge cases and update unit assertions.
+          </Text>
+          <Text class="truncate text-xs text-muted-foreground">Edited auth.ts</Text>
+          <Text class="truncate text-xs text-muted-foreground">Ran npm test</Text>
+        </>
+      </If>
+    </View>
+  );
+}
+
 export function AppearanceSettingsPage() {
   const store = AitStoreContext();
+  const workDetailLevel = computed(() =>
+    normalizeWorkDetailLevel(store.settings().toolDetailDensity),
+  );
+  const effectiveReasoningExpanded = computed(() =>
+    effectiveAutoExpandReasoning(workDetailLevel(), store.settings().autoExpandReasoning),
+  );
 
   return (
     <View class="gap-7">
       <PaletteSection />
 
-      {/* Reading Density & Stream Behavior */}
-      <SettingsCard class="px-5 py-2">
+      {/* Work details & stream behavior */}
+      <SettingsCard testID="work-details-card" class="px-5 py-2">
         <SettingsSegmentedRow
-          title="Tool detail density"
+          title="Work details"
+          description={WORK_DETAIL_DESCRIPTIONS[workDetailLevel()]}
           size="sm"
-          value={store.settings().toolDetailDensity}
-          options={[
-            { value: "overview", label: "Overview" },
-            { value: "detailed", label: "Detailed" },
-          ]}
+          value={workDetailLevel()}
+          options={WORK_DETAIL_OPTIONS}
           onChange={(val) =>
-            store.updateSettings({ toolDetailDensity: val as ToolDetailDensity })
+            store.updateSettings({ toolDetailDensity: normalizeWorkDetailLevel(val) })
           }
+        />
+
+        <WorkDetailsPreview
+          level={workDetailLevel()}
+          alwaysExpandReasoning={effectiveReasoningExpanded()}
         />
 
         <SettingsDivider />
 
         <SettingsRow
-          title="Auto-expand reasoning"
+          title="Always expand reasoning"
+          description={
+            workDetailLevel() === "verbose" ? "Always on in Verbose mode" : undefined
+          }
           trailing={
             <Switch
-              checked={store.settings().autoExpandReasoning}
+              accessibilityLabel="Always expand reasoning"
+              checked={effectiveReasoningExpanded()}
+              disabled={workDetailLevel() === "verbose"}
               onCheckedChange={(checked) => store.updateSettings({ autoExpandReasoning: checked })}
             />
           }
@@ -1395,6 +1469,13 @@ export function AboutSettingsPage(props?: AboutSettingsPageProps) {
       });
       if (result.status === "available") {
         availableUpdateSig.set(result.update);
+        notify({
+          id: `app-update:${result.version}`,
+          source: "update",
+          level: "info",
+          title: `Update v${result.version.replace(/^v/i, "")} available`,
+          body: result.message,
+        });
       } else {
         availableUpdateSig.set(null);
       }
@@ -1417,9 +1498,17 @@ export function AboutSettingsPage(props?: AboutSettingsPageProps) {
       await downloadUpdate();
       await installAndRestart();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       updateResultSig.set({
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: msg,
+      });
+      notify({
+        id: "app-update-error",
+        source: "update",
+        level: "error",
+        title: "Update installation failed",
+        body: msg,
       });
     } finally {
       installingUpdateSig.set(false);

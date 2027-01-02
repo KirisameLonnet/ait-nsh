@@ -41,6 +41,14 @@ describe("menu label alignment and global control contrast", () => {
       ]);
       await app.keyboard.press("escape");
 
+      // The account row lights up under the mouse, from end to end of the room beside the buttons.
+      const rowBefore = app.viewStyle("id:sidebar-account");
+      await app.hover("id:sidebar-account");
+      expect(app.viewStyle("id:sidebar-account")).not.toEqual(rowBefore);
+      const row = app.layout("id:sidebar-account")!;
+      const hosts = app.layout("label:Hosts")!;
+      expect(hosts.x - (row.x + row.width)).toBeLessThanOrEqual(8);
+
       // 2. Account menu: Keyboard shortcuts aligns with Settings, Import session, Create GitHub issue, etc.
       await app.press("Demo User");
       await app.waitFor("Keyboard shortcuts");

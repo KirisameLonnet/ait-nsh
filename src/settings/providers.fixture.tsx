@@ -20,6 +20,7 @@ const serverIdSig = signal("s1");
 const status = signal<HostConnectionStatus>("online");
 const empty = signal(false);
 const enabled = signal(true);
+const claudeEnabled = signal(true);
 const customPresent = signal(true);
 const last = signal("none");
 const lastServer = signal("none");
@@ -27,7 +28,7 @@ const lastServer = signal("none");
 let switchOnDiagnostic = false;
 let diagnostics = 0;
 // A native dialog holds every press until it is answered: its title reading the name switches.
-let switchOnNameRead = false;
+let switchOnNameReads = 0;
 const mockStore = createMockAitStore();
 
 const codex = (): ProviderDescriptor => ({
@@ -43,9 +44,9 @@ const codex = (): ProviderDescriptor => ({
 const myAcp = (): ProviderDescriptor => ({
   id: "my-acp",
   get name() {
-    if (switchOnNameRead) {
-      switchOnNameRead = false;
-      queueMicrotask(() => serverIdSig.set("s2"));
+    if (switchOnNameReads > 0) {
+      switchOnNameReads -= 1;
+      if (switchOnNameReads === 0) queueMicrotask(() => serverIdSig.set("s2"));
     }
     return "My ACP";
   },
@@ -53,6 +54,17 @@ const myAcp = (): ProviderDescriptor => ({
   enabled: true,
   source: "custom",
   authState: "unknown",
+  models: [],
+});
+
+const missingClaude = (): ProviderDescriptor => ({
+  id: "claude",
+  name: "Claude Code",
+  status: claudeEnabled() ? "not_installed" : "disabled",
+  enabled: claudeEnabled(),
+  source: "builtin",
+  authState: "unknown",
+  errorMessage: claudeEnabled() ? "CLI binary `claude` not found in PATH" : undefined,
   models: [],
 });
 
@@ -73,7 +85,12 @@ const store = {
       scripts: false,
     },
   }),
-  providers: () => (empty() ? [] : customPresent() ? [codex(), myAcp()] : [codex()]),
+  providers: () =>
+    empty()
+      ? []
+      : customPresent()
+        ? [codex(), myAcp(), missingClaude()]
+        : [codex(), missingClaude()],
 };
 
 const unused = async (): Promise<never> => {
@@ -85,7 +102,10 @@ const port: ProvidersPort = {
   patchProvider: async (serverId, providerId, patch) => {
     lastServer.set(serverId);
     last.set(`${providerId}=${String(patch.enabled)}`);
-    if (patch.enabled !== undefined) enabled.set(patch.enabled);
+    if (patch.enabled !== undefined) {
+      if (providerId === "codex") enabled.set(patch.enabled);
+      if (providerId === "claude") claudeEnabled.set(patch.enabled);
+    }
   },
   removeProvider: async (serverId, providerId) => {
     lastServer.set(serverId);
@@ -162,7 +182,7 @@ mount(() => (
               <Button size="sm" variant="outline" onPress={() => (switchOnDiagnostic = true)}>
                 Switch on diagnostic
               </Button>
-              <Button size="sm" variant="outline" onPress={() => (switchOnNameRead = true)}>
+              <Button size="sm" variant="outline" onPress={() => (switchOnNameReads = 2)}>
                 Switch on confirm
               </Button>
             </View>

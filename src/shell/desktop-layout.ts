@@ -8,6 +8,8 @@ export const MAX_SIDEBAR_WIDTH = 600;
 export const MIN_DESKTOP_CENTER_WIDTH = 400;
 export const DEFAULT_EXPLORER_SIDEBAR_WIDTH = 320;
 export const MIN_EXPLORER_SIDEBAR_WIDTH = 240;
+/** Minimum width of each split column in a desktop multi-pane layout. */
+export const MIN_PANE_COLUMN_WIDTH = 240;
 export const MIN_SPLIT_SIZE = 0.1;
 
 export function resolveDesktopSidebarWidth(input: {
@@ -89,10 +91,11 @@ export function canExplorerDockFit(containerWidth: number): boolean {
   );
 }
 
-/** Clamps split pane fractions so no pane falls below upstream `MIN_SPLIT_SIZE` (0.1). */
+/** Clamps split pane fractions so no pane falls below `minFraction` (default `MIN_SPLIT_SIZE`, 0.1). */
 export function clampSplitSizes(
   sizes: readonly (number | null)[] | undefined,
   childCount: number,
+  minFraction: number = MIN_SPLIT_SIZE,
 ): (number | null)[] | undefined {
   if (!sizes || sizes.length !== childCount || childCount < 2) return sizes ? [...sizes] : undefined;
   const numeric = sizes.map((v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null));
@@ -100,7 +103,7 @@ export function clampSplitSizes(
   const values = numeric as number[];
   const total = values.reduce((acc, v) => acc + v, 0);
   if (total <= 0) return [...sizes];
-  const minFrac = Math.min(MIN_SPLIT_SIZE, 1 / childCount);
+  const minFrac = Math.min(Math.max(MIN_SPLIT_SIZE, minFraction), 1 / childCount);
   const normalized = values.map((v) => v / total);
   if (normalized.every((v) => v >= minFrac - 1e-6)) return [...sizes];
 
@@ -141,10 +144,28 @@ export function clampSplitSizes(
   return clamped.map((f) => f * total);
 }
 
-function clampNodeSplits(node: DockNode): DockNode {
+function clampNodeSplits(node: DockNode, availableWidth: number): DockNode {
   if (node.type === "tabs") return node;
-  const children = node.children.map(clampNodeSplits);
-  const sizes = clampSplitSizes(node.sizes, children.length);
+  const minFrac =
+    node.axis === "horizontal" && availableWidth > 0 && node.children.length > 1
+      ? Math.max(MIN_SPLIT_SIZE, Math.min(1 / node.children.length, MIN_PANE_COLUMN_WIDTH / availableWidth))
+      : MIN_SPLIT_SIZE;
+  const sizes = clampSplitSizes(node.sizes, node.children.length, minFrac);
+  const total =
+    sizes && sizes.every((v) => typeof v === "number" && v > 0)
+      ? (sizes as number[]).reduce((acc, v) => acc + v, 0)
+      : 0;
+  const children = node.children.map((child, idx) => {
+    let childWidth = availableWidth;
+    if (node.axis === "horizontal" && availableWidth > 0) {
+      if (sizes && total > 0 && typeof sizes[idx] === "number") {
+        childWidth = (sizes[idx]! / total) * availableWidth;
+      } else {
+        childWidth = availableWidth / Math.max(1, node.children.length);
+      }
+    }
+    return clampNodeSplits(child, childWidth);
+  });
   return {
     ...node,
     children,
@@ -152,13 +173,18 @@ function clampNodeSplits(node: DockNode): DockNode {
   };
 }
 
-/** Applies center >= 400 and right >= 240 constraints to a desktop DockArea layout for `detailWidth`. */
+/**
+ * Applies desktop width constraints to a DockArea layout for `detailWidth`:
+ * - Collapses the right dock first when the window is too narrow (`detailWidth < 640`).
+ * - Clamps right dock width to `>= 240` and leaves center `>= 400`.
+ * - Clamps horizontal split columns toward `MIN_PANE_COLUMN_WIDTH` (240pt) and never below `0.1`.
+ */
 export function applyViewportConstraintsToDockLayout(
   layout: DockAreaLayout,
   detailWidth: number,
 ): DockAreaLayout {
-  const center = clampNodeSplits(layout.center);
   let right = layout.right;
+  let rightShownWidth = 0;
   if (right && (right.open ?? true)) {
     if (!canExplorerDockFit(detailWidth)) {
       right = { ...right, open: false };
@@ -167,11 +193,15 @@ export function applyViewportConstraintsToDockLayout(
         requestedWidth: right.size,
         containerWidth: detailWidth,
       });
-      if (right.size !== clampedSize) {
-        right = { ...right, size: clampedSize };
+      rightShownWidth = clampedSize;
+      const clampedLayout = clampNodeSplits(right.layout, clampedSize);
+      if (right.size !== clampedSize || clampedLayout !== right.layout) {
+        right = { ...right, size: clampedSize, layout: clampedLayout };
       }
     }
   }
+  const centerWidth = detailWidth > 0 ? Math.max(0, detailWidth - rightShownWidth) : 0;
+  const center = clampNodeSplits(layout.center, centerWidth);
   return {
     ...layout,
     center,

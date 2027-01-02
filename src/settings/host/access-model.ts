@@ -36,6 +36,27 @@ export const LABELS: Record<string, string> = {
   mobile: "Mobile",
 };
 
+/** Sentence-form labels for the inline fill-in-the-blank rule builder. */
+export const BLANK_EFFECTS: Record<"deny" | "allow", string> = {
+  deny: "can’t",
+  allow: "can",
+};
+
+export const BLANK_OPERATIONS: Record<AccessRule["operation"], string> = {
+  read: "read",
+  write: "write",
+  terminal: "use terminal",
+  files: "edit files",
+  download: "download",
+  approve: "approve",
+};
+
+export const BLANK_TIMES: Record<AccessRule["when"], string> = {
+  always: "always",
+  night: "daily 22:00–08:00",
+  weekend: "on weekends",
+};
+
 const ACTIONS: Record<AccessRule["operation"], readonly [string, string]> = {
   read: ["read", "reads"],
   write: ["write", "writes"],
@@ -126,6 +147,21 @@ export function ruleSentence(
   const action = ACTIONS[operation][plural ? 0 : 1];
   if (!shareId) return `${name} ${action} in all shares`;
   return `${name} ${action} in ${shareLabel(data.shares.find((one) => one.shareId === shareId))}`;
+}
+
+/** One natural sentence for an existing rule, e.g. "All guests can’t write in all shares". */
+export function ruleHumanSentence(
+  data: HostShares,
+  denials: readonly RecentDenial[],
+  rule: AccessRule,
+): string {
+  const name = describe(data, denials, rule.subject);
+  const verb = rule.allow ? "can" : "can’t";
+  const action = ACTIONS[rule.operation][0];
+  const where = rule.shareId
+    ? `in ${shareLabel(data.shares.find((one) => one.shareId === rule.shareId))}`
+    : "in all shares";
+  return `${name} ${verb} ${action} ${where}`;
 }
 
 /** What a rule does to what the share already allows. */

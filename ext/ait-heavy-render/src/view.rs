@@ -15,7 +15,7 @@ use nsh_base::{
 };
 use nsh_core::{
     JsonValue,
-    element::{Os, WheelDelta, input, set_clipboard_text, try_os},
+    element::{MouseButton, Os, WheelDelta, input, set_clipboard_text, try_os},
     prelude::*,
 };
 
@@ -570,6 +570,7 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
     let handle_for_move = handle.clone();
 
     let handle_for_up = handle.clone();
+    let handle_for_leave = handle.clone();
     let handle_for_wheel = handle.clone();
     let handle_for_error = handle.clone();
 
@@ -628,7 +629,8 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             }
         })
         .on_mouse_move(move |e: &MouseEvent| {
-            if e.pressed_button.is_none() {
+            if e.pressed_button != Some(MouseButton::Left) {
+                handle_for_move.session.borrow_mut().pointer_up();
                 return;
             }
             let (cw, ch) = metrics_move.get();
@@ -643,6 +645,9 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
         })
         .on_mouse_up(move |_: &MouseEvent| {
             handle_for_up.session.borrow_mut().pointer_up();
+        })
+        .on_mouse_leave(move |_: &MouseEvent| {
+            handle_for_leave.session.borrow_mut().pointer_up();
         })
         .on_wheel(move |e: &WheelEvent| {
             let delta_lines = wheel_delta_lines(e.delta);
@@ -664,6 +669,7 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             .absolute()
             .left(px(0.0))
             .top(px(0.0))
+            .pointer_events(PointerEvents::None)
             .opacity(0.0),
         )
         .child(

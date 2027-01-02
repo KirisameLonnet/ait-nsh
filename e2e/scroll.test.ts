@@ -113,12 +113,13 @@ describe("scrolling and what survives a restart", () => {
       await app.hover("text:a second line");
       await app.press("label:Comment on line");
       await app.type("label:Review comment", REVIEW);
-      await app.press("text:Add comment");
+      await app.press("text:Comment");
       await see(REVIEW);
     });
 
     await step("tabs, the selection and the draft are back after a restart", async () => {
       expect(changesTabs()).toEqual([false, true]);
+      const chosen = selectedTabs();
       const storage = app.storage();
       app.dispose();
       app = await open("../App.tsx", { ...OPEN, storage });
@@ -126,8 +127,9 @@ describe("scrolling and what survives a restart", () => {
       await app.waitUntil(() => shown().includes("HTTP 401"), slow);
       // The tabs are there before the Host answers, the working diff still the chosen one.
       expect(changesTabs()).toEqual([false, true]);
-      // The conversation has the other pane to itself, named by its kind until the Host answers.
-      expect(selectedTabs()).toContain("Agent");
+      expect(selectedTabs()).toEqual(chosen);
+      // The conversation shares their pane, named by its kind until the Host answers.
+      expect(app.texts()).toContain("Agent");
       await app.press("label:Settings");
       await app.waitFor("role:combobox >> nth=0", slow);
       await app.press("role:combobox >> nth=0");

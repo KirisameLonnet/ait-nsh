@@ -7,6 +7,7 @@ import { batch, computed, lifecycle, signal, untracked } from "nsh";
 import type {
   Agent,
   AgentModeOption,
+  HostMetricsSample,
   HostProfile,
   HostRuntimeSnapshot,
   HostSystemMetrics,
@@ -203,6 +204,7 @@ export function createAitStore(deps: StoreDeps) {
   // An open workspace says which Host is in use, so the two cannot disagree.
   const activeServerId = computed(() => hostOfKey(activeWorkspaceId()) ?? chosenServerId());
   const metrics = signal<Readonly<Record<string, HostSystemMetrics>>>({});
+  const metricsHistory = new Map<string, HostMetricsSample[]>();
   const hostStatsStates = signal<Readonly<Record<string, LoadState>>>({});
   const actionError = signal<string | null>(null);
   // Added by an action before the tree has it.
@@ -260,6 +262,7 @@ export function createAitStore(deps: StoreDeps) {
       if (!chosen || gone.has(chosen)) chosenServerId.set(next[0]?.serverId ?? null);
     });
     if (cleared) client.save("ait.selection", null);
+    for (const removed of gone) metricsHistory.delete(removed);
     for (const host of next) {
       const before = known.get(host.serverId);
       known.set(host.serverId, host.status);
@@ -296,13 +299,48 @@ export function createAitStore(deps: StoreDeps) {
       setHostStatsState(serverId, { status: "loading" });
     }
     try {
-      const value = toMetrics(await send(serverId, "daemon.host_stats.request", {}));
+      const existingRing = metricsHistory.get(serverId);
+      const wantHistory = !existingRing || existingRing.length < 2;
+      const value = toMetrics(
+        await send(serverId, "daemon.host_stats.request", wantHistory ? { includeHistory: true } : {}),
+      );
       if (value) {
         const metricsChanged = !sameMetrics(untracked(metrics)[serverId], value);
         const stateChanged = !sameLoadState(untracked(hostStatsStates)[serverId], { status: "ready" });
         if (metricsChanged || stateChanged) {
+          let stored = value;
+          if (metricsChanged) {
+            let ring = metricsHistory.get(serverId);
+            if (!ring) {
+              ring = [];
+              metricsHistory.set(serverId, ring);
+            }
+            const push = (sample: HostMetricsSample) => {
+              const last = ring![ring!.length - 1];
+              if (last && sample.at < last.at) return;
+              if (last && sample.at === last.at) {
+                ring![ring!.length - 1] = sample;
+              } else {
+                ring!.push(sample);
+                if (ring!.length > 60) ring!.splice(0, ring!.length - 60);
+              }
+            };
+            if (value.history && value.history.length > 0) {
+              for (const entry of value.history) push(entry);
+            }
+            push({
+              at: value.sampledAt ?? Date.now(),
+              cpuPercent: value.cpuPercentRaw === undefined ? value.cpuPercent : value.cpuPercentRaw,
+              memoryUsedBytes: value.memoryUsedBytes,
+              memoryTotalBytes: value.memoryTotalBytes,
+              memoryPressurePercent: value.memoryPressurePercent ?? null,
+              rxBytesPerSec: value.netRxBytesPerSec ?? null,
+              txBytesPerSec: value.netTxBytesPerSec ?? null,
+            });
+            stored = { ...value, history: ring.slice() };
+          }
           batch(() => {
-            if (metricsChanged) metrics.update((map) => ({ ...map, [serverId]: value }));
+            if (metricsChanged) metrics.update((map) => ({ ...map, [serverId]: stored }));
             if (stateChanged) hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "ready" } }));
           });
         }

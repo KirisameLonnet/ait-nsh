@@ -29,11 +29,14 @@ export type WorkspaceTabTarget =
   | { readonly kind: "sessions"; readonly serverId?: string }
   | { readonly kind: "sharing" }
   | { readonly kind: "bots"; readonly workspaceId?: string; readonly serverId?: string }
-  | { readonly kind: "setup"; readonly workspaceId?: string };
+  | { readonly kind: "setup"; readonly workspaceId?: string }
+  | { readonly kind: "notifications" };
 
 export type WorkspaceTabKind = WorkspaceTabTarget["kind"];
 
 export type PanelHostZone = "center" | "right" | "bottom";
+
+export const ALL_PANEL_ZONES: readonly PanelHostZone[] = ["center", "right", "bottom"];
 
 export interface PanelRenderContext {
   readonly serverId: string;
@@ -59,6 +62,8 @@ export interface AgentComposerSlotProps {
   readonly openBtw: () => void;
   /** A message was sent from this composer. */
   readonly onSent?: () => void;
+  /** The height of the message box alone, without the capsules and notices above it. */
+  readonly onBoxHeight?: (height: number) => void;
   /** Draft tabs only: the first send created this agent; the draft tab hands over to it. */
   readonly onAgentCreated?: (agentId: string) => void;
   /** Opens a panel in the slot's workspace (browser element picking, diff jumps). */
@@ -68,6 +73,8 @@ export interface AgentComposerSlotProps {
 export interface PanelRegistration<K extends WorkspaceTabKind = WorkspaceTabKind> {
   readonly kind: K;
   readonly allowedZones: readonly PanelHostZone[];
+  /** Default zone when opened without an explicit request or user destination preference. */
+  readonly defaultZone?: PanelHostZone;
   readonly singleton?: boolean;
   readonly closable?: boolean;
   readonly compactSheet?: { readonly openAsTab: boolean };
@@ -109,6 +116,7 @@ export function isAppTarget(target: WorkspaceTabTarget): boolean {
     case "schedule":
     case "sessions":
     case "sharing":
+    case "notifications":
       return true;
     case "bots":
       return target.workspaceId == null;
@@ -126,6 +134,7 @@ export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
     case "schedule":
     case "notebook":
     case "setup":
+    case "notifications":
       return target.kind;
     case "draft":
       return `draft:${target.draftId}`;
@@ -215,11 +224,11 @@ export function resolvePreferredZone(
  * the request (they render a placeholder).
  */
 export function resolvePanelZone(
-  registration: Pick<PanelRegistration, "allowedZones"> | undefined,
+  registration: Pick<PanelRegistration, "allowedZones" | "defaultZone"> | undefined,
   requested: PanelHostZone | undefined,
   preferred?: PanelHostZone,
 ): PanelHostZone {
-  const wanted = requested ?? preferred ?? "center";
+  const wanted = requested ?? preferred ?? registration?.defaultZone ?? "center";
   if (!registration || registration.allowedZones.length === 0) return wanted;
   return registration.allowedZones.includes(wanted) ? wanted : registration.allowedZones[0]!;
 }

@@ -7,6 +7,7 @@ import {
   computed,
   effect,
   horizontalSizeClass,
+  type JSX,
   resource,
   Scroll,
   signal,
@@ -53,6 +54,7 @@ import {
   MenuGroupLabel,
   MenuItem,
   MenuSeparator,
+  ProjectIcon,
   MenuTrigger,
   MessageSquareIcon,
   OverflowText,
@@ -61,6 +63,7 @@ import {
   PopoverTrigger,
   ScrollEdgeFade,
   SearchInput,
+  SettingsIcon,
   ShieldCheckIcon,
   Spinner,
   SquareTerminalIcon,
@@ -164,6 +167,7 @@ function isolationIcon(mode: WorkspaceIsolationMode): IconNode {
 export function ChoiceRow(props: {
   title: string;
   hint?: string;
+  leading?: JSX.Element;
   selected: boolean;
   onPress: () => void;
 }) {
@@ -175,10 +179,13 @@ export function ChoiceRow(props: {
       class="flex-row items-center gap-2 rounded-md px-2.5 py-2 hover:bg-ait-hover"
       classList={{ "bg-ait-selected": props.selected }}
     >
+      <If when={props.leading != null}>
+        <View class="shrink-0">{props.leading}</View>
+      </If>
       <View class="min-w-0 flex-1">
-        <Text class="text-sm text-foreground">{props.title}</Text>
+        <Text class="truncate text-sm text-foreground">{props.title}</Text>
         <If when={props.hint}>
-          {(hint) => <Text class="text-xs text-muted-foreground">{hint()}</Text>}
+          {(hint) => <Text class="truncate text-xs text-muted-foreground">{hint()}</Text>}
         </If>
       </View>
       <If when={props.selected}>
@@ -740,7 +747,22 @@ export function NewWorkspacePage() {
         tooltip={tooltipBubble("Choose the project")}
       >
         <View class="flex-row items-center gap-1.5">
-          <Icon icon={FolderGit2Icon} size={14} tint={token("muted-foreground")} />
+          <If
+            when={effective() !== "super-workspace" ? project() : null}
+            else={<Icon icon={FolderGit2Icon} size={14} tint={token("muted-foreground")} />}
+          >
+            {(chosen) => (
+              <ProjectIcon
+                serverId={chosen().serverId}
+                projectId={chosen().id}
+                name={chosen().name}
+                rootPath={chosen().rootPath}
+                iconRevision={chosen().iconRevision}
+                customIconRevision={chosen().customIconRevision}
+                size={15}
+              />
+            )}
+          </If>
           <Text class="line-clamp-1 min-w-0 shrink text-sm text-muted-foreground">
             {projectTriggerLabel()}
           </Text>
@@ -765,6 +787,17 @@ export function NewWorkspacePage() {
                     <ChoiceRow
                       title={item().name}
                       hint={item().rootPath}
+                      leading={
+                        <ProjectIcon
+                          serverId={item().serverId}
+                          projectId={item().id}
+                          name={item().name}
+                          rootPath={item().rootPath}
+                          iconRevision={item().iconRevision}
+                          customIconRevision={item().customIconRevision}
+                          size={18}
+                        />
+                      }
                       selected={projectId() === item().id}
                       onPress={() => {
                         batch(() => {
@@ -780,13 +813,24 @@ export function NewWorkspacePage() {
             >
               <Each of={filteredProjects()} key={(p) => p.id}>
                 {(candidate) => (
-                  <View class="rounded-md px-2 py-1.5 hover:bg-ait-hover">
-                    <Checkbox
-                      checked={members().includes(candidate().id)}
-                      onCheckedChange={() => toggleMember(candidate().id)}
-                    >
-                      {candidate().name}
-                    </Checkbox>
+                  <View class="flex-row items-center gap-2 rounded-md px-2 py-1.5 hover:bg-ait-hover">
+                    <ProjectIcon
+                      serverId={candidate().serverId}
+                      projectId={candidate().id}
+                      name={candidate().name}
+                      rootPath={candidate().rootPath}
+                      iconRevision={candidate().iconRevision}
+                      customIconRevision={candidate().customIconRevision}
+                      size={16}
+                    />
+                    <View class="min-w-0 flex-1">
+                      <Checkbox
+                        checked={members().includes(candidate().id)}
+                        onCheckedChange={() => toggleMember(candidate().id)}
+                      >
+                        {candidate().name}
+                      </Checkbox>
+                    </View>
                   </View>
                 )}
               </Each>
@@ -1039,6 +1083,7 @@ export function NewWorkspacePage() {
         </Each>
         <MenuSeparator />
         <MenuItem
+          icon={SettingsIcon}
           onSelect={() => {
             const id = serverId();
             setNewWorkspaceOpen(false);

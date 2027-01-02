@@ -537,7 +537,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
             <MenuCheckboxItem checked={showHidden()} onCheckedChange={(checked) => showHidden.set(checked)}>
               Show hidden files
             </MenuCheckboxItem>
-            <MenuItem onSelect={() => setExpanded([])}>Collapse all</MenuItem>
+            <MenuItem inset onSelect={() => setExpanded([])}>Collapse all</MenuItem>
           </MenuContent>
         </Menu>
       </View>
@@ -552,9 +552,10 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
 
 export const filesPanelRegistration: PanelRegistration<"files"> = {
   kind: "files",
-  allowedZones: ["right"],
+  allowedZones: ["right", "center", "bottom"],
+  defaultZone: "right",
   singleton: true,
-  closable: false,
+  closable: true,
   compactSheet: { openAsTab: false },
   title: () => "Files",
   render: (ctx) => <FileTreePanel ctx={ctx} />,

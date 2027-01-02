@@ -8,6 +8,7 @@ import type {
   AgentStatus,
   HostEndpoint,
   HostFeatureFlags,
+  HostMetricsSample,
   HostProfile,
   SharedGrant,
   HostRuntimeSnapshot,
@@ -109,6 +110,24 @@ export function toMetrics(result: unknown): HostSystemMetrics | undefined {
     diskTotalBytes !== undefined && diskAvailableBytes !== undefined
       ? Math.max(0, diskTotalBytes - diskAvailableBytes)
       : undefined;
+  const rawHistory = list(root.history)
+    .map(obj)
+    .flatMap((entry): HostMetricsSample[] => {
+      const at = num(entry.at);
+      const memoryTotalBytes = num(entry.memoryTotalBytes);
+      if (at === undefined || memoryTotalBytes === undefined) return [];
+      return [
+        {
+          at,
+          cpuPercent: num(entry.cpuPercent) ?? null,
+          memoryUsedBytes: num(entry.memoryUsedBytes) ?? 0,
+          memoryTotalBytes,
+          memoryPressurePercent: num(entry.memoryPressurePercent) ?? null,
+          rxBytesPerSec: num(entry.rxBytesPerSecond) ?? null,
+          txBytesPerSec: num(entry.txBytesPerSecond) ?? null,
+        },
+      ];
+    });
   return {
     cpuPercent: num(now.cpuPercent) ?? 0,
     cpuPercentRaw: num(now.cpuPercent) ?? null,
@@ -125,6 +144,7 @@ export function toMetrics(result: unknown): HostSystemMetrics | undefined {
     cpuCount: num(root.cpuCount),
     uptimeSeconds: num(root.uptimeSeconds),
     sampledAt: num(now.at),
+    ...(rawHistory.length > 0 ? { history: rawHistory } : {}),
   };
 }
 
@@ -133,13 +153,18 @@ const SUPER_PROJECT_KEY = "ait-super-workspace";
 
 export function toProject(view: ProjectView): ProjectDescriptor {
   const wire = obj(view.wire);
+  const superGroup = view.projectId === SUPER_PROJECT_KEY || wire.projectKey === SUPER_PROJECT_KEY;
   return {
     id: view.key,
     serverId: view.serverId,
     name: view.name,
     rootPath: view.rootPath,
     git: wire.projectKind === "git",
-    superGroup: view.projectId === SUPER_PROJECT_KEY || wire.projectKey === SUPER_PROJECT_KEY,
+    superGroup,
+    projectKey: superGroup ? SUPER_PROJECT_KEY : str(wire.projectKey),
+    customNamed: str(wire.projectCustomName) != null,
+    iconRevision: str(wire.projectIconRevision),
+    customIconRevision: str(wire.projectCustomIconRevision) ?? null,
   };
 }
 

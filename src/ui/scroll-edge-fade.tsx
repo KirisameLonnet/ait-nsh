@@ -18,6 +18,11 @@ export interface ScrollEdgeFadeProps {
   readonly edge: ScrollEdge;
   /** Height of floating chrome overlapped by the scroll view at this edge (points). */
   readonly inset?: number;
+  /**
+   * Height of the scroll view (points). In a short one the fade past the chrome shrinks with it, so
+   * it does not take the few lines there are.
+   */
+  readonly viewport?: number;
   /** Surface token used for the translucent veil. Defaults to `"background"`. */
   readonly surfaceToken?: "background" | "card" | "popover" | "ait-sidebar";
   /** Hide the fade when the scroll view is already at this edge. Defaults to `true`. */
@@ -32,6 +37,13 @@ export interface ScrollEdgeFadeProps {
   /** No color veil: over a translucent material a veil would paint a block of its own color. */
   readonly bare?: boolean;
 }
+
+/**
+ * How far a blur over the see-through window base reaches past the sides it is cut at (points). A
+ * blur has no pixels beyond its own bounds and repeats the last ones, so it shifts the base's color
+ * there: cut at its bounds, it leaves a visible line against the base beside it.
+ */
+const BLUR_BLEED = 64;
 
 /** How far past floating chrome its content is back at full strength (points). */
 const MASK_RUN = { top: 32, bottom: 40 } as const;
@@ -57,6 +69,20 @@ export function scrollEdgeMask(height: number, top: number, bottom: number): str
   return `linear-gradient(to bottom, ${from}, ${to})`;
 }
 
+/** How far a fade of `full` points runs past the chrome in a view `viewport` points tall. */
+export function scrollEdgeRun(full: number, viewport: number | undefined): number {
+  if (!viewport || viewport <= 0) return full;
+  return Math.min(full, Math.max(12, Math.round(viewport * 0.05)));
+}
+
+/**
+ * Where the fade begins above the bottom chrome: at the message box while only narrow capsules sit
+ * over it, at the top of the whole tray when cards fill the row.
+ */
+export function scrollEdgeInset(tray: number, box: number, cards: boolean): number {
+  return box > 0 && !cards ? Math.min(tray, box) : tray;
+}
+
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
   const overlaid = () => mobile() || props.floating === true;
@@ -68,7 +94,7 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
     }),
   );
   const active = () => props.active !== false;
-  const band = () => inset() + spec().extension;
+  const band = () => inset() + scrollEdgeRun(spec().extension, props.viewport);
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
   const surface = () => String(token(props.surfaceToken ?? "background"));
 
@@ -82,12 +108,26 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   return (
     <If when={active() && spec().kind !== "none"}>
       <If when={spec().kind === "progressive-blur"}>
-        <ProgressiveBlur
-          edge={props.edge}
-          blur={spec().blur}
-          fadeStop={1}
-          style={{ height: band(), zIndex: 12, ...placement() }}
-        />
+        <View
+          testID={props.bare ? `scroll-edge-blur-${props.edge}` : undefined}
+          style={{
+            position: "absolute",
+            start: 0,
+            end: 0,
+            height: band(),
+            zIndex: 12,
+            overflow: "hidden",
+            pointerEvents: "none",
+            ...placement(),
+          }}
+        >
+          <ProgressiveBlur
+            edge={props.edge}
+            blur={spec().blur}
+            fadeStop={1}
+            style={{ height: band(), ...(props.bare ? { start: -BLUR_BLEED, end: -BLUR_BLEED } : {}) }}
+          />
+        </View>
       </If>
       <If when={!props.bare}>
         <View

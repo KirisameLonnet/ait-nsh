@@ -37,7 +37,7 @@ export function IconAction(
       {/* The wash reaches past the icon without taking room. */}
       <View
         style={{ pointerEvents: "none" }}
-        class="absolute -inset-1.5 rounded-md group-hover:bg-ait-hover"
+        class="absolute -inset-1.5 rounded-md group-hover:bg-foreground/6"
       />
       <Icon icon={props.icon} size={look().size} tint={token("muted-foreground")} />
     </View>

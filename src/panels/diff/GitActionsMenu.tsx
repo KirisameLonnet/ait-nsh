@@ -328,7 +328,7 @@ export function createGitActionController(workspaceId: () => string): GitActionC
     runMergeFromBase() {
       const ws = workspace();
       if (!git || !ws || isGitWorkspaceLocked(ws.id)) return;
-      void confirmMergeFromBase(git, ws.id, ws.baseBranch);
+      void confirmMergeFromBase(git, ws.id, ws.baseBranch, ws.serverId);
     },
     renderDialogs,
   };

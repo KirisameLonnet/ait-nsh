@@ -246,6 +246,7 @@ export function LeftSidebar(props: LeftSidebarProps) {
                     sectionKey={row().section.key}
                     title={row().section.title}
                     project={row().section.project!}
+                    copies={row().section.copies}
                     grouping={
                       row().section.project?.superGroup === true ||
                       row().section.workspaces.some((ws) => ws.isolation === "super-workspace")

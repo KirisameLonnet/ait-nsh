@@ -825,7 +825,6 @@ export function PaletteSection(props: PaletteSectionProps) {
                   colors={materialSwatchColors(
                     systemThemeSwatch() ?? materialSeedHex(),
                     materialVariant(),
-                    materialContrast(),
                     isDark(),
                   )}
                   selected={activeThemeId() === SYSTEM_THEME_ID}
@@ -860,7 +859,6 @@ export function PaletteSection(props: PaletteSectionProps) {
                               colors={materialSwatchColors(
                                 seed().seedHex,
                                 materialVariant(),
-                                materialContrast(),
                                 isDark(),
                               )}
                               selected={activeThemeId() === seed().id}
@@ -887,7 +885,6 @@ export function PaletteSection(props: PaletteSectionProps) {
                       colors={materialSwatchColors(
                         seed().seedHex,
                         materialVariant(),
-                        materialContrast(),
                         isDark(),
                       )}
                       selected={activeThemeId() === seed().id}
@@ -920,7 +917,6 @@ export function PaletteSection(props: PaletteSectionProps) {
                   colors={materialSwatchColors(
                     materialSeedHex(),
                     materialVariant(),
-                    materialContrast(),
                     isDark(),
                   )}
                 />
@@ -1040,7 +1036,6 @@ export function PaletteSection(props: PaletteSectionProps) {
                             colors={materialSwatchColors(
                               hex(),
                               materialVariant(),
-                              materialContrast(),
                               isDark(),
                             )}
                             selected={
@@ -1093,7 +1088,6 @@ export function PaletteSection(props: PaletteSectionProps) {
                             colors={materialSwatchColors(
                               effectivePreviewSeed(),
                               v().id,
-                              materialContrast(),
                               isDark(),
                             )}
                           />
@@ -1135,7 +1129,6 @@ export function PaletteSection(props: PaletteSectionProps) {
                           colors={materialSwatchColors(
                             effectivePreviewSeed(),
                             v().id,
-                            materialContrast(),
                             isDark(),
                           )}
                         />

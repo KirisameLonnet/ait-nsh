@@ -2,38 +2,40 @@ import { batch, computed, context, horizontalSizeClass, signal } from "nsh";
 import type { TerminalSession } from "ait-client-core";
 
 import type { CommandDescriptor, CommandRegistryPort } from "./commands";
-import type {
-  Agent,
-  AgentFeature,
-  AgentModeOption,
-  AgentProfile,
-  AppSettings,
-  BtwSession,
-  ComposerAttachment,
-  DraftAgentConfig,
-  ForgeSearchItem,
-  HostProfile,
-  HostRuntimeSnapshot,
-  ImportableSessionList,
-  ModelPreset,
-  PermissionRequest,
-  PermissionStatusCheck,
-  ProjectDescriptor,
-  ProviderDescriptor,
-  QueuedMessageItem,
-  RealtimeVoiceState,
-  ReviewCommentDraft,
-  ScheduleEntry,
-  SidebarDisplayPrefs,
-  SlashCommandItem,
-  StreamItem,
-  TerminalProfile,
-  TimelineExportResult,
-  UsageReport,
-  VoiceDictationState,
-  WorkspaceDescriptor,
-  WorkspaceLabel,
-  WorkspaceScriptDescriptor,
+import {
+  DEFAULT_WORK_DETAIL_LEVEL,
+  normalizeWorkDetailLevel,
+  type Agent,
+  type AgentFeature,
+  type AgentModeOption,
+  type AgentProfile,
+  type AppSettings,
+  type BtwSession,
+  type ComposerAttachment,
+  type DraftAgentConfig,
+  type ForgeSearchItem,
+  type HostProfile,
+  type HostRuntimeSnapshot,
+  type ImportableSessionList,
+  type ModelPreset,
+  type PermissionRequest,
+  type PermissionStatusCheck,
+  type ProjectDescriptor,
+  type ProviderDescriptor,
+  type QueuedMessageItem,
+  type RealtimeVoiceState,
+  type ReviewCommentDraft,
+  type ScheduleEntry,
+  type SidebarDisplayPrefs,
+  type SlashCommandItem,
+  type StreamItem,
+  type TerminalProfile,
+  type TimelineExportResult,
+  type UsageReport,
+  type VoiceDictationState,
+  type WorkspaceDescriptor,
+  type WorkspaceLabel,
+  type WorkspaceScriptDescriptor,
 } from "./models";
 import {
   type OpenWorkspacePanel,
@@ -113,7 +115,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
     scheduleDone: false,
     sound: true,
   },
-  toolDetailDensity: "overview",
+  toolDetailDensity: DEFAULT_WORK_DETAIL_LEVEL,
   autoExpandReasoning: false,
   chatOutlineEnabled: true,
   syntaxTheme: "one",
@@ -1010,7 +1012,13 @@ export function createMockAitStore(): AitStorePort {
     },
     settings: () => settingsSig(),
     updateSettings(patch) {
-      settingsSig.update((prev) => ({ ...prev, ...patch }));
+      settingsSig.update((prev) => {
+        const merged = { ...prev, ...patch };
+        const level = normalizeWorkDetailLevel(merged.toolDetailDensity);
+        return level === merged.toolDetailDensity
+          ? merged
+          : { ...merged, toolDetailDensity: level };
+      });
     },
   };
 }

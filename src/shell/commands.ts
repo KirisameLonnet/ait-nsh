@@ -6,6 +6,7 @@ import { isAvailable as desktopAvailable, Menu as SystemMenu } from "nsh/desktop
 
 import {
   APP_SCOPE,
+  WORK_DETAIL_LEVELS,
   type CommandCategory,
   type CommandDescriptor,
   type CommandRegistryPort,
@@ -22,7 +23,11 @@ import {
 import { isGuestHost } from "@/hosts";
 import { mayWrite } from "@/hosts/shared-prefs";
 import { openShareSheet } from "@/sharing";
-import { getAgentStreamController } from "@/stream";
+import {
+  getAgentStreamController,
+  setSessionWorkDetailOverride,
+  WORK_DETAIL_LABELS,
+} from "@/stream";
 import { appearanceMode, setAppearance } from "@/theme";
 import { toast } from "@/ui";
 
@@ -69,8 +74,9 @@ function actions(shell: ShellActions): Record<string, Action> {
     const current = shell.focusedPanel();
     const saved = hasWorkspace() ? layout() : undefined;
     const group = current && saved && groupOf(saved, current.panelId);
-    const all = shell.centerPanels();
-    if (!group || shell.mode() !== "desktop") return all;
+    const { workspaceId, serverId } = scope();
+    const all = hasWorkspace() ? store.openPanels(workspaceId, serverId) : shell.centerPanels();
+    if (!group || shell.mode() !== "desktop") return shell.centerPanels();
     return group.panels.flatMap((id) => all.find((panel) => panel.panelId === id) ?? []);
   };
 
@@ -93,7 +99,8 @@ function actions(shell: ShellActions): Record<string, Action> {
       const current = shell.focusedPanel();
       const saved = layout();
       const id = current && saved && neighborPanel(saved, current.panelId, direction);
-      const panel = shell.centerPanels().find((p) => p.panelId === id);
+      const { workspaceId, serverId } = scope();
+      const panel = store.openPanels(workspaceId, serverId).find((p) => p.panelId === id);
       if (panel) shell.selectPanel(panel);
     },
   });
@@ -104,7 +111,7 @@ function actions(shell: ShellActions): Record<string, Action> {
       const saved = layout();
       if (!current || !saved) return;
       const next = moveTab(saved, current.panelId, direction);
-      if (next !== saved) setDockLayout(scope().workspaceId, next, scope().serverId);
+      if (next !== saved) setDockLayout(scope().workspaceId, next, scope().serverId, { userEdit: true });
     },
   });
 
@@ -328,17 +335,19 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
       when: () => activeController() != null,
       run: () => activeController()?.openFind(),
     },
-    {
-      id: "stream.toggle-tool-details",
-      title: "Toggle detailed tool output",
-      category: "agent",
-      when: hasWorkspace,
-      run: () =>
-        shell.store.updateSettings({
-          toolDetailDensity:
-            shell.store.settings().toolDetailDensity === "detailed" ? "overview" : "detailed",
-        }),
-    },
+    ...WORK_DETAIL_LEVELS.map(
+      (level): CommandDescriptor => ({
+        id: `stream.work-details.${level}`,
+        title: `Work details: ${WORK_DETAIL_LABELS[level]}`,
+        category: "agent",
+        when: hasWorkspace,
+        run: () => {
+          const currentAgentId = activeAgentId();
+          if (currentAgentId) setSessionWorkDetailOverride(currentAgentId, null);
+          shell.store.updateSettings({ toolDetailDensity: level });
+        },
+      }),
+    ),
     {
       id: "stream.btw",
       title: "Toggle /btw side question",

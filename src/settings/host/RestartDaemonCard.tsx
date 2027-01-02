@@ -1,12 +1,13 @@
 // Restarting a connected Host's daemon (`server.restart.request`), from the original app's danger
 // zone. Shown only to who has the whole Host.
 
-import { computed, effect, signal, View } from "nsh";
+import { computed, effect, signal } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { Button } from "@/ui";
 
-import { ConfirmDialog, HostCard, HostRow, WriteProblem } from "./common";
+import { SettingsGroup, SettingsRow } from "../settings-ui";
+import { ConfirmDialog, WriteProblem } from "./common";
 import { createWriter, useHostSettingsPort } from "./state";
 
 export function RestartDaemonCard(props: { readonly serverId: string }) {
@@ -35,13 +36,16 @@ export function RestartDaemonCard(props: { readonly serverId: string }) {
     <If
       when={
         port.host(props.serverId).wholeHost &&
-        (restarting() || writer.problem() !== null || port.supports(props.serverId, "server.restart.request"))
+        (restarting() ||
+          writer.problem() !== null ||
+          port.supports(props.serverId, "server.restart.request"))
       }
     >
-      <HostCard class="gap-2 px-5 py-2">
-        <HostRow
+      <SettingsGroup title="Daemon">
+        <SettingsRow
           title="Restart daemon"
-          description="Restarts the daemon process. The app will reconnect automatically"
+          description="Restarts the daemon process. The app will reconnect automatically."
+          wrapDescription
           trailing={
             <Button
               size="sm"
@@ -55,7 +59,7 @@ export function RestartDaemonCard(props: { readonly serverId: string }) {
           }
         />
         <WriteProblem problem={writer.problem()} onReload={() => writer.clear()} />
-      </HostCard>
+      </SettingsGroup>
       <ConfirmDialog
         open={asking() !== null}
         title={`Restart ${asking()?.name ?? ""}`}

@@ -1,3 +1,4 @@
+import { PANE_ROW } from "@/theme/surface-gate";
 import type { ViewProps } from "nsh";
 import { cleanup, computed, effect, platform, signal, split, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable, Menu, Tray, Window } from "nsh/desktop";
@@ -12,11 +13,15 @@ import {
 import { isMobileLayout } from "@/theme";
 import {
   Button,
+  hasProviderIcon,
+  Icon,
+  OverflowText,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
-  Separator,
+  ProviderIcon,
+  SparklesIcon,
   SpringPress,
 } from "@/ui";
 
@@ -27,7 +32,7 @@ import {
 } from "./UsageSettingsPage";
 
 // ============================================================================
-// Pinned Usage Selector Helper
+// Pinned Usage Selection & Provider Grouping Helpers
 // ============================================================================
 
 export interface PinnedUsageItem {
@@ -35,7 +40,26 @@ export interface PinnedUsageItem {
   readonly serverId: string;
   readonly providerId: string;
   readonly providerName: string;
+  readonly planBadge?: string;
   readonly window: UsageWindow;
+}
+
+export interface PinnedUsageWindowEntry {
+  readonly item: PinnedUsageItem;
+  /** Shortened label without repeating the provider name (or single model group). */
+  readonly displayLabel: string;
+  /** The two halves of `displayLabel`, when it names a model group: the group gives way, the window never. */
+  readonly modelGroup?: string;
+  readonly windowName?: string;
+}
+
+export interface PinnedUsageProviderGroup {
+  readonly key: string;
+  readonly serverId: string;
+  readonly providerId: string;
+  readonly providerName: string;
+  readonly planBadge?: string;
+  readonly windows: readonly PinnedUsageWindowEntry[];
 }
 
 export function collectPinnedUsageItems(reports: readonly UsageReport[]): readonly PinnedUsageItem[] {
@@ -48,6 +72,7 @@ export function collectPinnedUsageItems(reports: readonly UsageReport[]): readon
           serverId: report.serverId,
           providerId: report.providerId,
           providerName: report.providerName,
+          planBadge: report.planBadge,
           window: win,
         });
       }
@@ -56,90 +81,326 @@ export function collectPinnedUsageItems(reports: readonly UsageReport[]): readon
   return items;
 }
 
-function usageToneDotClass(pct: number, hasDepletionWarning: boolean): string {
-  if (pct >= 90 || hasDepletionWarning) return "bg-destructive";
-  if (pct >= 75) return "bg-warning";
-  return "bg-success";
+/** Resolves a `UsageReport.providerId` to a known `ProviderIcon` mark ID when available. */
+export function resolveUsageProviderIconId(providerId: string | undefined): string | null {
+  const raw = providerId?.trim().toLowerCase();
+  if (!raw) return null;
+  if (hasProviderIcon(raw)) return raw;
+  if (raw === "anthropic" || raw.startsWith("claude")) return "claude";
+  if (raw === "openai" || raw.startsWith("codex")) return "codex";
+  if (raw.includes("copilot")) return "copilot";
+  if (raw.includes("antigravity")) return "antigravity";
+  if (raw.includes("opencode")) return "opencode";
+  return null;
 }
 
-function usageToneBarClass(pct: number, hasDepletionWarning: boolean): string {
-  if (pct >= 90 || hasDepletionWarning) return "bg-destructive";
-  if (pct >= 75) return "bg-warning";
-  return "bg-primary";
+function stripLeadingProviderPrefix(label: string, providerName: string): string {
+  const trimmed = label.trim();
+  const provider = providerName.trim();
+  if (!trimmed || !provider) return trimmed;
+  const lowerLabel = trimmed.toLowerCase();
+  const lowerProvider = provider.toLowerCase();
+  if (!lowerLabel.startsWith(lowerProvider)) return trimmed;
+  const rest = trimmed.slice(provider.length);
+  const sep = /^\s*(?:·|-|–|—|:|\/)\s*/.exec(rest);
+  if (!sep) return trimmed;
+  const stripped = rest.slice(sep[0].length).trim();
+  return stripped.length > 0 ? stripped : trimmed;
 }
 
+function splitModelGroupAndWindow(label: string): {
+  readonly modelGroup: string | null;
+  readonly windowName: string;
+} {
+  const parts = label
+    .split(/\s*·\s*/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length >= 2) {
+    return {
+      modelGroup: parts[0]!,
+      windowName: parts.slice(1).join(" · "),
+    };
+  }
+  return { modelGroup: null, windowName: label.trim() };
+}
+
+/**
+ * Groups pinned usage windows by provider and simplifies window labels:
+ * - Never repeats the provider name already shown in the group header.
+ * - Shows a model-group prefix only when the provider group spans multiple model groups.
+ */
+export function groupPinnedUsageByProvider(
+  items: readonly PinnedUsageItem[],
+): readonly PinnedUsageProviderGroup[] {
+  const byKey = new Map<
+    string,
+    {
+      key: string;
+      serverId: string;
+      providerId: string;
+      providerName: string;
+      planBadge?: string;
+      items: PinnedUsageItem[];
+    }
+  >();
+
+  for (const item of items) {
+    const key = `${item.serverId}:${item.providerId}`;
+    let bucket = byKey.get(key);
+    if (!bucket) {
+      bucket = {
+        key,
+        serverId: item.serverId,
+        providerId: item.providerId,
+        providerName: item.providerName,
+        planBadge: item.planBadge,
+        items: [],
+      };
+      byKey.set(key, bucket);
+    } else if (!bucket.planBadge && item.planBadge) {
+      bucket.planBadge = item.planBadge;
+    }
+    bucket.items.push(item);
+  }
+
+  const groups: PinnedUsageProviderGroup[] = [];
+  for (const bucket of byKey.values()) {
+    const parsed = bucket.items.map((item) => {
+      const noProvider = stripLeadingProviderPrefix(item.window.label, bucket.providerName);
+      return { item, ...splitModelGroupAndWindow(noProvider), raw: noProvider };
+    });
+
+    const distinctModelGroups = new Set(
+      parsed.map((entry) => entry.modelGroup?.toLowerCase()).filter((g): g is string => Boolean(g)),
+    );
+    const showModelGroup = distinctModelGroups.size > 1;
+
+    const windows: PinnedUsageWindowEntry[] = parsed.map((entry) => ({
+      item: entry.item,
+      ...(showModelGroup && entry.modelGroup && entry.windowName
+        ? { modelGroup: entry.modelGroup, windowName: entry.windowName }
+        : {}),
+      displayLabel:
+        showModelGroup && entry.modelGroup
+          ? `${entry.modelGroup} · ${entry.windowName}`
+          : entry.windowName || entry.raw,
+    }));
+
+    groups.push({
+      key: bucket.key,
+      serverId: bucket.serverId,
+      providerId: bucket.providerId,
+      providerName: bucket.providerName,
+      planBadge: bucket.planBadge,
+      windows,
+    });
+  }
+
+  return groups;
+}
+
+export type UsageTone = "normal" | "warning" | "critical";
+
+export function usageTone(pct: number, hasDepletionWarning: boolean): UsageTone {
+  if (pct >= 90 || hasDepletionWarning) return "critical";
+  if (pct >= 75) return "warning";
+  return "normal";
+}
+
+function usageToneProgressTone(tone: UsageTone): "primary" | "warning" | "destructive" {
+  if (tone === "critical") return "destructive";
+  if (tone === "warning") return "warning";
+  return "primary";
+}
+
+function usageToneTextClass(tone: UsageTone): string {
+  if (tone === "critical") return "text-destructive";
+  if (tone === "warning") return "text-warning";
+  return "text-muted-foreground";
+}
+
+function usageToneLogoTint(tone: UsageTone): string {
+  if (tone === "critical") return token("destructive");
+  if (tone === "warning") return token("warning");
+  return token("muted-foreground");
+}
+
+function UsageProviderMark(props: {
+  readonly providerId: string;
+  readonly size: number;
+  readonly tint: string;
+}) {
+  const iconId = () => resolveUsageProviderIconId(props.providerId);
+  return (
+    <View
+      class="shrink-0 items-center justify-center"
+      style={{ width: props.size, height: props.size }}
+    >
+      <If
+        when={iconId()}
+        else={<Icon icon={SparklesIcon} size={props.size} tint={props.tint} />}
+      >
+        {(id) => <ProviderIcon providerId={id()} size={props.size} tint={props.tint} />}
+      </If>
+    </View>
+  );
+}
+
+const TABULAR_NUMS = { fontVariant: ["tabular-nums"] as ("tabular-nums")[] };
+
 // ============================================================================
-// Shared Usage Popover Body (Detailed Windows, Countdowns & Reset Times)
+// Shared Usage Popover Body (Grouped by Provider, Zero Overflow, Borderless)
 // ============================================================================
 
-function UsageDetailPopoverBody(props: {
+export function UsageDetailPopoverBody(props: {
   readonly items: readonly PinnedUsageItem[];
   readonly showRemaining: boolean;
+  readonly nowMs?: number;
   readonly onToggleDisplayMode: () => void;
   readonly onOpenSettings: (serverId: string) => void;
 }) {
-  const now = computed(() => Date.now());
+  const now = computed(() => props.nowMs ?? Date.now());
+  const groups = computed(() => groupPinnedUsageByProvider(props.items));
 
   return (
-    <View class="gap-3.5 p-1">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-xs font-semibold text-foreground">Quota Windows</Text>
-        <Button size="sm" variant="ghost" onPress={props.onToggleDisplayMode}>
-          {props.showRemaining ? "Show used" : "Show left"}
-        </Button>
+    <View testID="quota-popover-body" class="w-full min-w-0 gap-4 px-1 py-0.5">
+      {/* Header row: title left, Show left/used flush with right numbers column */}
+      <View class="min-w-0 flex-row items-center justify-between gap-2">
+        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+          Quota Windows
+        </Text>
+        <SpringPress
+          compact
+          testID="quota-toggle-display"
+          accessibilityLabel={props.showRemaining ? "Show used" : "Show left"}
+          onPress={props.onToggleDisplayMode}
+          class="-mr-1.5 shrink-0 rounded-md px-1.5 py-0.5 hover:bg-foreground/6 active:bg-foreground/16"
+        >
+          <Text class="text-xs font-medium text-muted-foreground">
+            {props.showRemaining ? "Show used" : "Show left"}
+          </Text>
+        </SpringPress>
       </View>
 
-      <View class="gap-3">
-        <Each of={props.items} key={(it) => it.key}>
-          {(item) => {
-            const pct = computed(() => Math.round(usageWindowPercent(item().window)));
-            const displayPct = computed(() => (props.showRemaining ? 100 - pct() : pct()));
-            const warning = computed(() => item().window.runsOutAt != null);
-
-            return (
-              <View class="gap-1.5">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="truncate text-xs font-medium text-foreground">
-                    {item().providerName} · {item().window.label}
-                  </Text>
-                  <Text class="shrink-0 text-xs text-muted-foreground">
-                    {formatWindowMetric(item().window, props.showRemaining)}
-                  </Text>
-                </View>
-
-                <Progress
-                  value={displayPct()}
-                  trackClass="h-1.5 rounded-full bg-foreground/20"
-                  indicatorClass={`h-1.5 rounded-full ${usageToneBarClass(pct(), warning())}`}
+      {/* Provider groups */}
+      <View class="min-w-0 gap-4">
+        <Each of={groups()} key={(g) => g.key}>
+          {(group) => (
+            <View testID={`quota-group-${group().providerId}`} class="min-w-0 gap-2.5">
+              {/* Group header: provider logo + name (+ optional plan) */}
+              <View class="min-w-0 flex-row items-center gap-2">
+                <UsageProviderMark
+                  providerId={group().providerId}
+                  size={14}
+                  tint={token("foreground")}
                 />
-
-                <View class="flex-row items-center justify-between gap-2">
-                  <If when={item().window.resetsAt}>
-                    {(resetsAt) => (
-                      <Text class="text-xs text-muted-foreground">
-                        Resets in {formatDurationCountdown(resetsAt(), now())}
-                      </Text>
-                    )}
-                  </If>
-                  <If when={item().window.runsOutAt}>
-                    {(runsOutAt) => (
-                      <Text class="text-xs text-warning">
-                        Runs out in {formatDurationCountdown(runsOutAt(), now())}
-                      </Text>
-                    )}
-                  </If>
+                <View class="min-w-0 flex-1">
+                  <OverflowText
+                    text={group().providerName}
+                    align="start"
+                    shrink
+                    trigger="hover"
+                    fadeWidth={14}
+                    surfaceToken="popover"
+                    class="text-xs font-semibold text-foreground"
+                  />
                 </View>
+                <If when={group().planBadge}>
+                  {(plan) => (
+                    <Text class="shrink-0 text-xs text-muted-foreground">{plan()}</Text>
+                  )}
+                </If>
               </View>
-            );
-          }}
+
+              {/* Windows inside provider group */}
+              <View class="min-w-0 gap-2.5">
+                <Each of={group().windows} key={(entry) => entry.item.key}>
+                  {(entry) => {
+                    const win = () => entry().item.window;
+                    const pct = computed(() => Math.round(usageWindowPercent(win())));
+                    const displayPct = computed(() =>
+                      props.showRemaining ? 100 - pct() : pct(),
+                    );
+                    const warning = computed(() => win().runsOutAt != null);
+                    const tone = computed(() => usageTone(pct(), warning()));
+
+                    return (
+                      <View class="min-w-0 gap-1.5">
+                        <View class="min-w-0 flex-row items-center justify-between gap-3">
+                          <View class="min-w-0 flex-1 flex-row items-center">
+                            <View class="min-w-0 shrink">
+                              <OverflowText
+                                text={entry().modelGroup ?? entry().displayLabel}
+                                align="start"
+                                shrink
+                                trigger="hover"
+                                fadeWidth={14}
+                                surfaceToken="popover"
+                                class="text-xs text-foreground"
+                              />
+                            </View>
+                            <If when={entry().windowName}>
+                              {(name) => (
+                                <Text class="shrink-0 whitespace-nowrap text-xs text-foreground">{` · ${name()}`}</Text>
+                              )}
+                            </If>
+                          </View>
+                          <Text
+                            class={`shrink-0 text-xs font-medium ${usageToneTextClass(tone())}`}
+                            style={TABULAR_NUMS}
+                          >
+                            {formatWindowMetric(win(), props.showRemaining)}
+                          </Text>
+                        </View>
+
+                        <Progress
+                          value={displayPct()}
+                          height={6}
+                          tone={() => usageToneProgressTone(tone())}
+                          trackClass="rounded-full bg-foreground/15"
+                          indicatorClass="rounded-full"
+                        />
+
+                        <If when={win().resetsAt != null || win().runsOutAt != null}>
+                          <View class="min-w-0 flex-row items-center justify-between gap-2">
+                            <If when={win().resetsAt}>
+                              {(resetsAt) => (
+                                <Text
+                                  class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+                                  style={TABULAR_NUMS}
+                                >
+                                  Resets in {formatDurationCountdown(resetsAt(), now())}
+                                </Text>
+                              )}
+                            </If>
+                            <If when={win().runsOutAt}>
+                              {(runsOutAt) => (
+                                <Text
+                                  class="shrink-0 text-xs text-warning"
+                                  style={TABULAR_NUMS}
+                                >
+                                  Runs out in {formatDurationCountdown(runsOutAt(), now())}
+                                </Text>
+                              )}
+                            </If>
+                          </View>
+                        </If>
+                      </View>
+                    );
+                  }}
+                </Each>
+              </View>
+            </View>
+          )}
         </Each>
       </View>
 
-      <Separator />
-
+      {/* Quiet borderless footer action */}
       <Button
         size="sm"
-        variant="outline"
+        variant="ghost"
+        class="w-full"
         onPress={() => {
           const firstServer = props.items[0]?.serverId;
           if (firstServer) props.onOpenSettings(firstServer);
@@ -161,9 +422,8 @@ export interface StatusBarUsageItemsProps extends ViewProps {
 }
 
 /**
- * Quiet desktop status bar widget: shows only a tiny status dot, slim 28pt bar,
- * and a single `%` figure. All labels, reset countdowns, and depletion warnings
- * live inside the click `<Popover>`.
+ * Quiet desktop status bar widget: shows provider mark, slim 28pt bar,
+ * and a single tabular `%` figure. Full grouped quota details live inside the click `<Popover>`.
  */
 export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
   const [own, rest] = split(props, ["serverId", "onPressItem", "class"]);
@@ -182,7 +442,9 @@ export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
     const it = primaryItem();
     return it ? Math.round(usageWindowPercent(it.window)) : 0;
   });
-  const primaryWarning = computed(() => primaryItem()?.window.runsOutAt != null);
+  const primaryTone = computed(() =>
+    usageTone(primaryPct(), primaryItem()?.window.runsOutAt != null),
+  );
 
   return (
     <If when={pinnedItems().length > 0}>
@@ -192,23 +454,32 @@ export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
             <SpringPress
               compact
               accessibilityLabel={`Quota usage ${primaryPct()}%`}
-              class="flex-row items-center gap-2 rounded px-1.5 py-0.5 hover:bg-ait-hover active:bg-ait-hover"
+              class="flex-row items-center gap-2 rounded px-1.5 py-0.5 hover:bg-foreground/6 active:bg-foreground/16"
             >
-              <View
-                class={`h-1.5 w-1.5 rounded-full ${usageToneDotClass(primaryPct(), primaryWarning())}`}
+              <UsageProviderMark
+                providerId={primaryItem()?.providerId ?? ""}
+                size={12}
+                tint={usageToneLogoTint(primaryTone())}
               />
               <View class="w-7">
                 <Progress
                   value={primaryPct()}
-                  trackClass="h-1 rounded-full bg-foreground/20"
-                  indicatorClass={`h-1 rounded-full ${usageToneBarClass(primaryPct(), primaryWarning())}`}
+                  height={6}
+                  tone={() => usageToneProgressTone(primaryTone())}
+                  trackClass="rounded-full bg-foreground/20"
+                  indicatorClass="rounded-full"
                 />
               </View>
-              <Text class="text-xs font-medium text-muted-foreground">{primaryPct()}%</Text>
+              <Text
+                class={`text-xs font-medium ${usageToneTextClass(primaryTone())}`}
+                style={TABULAR_NUMS}
+              >
+                {primaryPct()}%
+              </Text>
             </SpringPress>
           </PopoverTrigger>
 
-          <PopoverContent side="top" align="end" width={290}>
+          <PopoverContent side="top" align="end" sideOffset={10} width={isMobileLayout() ? 276 : 300}>
             <UsageDetailPopoverBody
               items={pinnedItems()}
               showRemaining={showRemainingSig()}
@@ -231,7 +502,7 @@ export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
 }
 
 // ============================================================================
-// UsageSidebarItem (Ultra-Minimal Slim Bar + Popover)
+// UsageSidebarItem (Ultra-Minimal Slim Bar + Provider Logo + Popover)
 // ============================================================================
 
 export interface UsageSidebarItemProps extends ViewProps {
@@ -240,8 +511,8 @@ export interface UsageSidebarItemProps extends ViewProps {
 }
 
 /**
- * Quiet sidebar footer widget: renders only a slim progress strip and single `%`
- * badge so the sidebar stays airy; clicking reveals full quota details in a `<Popover>`.
+ * Quiet sidebar footer widget: renders provider logo, slim progress strip, and single tabular `%`
+ * readout; clicking reveals provider-grouped quota details in a `<Popover>`.
  */
 export function UsageSidebarItem(props: UsageSidebarItemProps) {
   const [own, rest] = split(props, ["serverId", "onOpenUsage", "class"]);
@@ -267,7 +538,7 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
     const it = primary();
     return it ? Math.round(usageWindowPercent(it.window)) : 0;
   });
-  const hasWarning = computed(() => primary()?.window.runsOutAt != null);
+  const tone = computed(() => usageTone(pct(), primary()?.window.runsOutAt != null));
 
   return (
     <If when={pinnedItems().length > 0}>
@@ -276,26 +547,36 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
           <PopoverTrigger>
             <SpringPress
               compact
+              testID="sidebar-usage-trigger"
               accessibilityLabel={`Pinned quota ${pct()}%`}
-              class={`flex-row items-center gap-2.5 rounded-md px-3 py-2 hover:bg-ait-hover active:bg-ait-hover ${
-                "bg-transparent"
-              }`}
+              class={`flex-row items-center gap-2.5 rounded-md px-3 py-2 ${
+                openSig() ? PANE_ROW.selected : `bg-transparent ${PANE_ROW.hover}`
+              } ${PANE_ROW.pressed}`}
             >
-              <View
-                class={`h-1.5 w-1.5 shrink-0 rounded-full ${usageToneDotClass(pct(), hasWarning())}`}
+              <UsageProviderMark
+                providerId={primary()?.providerId ?? ""}
+                size={13}
+                tint={usageToneLogoTint(tone())}
               />
               <View class="min-w-0 flex-1">
                 <Progress
                   value={pct()}
-                  trackClass="h-1 rounded-full bg-foreground/20"
-                  indicatorClass={`h-1 rounded-full ${usageToneBarClass(pct(), hasWarning())}`}
+                  height={6}
+                  tone={() => usageToneProgressTone(tone())}
+                  trackClass="rounded-full bg-foreground/20"
+                  indicatorClass="rounded-full"
                 />
               </View>
-              <Text class="shrink-0 text-xs font-medium text-muted-foreground">{pct()}%</Text>
+              <Text
+                class={`shrink-0 text-xs font-medium ${usageToneTextClass(tone())}`}
+                style={TABULAR_NUMS}
+              >
+                {pct()}%
+              </Text>
             </SpringPress>
           </PopoverTrigger>
 
-          <PopoverContent side="top" align="start" width={290}>
+          <PopoverContent side="top" align="start" sideOffset={10} width={isMobileLayout() ? 276 : 300}>
             <UsageDetailPopoverBody
               items={pinnedItems()}
               showRemaining={showRemainingSig()}

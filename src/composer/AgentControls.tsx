@@ -13,7 +13,6 @@ import {
 
 import type {
   AgentFeature,
-  AgentFeatureSelect,
   AgentModeId,
   AgentProfile,
   ModelPreset,
@@ -45,10 +44,10 @@ import {
   SheetHeader,
   SheetTitle,
   SparklesIcon,
-  Switch,
   tooltipBubble,
 } from "@/ui";
 
+import { AgentFeaturePage, AgentFeatureRows, type AgentFeaturesProps } from "./AgentFeatures";
 import { BookmarkIcon, CheckIcon, ChevronDownIcon, LockIcon, modeIcon, profileIcon, ZapIcon } from "./icons";
 import { groupModels, type ModelGroup, pickThinking, shortModelName } from "./logic";
 
@@ -358,8 +357,18 @@ export function AgentControls(props: AgentControlsProps) {
     open.set(false);
   };
 
-  const asSelectFeature = (feat: AgentFeature): AgentFeatureSelect | null =>
-    feat.type === "select" ? feat : null;
+  /** The feature page shown in place of the models; each opening starts at the models. */
+  const featurePage = linkedSignal<string | null>(() => {
+    open();
+    return null;
+  });
+  const featureProps = (): AgentFeaturesProps => ({
+    features: features(),
+    valueOf: featureValueOf,
+    onPick: (id, value) => void pickFeature(id, value),
+    page: featurePage(),
+    onPage: (page) => featurePage.set(page),
+  });
 
   const featuresAndSpeedBody = () => (
     <View class="gap-3">
@@ -384,47 +393,8 @@ export function AgentControls(props: AgentControlsProps) {
       </If>
 
       <If when={features().length > 0}>
-        <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">Provider features</Text>
-          <Each of={features()} key={(f) => f.id}>
-            {(feat) => (
-              <If
-                when={feat().type === "toggle"}
-                else={
-                  <View class="gap-1">
-                    <Text class="text-xs text-foreground">{feat().label}</Text>
-                    <If when={asSelectFeature(feat())}>
-                      {(sel) => (
-                        <SegmentedControl
-                          size="sm"
-                          fill
-                          accessibilityLabel={sel().label}
-                          value={String(featureValueOf(sel()) ?? sel().options[0]?.id ?? "")}
-                          onValueChange={(value) => void pickFeature(sel().id, value)}
-                        >
-                          <Each of={sel().options} key={(o) => o.id}>
-                            {(opt) => (
-                              <SegmentedControlItem value={opt().id}>
-                                {opt().label}
-                              </SegmentedControlItem>
-                            )}
-                          </Each>
-                        </SegmentedControl>
-                      )}
-                    </If>
-                  </View>
-                }
-              >
-                <Switch
-                  size="sm"
-                  checked={featureValueOf(feat()) === true}
-                  onCheckedChange={(checked) => void pickFeature(feat().id, checked)}
-                >
-                  {feat().label}
-                </Switch>
-              </If>
-            )}
-          </Each>
+        <View>
+          <AgentFeatureRows {...featureProps()} />
         </View>
       </If>
     </View>
@@ -433,43 +403,45 @@ export function AgentControls(props: AgentControlsProps) {
   const hasFeaturesOrSpeed = () => speedOptions().length > 1 || features().length > 0;
 
   const browser = () => (
-    <View class="gap-2">
-      <ModelBrowser
-        providers={providers()}
-        profiles={profiles()}
-        presets={presets()}
-        choice={choice()}
-        model={model()}
-        activeProfileId={agent()?.profileId ?? draftConfig()?.profileId}
-        locked={locked()}
-        onPickModel={pickModel}
-        onPickThinking={(id) => void apply({ ...choice(), thinkingOptionId: id })}
-        onPickProfile={(profile) => void applyProfile(profile)}
-        onPickPreset={(preset) => void applyPreset(preset)}
-      />
-      <If when={hasFeaturesOrSpeed()}>
-        <View class="pt-1">{featuresAndSpeedBody()}</View>
-      </If>
-      <If when={props.includeModeInPopover}>
-        <View class="gap-1.5 pt-1">
-          <Text class="px-1 text-xs font-medium text-muted-foreground">Mode</Text>
-          <View class="flex-row flex-wrap gap-1">
-            <Each of={store.agentModes()} key={(m) => m.id}>
-              {(item) => (
-                <View
-                  role="radio"
-                  accessibilityState={{ checked: mode() === item().id }}
-                  onPress={() => void pickMode(item().id)}
-                  class={`flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-ait-hover ${mode() === item().id ? "bg-ait-selected" : ""}`}
-                >
-                  <Text class="text-xs text-foreground">{item().label}</Text>
-                </View>
-              )}
-            </Each>
+    <If when={featurePage() == null} else={<AgentFeaturePage {...featureProps()} />}>
+      <View class="gap-2">
+        <ModelBrowser
+          providers={providers()}
+          profiles={profiles()}
+          presets={presets()}
+          choice={choice()}
+          model={model()}
+          activeProfileId={agent()?.profileId ?? draftConfig()?.profileId}
+          locked={locked()}
+          onPickModel={pickModel}
+          onPickThinking={(id) => void apply({ ...choice(), thinkingOptionId: id })}
+          onPickProfile={(profile) => void applyProfile(profile)}
+          onPickPreset={(preset) => void applyPreset(preset)}
+        />
+        <If when={hasFeaturesOrSpeed()}>
+          <View class="pt-1">{featuresAndSpeedBody()}</View>
+        </If>
+        <If when={props.includeModeInPopover}>
+          <View class="gap-1.5 pt-1">
+            <Text class="px-1 text-xs font-medium text-muted-foreground">Mode</Text>
+            <View class="flex-row flex-wrap gap-1">
+              <Each of={store.agentModes()} key={(m) => m.id}>
+                {(item) => (
+                  <View
+                    role="radio"
+                    accessibilityState={{ checked: mode() === item().id }}
+                    onPress={() => void pickMode(item().id)}
+                    class={`flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-ait-hover ${mode() === item().id ? "bg-ait-selected" : ""}`}
+                  >
+                    <Text class="text-xs text-foreground">{item().label}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
           </View>
-        </View>
-      </If>
-    </View>
+        </If>
+      </View>
+    </If>
   );
 
   const triggerLabel = () =>
@@ -787,13 +759,18 @@ function ModelBrowser(props: {
           <Text class="px-2 text-xs font-medium text-muted-foreground">Thinking</Text>
           <SegmentedControl
             size="sm"
-            fill
+            class="w-full"
             accessibilityLabel="Thinking level"
             value={props.choice.thinkingOptionId ?? null}
             onValueChange={(value) => props.onPickThinking(value)}
           >
             <Each of={props.model?.thinkingOptions ?? []} key={(o) => o.id}>
-              {(option) => <SegmentedControlItem value={option().id}>{option().label}</SegmentedControlItem>}
+              {(option) => (
+                // As wide as its name, not an equal share: a long name would run over its neighbors.
+                <SegmentedControlItem value={option().id} class="grow px-1.5">
+                  {option().label}
+                </SegmentedControlItem>
+              )}
             </Each>
           </SegmentedControl>
         </View>

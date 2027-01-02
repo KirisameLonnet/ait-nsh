@@ -87,6 +87,7 @@ export * from "./lib/haptics";
 export * from "./lib/measure";
 export * from "./lib/press-stretch";
 export * from "./provider-icon";
+export * from "./project-icon";
 export * from "./capsule";
 export * from "./status-ring";
 export * from "./track-pill";

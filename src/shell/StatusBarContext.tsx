@@ -59,7 +59,7 @@ export function StatusBarContext(props: { readonly visible: boolean; readonly sh
               role="button"
               accessibilityLabel={`Context ${shown()}%`}
               tooltip={tooltipBubble(label())}
-              class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-ait-hover"
+              class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-foreground/6"
             >
               <Canvas
                 style={{ width: RING_SIZE, height: RING_SIZE }}

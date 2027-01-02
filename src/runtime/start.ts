@@ -12,6 +12,7 @@ import {
 import { createDesktopOpenerPort } from "../desktop/opener";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
 import { hideSharedHosts, leaveHiddenHost, setActiveSharedAccount } from "../hosts/shared-prefs";
+import { setNotificationAccountKey } from "../notifications";
 import { syncBuiltIn } from "../settings/host-sync";
 import { createAgentProfilesPort } from "./agent-profiles";
 import { createAgentSkillsPort } from "./agent-skills";
@@ -22,6 +23,7 @@ import { createFileDownloadPort } from "./downloads";
 import { createFileWatchPort } from "./file-watch";
 import { createHostSettingsPort } from "./host-settings";
 import { localProjectOpener } from "./open-local-project";
+import { projectIconCache } from "./project-icon-cache";
 import { createDaemonClient } from "./daemon";
 import { createImportSessionPreviewPort } from "./import-preview";
 import { createProvidersPort } from "./providers";
@@ -62,7 +64,14 @@ export function createRuntime() {
   const importPreview = createImportSessionPreviewPort(Core);
   const fileWatch = createFileWatchPort(Core);
   const terminalRename = createTerminalRenamePort(Core);
-  const sharing = createSharingPort(Core, Account, { onAccountKey: setActiveSharedAccount });
+  const sharing = createSharingPort(Core, Account, {
+    onAccountKey: (account) => {
+      setActiveSharedAccount(account);
+      setNotificationAccountKey(
+        account.accountId ? `${account.centerUrl ?? ""}:${account.accountId}` : null,
+      );
+    },
+  });
   const downloads = createFileDownloadPort(Core);
   const opener = createDesktopOpenerPort();
 
@@ -105,6 +114,10 @@ export function createRuntime() {
     const starting = Core.start({ clientVersion });
     state.connect();
     void state.restore();
+    void projectIconCache.restore();
+    effect(() => {
+      projectIconCache.setHosts(state.store.hosts().map((host) => host.id));
+    });
     starting.then(state.started, (error: unknown) => {
       console.error(`The client core did not start: ${String(error)}`);
       state.started();

@@ -6,6 +6,7 @@ import {
   clampSplitSizes,
   MIN_DESKTOP_CENTER_WIDTH,
   MIN_EXPLORER_SIDEBAR_WIDTH,
+  MIN_PANE_COLUMN_WIDTH,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarWidth,
   resolveExplorerSidebarWidth,
@@ -13,17 +14,35 @@ import {
 } from "./desktop-layout";
 import {
   closeDocks,
+  closePaneInLayout,
+  closeTabsInLayout,
+  dedupeLayoutGroups,
+  defaultSessionKey,
+  defaultTabGroup,
   displayedPanels,
+  DOCK_LAYOUT_VERSION,
+  filterLayoutToPanels,
+  isInDefaultTabGroup,
   keepDockOpenState,
   keepRequestedDockSize,
+  movePanelToGroup,
+  movePanelToZone,
+  moveTab,
+  neighborPanel,
+  parsePersistedWorkspaceLayout,
   pickedPanel,
   reconcileLayout,
+  regionOfPanel,
+  serializeWorkspaceLayout,
+  splitOff,
   tabGroups,
 } from "./dock-layout";
+import { computeNaturalTabWidths } from "./DesktopShell";
 import { resolveStatusBarDensity } from "./StatusBar";
 
 const center = (panelId: string) => ({ panelId, zone: "center" as const });
 const right = (panelId: string) => ({ panelId, zone: "right" as const });
+const bottom = (panelId: string) => ({ panelId, zone: "bottom" as const });
 
 describe("dock layout", () => {
   test("places panels by zone and displays the selected one", () => {
@@ -84,9 +103,158 @@ describe("dock layout", () => {
     ).toBe(true);
   });
 
-  test("enforces center >= 400, right >= 240, and split min size >= 0.1 at narrow widths", () => {
+  test("supports splitting, moving, and anchoring panels in center, right, and bottom regions", () => {
+    const base = reconcileLayout(
+      undefined,
+      [center("a1"), center("a2"), right("files"), right("changes"), bottom("term1"), bottom("term2")],
+      { activeId: "a1" },
+    );
+
+    // Split in center (right), right dock (down), and bottom dock (right).
+    const s1 = splitOff(base, "a2", "right");
+    expect(regionOfPanel(s1, "a2")).toBe("center");
+    expect(tabGroups({ center: s1.center }).map((g) => g.panels.join(","))).toEqual(["a1", "a2"]);
+
+    const s2 = splitOff(s1, "changes", "down");
+    expect(s2.right?.layout.type).toBe("split");
+    expect(tabGroups({ center: s2.right!.layout }).map((g) => g.panels.join(","))).toEqual([
+      "files",
+      "changes",
+    ]);
+
+    const s3 = splitOff(s2, "term2", "right");
+    expect(tabGroups({ center: s3.bottom!.layout }).map((g) => g.panels.join(","))).toEqual([
+      "term1",
+      "term2",
+    ]);
+
+    // Cross-region neighbor lookup & tab movement.
+    expect(neighborPanel(s3, "a2", "right")).toBe("files");
+    expect(neighborPanel(s3, "files", "left")).toBe("a2");
+    expect(neighborPanel(s3, "files", "down")).toBe("changes");
+
+    // Move an agent directly into the right dock, and move Files into center pane 2.
+    const movedRight = movePanelToZone(s3, "a1", "right");
+    expect(regionOfPanel(movedRight, "a1")).toBe("right");
+    expect(movedRight.right?.open).toBe(true);
+
+    const movedToGroup = movePanelToGroup(movedRight, "files", "a2");
+    expect(regionOfPanel(movedToGroup, "files")).toBe("center");
+    expect(tabGroups({ center: movedToGroup.center }).map((g) => g.panels.join(","))).toEqual([
+      "a2,files",
+    ]);
+
+    // Reconcile with anchorId inside the right dock places the new panel into that right group.
+    const anchored = reconcileLayout(
+      s2,
+      [
+        center("a1"),
+        center("a2"),
+        right("files"),
+        right("changes"),
+        right("agent-in-side"),
+        bottom("term1"),
+        bottom("term2"),
+      ],
+      { activeId: "agent-in-side", anchorId: "changes", reveal: true },
+    );
+    expect(tabGroups({ center: anchored.right!.layout }).map((g) => g.panels.join(","))).toEqual([
+      "files",
+      "changes,agent-in-side",
+    ]);
+
+    // moveTab across center -> right boundary.
+    const singleCenter = reconcileLayout(undefined, [center("x"), right("y")], { activeId: "x" });
+    const crossed = moveTab(singleCenter, "x", "right");
+    expect(regionOfPanel(crossed, "x")).toBe("right");
+    expect(tabGroups({ center: crossed.center })).toEqual([]);
+  });
+
+  test("filterLayoutToPanels strips any foreign workspace panel ids", () => {
+    const mixed = reconcileLayout(undefined, [center("wsA-1"), center("wsB-leak"), right("wsB-files")], {
+      activeId: "wsA-1",
+    });
+    const clean = filterLayoutToPanels(mixed, new Set(["wsA-1"]));
+    expect(tabGroups(clean).flatMap((g) => g.panels)).toEqual(["wsA-1"]);
+    expect(clean.right).toBeUndefined();
+  });
+
+  test("persists v2 layout, migrates legacy v1 bare DockAreaLayout and DockNode, and rejects corrupt JSON", () => {
+    const base = splitOff(
+      reconcileLayout(undefined, [center("a"), center("b"), right("files")], { activeId: "b" }),
+      "b",
+      "down",
+    );
+    const serialized = serializeWorkspaceLayout({
+      version: DOCK_LAYOUT_VERSION,
+      layout: base,
+      rightInitialized: true,
+      rightEmptyOpen: false,
+      rightSize: 360,
+    });
+    const roundTripped = parsePersistedWorkspaceLayout(serialized);
+    expect(roundTripped).not.toBeNull();
+    expect(roundTripped!.version).toBe(DOCK_LAYOUT_VERSION);
+    expect(roundTripped!.rightInitialized).toBe(true);
+    expect(roundTripped!.rightSize).toBe(360);
+    expect(tabGroups(roundTripped!.layout).map((g) => g.panels.join(","))).toEqual(["a", "b", "files"]);
+
+    // Legacy v1 bare DockAreaLayout migrates without losing splits or dock sizes.
+    const legacyV1 = JSON.stringify({
+      center: {
+        type: "split",
+        axis: "horizontal",
+        children: [
+          { type: "tabs", panels: ["a"], activeIndex: 0 },
+          { type: "tabs", panels: ["b", "c"], activeIndex: 99 },
+        ],
+        sizes: [500, 400],
+      },
+      right: {
+        layout: { type: "tabs", panels: ["files"], activeIndex: 0 },
+        size: 380,
+        open: false,
+      },
+    });
+    const migrated = parsePersistedWorkspaceLayout(legacyV1);
+    expect(migrated).not.toBeNull();
+    expect(migrated!.version).toBe(DOCK_LAYOUT_VERSION);
+    expect(migrated!.rightInitialized).toBe(true);
+    expect(migrated!.rightSize).toBe(380);
+    expect(migrated!.layout.right?.open).toBe(false);
+    // Out-of-range activeIndex is safely clamped.
+    expect(tabGroups(migrated!.layout)[1]?.activeIndex).toBe(1);
+
+    // Legacy bare DockNode migrates cleanly.
+    const bareNode = parsePersistedWorkspaceLayout(
+      JSON.stringify({ type: "tabs", panels: ["solo"], activeIndex: 0 }),
+    );
+    expect(bareNode?.layout.center.type).toBe("split");
+    expect(tabGroups(bareNode!.layout).map((g) => g.panels)).toEqual([["solo"]]);
+
+    // Corrupt payloads return null so callers fall back to default cleanly.
+    for (const bad of [
+      null,
+      undefined,
+      "",
+      "{not json",
+      "[]",
+      "42",
+      "{}",
+      JSON.stringify({ version: 99, layout: base }),
+      JSON.stringify({ center: { type: "bogus" } }),
+      JSON.stringify({ center: { type: "tabs", panels: [123] } }),
+      JSON.stringify({ center: { type: "split", axis: "diagonal", children: [] } }),
+      JSON.stringify({ center: { type: "tabs", panels: ["a"] }, right: "broken" }),
+    ]) {
+      expect(parsePersistedWorkspaceLayout(bad)).toBeNull();
+    }
+  });
+
+  test("enforces center >= 400, right >= 240, min column width ~240, and split min size >= 0.1 at narrow widths", () => {
     expect(MIN_DESKTOP_CENTER_WIDTH).toBe(400);
     expect(MIN_EXPLORER_SIDEBAR_WIDTH).toBe(240);
+    expect(MIN_PANE_COLUMN_WIDTH).toBe(240);
     // At 900px with 300px sidebar and explorer open, 900 - 300 = 600 < 640: sidebar cannot share.
     expect(
       canDesktopAppSidebarShare({
@@ -126,10 +294,27 @@ describe("dock layout", () => {
     expect(tightFit.right?.size).toBe(280);
     const tooTight = applyViewportConstraintsToDockLayout(layout, 600);
     expect(tooTight.right?.open).toBe(false);
-    // Split sizes never drop below MIN_SPLIT_SIZE (0.1).
+    // Split sizes never drop below MIN_SPLIT_SIZE (0.1), and horizontal columns respect ~240pt min width.
     const clamped = clampSplitSizes([0.02, 0.98], 2)!;
     expect(clamped[0]).toBeCloseTo(0.1, 4);
     expect(clamped[1]).toBeCloseTo(0.9, 4);
+
+    const twoCols = {
+      center: {
+        type: "split" as const,
+        axis: "horizontal" as const,
+        children: [
+          { type: "tabs" as const, panels: ["a"], activeIndex: 0 },
+          { type: "tabs" as const, panels: ["b"], activeIndex: 0 },
+        ],
+        sizes: [100, 900],
+      },
+    };
+    const constrained = applyViewportConstraintsToDockLayout(twoCols, 1000);
+    expect(constrained.center.type).toBe("split");
+    if (constrained.center.type === "split") {
+      expect(constrained.center.sizes![0]!).toBeGreaterThanOrEqual(239.9);
+    }
   });
 
   test("a width the window forced never replaces the saved one", () => {
@@ -163,5 +348,252 @@ describe("dock layout", () => {
     expect(tight.showDiff).toBe(false);
     expect(tight.showCpuMem).toBe(false);
     expect(tight.showBranch).toBe(true);
+  });
+});
+
+describe("default tab bar, session close relocation, and same-bar deduplication", () => {
+  test("relocates closed session tab from non-default pane to end of default tab bar without stealing active tab", () => {
+    const layout = {
+      center: {
+        type: "split" as const,
+        axis: "horizontal" as const,
+        children: [
+          { type: "tabs" as const, panels: ["panel-agent:a1", "panel-files"], activeIndex: 0 },
+          {
+            type: "tabs" as const,
+            panels: ["panel-agent:a2", "panel-draft:d-nonempty", "panel-draft:d-empty", "panel-changes_tree"],
+            activeIndex: 0,
+          },
+        ],
+      },
+    };
+    const isEmptyDraft = (id: string) => id === "panel-draft:d-empty";
+
+    // Closing agent in non-default pane moves it to end of default pane, keeping default activeIndex=0 (a1).
+    const r1 = closeTabsInLayout(layout, ["panel-agent:a2"], { isEmptyDraft });
+    expect(r1.relocatedPanelIds).toEqual(["panel-agent:a2"]);
+    expect(r1.closedPanelIds).toEqual([]);
+    expect(r1.focusDefaultPane).toBe(false);
+    expect(defaultTabGroup(r1.layout)).toMatchObject({
+      panels: ["panel-agent:a1", "panel-files", "panel-agent:a2"],
+      activeIndex: 0,
+    });
+
+    // Closing non-empty draft in non-default pane relocates it too; closing empty draft closes directly.
+    const r2 = closeTabsInLayout(r1.layout, ["panel-draft:d-nonempty", "panel-draft:d-empty"], {
+      isEmptyDraft,
+    });
+    expect(r2.relocatedPanelIds).toEqual(["panel-draft:d-nonempty"]);
+    expect(r2.closedPanelIds).toEqual(["panel-draft:d-empty"]);
+    expect(defaultTabGroup(r2.layout)).toMatchObject({
+      panels: ["panel-agent:a1", "panel-files", "panel-agent:a2", "panel-draft:d-nonempty"],
+      activeIndex: 0,
+    });
+  });
+
+  test("closing an entire non-default pane relocates sessions, closes non-sessions & empty drafts, collapses pane, and focuses default", () => {
+    const layout = {
+      center: {
+        type: "split" as const,
+        axis: "horizontal" as const,
+        children: [
+          { type: "tabs" as const, panels: ["panel-agent:a1", "panel-agent:a0"], activeIndex: 1 },
+          {
+            type: "tabs" as const,
+            panels: [
+              "panel-agent:a2",
+              "panel-draft:d-text",
+              "panel-draft:d-blank",
+              "panel-files",
+              "panel-terminal:t1",
+              "panel-browser:b1",
+            ],
+            activeIndex: 0,
+          },
+        ],
+      },
+    };
+    const res = closePaneInLayout(layout, 1, {
+      isEmptyDraft: (id) => id === "panel-draft:d-blank",
+    });
+    expect(res.relocatedPanelIds).toEqual(["panel-agent:a2", "panel-draft:d-text"]);
+    expect(res.closedPanelIds).toEqual([
+      "panel-draft:d-blank",
+      "panel-files",
+      "panel-terminal:t1",
+      "panel-browser:b1",
+    ]);
+    expect(res.focusDefaultPane).toBe(true);
+    expect(res.defaultActivePanelId).toBe("panel-agent:a0");
+    expect(tabGroups(res.layout)).toHaveLength(1);
+    expect(defaultTabGroup(res.layout)).toMatchObject({
+      panels: ["panel-agent:a1", "panel-agent:a0", "panel-agent:a2", "panel-draft:d-text"],
+      activeIndex: 1,
+    });
+  });
+
+  test("deduplicates when relocating a session already present in the default tab bar (keeps existing position & active tab)", () => {
+    const layout = {
+      center: {
+        type: "split" as const,
+        axis: "horizontal" as const,
+        children: [
+          { type: "tabs" as const, panels: ["panel-agent:a1", "panel-agent:a2"], activeIndex: 1 },
+          { type: "tabs" as const, panels: ["panel-agent:a1#copy"], activeIndex: 0 },
+        ],
+      },
+    };
+    const res = closeTabsInLayout(layout, ["panel-agent:a1#copy"]);
+    expect(res.relocatedPanelIds).toEqual([]);
+    expect(res.dedupedPanelIds).toEqual(["panel-agent:a1#copy"]);
+    expect(res.closedPanelIds).toEqual([]);
+    expect(res.focusDefaultPane).toBe(true);
+    expect(res.defaultActivePanelId).toBe("panel-agent:a2");
+    expect(defaultTabGroup(res.layout)).toMatchObject({
+      panels: ["panel-agent:a1", "panel-agent:a2"],
+      activeIndex: 1,
+    });
+  });
+
+  test("top-left default tab bar updates dynamically when the top-left pane is closed, and lone pane closes directly", () => {
+    // Nested split: horizontal([vertical([topLeft, bottomLeft]), rightCol])
+    const layout = {
+      center: {
+        type: "split" as const,
+        axis: "horizontal" as const,
+        children: [
+          {
+            type: "split" as const,
+            axis: "vertical" as const,
+            children: [
+              { type: "tabs" as const, panels: ["panel-agent:tl"], activeIndex: 0 },
+              { type: "tabs" as const, panels: ["panel-agent:bl"], activeIndex: 0 },
+            ],
+          },
+          { type: "tabs" as const, panels: ["panel-agent:rc"], activeIndex: 0 },
+        ],
+      },
+    };
+    expect(defaultTabGroup(layout)?.panels).toEqual(["panel-agent:tl"]);
+    expect(isInDefaultTabGroup(layout, "panel-agent:tl")).toBe(true);
+    expect(isInDefaultTabGroup(layout, "panel-agent:bl")).toBe(false);
+
+    // Close the top-left pane -> closes directly (rule 3), and bottomLeft becomes the new top-left default!
+    const afterTopLeft = closeTabsInLayout(layout, ["panel-agent:tl"]);
+    expect(afterTopLeft.closedPanelIds).toEqual(["panel-agent:tl"]);
+    expect(afterTopLeft.relocatedPanelIds).toEqual([]);
+    expect(defaultTabGroup(afterTopLeft.layout)?.panels).toEqual(["panel-agent:bl"]);
+
+    // Now closing agent in rightCol relocates it to the NEW default tab bar (bottomLeft)!
+    const afterRight = closeTabsInLayout(afterTopLeft.layout, ["panel-agent:rc"]);
+    expect(afterRight.relocatedPanelIds).toEqual(["panel-agent:rc"]);
+    expect(afterRight.focusDefaultPane).toBe(true);
+    expect(defaultTabGroup(afterRight.layout)?.panels).toEqual(["panel-agent:bl", "panel-agent:rc"]);
+
+    // Now only one pane remains (default pane) -> closing a session tab closes directly (rule 7).
+    const afterLone = closeTabsInLayout(afterRight.layout, ["panel-agent:rc"]);
+    expect(afterLone.closedPanelIds).toEqual(["panel-agent:rc"]);
+    expect(afterLone.relocatedPanelIds).toEqual([]);
+    expect(defaultTabGroup(afterLone.layout)?.panels).toEqual(["panel-agent:bl"]);
+  });
+
+  test("preserves cross-pane duplicates, deduplicates same-bar drag/move (keeping existing position & selecting it), and dedupes on disk load", () => {
+    // Two panes holding copies of the same session are allowed and left untouched.
+    const crossPane = {
+      center: {
+        type: "split" as const,
+        axis: "horizontal" as const,
+        children: [
+          { type: "tabs" as const, panels: ["panel-agent:a1", "panel-files"], activeIndex: 1 },
+          { type: "tabs" as const, panels: ["panel-agent:a1#copy", "panel-agent:a2"], activeIndex: 0 },
+        ],
+      },
+    };
+    expect(dedupeLayoutGroups(crossPane, defaultSessionKey)).toBe(crossPane);
+
+    // Moving the copy into pane 0 keeps panel-agent:a1 at index 0 and selects it (activeIndex=0).
+    const moved = movePanelToGroup(crossPane, "panel-agent:a1#copy", "panel-files");
+    expect(tabGroups(moved)[0]).toMatchObject({
+      panels: ["panel-agent:a1", "panel-files"],
+      activeIndex: 0,
+    });
+    expect(tabGroups(moved)[1]).toMatchObject({
+      panels: ["panel-agent:a2"],
+      activeIndex: 0,
+    });
+
+    // Simulated drag drop: DockArea places panel-agent:a1#copy at the end of pane 0 as active -> dedupe keeps index 0 & selects it!
+    const afterDrop = dedupeLayoutGroups({
+      center: {
+        type: "split",
+        axis: "horizontal",
+        children: [
+          {
+            type: "tabs",
+            panels: ["panel-agent:a1", "panel-files", "panel-agent:a1#copy"],
+            activeIndex: 2,
+          },
+          { type: "tabs", panels: ["panel-agent:a2"], activeIndex: 0 },
+        ],
+      },
+    });
+    expect(tabGroups(afterDrop)[0]).toMatchObject({
+      panels: ["panel-agent:a1", "panel-files"],
+      activeIndex: 0,
+    });
+
+    // Disk load (rule 6): same-bar duplicates are cleaned up, while cross-pane duplicates stay intact!
+    const rawDisk = JSON.stringify({
+      version: DOCK_LAYOUT_VERSION,
+      layout: {
+        center: {
+          type: "split",
+          axis: "horizontal",
+          children: [
+            {
+              type: "tabs",
+              panels: ["panel-agent:a1", "panel-files", "panel-agent:a1#dup", "panel-agent:a1"],
+              activeIndex: 2,
+            },
+            {
+              type: "tabs",
+              panels: ["panel-agent:a1#pane2", "panel-agent:a2"],
+              activeIndex: 0,
+            },
+          ],
+        },
+      },
+      rightInitialized: true,
+    });
+    const parsed = parsePersistedWorkspaceLayout(rawDisk);
+    expect(parsed).not.toBeNull();
+    expect(tabGroups(parsed!.layout)[0]).toMatchObject({
+      panels: ["panel-agent:a1", "panel-files"],
+      activeIndex: 0,
+    });
+    expect(tabGroups(parsed!.layout)[1]).toMatchObject({
+      panels: ["panel-agent:a1#pane2", "panel-agent:a2"],
+      activeIndex: 0,
+    });
+  });
+
+  test("computeNaturalTabWidths uses exact natural widths when space suffices and shrinks together only when constrained", () => {
+    const three = [
+      { id: "changes", naturalWidth: 110, active: true },
+      { id: "files", naturalWidth: 72, active: false },
+      { id: "pr", naturalWidth: 112, active: false },
+    ];
+    // Plenty of room (e.g. 410pt pane -> ~298pt strip room): every tab gets exact natural width.
+    expect(computeNaturalTabWidths(three, 320)).toEqual([110, 72, 112]);
+    // Exact fit: still no truncation.
+    expect(computeNaturalTabWidths(three, 294)).toEqual([110, 72, 112]);
+    // Tighter than natural sum (265 < 294): tabs shrink together proportionally without growing short tabs.
+    const shrunk = computeNaturalTabWidths(three, 265);
+    expect(shrunk.reduce((a, b) => a + b, 0)).toBe(265);
+    expect(shrunk[0]!).toBeLessThan(110);
+    expect(shrunk[1]!).toBe(72); // already at TAB_MIN_WIDTH / natural width
+    expect(shrunk[2]!).toBeLessThan(112);
+    // Extremely tight: clamps at floors (ACTIVE_TAB_FLOOR=96, TAB_MIN_WIDTH=72).
+    expect(computeNaturalTabWidths(three, 150)).toEqual([96, 72, 72]);
   });
 });

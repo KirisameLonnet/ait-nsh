@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Work details has four levels (Compact, Standard, Detailed, Verbose), for every conversation in Settings or for
+  one from its tab's menu; the "Toggle detailed tool output" command is gone. Failed steps, approvals and
+  questions show at every level.
+- Errors and events show as cards that leave by themselves and stay in a notification center. The host's CPU,
+  memory, network and disks show in a popover of the status bar.
+- On macOS, menus, popovers and the pills over the composer let the conversation show through.
 - A turn that ends at once no longer stays shown as running, reopening the app with a workspace selected
   no longer lands on an error screen, and on Linux clicking a workspace's or tab's title works again.
 - macOS scroll-edge blur now uses a continuous two-pass shader in the edge band, keeping the center pixels untouched.

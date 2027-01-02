@@ -3,13 +3,16 @@ import { computed, signal, Text, View } from "nsh";
 import { AitStoreContext } from "@/contracts";
 import { HostStatusDot, isGuestHost, LocalDaemonCard, useLocalDaemon } from "@/hosts";
 import { HostSharingSheet } from "@/sharing";
-import { isMobileLayout } from "@/theme";
 import { Badge, Button, Progress } from "@/ui";
 
+import {
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPageBody,
+  SettingsRow,
+} from "../settings-ui";
 import { AppearanceCard } from "./AppearanceCard";
-import { HostCard, HostRow } from "./common";
 import { RestartDaemonCard } from "./RestartDaemonCard";
-
 
 export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
   const store = AitStoreContext();
@@ -30,86 +33,90 @@ export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
   });
 
   return (
-    <View class="gap-7">
-
+    <SettingsPageBody>
       <If
         when={host()}
-        else={<Text class="text-xs text-muted-foreground">Select a host.</Text>}
+        else={
+          <SettingsGroup title="Host" bare>
+            <SettingsEmpty message="Select a host." />
+          </SettingsGroup>
+        }
       >
         {(h) => (
-          <View class="gap-7">
-            <HostCard class="gap-4 p-5">
-              <View class="flex-row items-center justify-between gap-2">
-                <View class="flex-row items-center gap-2.5">
-                  <HostStatusDot status={snapshot()?.status} />
-                  <View class="gap-0.5">
-                    <Text class="text-sm font-semibold text-foreground">{h().name}</Text>
-                    <Text class="text-xs text-muted-foreground">
-                      ID: {h().id} · Daemon {h().daemonVersion ?? "unknown"} ·{" "}
-                      {h().platformOs ?? "unknown"}
-                    </Text>
-                  </View>
-                </View>
-                <Badge size="sm" variant="outline">
-                  {h().isLocal ? "Local" : h().preferredKind}
-                </Badge>
-              </View>
+          <SettingsPageBody>
+            <SettingsGroup title="Host">
+              <SettingsRow
+                leading={<HostStatusDot status={snapshot()?.status} />}
+                title={h().name}
+                description={`ID: ${h().id} · Daemon ${h().daemonVersion ?? "unknown"} · ${h().platformOs ?? "unknown"}`}
+                wrapDescription
+                trailing={
+                  <Badge size="sm">
+                    {h().isLocal ? "Local" : h().preferredKind}
+                  </Badge>
+                }
+              />
 
               <If when={snapshot()?.metrics}>
                 {(metrics) => (
-                  <View class="gap-2 pt-1">
-                    <View class="gap-1">
-                      <View class="flex-row justify-between">
+                  <View class="gap-3 py-2.5">
+                    <View class="gap-1.5">
+                      <View class="flex-row items-center justify-between gap-2">
                         <Text class="text-xs text-muted-foreground">CPU</Text>
-                        <Text class="text-xs font-medium text-foreground">
-                          {Math.round(metrics().cpuPercent)}%
+                        <Text
+                          class="text-xs font-medium text-foreground"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {`${Math.round(metrics().cpuPercent)}%`}
                         </Text>
                       </View>
                       <Progress
                         value={metrics().cpuPercent}
-                        trackClass="h-1.5 rounded-full bg-border"
+                        trackClass="h-1.5 rounded-full bg-ait-selected"
                         indicatorClass="h-1.5 rounded-full bg-primary"
                       />
                     </View>
-                    <View class="gap-1">
-                      <View class="flex-row justify-between">
+                    <View class="gap-1.5">
+                      <View class="flex-row items-center justify-between gap-2">
                         <Text class="text-xs text-muted-foreground">Memory</Text>
-                        <Text class="text-xs font-medium text-foreground">{memPercent()}%</Text>
+                        <Text
+                          class="text-xs font-medium text-foreground"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {`${memPercent()}%`}
+                        </Text>
                       </View>
                       <Progress
                         value={memPercent()}
-                        trackClass="h-1.5 rounded-full bg-border"
+                        trackClass="h-1.5 rounded-full bg-ait-selected"
                         indicatorClass="h-1.5 rounded-full bg-primary"
                       />
                     </View>
                   </View>
                 )}
               </If>
-
-            </HostCard>
+            </SettingsGroup>
 
             <AppearanceCard serverId={props.serverId} />
 
             <If when={!isGuestHost(h())}>
-              <View class="gap-2">
-                <Text class="text-sm font-semibold text-foreground">Sharing</Text>
-                <HostCard class="px-5 py-1">
-                  <HostRow
-                    title="Share this node"
-                    description="Give people or groups access to every project and workspace on this Host."
-                    trailing={
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        accessibilityLabel="Manage host sharing"
-                        onPress={() => sharingOpen.set(true)}
-                      >
-                        Manage
-                      </Button>
-                    }
-                  />
-                </HostCard>
-              </View>
+              <SettingsGroup title="Sharing">
+                <SettingsRow
+                  title="Share this node"
+                  description="Give people or groups access to every project and workspace on this Host."
+                  wrapDescription
+                  trailing={
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      accessibilityLabel="Manage host sharing"
+                      onPress={() => sharingOpen.set(true)}
+                    >
+                      Manage
+                    </Button>
+                  }
+                />
+              </SettingsGroup>
 
               <HostSharingSheet
                 open={sharingOpen()}
@@ -120,16 +127,18 @@ export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
             </If>
 
             <If when={isBuiltIn()}>
-              <LocalDaemonCard bare={!isMobileLayout()} />
+              <SettingsGroup title="Daemon">
+                <LocalDaemonCard bare />
+              </SettingsGroup>
             </If>
 
             {/* The built-in daemon restarts from its own card. */}
             <If when={!isBuiltIn()}>
               <Each of={[props.serverId]}>{(id) => <RestartDaemonCard serverId={id()} />}</Each>
             </If>
-          </View>
+          </SettingsPageBody>
         )}
       </If>
-    </View>
+    </SettingsPageBody>
   );
 }

@@ -352,10 +352,82 @@ describe("provider quotas", () => {
       fetchedAt: "2027-01-02T05:00:00Z",
       providers: [{
         providerId: "claude", displayName: "Claude", status: "error", planLabel: null, windows: [],
+        error: "Rate limited",
         lastSuccessful: { fetchedAt: "2027-01-02T04:00:00Z", report: { status: "available", windows: [window] } },
       }],
     }, {}, new Set());
+    expect(report!.status).toBe("error");
+    expect(report!.error).toBe("Rate limited");
+    expect(report!.stale).toBe(true);
     expect(report!.windows.length).toBe(1);
     expect(report!.updatedAt).toBe(Date.parse("2027-01-02T04:00:00Z"));
+  });
+
+  test("preserves unavailable problems, balances, details, and unknown usedPct without inventing 0", () => {
+    const reports = toUsage("s", {
+      fetchedAt: "2027-01-02T05:00:00Z",
+      providers: [
+        {
+          providerId: "claude",
+          displayName: "Claude",
+          status: "available",
+          planLabel: "Max",
+          windows: [
+            { id: "missing", label: "Weekly", usedPct: null, remainingPct: null },
+            { id: "rem", label: "5h", remainingPct: 35, shortfallPct: 12, tone: "warning" },
+          ],
+          balances: [
+            { id: "credit", label: "Extra usage", used: 12.5, remaining: 37.5, limit: 50, unit: "usd" },
+          ],
+          details: [{ id: "tier", label: "Tier", value: "Max 20x", tone: "ok" }],
+        },
+        {
+          providerId: "codex",
+          displayName: "Codex",
+          status: "unavailable",
+          planLabel: null,
+          windows: [],
+          problem: { kind: "rejected", status: 401, refreshedBy: "codex login" },
+        },
+        {
+          providerId: "gemini",
+          displayName: "Gemini",
+          status: "unavailable",
+          planLabel: null,
+          windows: [],
+          problem: { kind: "expired", expiresAt: "2027-01-02T01:00:00Z", refreshedBy: "gemini auth" },
+        },
+        {
+          providerId: "opencode",
+          displayName: "OpenCode",
+          status: "unavailable",
+          planLabel: null,
+          windows: [],
+          problem: { kind: "no_quota", detail: "Provider does not expose quotas" },
+        },
+      ],
+    }, {}, new Set());
+
+    expect(reports[0]!.windows[0]!.unknown).toBe(true);
+    expect(reports[0]!.windows[1]!.unknown).toBeUndefined();
+    expect(reports[0]!.windows[1]!.used).toBe(65);
+    expect(reports[0]!.windows[1]!.shortfallPct).toBe(12);
+    expect(reports[0]!.balances?.[0]).toMatchObject({
+      label: "Extra usage",
+      currency: "USD",
+      used: 12.5,
+      remaining: 37.5,
+      total: 50,
+    });
+    expect(reports[0]!.details?.[0]).toEqual({ id: "tier", label: "Tier", value: "Max 20x", tone: "ok" });
+
+    expect(reports[1]!.status).toBe("unavailable");
+    expect(reports[1]!.problem).toEqual({ kind: "rejected", status: 401, refreshedBy: "codex login" });
+    expect(reports[2]!.problem).toEqual({
+      kind: "expired",
+      expiresAt: "2027-01-02T01:00:00Z",
+      refreshedBy: "gemini auth",
+    });
+    expect(reports[3]!.problem).toEqual({ kind: "no_quota", detail: "Provider does not expose quotas" });
   });
 });

@@ -259,7 +259,7 @@ export function SettingsShell(props: SettingsShellProps) {
                 <SpringPress
                   compact
                   onPress={() => selectAppSection(item().id)}
-                  class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+                  class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-foreground/6 active:bg-foreground/16"
                 >
                   <Text class="text-[15px] font-medium text-foreground">
                     {item().label}
@@ -282,7 +282,7 @@ export function SettingsShell(props: SettingsShellProps) {
               <SpringPress
                 compact
                 onPress={() => addHostOpenSig.set(true)}
-                class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+                class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-foreground/6 active:bg-foreground/16"
               >
                 <Text class="text-[15px] font-medium text-foreground">Add host</Text>
                 <Text class="text-sm text-muted-foreground">›</Text>
@@ -307,7 +307,7 @@ export function SettingsShell(props: SettingsShellProps) {
                     <SpringPress
                       compact
                       onPress={() => selectHostSection(item().id)}
-                      class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+                      class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-foreground/6 active:bg-foreground/16"
                     >
                       <Text class="text-[15px] font-medium text-foreground">
                         {item().label}
@@ -325,7 +325,7 @@ export function SettingsShell(props: SettingsShellProps) {
 
   const renderDetailContent = (sel: SettingsSelection) => (
     <View
-      class="mx-auto w-full max-w-3xl px-4 pb-4"
+      class="mx-auto w-full max-w-[720px] px-4 pt-3 pb-4"
       onLayout={(event) => setSettingsPaneWidth(Math.round(event.bounds.size.width))}
     >
       <If when={sel.scope === "app"}>
@@ -389,7 +389,7 @@ export function SettingsShell(props: SettingsShellProps) {
 
 export const settingsPanelRegistration: PanelRegistration<"settings"> = {
   kind: "settings",
-  allowedZones: ["center"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   title: () => "Settings",

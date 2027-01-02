@@ -36,6 +36,7 @@ import { type FileWatchPort, FileWatchPortContext } from "@/panels/files";
 import { type WorkspaceSetupPort, WorkspaceSetupPortContext } from "@/panels/setup";
 import { type TerminalRenamePort, TerminalRenamePortContext } from "@/panels/terminal";
 import { type AgentStatisticsPort, AgentStatisticsPortContext } from "@/usage/agent-statistics-port";
+import { projectIconCache } from "@/runtime/project-icon-cache";
 import { createRuntime } from "@/runtime/start";
 import { type ProjectSettingsPort, ProjectSettingsPortContext } from "@/settings";
 import { type SharingPort, SharingPortContext } from "@/sharing";
@@ -48,6 +49,7 @@ import {
 } from "@/sidebar";
 import { type AssistantImagePort, AssistantImagePortContext } from "@/stream";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import { ProjectIconLoaderContext } from "@/ui";
 import { VoiceControlsContext, type VoiceControlsPort } from "@/voice";
 
 // Synchronously initialize the theme bus before first frame render (zero startup flash).
@@ -86,6 +88,9 @@ export function createAitAppRoot(ports: AitAppPorts) {
   const { store, daemonClient, bots, agentStatistics, agentSkills, agentProfiles, interaction, providers } = ports;
   const commandRegistry = ports.commandRegistry ?? createCommandRegistry();
   const panelRegistry = ports.panelRegistry ?? createPanelRegistry();
+  const projectIconLoader = ports.projectSettings
+    ? projectIconCache.createLoader(ports.projectSettings)
+    : undefined;
 
   // Register every shard panel synchronously before first render.
   registerAllPanels(panelRegistry, {
@@ -126,7 +131,8 @@ export function createAitAppRoot(ports: AitAppPorts) {
                               <PullRequestPortContext.Provider value={ports.pr}>
                                 <ProjectCreatePortContext.Provider value={ports.projectCreate}>
                                   <ProjectSettingsPortContext.Provider value={ports.projectSettings}>
-                                    <WorkspaceSetupPortContext.Provider value={ports.setup}>
+                                    <ProjectIconLoaderContext.Provider value={projectIconLoader}>
+                                      <WorkspaceSetupPortContext.Provider value={ports.setup}>
                                       <AssistantImagePortContext.Provider value={ports.assistantImage}>
                                         <ImportSessionPreviewPortContext.Provider value={ports.importPreview}>
                                           <FileWatchPortContext.Provider value={ports.fileWatch}>
@@ -149,7 +155,8 @@ export function createAitAppRoot(ports: AitAppPorts) {
                                           </FileWatchPortContext.Provider>
                                         </ImportSessionPreviewPortContext.Provider>
                                       </AssistantImagePortContext.Provider>
-                                    </WorkspaceSetupPortContext.Provider>
+                                      </WorkspaceSetupPortContext.Provider>
+                                    </ProjectIconLoaderContext.Provider>
                                   </ProjectSettingsPortContext.Provider>
                                 </ProjectCreatePortContext.Provider>
                               </PullRequestPortContext.Provider>

@@ -71,6 +71,16 @@ export interface HostDiskMetrics {
   readonly availableBytes: number;
 }
 
+export interface HostMetricsSample {
+  readonly at: number;
+  readonly cpuPercent: number | null;
+  readonly memoryUsedBytes: number;
+  readonly memoryTotalBytes: number;
+  readonly memoryPressurePercent?: number | null;
+  readonly rxBytesPerSec: number | null;
+  readonly txBytesPerSec: number | null;
+}
+
 export interface HostSystemMetrics {
   readonly cpuPercent: number;
   readonly cpuPercentRaw?: number | null;
@@ -87,6 +97,7 @@ export interface HostSystemMetrics {
   readonly cpuCount?: number;
   readonly uptimeSeconds?: number;
   readonly sampledAt?: number;
+  readonly history?: readonly HostMetricsSample[];
 }
 
 export interface HostFeatureFlags {
@@ -171,6 +182,14 @@ export interface ProjectDescriptor {
   readonly git?: boolean;
   /** The Host's synthetic project that only groups super workspaces. */
   readonly superGroup?: boolean;
+  /** What the project is a copy of (its upstream repository): the same on every Host that has one. */
+  readonly projectKey?: string;
+  /** Its name was given by the user, not read from the folder or repository. */
+  readonly customNamed?: boolean;
+  /** Effective icon revision reported by the Host (custom or automatic), used as cache key. */
+  readonly iconRevision?: string;
+  /** Custom icon revision when the user uploaded one. */
+  readonly customIconRevision?: string | null;
 }
 
 /** One project of a super workspace, with its own worktree in the workspace directory. */
@@ -1032,21 +1051,59 @@ export interface ScheduleEntry {
   readonly quotaFailureId?: string;
 }
 
+export type UsageTone = "default" | "ok" | "warning" | "danger";
+
+export type UsageReportStatus = "available" | "unavailable" | "error";
+
+export type UsageProblem =
+  | {
+      readonly kind: "expired";
+      readonly expiresAt: string;
+      readonly refreshedBy?: string;
+    }
+  | {
+      readonly kind: "rejected";
+      readonly status: number;
+      readonly refreshedBy?: string;
+    }
+  | {
+      readonly kind: "no_quota";
+      readonly detail: string;
+    };
+
+export interface UsageDetail {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: UsageTone;
+}
+
 export interface UsageWindow {
   readonly id: string;
   readonly label: string;
+  readonly shortLabel?: string;
+  readonly summary?: boolean;
   readonly used: number;
   readonly limit: number;
+  /** True when neither `usedPct` nor `remainingPct` was reported; never render as 0%. */
+  readonly unknown?: boolean;
   readonly unit: "tokens" | "requests" | "percent" | "credits";
   readonly resetsAt?: number;
   readonly runsOutAt?: number;
+  readonly shortfallPct?: number;
+  readonly tone?: UsageTone;
   readonly pinned: boolean;
 }
 
 export interface UsageBalance {
+  readonly id?: string;
+  readonly label?: string;
   readonly currency: string;
+  readonly used?: number;
   readonly remaining: number;
   readonly total?: number;
+  readonly resetsAt?: number;
+  readonly tone?: UsageTone;
 }
 
 export interface UsageHistoryPoint {
@@ -1062,15 +1119,71 @@ export interface UsageReport {
   readonly serverId: string;
   readonly providerId: string;
   readonly providerName: string;
+  readonly status?: UsageReportStatus;
+  readonly problem?: UsageProblem;
+  readonly error?: string;
+  readonly stale?: boolean;
+  readonly sourceLabel?: string;
   readonly accountLabel?: string;
   readonly planBadge?: string;
+  readonly fetchedAt?: number;
   readonly updatedAt: number;
   readonly windows: readonly UsageWindow[];
   readonly balance?: UsageBalance;
+  readonly balances?: readonly UsageBalance[];
+  readonly details?: readonly UsageDetail[];
   readonly history: readonly UsageHistoryPoint[];
 }
 
-export type ToolDetailDensity = "overview" | "detailed";
+export const WORK_DETAIL_LEVELS = ["compact", "standard", "detailed", "verbose"] as const;
+
+export type WorkDetailLevel = (typeof WORK_DETAIL_LEVELS)[number];
+
+/** Alias preserved for existing settings storage (`AppSettings.toolDetailDensity`). */
+export type ToolDetailDensity = WorkDetailLevel;
+
+export const DEFAULT_WORK_DETAIL_LEVEL: WorkDetailLevel = "standard";
+
+export const WORK_DETAIL_LABELS: Readonly<Record<WorkDetailLevel, string>> = {
+  compact: "Compact",
+  standard: "Standard",
+  detailed: "Detailed",
+  verbose: "Verbose",
+};
+
+export const WORK_DETAIL_DESCRIPTIONS: Readonly<Record<WorkDetailLevel, string>> = {
+  compact: "Category summary only, collapsed",
+  standard: "Summary with live step and reasoning preview",
+  detailed: "Flat while running, collapsed when done",
+  verbose: "Always expanded with full reasoning",
+};
+
+/** Verbose treats "Always expand reasoning" as enabled without duplicating the switch. */
+export function effectiveAutoExpandReasoning(
+  level: WorkDetailLevel,
+  autoExpandReasoning: boolean,
+): boolean {
+  return level === "verbose" || autoExpandReasoning;
+}
+
+/**
+ * Normalizes a persisted or incoming work detail setting:
+ * - `"compact" | "standard" | "detailed" | "verbose"` pass through unchanged
+ * - legacy `"overview"` migrates to `"standard"`
+ * - any other value falls back to `"standard"`
+ */
+export function normalizeWorkDetailLevel(value: unknown): WorkDetailLevel {
+  if (
+    value === "compact" ||
+    value === "standard" ||
+    value === "detailed" ||
+    value === "verbose"
+  ) {
+    return value;
+  }
+  if (value === "overview") return "standard";
+  return DEFAULT_WORK_DETAIL_LEVEL;
+}
 
 export type StatusBarUsageMode = "auto" | "percent" | "meter" | "both";
 

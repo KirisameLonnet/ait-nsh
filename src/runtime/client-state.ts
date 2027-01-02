@@ -4,14 +4,17 @@
 import { batch, horizontalSizeClass, signal } from "nsh";
 
 import type { AttachmentInput } from "ait-client-core";
-import type {
-  AppSettings,
-  ComposerAttachment,
-  DraftAgentConfig,
-  ReviewCommentDraft,
-  SidebarDisplayPrefs,
+import {
+  DEFAULT_WORK_DETAIL_LEVEL,
+  normalizeWorkDetailLevel,
+  type AppSettings,
+  type ComposerAttachment,
+  type DraftAgentConfig,
+  type ReviewCommentDraft,
+  type SidebarDisplayPrefs,
 } from "../contracts/models";
 import { isAppTarget, type OpenWorkspacePanel, type SheetStackEntry, workspaceTabTargetKey } from "../contracts/panels";
+import { hostScopedKey } from "../contracts/store-context";
 import { type AitStorePort, APP_SCOPE, type SettingsRoute } from "../contracts/stores";
 
 export interface StoragePort {
@@ -59,7 +62,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     scheduleDone: false,
     sound: true,
   },
-  toolDetailDensity: "overview",
+  toolDetailDensity: DEFAULT_WORK_DETAIL_LEVEL,
   autoExpandReasoning: false,
   chatOutlineEnabled: true,
   syntaxTheme: "one",
@@ -221,13 +224,27 @@ export function createClientState(
   const save = (name: string, value: unknown) => {
     storage.setItem(name, JSON.stringify(value)).catch((error: unknown) => console.warn(String(error)));
   };
-  const load = async <T extends object>(name: string, into: { update(change: (value: T) => T): void }) => {
+  const load = async <T extends object>(
+    name: string,
+    into: { update(change: (value: T) => T): void },
+    normalize?: (value: T) => T,
+  ) => {
     try {
       const saved = await storage.getItem(name);
-      if (saved) into.update((value) => ({ ...value, ...(JSON.parse(saved) as Partial<T>) }));
+      if (saved) {
+        into.update((value) => {
+          const merged = { ...value, ...(JSON.parse(saved) as Partial<T>) };
+          return normalize ? normalize(merged) : merged;
+        });
+      }
     } catch (error) {
       console.warn(`Cannot restore ${name}: ${String(error)}`);
     }
+  };
+
+  const normalizeAppSettings = (value: AppSettings): AppSettings => {
+    const level = normalizeWorkDetailLevel(value.toolDetailDensity);
+    return level === value.toolDetailDensity ? value : { ...value, toolDetailDensity: level };
   };
 
   // Nothing is written until what was saved is read, or the first change would drop it.
@@ -290,6 +307,12 @@ export function createClientState(
     saveLayout();
   }
 
+  const panelScopeKey = (workspaceId: string, serverId?: string): string => {
+    if (workspaceId === APP_SCOPE || !serverId) return workspaceId;
+    if (workspaceId.startsWith(`${serverId}/`) || workspaceId.includes("::")) return workspaceId;
+    return hostScopedKey(serverId, workspaceId);
+  };
+
   const members: ClientMembers = {
     sidebarPrefs: () => sidebar(),
     updateSidebarPrefs(patch) {
@@ -298,7 +321,7 @@ export function createClientState(
     },
     settings: () => settings(),
     updateSettings(patch) {
-      settings.update((value) => ({ ...value, ...patch }));
+      settings.update((value) => normalizeAppSettings({ ...value, ...patch }));
       save("ait.settings", settings());
     },
     draftConfig: (draftId) => drafts()[draftId] ?? {},
@@ -333,8 +356,8 @@ export function createClientState(
         attachments.update(from, () => []);
       });
     },
-    openPanels: (workspaceId) => panels.get(workspaceId),
-    activePanelId: (workspaceId) => active()[workspaceId] ?? null,
+    openPanels: (workspaceId, serverId) => panels.get(panelScopeKey(workspaceId, serverId)),
+    activePanelId: (workspaceId, serverId) => active()[panelScopeKey(workspaceId, serverId)] ?? null,
     sheetStack: () => sheets(),
     openWorkspaceTarget(target, zone = "center", at) {
       if (target.kind === "settings" && settingsArePage()) {
@@ -346,42 +369,46 @@ export function createClientState(
       // App pages need no workspace; settings is where a lost password is typed again.
       if (!scope && isAppTarget(target)) scope = { serverId: "", workspaceId: APP_SCOPE };
       if (!scope) return;
+      const scopeKey = panelScopeKey(scope.workspaceId, scope.serverId);
       const panelId = `panel-${workspaceTabTargetKey(target)}`;
       batch(() => {
-        panels.update(scope.workspaceId, (list) => {
+        panels.update(scopeKey, (list) => {
           const found = list.find((one) => one.panelId === panelId);
           // The app page replaces the one before it: closing it never uncovers an older page.
           if (scope.workspaceId === APP_SCOPE) return [found ?? { panelId, ...scope, zone, target }];
           return found ? list : [...list, { panelId, ...scope, zone, target }];
         });
-        if (!at?.background) active.update((map) => ({ ...map, [scope.workspaceId]: panelId }));
+        if (!at?.background) active.update((map) => ({ ...map, [scopeKey]: panelId }));
       });
       saveLayout();
     },
-    replaceWorkspacePanel(workspaceId, panelId, target) {
+    replaceWorkspacePanel(workspaceId, panelId, target, serverId) {
+      const scopeKey = panelScopeKey(workspaceId, serverId);
       const next = `panel-${workspaceTabTargetKey(target)}`;
       batch(() => {
-        panels.update(workspaceId, (list) =>
+        panels.update(scopeKey, (list) =>
           list
             .filter((one) => one.panelId === panelId || one.panelId !== next)
             .map((one) => (one.panelId === panelId ? { ...one, panelId: next, target } : one)),
         );
-        if (active()[workspaceId] === panelId) active.update((map) => ({ ...map, [workspaceId]: next }));
+        if (active()[scopeKey] === panelId) active.update((map) => ({ ...map, [scopeKey]: next }));
       });
       saveLayout();
     },
-    closeWorkspacePanel(workspaceId, panelId) {
+    closeWorkspacePanel(workspaceId, panelId, serverId) {
+      const scopeKey = panelScopeKey(workspaceId, serverId);
       batch(() => {
-        panels.update(workspaceId, (list) => list.filter((one) => one.panelId !== panelId));
-        if (active()[workspaceId] === panelId) {
-          active.update((map) => ({ ...map, [workspaceId]: panels.get(workspaceId).at(-1)?.panelId ?? null }));
+        panels.update(scopeKey, (list) => list.filter((one) => one.panelId !== panelId));
+        if (active()[scopeKey] === panelId) {
+          active.update((map) => ({ ...map, [scopeKey]: panels.get(scopeKey).at(-1)?.panelId ?? null }));
         }
       });
       saveLayout();
     },
-    selectWorkspacePanel(workspaceId, panelId) {
+    selectWorkspacePanel(workspaceId, panelId, serverId) {
       settingsRoute.set(null);
-      active.update((map) => ({ ...map, [workspaceId]: panelId }));
+      const scopeKey = panelScopeKey(workspaceId, serverId);
+      active.update((map) => ({ ...map, [scopeKey]: panelId }));
       saveLayout();
     },
     pushCompactSheet(entry) {
@@ -425,6 +452,11 @@ export function createClientState(
     members,
     save,
     dropPanels,
-    restore: () => Promise.all([load("ait.sidebarPrefs", sidebar), load("ait.settings", settings), restoreWork()]),
+    restore: () =>
+      Promise.all([
+        load("ait.sidebarPrefs", sidebar),
+        load("ait.settings", settings, normalizeAppSettings),
+        restoreWork(),
+      ]),
   };
 }

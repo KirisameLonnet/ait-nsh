@@ -15,6 +15,7 @@ import { Application, isAvailable as desktopAvailable, Window, windowState } fro
 
 import type { AitStorePort } from "@/contracts";
 import { attentionEvents, type AgentAttentionSnap } from "../desktop/attention";
+import { dismissNotification, notify } from "@/notifications";
 import { resolveNotificationPrefs } from "@/settings/app-prefs";
 import { toast } from "@/ui";
 
@@ -153,7 +154,86 @@ export function startDesktopNotifications(
         };
         nextAgents.set(key, current);
         if (!initialized) continue;
-        for (const event of attentionEvents(key, prevAgents.get(key), current)) {
+        const prev = prevAgents.get(key);
+        // Auto-dismiss sticky approval / error toasts once the condition is resolved.
+        if (prev) {
+          const currentPermIds = new Set(current.permissions.map((p) => p.id));
+          untracked(() => {
+            for (const oldPerm of prev.permissions) {
+              if (!currentPermIds.has(oldPerm.id)) {
+                dismissNotification(`approval:${key}:${oldPerm.id}`);
+                dismissNotification(`question:${key}:${oldPerm.id}`);
+              }
+            }
+            if (prev.status === "waiting_permission" && current.status !== "waiting_permission") {
+              dismissNotification(`approval:${key}`);
+            }
+            if (prev.status === "error" && current.status !== "error") {
+              dismissNotification(`agent-error:${key}`);
+            }
+          });
+        }
+        for (const event of attentionEvents(key, prev, current)) {
+          // System notification toggle (`prefs.enabled`) only governs OS banners; in-app
+          // approval / question / error cards always notify, and finished respects `prefs.completed`.
+          const shouldNotifyInApp =
+            event.reason === "permission" ||
+            event.reason === "question" ||
+            event.reason === "error" ||
+            (event.reason === "finished" && prefs.completed);
+          if (shouldNotifyInApp) {
+            const label = agent.title || "Agent";
+            const scope = {
+              serverId: agent.serverId,
+              workspaceId: agent.workspaceId,
+              workspaceName: workspace.title,
+              agentId: agent.id,
+            };
+            untracked(() => {
+              if (event.reason === "permission") {
+                notify({
+                  id: event.permissionId ? `approval:${key}:${event.permissionId}` : `approval:${key}`,
+                  source: "approval",
+                  level: "attention",
+                  sticky: true,
+                  title: `${label} needs approval`,
+                  body:
+                    [event.permissionTitle, event.permissionDescription].filter(Boolean).join(" — ") ||
+                    "Permission requested.",
+                  scope,
+                });
+              } else if (event.reason === "question") {
+                notify({
+                  id: event.permissionId ? `question:${key}:${event.permissionId}` : `approval:${key}`,
+                  source: "approval",
+                  level: "attention",
+                  sticky: true,
+                  title: `${label} has a question`,
+                  body: event.permissionTitle ?? event.permissionDescription ?? "Waiting for your answer.",
+                  scope,
+                });
+              } else if (event.reason === "error") {
+                notify({
+                  id: `agent-error:${key}`,
+                  source: "agent",
+                  level: "error",
+                  sticky: true,
+                  title: `${label} failed`,
+                  body: "Encountered an error.",
+                  scope,
+                });
+              } else if (event.reason === "finished") {
+                notify({
+                  id: `agent-done:${key}`,
+                  source: "agent",
+                  level: "success",
+                  title: `${label} finished`,
+                  body: "Finished working.",
+                  scope,
+                });
+              }
+            });
+          }
           void dispatchAgentNotification(
             {
               ...event,
@@ -193,6 +273,24 @@ export function startDesktopNotifications(
         current.lastRunAt != null &&
         current.lastRunAt !== prev.lastRunAt &&
         latestRun?.status !== "running";
+      if (runFinished && latestRun?.status === "failed") {
+        untracked(() =>
+          notify({
+            id: `schedule-fail:${schedule.id}`,
+            source: "schedule",
+            level: "error",
+            sticky: true,
+            title: `${current.name} failed`,
+            body: latestRun.error ?? "Scheduled run failed.",
+            scope: {
+              serverId: schedule.serverId,
+              scheduleId: schedule.id,
+            },
+          }),
+        );
+      } else if (runFinished && latestRun?.status === "succeeded") {
+        untracked(() => dismissNotification(`schedule-fail:${schedule.id}`));
+      }
       if ((runFinished || lastRunAdvanced) && prefs.enabled && prefs.scheduleDone) {
         const failed = latestRun?.status === "failed";
         const key = `schedule:${schedule.id}:${latestRun?.id ?? current.lastRunAt ?? "done"}`;

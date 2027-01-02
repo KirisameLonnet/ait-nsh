@@ -17,6 +17,10 @@ const PNG_BYTES = new Uint8Array([
 
 const callsSig = signal<string[]>([]);
 const failFirstSig = signal(true);
+const showCachedSig = signal(false);
+
+const DIRECT_PNG_URI =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIAAAUAAeImBZsAAAAASUVORK5CYII=";
 
 const mockPort: AssistantImagePort = {
   async readImage(serverId, cwd, path) {
@@ -39,25 +43,53 @@ const mockPort: AssistantImagePort = {
 
 mount(() => (
   <AssistantImagePortContext.Provider value={mockPort}>
-    <View class="gap-3 p-4">
+    <View class="gap-2 p-4">
       <AssistantReplyImage
         src="./assets/ok.png"
         alt="OK chart"
         serverId="s1"
         workspaceRoot="/repo"
+        width={60}
+        height={40}
       />
       <AssistantReplyImage
         src="/repo/assets/missing.png"
         alt="Missing chart"
         serverId="s1"
         workspaceRoot="/repo"
+        width={60}
+        height={40}
       />
       <AssistantReplyImage
         src="./flaky.png"
         alt="Flaky chart"
         serverId="s1"
         workspaceRoot="/repo"
+        width={60}
+        height={40}
       />
+      <AssistantReplyImage src={DIRECT_PNG_URI} alt="Direct chart" width={60} height={40} />
+      <AssistantReplyImage src="javascript:alert(1)" alt="Invalid chart" width={60} height={40} />
+      <AssistantReplyImage
+        src="./assets/no-host.png"
+        alt="No host chart"
+        workspaceRoot="/repo"
+        width={60}
+        height={40}
+      />
+      <View role="button" onPress={() => showCachedSig.set(true)}>
+        <Text>Mount cached</Text>
+      </View>
+      <If when={showCachedSig()}>
+        <AssistantReplyImage
+          src="./assets/ok.png"
+          alt="Cached OK chart"
+          serverId="s1"
+          workspaceRoot="/repo"
+          width={60}
+          height={40}
+        />
+      </If>
       <Text>{`calls:${callsSig().join(",")}`}</Text>
     </View>
   </AssistantImagePortContext.Provider>

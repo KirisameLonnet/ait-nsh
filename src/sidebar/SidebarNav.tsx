@@ -137,7 +137,7 @@ export function SidebarFooter() {
                 compact
                 accessibilityLabel="Settings"
                 onPress={() => store.openSettings()}
-                class={`min-h-[32px] flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                class={`min-h-[32px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
               >
                 <Icon icon={IconSettings} size={16} tint={token("muted-foreground")} />
                 <Text class="text-sm text-foreground">Settings</Text>
@@ -145,14 +145,20 @@ export function SidebarFooter() {
             }
           >
             <Menu>
-              <MenuTrigger
-                variant="ghost"
-                size={size()}
-                accessibilityLabel={`Account ${view().userName ?? ""}`}
-              >
-                <View class="flex-row items-center gap-2.5 px-2.5">
+              {/* A trigger with a view inside draws no button of its own: this row is the whole target. */}
+              <MenuTrigger>
+                <View
+                  role="button"
+                  accessible
+                  focusable
+                  testID="sidebar-account"
+                  accessibilityLabel={`Account ${view().userName ?? ""}`}
+                  class={`min-w-0 flex-1 flex-row items-center gap-2.5 px-2.5 ${
+                    isMobileLayout() ? "min-h-[44px] rounded-xl" : "min-h-[32px] rounded-lg"
+                  } ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                >
                   <Icon icon={IconUser} size={16} tint={token("muted-foreground")} />
-                  <Text class="line-clamp-1 max-w-[140px] text-sm font-medium text-foreground">
+                  <Text class="line-clamp-1 min-w-0 flex-1 text-sm font-medium text-foreground">
                     {view().userName ?? "Account"}
                   </Text>
                 </View>

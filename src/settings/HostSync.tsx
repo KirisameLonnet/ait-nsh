@@ -13,11 +13,16 @@ import {
   startSync,
   stopSync,
 } from "./host-sync";
+import { SettingsRow } from "./settings-ui";
 import { steadyLink } from "./steady";
 
 const REFRESH_MS = 5_000;
 
-export function HostSync(props: { readonly serverId: string; readonly name: string; readonly online: boolean }) {
+export function HostSync(props: {
+  readonly serverId: string;
+  readonly name: string;
+  readonly online: boolean;
+}) {
   const account = AccountContext();
   const request = HostRequestContext();
   const view = useAccount(account);
@@ -104,30 +109,35 @@ export function HostSync(props: { readonly serverId: string; readonly name: stri
   };
 
   return (
-    <View class="gap-1 py-3.5">
-      <View class="flex-row items-center gap-3">
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-sm font-medium text-foreground">Online Service sync</Text>
-          <Text class="text-xs text-muted-foreground">
-            {!enabled() && !signedIn(view()) ? "Sign in under Online Service first" : status()}
-          </Text>
-        </View>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={
-            busy() ||
-            !props.online ||
-            publication()?.management?.autonomous !== true ||
-            (!enabled() && !signedIn(view()))
-          }
-          onPress={() => void toggle()}
-        >
-          {busy() ? "Syncing…" : enabled() ? "Stop syncing" : "Sync computer"}
-        </Button>
-      </View>
+    <View>
+      <SettingsRow
+        title="Online Service sync"
+        description={
+          !enabled() && !signedIn(view()) ? "Sign in under Online Service first" : status()
+        }
+        wrapDescription
+        trailing={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              busy() ||
+              !props.online ||
+              publication()?.management?.autonomous !== true ||
+              (!enabled() && !signedIn(view()))
+            }
+            onPress={() => void toggle()}
+          >
+            {busy() ? "Syncing…" : enabled() ? "Stop syncing" : "Sync computer"}
+          </Button>
+        }
+      />
       <If when={problem()}>
-        {(text) => <Text class="text-xs text-destructive">{text()}</Text>}
+        {(text) => (
+          <View class="pb-2.5">
+            <Text class="text-xs text-destructive">{text()}</Text>
+          </View>
+        )}
       </If>
     </View>
   );

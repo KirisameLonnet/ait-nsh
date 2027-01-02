@@ -19,7 +19,7 @@ import { Input as MessageInput } from "nsh/base";
 
 import type { ComposerAttachment, ComposerPort, DraftAgentConfig, StreamItem } from "@/contracts";
 import { AitStoreContext, DaemonClientContext, InteractionContext } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { DESKTOP_TOKENS, isMobileLayout } from "@/theme";
 import {
   Button,
   Dialog,
@@ -50,6 +50,7 @@ import {
   realtimeOwner,
   rememberSource,
   setDictationOwner,
+  setDraftText,
   setRealtimeOwner,
 } from "./drafts";
 import { createField } from "./field";
@@ -111,6 +112,8 @@ export interface ComposerBarProps extends ViewProps {
   onAgentCreated?: (agentId: string) => void;
   /** A message was sent from this composer. */
   onSent?: () => void;
+  /** The height of the message box alone, without the capsules and notices above it. */
+  onBoxHeight?: (height: number) => void;
   /** Without it the dictation and realtime voice buttons are hidden. */
   voice?: VoiceControlsPort;
   /** `/exit`; defaults to closing the workspace's active panel. */
@@ -141,6 +144,7 @@ export function ComposerBar(props: ComposerBarProps) {
     "draftSeed",
     "clearDraftSeed",
     "onSent",
+    "onBoxHeight",
     "openBtw",
     "onAgentCreated",
     "voice",
@@ -229,6 +233,11 @@ export function ComposerBar(props: ComposerBarProps) {
   });
 
   const field = createField(port, (action) => run(action));
+  effect(() => {
+    const id = own.draftId;
+    if (!isDraft() || !id) return;
+    setDraftText(id, field.text());
+  });
   const sending = () => field.view()?.sending === true || own.submitting === true;
   const running = () => isAgentBusy(agent()?.status);
   // A draft cannot name a provider before the Host's list has arrived (the original's
@@ -633,6 +642,12 @@ export function ComposerBar(props: ComposerBarProps) {
       }}
     >
       <CapsuleDock agentId={own.agentId ?? ""} todos={latestTodos()} />
+      {/* What the conversation fades out under: the box and the lines of text right above it. */}
+      <View
+        class="gap-2"
+        style={isMobileLayout() ? { pointerEvents: "box-none" } : undefined}
+        onLayout={(event) => own.onBoxHeight?.(Math.round(event.bounds.size.height))}
+      >
       <If when={voicePort()}>
         <RealtimeVoiceBar
           onToggleMute={(muted) => void voiceAction(() => voicePort()?.setRealtimeMuted(muted))}
@@ -653,7 +668,8 @@ export function ComposerBar(props: ComposerBarProps) {
 
       <FloatingChrome
         chromeRole="composer"
-        class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 rounded-2xl p-2"}
+        class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 p-2"}
+        style={isMobileLayout() ? undefined : { borderRadius: DESKTOP_TOKENS.composerRadius }}
       >
         <If
           when={dictating()}
@@ -876,6 +892,7 @@ export function ComposerBar(props: ComposerBarProps) {
           />
         </If>
       </FloatingChrome>
+      </View>
 
       <Dialog open={fullscreen()} onOpenChange={(next) => fullscreen.set(next)}>
         <DialogContent width={760} scroll={false} autoFocus>

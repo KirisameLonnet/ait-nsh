@@ -8,6 +8,7 @@ import {
   type PanelRenderContext,
   type WorkspacePrBadge,
 } from "@/contracts";
+import { notify } from "@/notifications";
 import {
   composerTarget,
   CopyIcon,
@@ -428,9 +429,18 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
       toast.success(action === "ready" ? "Pull request marked ready" : "Pull request closed");
       await loadStatus(false);
     } catch (error) {
+      const formatted = formatPrError(error);
+      notify({
+        id: `pr-action:${targetWorkspaceId}:${action}`,
+        source: "git",
+        level: "error",
+        title: `${label} failed`,
+        body: formatted,
+        scope: { serverId: props.ctx.serverId, workspaceId: targetWorkspaceId },
+      });
       await AlertDialog.show({
         title: `${label} failed`,
-        description: formatPrError(error),
+        description: formatted,
         actions: [{ id: "ok", label: "OK" }],
       });
     } finally {
@@ -460,9 +470,18 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
       toast.success(enabled ? "Auto-merge enabled" : "Auto-merge disabled");
       await loadStatus(false);
     } catch (error) {
+      const formatted = formatPrError(error);
+      notify({
+        id: `pr-automerge:${targetWorkspaceId}`,
+        source: "git",
+        level: "error",
+        title: "Auto-merge update failed",
+        body: formatted,
+        scope: { serverId: props.ctx.serverId, workspaceId: targetWorkspaceId },
+      });
       await AlertDialog.show({
         title: "Auto-merge update failed",
-        description: formatPrError(error),
+        description: formatted,
         actions: [{ id: "ok", label: "OK" }],
       });
     } finally {
@@ -914,7 +933,8 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
 
 export const pullRequestPanelRegistration: PanelRegistration<"pull_request"> = {
   kind: "pull_request",
-  allowedZones: ["right", "center"],
+  allowedZones: ["right", "center", "bottom"],
+  defaultZone: "right",
   singleton: true,
   closable: true,
   compactSheet: { openAsTab: true },

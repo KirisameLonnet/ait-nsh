@@ -2,6 +2,7 @@
 import { computed, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext, DaemonClientContext, type PanelRegistration, type PanelRenderContext } from "@/contracts";
+import { notify } from "@/notifications";
 import { bumpDiffRevision, errorMessage, isReadOnly, RefreshIcon, ToolAction } from "@/panels/files";
 import { Spinner } from "@/ui";
 
@@ -50,7 +51,16 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
       await daemon.discardChanges(wsId, paths);
       bumpDiffRevision(wsId);
     } catch (error) {
-      failure.set(errorMessage(error));
+      const msg = errorMessage(error);
+      failure.set(msg);
+      notify({
+        id: `git-discard:${wsId}`,
+        source: "git",
+        level: "error",
+        title: "Discard changes failed",
+        body: msg,
+        scope: { serverId: props.ctx.serverId, workspaceId: wsId, workspaceName: workspace()?.title },
+      });
     }
   };
 
@@ -64,7 +74,16 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
       bumpDiffRevision(wsId);
       await data.refetch();
     } catch (error) {
-      failure.set(formatGitError(error));
+      const msg = formatGitError(error);
+      failure.set(msg);
+      notify({
+        id: `git-refresh:${wsId}`,
+        source: "git",
+        level: "error",
+        title: "Git refresh failed",
+        body: msg,
+        scope: { serverId: props.ctx.serverId, workspaceId: wsId, workspaceName: workspace()?.title },
+      });
     } finally {
       refreshing.set(false);
     }
@@ -184,9 +203,10 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
 
 export const changesTreePanelRegistration: PanelRegistration<"changes_tree"> = {
   kind: "changes_tree",
-  allowedZones: ["right"],
+  allowedZones: ["right", "center", "bottom"],
+  defaultZone: "right",
   singleton: true,
-  closable: false,
+  closable: true,
   compactSheet: { openAsTab: false },
   title: () => "Changes",
   render: (ctx) => <ChangesTreePanel ctx={ctx} />,

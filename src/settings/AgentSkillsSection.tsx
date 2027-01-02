@@ -23,6 +23,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  MoreIcon,
+  PencilIcon,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -31,6 +37,7 @@ import {
   SheetTitle,
   Spinner,
   Switch,
+  Trash2Icon,
 } from "@/ui";
 
 import {
@@ -39,6 +46,7 @@ import {
   type AgentSkillsStatus,
   useAgentSkillsPort,
 } from "./agent-skills-port";
+import { SettingsEmpty, SettingsGroup, SettingsRow } from "./settings-ui";
 
 const UNKNOWN_OUTCOME = "The Host did not confirm the change. Check status to see what it holds.";
 
@@ -114,6 +122,19 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
     return s.selection.skills.some((name) => s.available.includes(name));
   });
 
+  const canInstall = () => hasSelected() && displayState() === "not-installed";
+  const canUpdate = () => hasSelected() && displayState() === "drift";
+  const canUninstall = () =>
+    hasSelected() && (displayState() === "up-to-date" || displayState() === "drift");
+  const chooseIsPrimary = () => !canInstall() && !canUpdate();
+  const hasMenuItems = () => !chooseIsPrimary() || canUninstall();
+
+  const rowDescription = () => {
+    const installed = status()?.installed ?? [];
+    if (installed.length > 0) return installed.join(", ");
+    return "Teach your agents to orchestrate through the CLI.";
+  };
+
   const checkStatus = () => {
     failure.set(null);
     statusOverride.set(null);
@@ -134,70 +155,45 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
     }
   };
 
-  const cardClass = () =>
-    isCompact()
-      ? "gap-3 rounded-lg bg-card p-4"
-      : "gap-3 py-2";
-
   return (
     <If when={port}>
-      <View class="gap-2">
-        <Text class="text-xs font-semibold text-muted-foreground">Orchestration skills</Text>
-
+      <SettingsGroup
+        title="Orchestration skills"
+        bare={!online() || !supported() || (Boolean(statusQuery.error()) && !status())}
+      >
         <If
           when={online() && supported()}
           else={
-            <View class={cardClass()}>
-              <Text class="text-xs text-muted-foreground">
-                {online()
+            <SettingsEmpty
+              message={
+                online()
                   ? "Update this host to manage orchestration skills"
-                  : "Connect to this host to manage orchestration skills"}
-              </Text>
-            </View>
+                  : "Connect to this host to manage orchestration skills"
+              }
+            />
           }
         >
-          <View class={cardClass()}>
-            <Loading fallback={<Spinner tint={token("muted-foreground")} />}>
-              <If
-                when={statusQuery.error() && !status()}
-                else={
-                  <View class="gap-3">
-                    <View class="flex-row flex-wrap items-center justify-between gap-3">
-                      <View class="min-w-0 flex-1 gap-0.5">
-                        <View class="flex-row items-center gap-2">
-                          <Text class="text-sm font-medium text-foreground">
-                            Orchestration skills
-                          </Text>
-                          <If when={displayState() === "up-to-date"}>
-                            <Badge size="sm" variant="outline">
-                              Installed
-                            </Badge>
-                          </If>
-                          <If when={displayState() === "drift"}>
-                            <Badge size="sm" variant="outline">
-                              Update available
-                            </Badge>
-                          </If>
-                        </View>
-                        <Text class="text-xs text-muted-foreground">
-                          {displayState() === "drift"
-                            ? "Update available"
-                            : "Teach your agents to orchestrate through the CLI"}
-                        </Text>
-                      </View>
-
-                      <View class="flex-row flex-wrap items-center gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={status() === null || working()}
-                          accessibilityLabel="Choose skills"
-                          onPress={() => choosingServer.set(props.serverId)}
-                        >
-                          Choose skills
-                        </Button>
-
-                        <If when={hasSelected() && displayState() === "not-installed"}>
+          <Loading fallback={<View class="py-3"><Spinner tint={token("muted-foreground")} /></View>}>
+            <If
+              when={statusQuery.error() && !status()}
+              else={
+                <View>
+                  <SettingsRow
+                    title="CLI skills"
+                    badge={
+                      <>
+                        <If when={displayState() === "up-to-date"}>
+                          <Badge size="sm">Installed</Badge>
+                        </If>
+                        <If when={displayState() === "drift"}>
+                          <Badge size="sm">Update available</Badge>
+                        </If>
+                      </>
+                    }
+                    description={rowDescription()}
+                    trailing={
+                      <View class="flex-row items-center gap-1.5">
+                        <If when={canInstall()}>
                           <Button
                             size="sm"
                             variant="outline"
@@ -210,75 +206,89 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
                               );
                             }}
                           >
-                            {working() ? "Installing..." : "Install"}
+                            {working() ? "Installing…" : "Install"}
                           </Button>
                         </If>
-
-                        <If when={hasSelected() && displayState() === "drift"}>
+                        <If when={canUpdate()}>
                           <Button
                             size="sm"
                             variant="outline"
                             disabled={working()}
                             onPress={() => confirmUpdateServer.set(props.serverId)}
                           >
-                            {working() ? "Working..." : "Update"}
+                            {working() ? "Working…" : "Update"}
                           </Button>
                         </If>
-
-                        <If
-                          when={
-                            hasSelected() &&
-                            (displayState() === "up-to-date" || displayState() === "drift")
-                          }
-                        >
+                        <If when={chooseIsPrimary()}>
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={working()}
-                            onPress={() => confirmUninstallServer.set(props.serverId)}
+                            disabled={status() === null || working()}
+                            accessibilityLabel="Choose skills"
+                            onPress={() => choosingServer.set(props.serverId)}
                           >
-                            Uninstall
+                            Choose skills
                           </Button>
                         </If>
+                        <If when={hasMenuItems()}>
+                          <Menu>
+                            <MenuTrigger
+                              size="sm"
+                              variant="ghost"
+                              icon={MoreIcon}
+                              disabled={status() === null || working()}
+                              accessibilityLabel="Orchestration skills actions"
+                            />
+                            <MenuContent align="end">
+                              <If when={!chooseIsPrimary()}>
+                                <MenuItem
+                                  icon={PencilIcon}
+                                  accessibilityLabel="Choose skills"
+                                  onSelect={() => choosingServer.set(props.serverId)}
+                                >
+                                  Choose skills
+                                </MenuItem>
+                              </If>
+                              <If when={canUninstall()}>
+                                <MenuItem
+                                  destructive
+                                  icon={Trash2Icon}
+                                  accessibilityLabel="Uninstall"
+                                  onSelect={() => confirmUninstallServer.set(props.serverId)}
+                                >
+                                  Uninstall
+                                </MenuItem>
+                              </If>
+                            </MenuContent>
+                          </Menu>
+                        </If>
                       </View>
-                    </View>
+                    }
+                  />
 
-                    <If when={(status()?.installed.length ?? 0) > 0}>
-                      <View class="flex-row flex-wrap gap-1.5">
-                        <Each of={status()?.installed ?? []} key={(name) => name}>
-                          {(name) => (
-                            <Badge size="sm" variant="outline">
-                              {name()}
-                            </Badge>
-                          )}
-                        </Each>
+                  <If when={failure()}>
+                    {(text) => (
+                      <View class="mb-2 flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-muted px-3.5 py-2">
+                        <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
+                        <Button size="sm" variant="outline" onPress={checkStatus}>
+                          Check status
+                        </Button>
                       </View>
-                    </If>
-                  </View>
-                }
-              >
-                <View class="flex-row flex-wrap items-center justify-between gap-2">
-                  <Text class="min-w-0 flex-1 text-xs text-destructive">
-                    Unable to check orchestration skills status.
-                  </Text>
+                    )}
+                  </If>
+                </View>
+              }
+            >
+              <SettingsEmpty
+                message="Unable to check orchestration skills status."
+                action={
                   <Button size="sm" variant="outline" onPress={checkStatus}>
                     Retry
                   </Button>
-                </View>
-              </If>
-            </Loading>
-
-            <If when={failure()}>
-              {(text) => (
-                <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
-                  <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
-                  <Button size="sm" variant="outline" onPress={checkStatus}>
-                    Check status
-                  </Button>
-                </View>
-              )}
+                }
+              />
             </If>
-          </View>
+          </Loading>
 
           <AlertDialog
             open={confirmUpdateServer() !== null}
@@ -357,7 +367,7 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
             )}
           </If>
         </If>
-      </View>
+      </SettingsGroup>
     </If>
   );
 }
@@ -418,7 +428,7 @@ function SkillSelectionModal(props: {
 
   const body = () => (
     <View class="gap-4">
-      <View class="flex-row items-center justify-between gap-3 rounded-md bg-muted px-3 py-2.5">
+      <View class="flex-row items-center justify-between gap-3 rounded-xl bg-muted px-3.5 py-2.5">
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class="text-sm font-medium text-foreground">All skills</Text>
           <Text class="text-xs text-muted-foreground">
@@ -434,7 +444,7 @@ function SkillSelectionModal(props: {
       </View>
 
       <View class="gap-2">
-        <Text class="text-xs font-semibold text-muted-foreground">Bundled skills</Text>
+        <Text class="text-xs font-medium text-muted-foreground">Bundled skills</Text>
         <If
           when={props.available.length > 0}
           else={<Text class="text-xs text-muted-foreground">This host bundles no skills.</Text>}
@@ -457,7 +467,7 @@ function SkillSelectionModal(props: {
 
       <If when={saveError()}>
         {(text) => (
-          <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
+          <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-muted px-3.5 py-2">
             <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
             <Button
               size="sm"
@@ -481,7 +491,7 @@ function SkillSelectionModal(props: {
         Cancel
       </Button>
       <Button size="sm" disabled={saving()} onPress={() => void submit()}>
-        {saving() ? "Saving..." : "Save"}
+        {saving() ? "Saving…" : "Save"}
       </Button>
     </View>
   );

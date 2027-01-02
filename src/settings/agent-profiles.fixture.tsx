@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 
 import { AitStoreContext, createMockAitStore, type ProviderDescriptor } from "@/contracts";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import { Button } from "@/ui";
 
 import { AgentProfilesSection } from "./AgentProfilesSection";
 import {
@@ -25,6 +26,7 @@ const profiles = signal<readonly AgentProfileRecord[]>([
   },
 ]);
 const savedJson = signal("none");
+const failSaves = signal(false);
 
 const codex: ProviderDescriptor = {
   id: "codex",
@@ -61,6 +63,7 @@ const port: AgentProfilesPort = {
   supports: (_serverId, feature) => feature === "agentProfiles",
   list: async () => profiles(),
   saveAll: async (_serverId, next) => {
+    if (failSaves()) throw new Error("write rejected");
     profiles.set(next);
     savedJson.set(JSON.stringify(next));
   },
@@ -72,6 +75,18 @@ mount(() => (
       <AitStoreContext.Provider value={store}>
         <AgentProfilesPortContext.Provider value={port}>
           <View class="flex-1 gap-3 bg-background p-4">
+            <View class="flex-row gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => {
+                  profiles.set([]);
+                  failSaves.set(true);
+                }}
+              >
+                Empty and fail saves
+              </Button>
+            </View>
             <Text>{`saved:${savedJson()}`}</Text>
             <AgentProfilesSection serverId="s1" />
           </View>

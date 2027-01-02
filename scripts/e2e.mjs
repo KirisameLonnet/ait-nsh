@@ -994,13 +994,14 @@ const SUITES = {
   },
   providers: {
     file: "e2e/providers.test.ts",
+    fakeProvider: true,
     requests: () => ({}),
     async verify() {
       const config = await direct(async (session) => session.request("daemon.config.get.request", {}));
-      const codex = (config.config ?? config).providers?.codex;
-      console.log(`daemon config providers.codex: ${JSON.stringify(codex)}`);
-      if (codex?.enabled !== false) {
-        throw new Error(`expected codex.enabled to be false on the daemon, got ${JSON.stringify(codex)}`);
+      const claude = (config.config ?? config).providers?.claude;
+      console.log(`daemon config providers.claude: ${JSON.stringify(claude)}`);
+      if (claude?.enabled !== false) {
+        throw new Error(`expected claude.enabled to be false on the daemon, got ${JSON.stringify(claude)}`);
       }
     },
   },
