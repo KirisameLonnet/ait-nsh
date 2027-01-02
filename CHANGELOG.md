@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New conversations show the selected provider's permission modes and send the chosen mode with the
+  first message. Switching providers clears the previous permission choice.
+- The model picker gives model names and versions their own line. Thinking options wrap on smaller
+  screens. You can save a model preset and select it by source for a new or existing conversation.
+- Automatic interface sizing compensates for dense Linux displays and respects system text scaling.
+- Tabs, split panes and conversation details animate as they open and close.
+
 - On Linux desktops running a Secret Service keyring (such as `gnome-keyring`), the app no longer hangs
   before opening its main window.
 - Work details has four levels (Compact, Standard, Detailed, Verbose), for every conversation in Settings or for

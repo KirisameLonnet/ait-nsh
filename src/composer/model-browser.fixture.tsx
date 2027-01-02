@@ -223,7 +223,23 @@ const PRESETS: readonly ModelPreset[] = [
   },
 ];
 
+const denseCatalog: readonly ProviderDescriptor[] = [{
+  id: "codex",
+  name: "Codex",
+  status: "available",
+  enabled: true,
+  authState: "authenticated",
+  models: ["GPT-5.6-Lite", "GPT-6-Mini", "GPT-6.3-Astra"].map((label) => ({
+    id: label.toLowerCase(),
+    label,
+    providerId: "codex",
+    description: "A model for coding and long-running tasks across large projects and repositories.",
+    thinkingOptions: ["low", "medium", "high", "xhigh", "max", "ultra", "persist"].map((id) => ({ id, label: id })),
+  })),
+}];
+
 type Scene =
+  | "selector-dense"
   | "selector-multi"
   | "selector-profiles"
   | "selector-single"
@@ -308,6 +324,11 @@ mount(() => {
       if (!raw) return;
       cleanShotsSig.set(true);
       resetSelection();
+      if (raw === "selector-dense") {
+        selectedProviderSig.set("codex");
+        selectedModelSig.set("gpt-6.3-astra");
+        thinkingSig.set("xhigh");
+      }
       if (raw === "controls-draft") {
         store.updateDraftConfig("draft-browser-1", {
           providerId: "claude",
@@ -394,7 +415,9 @@ mount(() => {
               side="top"
               align="start"
               providers={
-                sceneSig() === "selector-single"
+                sceneSig() === "selector-dense"
+                  ? denseCatalog
+                  : sceneSig() === "selector-single"
                   ? [FULL_PROVIDERS[0]!]
                   : sceneSig() === "selector-connections"
                     ? CONNECTION_PROVIDERS
@@ -412,10 +435,10 @@ mount(() => {
                   ? PROFILES
                   : []
               }
-              presets={PRESETS}
+              presets={sceneSig() === "selector-dense" ? [] : PRESETS}
               activePresetId={activePresetSig()}
               presetPermissionDenied={sceneSig() === "selector-preset-denied"}
-              orchestrationConfig={existingAgent.orchestrationConfig}
+              orchestrationConfig={sceneSig() === "selector-dense" ? null : existingAgent.orchestrationConfig}
               onSelectModel={(pid, mid, m) => {
                 activePresetSig.set(null);
                 selectedProviderSig.set(pid);

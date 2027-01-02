@@ -1,10 +1,50 @@
-import { describe, expect, open, test } from "nsh/test";
+import { type LayoutTreeNode, describe, expect, open, test } from "nsh/test";
 
 const desktop = { width: 960, height: 700, platform: "linux" as const };
 const phone = { width: 390, height: 820, platform: "linux" as const };
 const log = (app: Awaited<ReturnType<typeof open>>) => app.texts("id:log").join("");
 
+function findNode(nodes: LayoutTreeNode[], id: string): LayoutTreeNode | undefined {
+  for (const node of nodes) {
+    if (node.testID === id) return node;
+    const child = findNode(node.children, id);
+    if (child) return child;
+  }
+  return undefined;
+}
+
 describe("ModelBrowser & ModelSelector UI behavior checklist", () => {
+  for (const [width, height, fontScale] of [[900, 600, 1.1], [390, 820, 1.4]]) {
+    test(`model versions and all thinking choices stay inside the picker at ${width}pt`, async () => {
+      const app = await open("./model-browser.fixture.tsx", {
+        ...desktop, width, height, fontScale, storage: { "shots.scene": "selector-dense" },
+      });
+      try {
+        await app.waitFor("label:Model: GPT-6.3-Astra · xhigh");
+        await app.press("label:Model: GPT-6.3-Astra · xhigh");
+        await app.waitFor("id:model-row-codex-gpt-6.3-astra");
+        await app.type("id:model-search-input", "Astra");
+        await app.waitUntil(() => !app.shows("id:model-row-codex-gpt-5.6-lite"));
+        const tree = app.layoutTree();
+        const row = findNode(tree, "model-row-codex-gpt-6.3-astra")!;
+        const [name, description] = row.children[1]!.children;
+        expect(name!.frame.width).toBeGreaterThan(180);
+        expect(description!.frame.y).toBeGreaterThanOrEqual(name!.frame.y + name!.frame.height - 1);
+        const bounds = findNode(tree, "agent-thinking-selector")!.frame;
+        for (const id of ["low", "medium", "high", "xhigh", "max", "ultra", "persist"]) {
+          const item = findNode(tree, `agent-thinking-option-${id}`)!;
+          expect(item.frame.x).toBeGreaterThanOrEqual(bounds.x - 1);
+          expect(item.frame.x + item.frame.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+          expect(item.frame.y + item.frame.height).toBeLessThanOrEqual(bounds.y + bounds.height + 1);
+        }
+        await app.press("id:agent-thinking-option-persist");
+        expect(app.shows("label:Model: GPT-6.3-Astra · persist")).toBe(true);
+      } finally {
+        app.dispose();
+      }
+    });
+  }
+
   test("initial level, back navigation, checked models fold, and orchestrator roles", async () => {
     const app = await open("./model-browser.fixture.tsx", desktop);
     try {

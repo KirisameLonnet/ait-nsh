@@ -18,7 +18,7 @@ export function CapsuleChoice(props: CapsuleChoiceProps) {
   return (
     <ToggleGroup
       inset={false}
-      class="w-full rounded-full bg-foreground/6 p-0.5"
+      class="w-full flex-wrap rounded-xl bg-foreground/6 p-0.5"
       style={{ borderWidth: 0 }}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
@@ -37,7 +37,7 @@ export function CapsuleChoice(props: CapsuleChoiceProps) {
               backgroundColor: colorScheme() === "dark" ? token("ait-selected") : token("background"),
               boxShadow: "none",
             }}
-            class="grow rounded-full border-transparent px-1.5 text-muted-foreground hover:bg-foreground/6 aria-pressed:text-foreground"
+            class="max-w-full grow rounded-full border-transparent px-1.5 text-muted-foreground hover:bg-foreground/6 aria-pressed:text-foreground"
           >
             {option().label}
           </Toggle>

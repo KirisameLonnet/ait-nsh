@@ -206,11 +206,13 @@ function ModelRowItem(props: {
           tint={token(props.selected ? "foreground" : "muted-foreground")}
         />
       </View>
-      <View class="min-w-0 flex-1 flex-row items-baseline gap-2">
-        <Text class="min-w-0 shrink truncate text-sm text-foreground">{props.row.modelLabel}</Text>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-sm text-foreground">{props.row.modelLabel}</Text>
         <If when={description()}>
           {(desc) => (
-            <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">{desc()}</Text>
+            <Text class="truncate text-xs text-muted-foreground" tooltip={tooltipBubble(desc())}>
+              {desc()}
+            </Text>
           )}
         </If>
       </View>
@@ -266,11 +268,11 @@ function ProfilesSection(props: {
                   tint={token("muted-foreground")}
                 />
               </View>
-              <View class="min-w-0 flex-1 flex-row items-baseline gap-2">
-                <Text class="shrink-0 text-sm text-foreground">{profile().name}</Text>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="text-sm text-foreground">{profile().name}</Text>
                 <If when={summary()}>
                   {(text) => (
-                    <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">
+                    <Text class="text-xs text-muted-foreground">
                       {text()}
                     </Text>
                   )}
@@ -845,11 +847,11 @@ export function ModelBrowser(props: ModelBrowserProps) {
                                                       tint={token(selected() ? "foreground" : "muted-foreground")}
                                                     />
                                                   </View>
-                                                  <View class="min-w-0 flex-1 flex-row items-baseline gap-2">
-                                                    <Text class="shrink-0 text-sm text-foreground">
+                                                  <View class="min-w-0 flex-1 gap-0.5">
+                                                    <Text class="text-sm text-foreground">
                                                       {item().preset.name}
                                                     </Text>
-                                                    <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">
+                                                    <Text class="text-xs text-muted-foreground">
                                                       {detailText()}
                                                     </Text>
                                                   </View>
@@ -1019,7 +1021,7 @@ export function ModelBrowser(props: ModelBrowserProps) {
                                         <Text class="shrink-0 text-xs text-muted-foreground">
                                           {row().label}
                                         </Text>
-                                        <Text class="min-w-0 shrink truncate text-xs text-foreground">
+                                        <Text class="min-w-0 shrink text-right text-xs text-foreground">
                                           {row().value}
                                         </Text>
                                       </View>

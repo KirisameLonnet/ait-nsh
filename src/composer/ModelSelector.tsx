@@ -3,7 +3,7 @@
 // and optional footer sections inside one translucent menu.
 
 import type { JSX } from "nsh";
-import { computed, signal, Text, token, View } from "nsh";
+import { computed, signal, Text, token, View, windowSize } from "nsh";
 
 import type {
   AgentOrchestrationConfiguration,
@@ -298,7 +298,7 @@ export function ModelSelector(props: ModelSelectorProps) {
       <PopoverContent
         side={props.side ?? "bottom"}
         align={props.align ?? "start"}
-        width={props.width ?? 340}
+        width={Math.min(props.width ?? 400, Math.max(1, windowSize().width - 24))}
       >
         <If
           when={!props.showOverride}
@@ -307,6 +307,7 @@ export function ModelSelector(props: ModelSelectorProps) {
           <View class="gap-2">
             <ModelBrowser
               controller={controller}
+              maxListHeight={Math.min(336, Math.max(120, windowSize().height * 0.42))}
               providers={browserProviders()}
               selectedProviderId={props.selectedProviderId}
               selectedModelId={props.selectedModelId}
