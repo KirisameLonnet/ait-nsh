@@ -3,8 +3,14 @@ import { describe, expect, test } from "nsh/test";
 import { APP_SCOPE, createMockAitStore, createMockDaemonClient, createPanelRegistry } from "@/contracts";
 
 import { createShellActions } from "./actions";
+import { shellCommands } from "./commands";
 import { reconcileLayout } from "./dock-layout";
-import { setDockLayout } from "./state";
+import {
+  clearPaneZoomRestores,
+  getDockLayout,
+  registerPaneZoomRestore,
+  setDockLayout,
+} from "./state";
 
 const AGENT = "panel-agent-foundation";
 
@@ -48,6 +54,39 @@ describe("shell actions", () => {
     store.selectWorkspacePanel(workspaceId, draft.panelId);
     shell.closeNow([draft]);
     expect(store.activePanelId(workspaceId)).toBe(AGENT);
+  });
+
+  test("split command and splitPane share one path that restores a maximized pane before splitting", () => {
+    clearPaneZoomRestores();
+    const { store, shell, workspaceId, arrange } = setUp();
+    const serverId = store.activeServerId() ?? undefined;
+    arrange();
+    let restored = 0;
+    const unregister = registerPaneZoomRestore(
+      workspaceId,
+      () => {
+        restored += 1;
+      },
+      serverId,
+    );
+    try {
+      const splitRight = shellCommands(shell).find((c) => c.id === "shell.split-right");
+      expect(splitRight).toBeDefined();
+      splitRight!.run();
+      expect(restored).toBe(1);
+      expect(getDockLayout(workspaceId, serverId)?.center).toMatchObject({
+        type: "split",
+        axis: "horizontal",
+      });
+
+      const splitDown = shellCommands(shell).find((c) => c.id === "shell.split-down");
+      expect(splitDown).toBeDefined();
+      splitDown!.run();
+      expect(restored).toBe(2);
+    } finally {
+      unregister();
+      clearPaneZoomRestores();
+    }
   });
 });
 

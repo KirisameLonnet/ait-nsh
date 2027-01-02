@@ -48,6 +48,7 @@ export function createResources(online: (serverId: string) => boolean, later: La
     const state = signal<LoadState>({ status: "loading" });
     let running: Promise<void> | undefined;
     let again = false;
+    let started = false;
     let failures = 0;
     let cancel: (() => void) | undefined;
     const schedule = (milliseconds: number) => {
@@ -79,6 +80,7 @@ export function createResources(online: (serverId: string) => boolean, later: La
       value: () => value(),
       state: () => state(),
       reload() {
+        started = true;
         if (running) {
           again = true;
           return running;
@@ -91,17 +93,26 @@ export function createResources(online: (serverId: string) => boolean, later: La
     };
     entries.set(id, made as unknown as Entry);
     // A read may come from a computation, which must not write.
-    queueMicrotask(() => void made.reload());
+    queueMicrotask(() => {
+      if (!started) void made.reload();
+    });
     return made;
   }
 
   return {
     entry,
     /** Loads again what was read of a Host; `name` limits it to the entries starting with it. */
-    reload(serverId: string, name = ""): void {
+    reload(serverId: string, name = ""): Promise<void> {
+      const pending: Promise<void>[] = [];
       for (const one of entries.values()) {
-        if (one.serverId === serverId && one.name.startsWith(name)) void one.reload();
+        if (one.serverId === serverId && one.name.startsWith(name)) pending.push(one.reload());
       }
+      return Promise.all(pending).then(() => {});
+    },
+    /** Loads again a single entry by exact `(serverId, name)`. */
+    reloadExact(serverId: string, name: string): Promise<void> {
+      const one = entries.get(`${serverId}\n${name}`);
+      return one ? one.reload() : Promise.resolve();
     },
     state(serverId: string, name: string): LoadState | undefined {
       return entries.get(`${serverId}\n${name}`)?.state();

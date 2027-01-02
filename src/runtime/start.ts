@@ -88,8 +88,11 @@ export function createRuntime() {
     refreshUsage: (serverId, provider) => after(client.refreshUsage(serverId, provider), serverId, "usage"),
     async runWorkspaceScript(workspaceId, scriptId, action) {
       await client.runWorkspaceScript(workspaceId, scriptId, action);
-      const [serverId] = workspaceId.split("/");
-      state.reload(serverId ?? "", "scripts:");
+      if (workspaceId.includes("/")) {
+        void state.store.reloadResource?.("scripts", workspaceId);
+      } else {
+        state.reload(state.activeServerId() ?? "", `scripts:${workspaceId}`);
+      }
     },
   });
 

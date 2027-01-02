@@ -692,6 +692,7 @@ export function createAitStore(deps: StoreDeps) {
     resourceState(name, scopeId): LoadState | undefined {
       if (name === "hostStats") return hostStatsStates()[scopeId];
       if (name === "scripts" || name === "commands") {
+        if (!hostOfKey(scopeId)) return undefined;
         const [serverId, id] = splitKey(scopeId);
         return resources.state(serverId, `${name}:${id}`);
       }
@@ -709,10 +710,21 @@ export function createAitStore(deps: StoreDeps) {
     },
     reloadResource(name, scopeId) {
       if (name === "hostStats") {
-        void refreshMetrics(scopeId, true);
-        return;
+        return refreshMetrics(scopeId, true);
       }
-      resources.reload(scopeId, name);
+      if (name === "scripts") {
+        if (untracked(workspaceViews).has(scopeId)) return scripts(scopeId).reload();
+        if (!hostOfKey(scopeId)) return Promise.resolve();
+        const [serverId, id] = splitKey(scopeId);
+        return resources.reloadExact(serverId, `scripts:${id}`);
+      }
+      if (name === "commands") {
+        if (untracked(agentViews).has(scopeId)) return commands(scopeId).reload();
+        if (!hostOfKey(scopeId)) return Promise.resolve();
+        const [serverId, id] = splitKey(scopeId);
+        return resources.reloadExact(serverId, `commands:${id}`);
+      }
+      return resources.reloadExact(scopeId, name);
     },
   };
 

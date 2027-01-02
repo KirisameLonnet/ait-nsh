@@ -66,6 +66,37 @@ export interface GitActionController {
 
 import type { JSX } from "nsh";
 
+interface PromptTarget {
+  readonly action: GitActionKind;
+  readonly serverId: string;
+  readonly workspaceId: string;
+}
+
+interface SwitchDialogTarget {
+  readonly serverId: string;
+  readonly workspaceId: string;
+  readonly currentBranch?: string;
+  readonly isDirty: boolean;
+}
+
+interface BaseDialogTarget {
+  readonly serverId: string;
+  readonly workspaceId: string;
+  readonly currentBase?: string;
+}
+
+interface RenameDialogTarget {
+  readonly serverId: string;
+  readonly workspaceId: string;
+  readonly currentBranch?: string;
+}
+
+interface StashDialogTarget {
+  readonly serverId: string;
+  readonly workspaceId: string;
+  readonly currentBranch?: string;
+}
+
 /**
  * Shared controller & dialog host for Git actions on a workspace.
  * Consumed by both Changes panel's `GitActionsMenu` and the desktop `StatusBar` Git card so
@@ -82,12 +113,14 @@ export function createGitActionController(workspaceId: () => string): GitActionC
   const unknownOutcome = () => gitWorkspaceUnknownOutcome(workspaceId());
   const locked = () => isGitWorkspaceLocked(workspaceId());
 
-  const prompting = signal<GitActionKind | null>(null);
+  // Each dialog pins serverId + workspaceId when opened so workspace switches never redirect writes
+  // or discard user-typed commit/branch text.
+  const prompting = signal<PromptTarget | null>(null);
   const text = signal("");
-  const switchOpen = signal(false);
-  const baseOpen = signal(false);
-  const renameOpen = signal(false);
-  const stashOpen = signal(false);
+  const switchTarget = signal<SwitchDialogTarget | null>(null);
+  const baseTarget = signal<BaseDialogTarget | null>(null);
+  const renameTarget = signal<RenameDialogTarget | null>(null);
+  const stashTarget = signal<StashDialogTarget | null>(null);
 
   const may = (method: string) => model().hostOnline && !isReadOnly(store, workspaceId(), method);
 
@@ -109,12 +142,13 @@ export function createGitActionController(workspaceId: () => string): GitActionC
   };
 
   const start = (action: GitActionKind, mergeMethod?: MergeMethod) => {
-    if (locked()) return;
+    const ws = workspace();
+    if (!ws || !model().hostOnline || isGitWorkspaceLocked(ws.id)) return;
     if (GIT_ACTION_PROMPTS[action]) {
       text.set("");
-      prompting.set(action);
+      prompting.set({ action, serverId: ws.serverId, workspaceId: ws.id });
     } else if (action === "merge_pr") {
-      const method = mergeMethod ?? selectedMergeMethod(workspaceId());
+      const method = mergeMethod ?? selectedMergeMethod(ws.id);
       void execute(action, { mergeMethod: method }, mergePrLabel(method));
     } else {
       void execute(action);
@@ -131,36 +165,54 @@ export function createGitActionController(workspaceId: () => string): GitActionC
   };
 
   const submit = () => {
-    const action = prompting();
-    const prompt = action && GIT_ACTION_PROMPTS[action];
+    const target = prompting();
+    const prompt = target && GIT_ACTION_PROMPTS[target.action];
     const value = text().trim();
-    if (!action || !prompt || !value) return;
+    if (!target || !prompt || !value || isGitWorkspaceLocked(target.workspaceId)) return;
     prompting.set(null);
-    void execute(action, { [prompt.param]: value });
+    void executeGitActionOnce({
+      daemon,
+      serverId: target.serverId,
+      workspaceId: target.workspaceId,
+      action: target.action,
+      params: { [prompt.param]: value },
+    });
   };
 
-  const checkStatus = () => checkGitWorkspaceStatus({ workspaceId: workspaceId(), git });
+  const checkStatus = () =>
+    checkGitWorkspaceStatus({
+      workspaceId: workspaceId(),
+      serverId: workspace()?.serverId,
+      git,
+    });
 
   const renderDialogs = () => (
     <>
       <Dialog open={prompting() !== null} onOpenChange={(open) => !open && prompting.set(null)}>
         <DialogContent width={440}>
           <DialogHeader>
-            <DialogTitle>{GIT_ACTION_LABELS[prompting() ?? "commit"]}</DialogTitle>
+            <DialogTitle>{GIT_ACTION_LABELS[prompting()?.action ?? "commit"]}</DialogTitle>
           </DialogHeader>
           <Input
             value={text()}
             onValueChange={(value) => text.set(value)}
             onSubmit={submit}
-            placeholder={GIT_ACTION_PROMPTS[prompting() ?? "commit"]?.placeholder}
-            accessibilityLabel={GIT_ACTION_PROMPTS[prompting() ?? "commit"]?.placeholder}
+            placeholder={GIT_ACTION_PROMPTS[prompting()?.action ?? "commit"]?.placeholder}
+            accessibilityLabel={GIT_ACTION_PROMPTS[prompting()?.action ?? "commit"]?.placeholder}
           />
           <DialogFooter>
             <Button size="sm" variant="ghost" onPress={() => prompting.set(null)}>
               Cancel
             </Button>
-            <Button size="sm" disabled={!text().trim() || locked()} onPress={submit}>
-              {GIT_ACTION_LABELS[prompting() ?? "commit"]}
+            <Button
+              size="sm"
+              disabled={
+                !text().trim() ||
+                (prompting() != null && isGitWorkspaceLocked(prompting()!.workspaceId))
+              }
+              onPress={submit}
+            >
+              {GIT_ACTION_LABELS[prompting()?.action ?? "commit"]}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -169,32 +221,44 @@ export function createGitActionController(workspaceId: () => string): GitActionC
         {(gitPort) => (
           <>
             <SwitchBranchDialog
-              open={switchOpen()}
-              onOpenChange={(open) => switchOpen.set(open)}
-              workspaceId={workspaceId()}
-              currentBranch={workspace()?.branch}
-              isDirty={workspace()?.diffStats?.isDirty === true}
+              open={switchTarget() !== null}
+              onOpenChange={(open) => {
+                if (!open) switchTarget.set(null);
+              }}
+              workspaceId={switchTarget()?.workspaceId ?? workspaceId()}
+              serverId={switchTarget()?.serverId ?? workspace()?.serverId}
+              currentBranch={switchTarget()?.currentBranch}
+              isDirty={switchTarget()?.isDirty === true}
               git={gitPort()}
             />
             <BaseBranchDialog
-              open={baseOpen()}
-              onOpenChange={(open) => baseOpen.set(open)}
-              workspaceId={workspaceId()}
-              currentBase={workspace()?.baseBranch}
+              open={baseTarget() !== null}
+              onOpenChange={(open) => {
+                if (!open) baseTarget.set(null);
+              }}
+              workspaceId={baseTarget()?.workspaceId ?? workspaceId()}
+              serverId={baseTarget()?.serverId ?? workspace()?.serverId}
+              currentBase={baseTarget()?.currentBase}
               git={gitPort()}
             />
             <RenameBranchDialog
-              open={renameOpen()}
-              onOpenChange={(open) => renameOpen.set(open)}
-              workspaceId={workspaceId()}
-              currentBranch={workspace()?.branch}
+              open={renameTarget() !== null}
+              onOpenChange={(open) => {
+                if (!open) renameTarget.set(null);
+              }}
+              workspaceId={renameTarget()?.workspaceId ?? workspaceId()}
+              serverId={renameTarget()?.serverId ?? workspace()?.serverId}
+              currentBranch={renameTarget()?.currentBranch}
               git={gitPort()}
             />
             <StashDialog
-              open={stashOpen()}
-              onOpenChange={(open) => stashOpen.set(open)}
-              workspaceId={workspaceId()}
-              currentBranch={workspace()?.branch}
+              open={stashTarget() !== null}
+              onOpenChange={(open) => {
+                if (!open) stashTarget.set(null);
+              }}
+              workspaceId={stashTarget()?.workspaceId ?? workspaceId()}
+              serverId={stashTarget()?.serverId ?? workspace()?.serverId}
+              currentBranch={stashTarget()?.currentBranch}
               git={gitPort()}
             />
           </>
@@ -224,13 +288,47 @@ export function createGitActionController(workspaceId: () => string): GitActionC
       }
     },
     checkStatus,
-    openSwitchBranch: () => switchOpen.set(true),
-    openBaseBranch: () => baseOpen.set(true),
-    openRenameBranch: () => renameOpen.set(true),
-    openStash: () => stashOpen.set(true),
+    openSwitchBranch: () => {
+      const ws = workspace();
+      if (!ws || isGitWorkspaceLocked(ws.id)) return;
+      switchTarget.set({
+        serverId: ws.serverId,
+        workspaceId: ws.id,
+        currentBranch: ws.branch,
+        isDirty: ws.diffStats?.isDirty === true,
+      });
+    },
+    openBaseBranch: () => {
+      const ws = workspace();
+      if (!ws || isGitWorkspaceLocked(ws.id)) return;
+      baseTarget.set({
+        serverId: ws.serverId,
+        workspaceId: ws.id,
+        currentBase: ws.baseBranch,
+      });
+    },
+    openRenameBranch: () => {
+      const ws = workspace();
+      if (!ws || isGitWorkspaceLocked(ws.id)) return;
+      renameTarget.set({
+        serverId: ws.serverId,
+        workspaceId: ws.id,
+        currentBranch: ws.branch,
+      });
+    },
+    openStash: () => {
+      const ws = workspace();
+      if (!ws || isGitWorkspaceLocked(ws.id)) return;
+      stashTarget.set({
+        serverId: ws.serverId,
+        workspaceId: ws.id,
+        currentBranch: ws.branch,
+      });
+    },
     runMergeFromBase() {
-      if (!git || locked()) return;
-      void confirmMergeFromBase(git, workspaceId(), workspace()?.baseBranch);
+      const ws = workspace();
+      if (!git || !ws || isGitWorkspaceLocked(ws.id)) return;
+      void confirmMergeFromBase(git, ws.id, ws.baseBranch);
     },
     renderDialogs,
   };

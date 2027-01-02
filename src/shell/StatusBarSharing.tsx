@@ -22,6 +22,7 @@ import {
   type ShareResourceKind,
   type ShareSetting,
   ShareRoleSelect,
+  type ShareWriter,
   SharingPortContext,
 } from "@/sharing";
 import {
@@ -54,11 +55,50 @@ export interface StatusBarSharingProps {
 }
 
 interface PendingStop {
+  readonly serverId: string;
   readonly label: string;
   readonly settingId: string;
   readonly groupId?: string;
   readonly resourceKind: ShareResourceKind;
   readonly resourceKey: string;
+}
+
+interface ScopedShareList {
+  readonly serverId: string;
+  readonly result: ShareListResult;
+}
+
+// ============================================================================
+// Module-level per-serverId share writer state (survives status bar unmount/remount)
+// ============================================================================
+
+const shareWriters = new Map<string, ShareWriter>();
+const shareWritersVersion = signal(0);
+const pendingOpByServerSig = signal<Readonly<Record<string, string | null>>>({});
+
+function getStatusBarShareWriter(serverId: string): ShareWriter {
+  let writer = shareWriters.get(serverId);
+  if (!writer) {
+    writer = createShareWriter();
+    shareWriters.set(serverId, writer);
+  }
+  return writer;
+}
+
+/** Resets module-level StatusBarSharing writer and in-flight state (for tests). */
+export function clearStatusBarShareState(serverId?: string): void {
+  if (serverId) {
+    shareWriters.delete(serverId);
+    pendingOpByServerSig.update((map) => {
+      const next = { ...map };
+      delete next[serverId];
+      return next;
+    });
+  } else {
+    shareWriters.clear();
+    pendingOpByServerSig.set({});
+  }
+  shareWritersVersion.update((v) => v + 1);
 }
 
 function scopeLabel(kind: ShareResourceKind): string {
@@ -89,15 +129,18 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
   const shell = useShell();
   const { store } = shell;
   const sharingPort = SharingPortContext();
-  const writer = createShareWriter();
 
   const open = signal(false);
-  const shareList = signal<ShareListResult | null>(null);
-  const pendingId = signal<string | null>(null);
+  const shareList = signal<ScopedShareList | null>(null);
   const confirmStop = signal<PendingStop | null>(null);
 
   const workspace = computed(() => store.activeWorkspace());
   const serverId = computed(() => workspace()?.serverId ?? store.activeServerId());
+  const writer = computed(() => {
+    shareWritersVersion();
+    const sid = serverId();
+    return sid ? getStatusBarShareWriter(sid) : null;
+  });
   const host = computed(() => {
     const sid = serverId();
     return sid ? (store.allHosts?.() ?? store.hosts()).find((h) => h.id === sid) : undefined;
@@ -114,17 +157,42 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
     return panel?.target.kind === "agent" ? panel.target.agentId : null;
   });
 
+  const currentShareList = computed(() => {
+    const sid = serverId();
+    const scoped = shareList();
+    return sid && scoped && scoped.serverId === sid ? scoped.result : null;
+  });
+
   const activeShares = computed(() => {
     if (!hostOnline() || guest().isGuest) return [];
-    return filterWorkspaceShares(shareList(), workspace(), activeAgentId());
+    return filterWorkspaceShares(currentShareList(), workspace(), activeAgentId());
   });
   const peopleCount = computed(() => countWorkspaceSharePeople(activeShares()));
 
+  const activeConfirmStop = computed(() => {
+    const pending = confirmStop();
+    return pending && pending.serverId === serverId() ? pending : null;
+  });
+
+  // Close stop-sharing confirmation immediately if the user switches to a different Host.
+  effect(() => {
+    const pending = confirmStop();
+    if (pending && pending.serverId !== serverId()) {
+      queueMicrotask(() => {
+        if (confirmStop() === pending) confirmStop.set(null);
+      });
+    }
+  });
+
   let reqSeq = 0;
-  const loadShares = async (options?: { readonly clearUnknownOnSuccess?: boolean }) => {
-    const sid = serverId();
-    if (!sharingPort || !sid || !hostOnline() || guest().isGuest) {
-      shareList.set(null);
+  const loadShares = async (options?: {
+    readonly serverId?: string;
+    readonly clearUnknownOnSuccess?: boolean;
+  }) => {
+    const seq = ++reqSeq;
+    const sid = options?.serverId ?? serverId();
+    if (!sharingPort || !sid || !hostOnline() || guest().isGuest || sid !== serverId()) {
+      if (!sid || sid === serverId()) shareList.set(null);
       return;
     }
     const info = sharingPort.host(sid);
@@ -132,12 +200,11 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
       shareList.set(null);
       return;
     }
-    const seq = ++reqSeq;
     try {
       const result = await sharingPort.listShares(sid);
-      if (seq !== reqSeq) return;
-      shareList.set(result);
-      if (options?.clearUnknownOnSuccess) writer.clear();
+      if (seq !== reqSeq || sid !== serverId()) return;
+      shareList.set({ serverId: sid, result });
+      if (options?.clearUnknownOnSuccess) getStatusBarShareWriter(sid).clear();
     } catch {
       if (seq !== reqSeq) return;
       // Keep prior state or leave empty; checkStatus clears unknown only on success.
@@ -155,6 +222,8 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
     const key = fetchKey();
     if (key === lastKey) return;
     lastKey = key;
+    // Immediately invalidate any in-flight request from the previous Host/version.
+    reqSeq += 1;
     queueMicrotask(() => {
       if (!key) {
         shareList.set(null);
@@ -164,67 +233,114 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
     });
   });
 
-  const controlsLocked = computed(() => pendingId() != null || writer.locked() || !hostOnline());
+  const pendingSettingId = computed(() => {
+    const sid = serverId();
+    return sid ? (pendingOpByServerSig()[sid] ?? null) : null;
+  });
+
+  const controlsLocked = computed(
+    () => pendingSettingId() != null || writer()?.locked() === true || !hostOnline(),
+  );
 
   const changeRole = async (setting: ShareSetting, permission: ShareGrant) => {
     const sid = serverId();
     if (!sharingPort || !sid || controlsLocked()) return;
-    pendingId.set(setting.settingId);
-    await writer.run("Could not update sharing", async () => {
-      const latest = await assertStillShared(sharingPort, sid, setting.settingId, () => {
+    const activeWriter = getStatusBarShareWriter(sid);
+    pendingOpByServerSig.update((map) => ({ ...map, [sid]: setting.settingId }));
+    try {
+      await activeWriter.run("Could not update sharing", async () => {
+        const latest = await assertStillShared(sharingPort, sid, setting.settingId, () => {
+          shareList.update((prev) =>
+            prev && prev.serverId === sid
+              ? {
+                  serverId: sid,
+                  result: {
+                    ...prev.result,
+                    shares: prev.result.shares.filter((one) => one.settingId !== setting.settingId),
+                  },
+                }
+              : prev,
+          );
+        });
+        const updated = await sharingPort.setShare(sid, changeRolePayload(latest, permission));
         shareList.update((prev) =>
-          prev
-            ? { ...prev, shares: prev.shares.filter((one) => one.settingId !== setting.settingId) }
+          prev && prev.serverId === sid
+            ? {
+                serverId: sid,
+                result: {
+                  ...prev.result,
+                  shares: [
+                    ...prev.result.shares.filter((one) => one.settingId !== setting.settingId),
+                    updated,
+                  ],
+                },
+              }
             : prev,
         );
+        notifyOutgoingSharesChanged();
       });
-      const updated = await sharingPort.setShare(sid, changeRolePayload(latest, permission));
-      shareList.update((prev) =>
-        prev
-          ? {
-              ...prev,
-              shares: [
-                ...prev.shares.filter((one) => one.settingId !== setting.settingId),
-                updated,
-              ],
-            }
-          : prev,
-      );
-      notifyOutgoingSharesChanged();
-    });
-    pendingId.set(null);
+    } finally {
+      pendingOpByServerSig.update((map) => {
+        if (map[sid] !== setting.settingId) return map;
+        const next = { ...map };
+        delete next[sid];
+        return next;
+      });
+    }
   };
 
   const performStop = async (pending: PendingStop) => {
-    const sid = serverId();
-    if (!sharingPort || !sid || controlsLocked()) return;
-    const current = shareList()?.shares.find(
+    const sid = pending.serverId;
+    if (!sharingPort || !sid || sid !== serverId() || controlsLocked()) return;
+    const activeWriter = getStatusBarShareWriter(sid);
+    const current = currentShareList()?.shares.find(
       (one) => one.settingId === pending.settingId && one.state !== "revoked",
     );
     if (!current) {
-      writer.lock("Could not stop sharing", "Sharing settings changed. Check status and try again.");
+      activeWriter.lock(
+        "Could not stop sharing",
+        "Sharing settings changed. Check status and try again.",
+      );
       return;
     }
-    pendingId.set(pending.settingId);
-    await writer.run("Could not stop sharing", async () => {
-      await sharingPort.removeShare(sid, {
-        resourceKind: pending.resourceKind,
-        resourceKey: pending.resourceKey,
-        ...(pending.groupId ? { groupId: pending.groupId } : {}),
+    pendingOpByServerSig.update((map) => ({ ...map, [sid]: pending.settingId }));
+    try {
+      await activeWriter.run("Could not stop sharing", async () => {
+        await sharingPort.removeShare(sid, {
+          resourceKind: pending.resourceKind,
+          resourceKey: pending.resourceKey,
+          ...(pending.groupId ? { groupId: pending.groupId } : {}),
+        });
+        shareList.update((prev) =>
+          prev && prev.serverId === sid
+            ? {
+                serverId: sid,
+                result: {
+                  ...prev.result,
+                  shares: prev.result.shares.filter((one) => one.settingId !== pending.settingId),
+                },
+              }
+            : prev,
+        );
+        notifyOutgoingSharesChanged();
       });
-      shareList.update((prev) =>
-        prev
-          ? { ...prev, shares: prev.shares.filter((one) => one.settingId !== pending.settingId) }
-          : prev,
-      );
-      notifyOutgoingSharesChanged();
-    });
-    pendingId.set(null);
+    } finally {
+      pendingOpByServerSig.update((map) => {
+        if (map[sid] !== pending.settingId) return map;
+        const next = { ...map };
+        delete next[sid];
+        return next;
+      });
+    }
   };
 
   const shouldShowGuest = computed(() => props.visible && workspace() != null && guest().isGuest);
   const shouldShowOwner = computed(
-    () => props.visible && workspace() != null && !guest().isGuest && activeShares().length > 0,
+    () =>
+      props.visible &&
+      workspace() != null &&
+      !guest().isGuest &&
+      (activeShares().length > 0 || writer()?.problem()?.unknown === true),
   );
 
   const openManageSheet = () => {
@@ -302,7 +418,7 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
                     </Button>
                   </View>
 
-                  <If when={writer.problem()}>
+                  <If when={writer()?.problem()}>
                     {(problem) => (
                       <View class="items-start gap-2 rounded-md bg-foreground/5 p-2">
                         <Text class="text-xs text-destructive">
@@ -312,7 +428,10 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
                           <Button
                             size="sm"
                             variant="outline"
-                            onPress={() => void loadShares({ clearUnknownOnSuccess: true })}
+                            onPress={() => {
+                              const sid = serverId();
+                              if (sid) void loadShares({ serverId: sid, clearUnknownOnSuccess: true });
+                            }}
                           >
                             Check status
                           </Button>
@@ -342,7 +461,7 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
                             onChange={(next) => void changeRole(row().setting, next)}
                           />
                           <If
-                            when={pendingId() === row().setting.settingId}
+                            when={pendingSettingId() === row().setting.settingId}
                             else={
                               <IconButton
                                 size="sm"
@@ -351,9 +470,12 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
                                 accessibilityLabel={`Stop sharing with ${audienceLabel(row())}`}
                                 tooltip={tooltipBubble("Stop sharing")}
                                 onPress={() => {
+                                  const sid = serverId();
+                                  if (!sid) return;
                                   const s = row().setting;
                                   open.set(false);
                                   confirmStop.set({
+                                    serverId: sid,
                                     label: audienceLabel(row()),
                                     settingId: s.settingId,
                                     groupId: s.groupId ?? undefined,
@@ -404,21 +526,23 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
         </Popover>
 
         <AlertDialog
-          open={confirmStop() != null}
+          open={activeConfirmStop() != null}
           onOpenChange={(next) => {
             if (!next) confirmStop.set(null);
           }}
           onAction={(id) => {
-            const pending = confirmStop();
+            const pending = activeConfirmStop();
             confirmStop.set(null);
-            if (id === "confirm-stop" && pending) void performStop(pending);
+            if (id === "confirm-stop" && pending && pending.serverId === serverId()) {
+              void performStop(pending);
+            }
           }}
         >
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Stop sharing?</AlertDialogTitle>
               <AlertDialogDescription>
-                {`This stops sharing with ${confirmStop()?.label ?? "this audience"} and disconnects active guests.`}
+                {`This stops sharing with ${activeConfirmStop()?.label ?? "this audience"} and disconnects active guests.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

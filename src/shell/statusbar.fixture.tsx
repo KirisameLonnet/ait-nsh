@@ -34,6 +34,7 @@ import { createShellActions, ShellContext } from "./actions";
 import { registerAllPanels } from "./register-panels";
 import { setSidebarVisible } from "./state";
 import { StatusBar } from "./StatusBar";
+import { clearStatusBarShareState } from "./StatusBarSharing";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 
@@ -420,6 +421,7 @@ function StatusBarFixture() {
 
   const setScenario = (next: Scenario) => {
     clearGitWorkspaceState("ws-1");
+    clearStatusBarShareState();
     batch(() => {
       scenarioSig.set(next);
       notifyOutgoingSharesChanged();

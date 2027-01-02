@@ -85,8 +85,8 @@ export interface AitStorePort {
   readonly actionError?: () => string | null;
   /** The state of a list loaded on first read; `scopeId` is a `serverId`, a workspace or an agent id. */
   readonly resourceState?: (name: string, scopeId: string) => LoadState | undefined;
-  /** Re-fetches a cached host resource (`schedules`, `usage`, etc.). */
-  readonly reloadResource?: (name: string, scopeId: string) => void;
+  /** Re-fetches a cached host resource (`schedules`, `usage`, `scripts`, etc.). */
+  readonly reloadResource?: (name: string, scopeId: string) => Promise<void> | void;
   /** Requests an immediate refresh of host resource statistics. */
   readonly retryHostStats?: (serverId: string) => void;
   /** Requests an immediate reconnect attempt for an offline Host. */

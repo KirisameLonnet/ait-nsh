@@ -45,4 +45,22 @@ describe("keys in the app", () => {
     await app.waitFor("Step 3 of 4 · Base branch");
     app.dispose();
   });
+
+  test("splitting via keyboard shortcut restores a maximized pane first", async () => {
+    const app = await open(ENTRY, { width: 1360, height: 860, platform: "macos" });
+    try {
+      // Split once via shortcut so a second pane exists and Maximize pane button appears.
+      await app.keyboard.press("mod+\\");
+      await app.waitUntil(() => app.count("label:Maximize pane") >= 2);
+      await app.press("label:Maximize pane >> nth=0");
+      await app.waitFor("label:Restore pane");
+
+      // Trigger split again via the existing keyboard shortcut -> must restore maximization first.
+      await app.keyboard.press("mod+\\");
+      await app.waitUntil(() => !app.shows("label:Restore pane"));
+      expect(app.count("label:Maximize pane")).toBeGreaterThanOrEqual(3);
+    } finally {
+      app.dispose();
+    }
+  });
 });

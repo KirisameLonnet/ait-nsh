@@ -1,7 +1,7 @@
 // Desktop: resizable sidebar, a `DockArea` with center / right / bottom panes, and the status bar.
 
 import type { JSX } from "nsh";
-import { batch, computed, effect, signal, Text, token, untracked, View, windowSize } from "nsh";
+import { batch, cleanup, computed, effect, signal, Text, token, untracked, View, windowSize } from "nsh";
 import {
   createNavStack,
   NavPage,
@@ -63,7 +63,6 @@ import {
   keepRequestedDockSize,
   pickedPanel,
   reconcileLayout,
-  splitOff,
   tabGroups,
 } from "./dock-layout";
 import { PanelHost, panelTitle } from "./PanelHost";
@@ -71,6 +70,7 @@ import {
   anchorPanelId,
   getDockLayout,
   getRememberedActivePanel,
+  registerPaneZoomRestore,
   rememberActivePanel,
   restoreDockLayout,
   setDockLayout,
@@ -450,23 +450,16 @@ function DockWorkspace(props: {
     zoomedGroup.update((current) => (current === group ? null : group));
     void area?.zoomedGroup().then((next) => zoomedGroup.set(next));
   };
-  const splitPane = (anchorId: string, direction: "right" | "down") => {
-    // A maximized pane would cover the new one.
-    const zoomed = untracked(() => zoomedGroup());
-    if (zoomed != null) togglePaneMaximized(zoomed);
-    batch(() => {
-      const before = new Set(store.openPanels(workspaceId, serverId).map((p) => p.panelId));
-      shell.newDraft(anchorId);
-      const nextPanels = store.openPanels(workspaceId, serverId);
-      const added = nextPanels.find((p) => !before.has(p.panelId));
-      if (!added) return;
-      const next = reconcileLayout(getDockLayout(workspaceId, serverId), nextPanels, {
-        activeId: added.panelId,
-        anchorId,
-      });
-      setDockLayout(workspaceId, splitOff(next, added.panelId, direction), serverId);
-    });
-  };
+  cleanup(
+    registerPaneZoomRestore(
+      workspaceId,
+      () => {
+        const zoomed = untracked(() => zoomedGroup());
+        if (zoomed != null) togglePaneMaximized(zoomed);
+      },
+      serverId,
+    ),
+  );
 
   const onLayoutChange = (reported: DockAreaLayout) => {
     const shown = layout();
@@ -728,8 +721,8 @@ function DockWorkspace(props: {
                       />
                     </If>
                     <TabBarOverflowMenu
-                      onSplitRight={() => splitPane(tab.panel, "right")}
-                      onSplitDown={() => splitPane(tab.panel, "down")}
+                      onSplitRight={() => shell.splitPane("right", tab.panel)}
+                      onSplitDown={() => shell.splitPane("down", tab.panel)}
                     />
                   </>
                 }

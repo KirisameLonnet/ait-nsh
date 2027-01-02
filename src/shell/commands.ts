@@ -1,7 +1,7 @@
 // The app's commands (command center, settings, shortcuts) and the key bindings of the table in
 // `shortcuts.ts`.
 
-import { batch, cleanup, computed, effect, keymap, type KeyBindingOptions, platform } from "nsh";
+import { cleanup, computed, effect, keymap, type KeyBindingOptions, platform } from "nsh";
 import { isAvailable as desktopAvailable, Menu as SystemMenu } from "nsh/desktop";
 
 import {
@@ -27,7 +27,7 @@ import { appearanceMode, setAppearance } from "@/theme";
 import { toast } from "@/ui";
 
 import type { ShellActions } from "./actions";
-import { groupOf, moveTab, neighborPanel, type PaneDirection, reconcileLayout, splitOff } from "./dock-layout";
+import { groupOf, moveTab, neighborPanel, type PaneDirection } from "./dock-layout";
 import { defaultKeys, SHORTCUTS } from "./shortcuts";
 import {
   getDockLayout,
@@ -85,23 +85,7 @@ function actions(shell: ShellActions): Record<string, Action> {
 
   const split = (direction: "right" | "down"): Action => ({
     when: desktop,
-    run: () => {
-      const anchor = shell.focusedPanel();
-      if (!anchor) return;
-      const { workspaceId, serverId } = scope();
-      batch(() => {
-        const before = new Set(store.openPanels(workspaceId, serverId).map((p) => p.panelId));
-        shell.newDraft(anchor.panelId);
-        const panels = store.openPanels(workspaceId, serverId);
-        const added = panels.find((p) => !before.has(p.panelId));
-        if (!added) return;
-        const next = reconcileLayout(getDockLayout(workspaceId, serverId), panels, {
-          activeId: added.panelId,
-          anchorId: anchor.panelId,
-        });
-        setDockLayout(workspaceId, splitOff(next, added.panelId, direction), serverId);
-      });
-    },
+    run: () => shell.splitPane(direction),
   });
   const focusPane = (direction: PaneDirection): Action => ({
     when: desktop,

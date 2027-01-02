@@ -5,7 +5,6 @@
 import { batch, effect, Scroll, signal, Text, token, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
-import { bumpDiffRevision } from "@/panels/files";
 import {
   Badge,
   Button,
@@ -21,6 +20,12 @@ import {
 } from "@/ui";
 
 import {
+  gitWorkspaceUnknownOutcome,
+  isGitWorkspaceBusy,
+  isGitWorkspaceLocked,
+  runGitWorkspaceWriteOnce,
+} from "./git-actions-model";
+import {
   type BranchValidationResult,
   formatGitError,
   type GitPort,
@@ -31,7 +36,8 @@ export async function confirmMergeFromBase(
   git: GitPort,
   workspaceId: string,
   baseBranch?: string,
-): Promise<void> {
+): Promise<boolean> {
+  if (isGitWorkspaceLocked(workspaceId)) return false;
   const target = baseBranch ?? "base";
   const answer = await AlertDialog.show({
     title: `Merge from ${target}?`,
@@ -41,24 +47,31 @@ export async function confirmMergeFromBase(
       { id: "merge", label: "Merge" },
     ],
   });
-  if (answer.action !== "merge") return;
-  try {
-    await git.mergeFromBase(workspaceId, baseBranch);
-    bumpDiffRevision(workspaceId);
+  if (answer.action !== "merge") return false;
+  const outcome = await runGitWorkspaceWriteOnce({
+    workspaceId,
+    label: `Merge from ${target}`,
+    write: () => git.mergeFromBase(workspaceId, baseBranch),
+  });
+  if (outcome.status === "ok") {
     toast.success(`Merged from ${target}`);
-  } catch (error) {
+    return true;
+  }
+  if (outcome.status === "error") {
     await AlertDialog.show({
       title: `Merge from ${target} failed`,
-      description: formatGitError(error),
+      description: formatGitError(outcome.error),
       actions: [{ id: "ok", label: "OK" }],
     });
   }
+  return false;
 }
 
 export function SwitchBranchDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly workspaceId: string;
+  readonly serverId?: string;
   readonly currentBranch?: string;
   readonly isDirty: boolean;
   readonly git: GitPort;
@@ -66,20 +79,51 @@ export function SwitchBranchDialog(props: {
 }) {
   const query = signal("");
   const loading = signal(false);
-  const busy = signal(false);
   const branches = signal<readonly string[]>([]);
   const error = signal<string | null>(null);
   const validation = signal<BranchValidationResult | null>(null);
 
+  // Pin target workspace snapshot on open so workspace switches mid-dialog never redirect writes.
+  let openSnap: {
+    readonly workspaceId: string;
+    readonly serverId?: string;
+    readonly currentBranch?: string;
+    readonly isDirty: boolean;
+  } | null = null;
+  const pinned = () => {
+    if (!props.open) {
+      openSnap = null;
+      return {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBranch: props.currentBranch,
+        isDirty: props.isDirty,
+      };
+    }
+    if (!openSnap) {
+      openSnap = {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBranch: props.currentBranch,
+        isDirty: props.isDirty,
+      };
+    }
+    return openSnap;
+  };
+
+  const busy = () => isGitWorkspaceBusy(pinned().workspaceId);
+  const locked = () => isGitWorkspaceLocked(pinned().workspaceId);
+  const unknownOutcome = () => gitWorkspaceUnknownOutcome(pinned().workspaceId);
+
   let reqSeq = 0;
-  const load = async (q: string) => {
+  const load = async (wsId: string, q: string) => {
     const seq = ++reqSeq;
     batch(() => {
       loading.set(true);
       error.set(null);
     });
     try {
-      const result = await props.git.branchSuggestions(props.workspaceId, q, 50);
+      const result = await props.git.branchSuggestions(wsId, q, 50);
       if (seq !== reqSeq) return;
       batch(() => {
         branches.set(result.branches);
@@ -95,26 +139,34 @@ export function SwitchBranchDialog(props: {
   };
 
   effect(() => {
-    if (!props.open) return;
+    if (!props.open) {
+      openSnap = null;
+      reqSeq += 1;
+      return;
+    }
+    const snap = pinned();
     const q = query();
-    queueMicrotask(() => void load(q));
+    queueMicrotask(() => void load(snap.workspaceId, q));
   });
 
   const validate = async () => {
+    const snap = pinned();
     const name = query().trim();
     if (!name) return;
     validation.set(null);
     try {
-      validation.set(await props.git.validateBranch(props.workspaceId, name));
+      validation.set(await props.git.validateBranch(snap.workspaceId, name));
     } catch (cause) {
       error.set(formatGitError(cause));
     }
   };
 
   const performSwitch = async (branch: string) => {
-    if (busy() || !branch.trim()) return;
+    const snap = pinned();
+    const wsId = snap.workspaceId;
+    if (isGitWorkspaceLocked(wsId) || !branch.trim()) return;
     const target = branch.trim();
-    if (props.isDirty) {
+    if (snap.isDirty) {
       const answer = await AlertDialog.show({
         title: "Uncommitted changes",
         description: "You have uncommitted changes. Stash them before switching branches?",
@@ -124,76 +176,92 @@ export function SwitchBranchDialog(props: {
         ],
       });
       if (answer.action !== "stash") return;
-      busy.set(true);
-      try {
-        await props.git.stashSave(props.workspaceId, props.currentBranch);
-      } catch (cause) {
-        busy.set(false);
+      const stashOutcome = await runGitWorkspaceWriteOnce({
+        workspaceId: wsId,
+        label: "Stash changes",
+        write: () => props.git.stashSave(wsId, snap.currentBranch),
+        bumpDiff: false,
+      });
+      if (stashOutcome.status === "unknown") {
+        error.set(formatGitError(stashOutcome.error));
+        return;
+      }
+      if (stashOutcome.status === "error") {
         await AlertDialog.show({
           title: "Failed to stash changes",
-          description: formatGitError(cause),
+          description: formatGitError(stashOutcome.error),
           actions: [{ id: "ok", label: "OK" }],
         });
         return;
       }
+      if (stashOutcome.status !== "ok") return;
     } else {
       const answer = await AlertDialog.show({
         title: `Switch to ${target}?`,
-        description: `Switch this workspace from ${props.currentBranch ?? "current branch"} to ${target}.`,
+        description: `Switch this workspace from ${snap.currentBranch ?? "current branch"} to ${target}.`,
         actions: [
           { id: "cancel", label: "Cancel", role: "cancel" },
           { id: "switch", label: "Switch" },
         ],
       });
       if (answer.action !== "switch") return;
-      busy.set(true);
     }
 
-    try {
-      await props.git.switchBranch(props.workspaceId, target);
-      bumpDiffRevision(props.workspaceId);
-      props.onSwitched?.();
-      props.onOpenChange(false);
-
-      // Check for saved stashes tagged with the destination branch.
-      try {
-        const stashes = await props.git.stashList(props.workspaceId, true);
-        const match = stashes.find((s) => s.branch === target);
-        if (match) {
-          const restore = await AlertDialog.show({
-            title: "Restore stashed changes?",
-            description:
-              "This branch has stashed changes from a previous session. Would you like to restore them?",
-            actions: [
-              { id: "later", label: "Later", role: "cancel" },
-              { id: "restore", label: "Restore" },
-            ],
-          });
-          if (restore.action === "restore") {
-            try {
-              await props.git.stashPop(props.workspaceId, match.index);
-              bumpDiffRevision(props.workspaceId);
-              toast.success("Stashed changes restored");
-            } catch (popError) {
-              await AlertDialog.show({
-                title: "Your changes could not be put back. They are still in the stash.",
-                description: formatGitError(popError),
-                actions: [{ id: "ok", label: "OK" }],
-              });
-            }
-          }
-        }
-      } catch {
-        // Stash check is best-effort after a completed switch.
-      }
-    } catch (cause) {
+    const switchOutcome = await runGitWorkspaceWriteOnce({
+      workspaceId: wsId,
+      label: `Switch to ${target}`,
+      write: () => props.git.switchBranch(wsId, target),
+    });
+    if (switchOutcome.status === "unknown") {
+      error.set(formatGitError(switchOutcome.error));
+      return;
+    }
+    if (switchOutcome.status === "error") {
       await AlertDialog.show({
         title: "Failed to switch branch",
-        description: formatGitError(cause),
+        description: formatGitError(switchOutcome.error),
         actions: [{ id: "ok", label: "OK" }],
       });
-    } finally {
-      busy.set(false);
+      return;
+    }
+    if (switchOutcome.status !== "ok") return;
+
+    props.onSwitched?.();
+    props.onOpenChange(false);
+
+    // Check for saved stashes tagged with the destination branch (always using pinned wsId).
+    try {
+      const stashes = await props.git.stashList(wsId, true);
+      const match = stashes.find((s) => s.branch === target);
+      if (match && !isGitWorkspaceLocked(wsId)) {
+        const restore = await AlertDialog.show({
+          title: "Restore stashed changes?",
+          description:
+            "This branch has stashed changes from a previous session. Would you like to restore them?",
+          actions: [
+            { id: "later", label: "Later", role: "cancel" },
+            { id: "restore", label: "Restore" },
+          ],
+        });
+        if (restore.action === "restore") {
+          const popOutcome = await runGitWorkspaceWriteOnce({
+            workspaceId: wsId,
+            label: "Restore stash",
+            write: () => props.git.stashPop(wsId, match.index),
+          });
+          if (popOutcome.status === "ok") {
+            toast.success("Stashed changes restored");
+          } else if (popOutcome.status === "error") {
+            await AlertDialog.show({
+              title: "Your changes could not be put back. They are still in the stash.",
+              description: formatGitError(popOutcome.error),
+              actions: [{ id: "ok", label: "OK" }],
+            });
+          }
+        }
+      }
+    } catch {
+      // Stash check is best-effort after a completed switch.
     }
   };
 
@@ -208,8 +276,8 @@ export function SwitchBranchDialog(props: {
         <DialogHeader>
           <DialogTitle>Switch branch</DialogTitle>
           <DialogDescription>
-            {props.currentBranch
-              ? `Current branch: ${props.currentBranch}`
+            {pinned().currentBranch
+              ? `Current branch: ${pinned().currentBranch}`
               : "Choose a branch to switch to."}
           </DialogDescription>
         </DialogHeader>
@@ -251,7 +319,7 @@ export function SwitchBranchDialog(props: {
                 <If when={v().exists}>
                   <Button
                     size="sm"
-                    disabled={busy()}
+                    disabled={locked()}
                     onPress={() => void performSwitch(query().trim())}
                   >
                     Switch
@@ -261,7 +329,7 @@ export function SwitchBranchDialog(props: {
             )}
           </If>
 
-          <If when={error()}>
+          <If when={error() ?? unknownOutcome()?.message}>
             {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
           </If>
 
@@ -283,13 +351,18 @@ export function SwitchBranchDialog(props: {
                     {(branch) => (
                       <View
                         role="button"
-                        onPress={() => void performSwitch(branch())}
-                        class="flex-row items-center justify-between gap-2 rounded-md px-3 py-2 active:bg-muted"
+                        disabled={locked()}
+                        onPress={() => {
+                          if (!locked()) void performSwitch(branch());
+                        }}
+                        class={`flex-row items-center justify-between gap-2 rounded-md px-3 py-2 ${
+                          locked() ? "opacity-45" : "active:bg-muted"
+                        }`}
                       >
                         <Text class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                           {branch()}
                         </Text>
-                        <If when={branch() === props.currentBranch}>
+                        <If when={branch() === pinned().currentBranch}>
                           <Badge size="sm" variant="outline">
                             Current
                           </Badge>
@@ -317,25 +390,53 @@ export function BaseBranchDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly workspaceId: string;
+  readonly serverId?: string;
   readonly currentBase?: string;
   readonly git: GitPort;
   readonly onUpdated?: () => void;
 }) {
   const query = signal("");
   const loading = signal(false);
-  const busy = signal(false);
   const branches = signal<readonly string[]>([]);
   const error = signal<string | null>(null);
 
+  let openSnap: {
+    readonly workspaceId: string;
+    readonly serverId?: string;
+    readonly currentBase?: string;
+  } | null = null;
+  const pinned = () => {
+    if (!props.open) {
+      openSnap = null;
+      return {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBase: props.currentBase,
+      };
+    }
+    if (!openSnap) {
+      openSnap = {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBase: props.currentBase,
+      };
+    }
+    return openSnap;
+  };
+
+  const busy = () => isGitWorkspaceBusy(pinned().workspaceId);
+  const locked = () => isGitWorkspaceLocked(pinned().workspaceId);
+  const unknownOutcome = () => gitWorkspaceUnknownOutcome(pinned().workspaceId);
+
   let reqSeq = 0;
-  const load = async (q: string) => {
+  const load = async (wsId: string, q: string) => {
     const seq = ++reqSeq;
     batch(() => {
       loading.set(true);
       error.set(null);
     });
     try {
-      const result = await props.git.branchSuggestions(props.workspaceId, q, 30);
+      const result = await props.git.branchSuggestions(wsId, q, 30);
       if (seq !== reqSeq) return;
       batch(() => {
         branches.set(result.branches);
@@ -351,28 +452,36 @@ export function BaseBranchDialog(props: {
   };
 
   effect(() => {
-    if (!props.open) return;
+    if (!props.open) {
+      openSnap = null;
+      reqSeq += 1;
+      return;
+    }
+    const snap = pinned();
     const q = query();
-    queueMicrotask(() => void load(q));
+    queueMicrotask(() => void load(snap.workspaceId, q));
   });
 
   const selectBase = async (branch: string) => {
-    if (busy()) return;
-    busy.set(true);
-    try {
-      await props.git.setBase(props.workspaceId, branch);
-      bumpDiffRevision(props.workspaceId);
+    const wsId = pinned().workspaceId;
+    if (isGitWorkspaceLocked(wsId)) return;
+    const outcome = await runGitWorkspaceWriteOnce({
+      workspaceId: wsId,
+      label: "Set base branch",
+      write: () => props.git.setBase(wsId, branch),
+    });
+    if (outcome.status === "ok") {
       props.onUpdated?.();
       toast.success(`Base branch set to ${branch}`);
       props.onOpenChange(false);
-    } catch (cause) {
+    } else if (outcome.status === "unknown") {
+      error.set(formatGitError(outcome.error));
+    } else if (outcome.status === "error") {
       await AlertDialog.show({
         title: "Failed to set base branch",
-        description: formatGitError(cause),
+        description: formatGitError(outcome.error),
         actions: [{ id: "ok", label: "OK" }],
       });
-    } finally {
-      busy.set(false);
     }
   };
 
@@ -399,7 +508,7 @@ export function BaseBranchDialog(props: {
             onValueChange={(value) => query.set(value)}
           />
 
-          <If when={error()}>
+          <If when={error() ?? unknownOutcome()?.message}>
             {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
           </If>
 
@@ -421,13 +530,18 @@ export function BaseBranchDialog(props: {
                     {(branch) => (
                       <View
                         role="button"
-                        onPress={() => void selectBase(branch())}
-                        class="flex-row items-center justify-between gap-2 rounded-md px-3 py-2 active:bg-muted"
+                        disabled={locked()}
+                        onPress={() => {
+                          if (!locked()) void selectBase(branch());
+                        }}
+                        class={`flex-row items-center justify-between gap-2 rounded-md px-3 py-2 ${
+                          locked() ? "opacity-45" : "active:bg-muted"
+                        }`}
                       >
                         <Text class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                           {branch()}
                         </Text>
-                        <If when={branch() === props.currentBase}>
+                        <If when={branch() === pinned().currentBase}>
                           <Badge size="sm" variant="outline">
                             Base
                           </Badge>
@@ -455,38 +569,74 @@ export function RenameBranchDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly workspaceId: string;
+  readonly serverId?: string;
   readonly currentBranch?: string;
   readonly git: GitPort;
 }) {
   const name = signal("");
-  const busy = signal(false);
   const error = signal<string | null>(null);
 
+  let openSnap: {
+    readonly workspaceId: string;
+    readonly serverId?: string;
+    readonly currentBranch?: string;
+  } | null = null;
+  const pinned = () => {
+    if (!props.open) {
+      openSnap = null;
+      return {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBranch: props.currentBranch,
+      };
+    }
+    if (!openSnap) {
+      openSnap = {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBranch: props.currentBranch,
+      };
+    }
+    return openSnap;
+  };
+
+  const busy = () => isGitWorkspaceBusy(pinned().workspaceId);
+  const locked = () => isGitWorkspaceLocked(pinned().workspaceId);
+  const unknownOutcome = () => gitWorkspaceUnknownOutcome(pinned().workspaceId);
+
+  let initializedForOpen = false;
   effect(() => {
-    if (!props.open) return;
-    batch(() => {
-      name.set(props.currentBranch ?? "");
-      error.set(null);
-      busy.set(false);
+    if (!props.open) {
+      openSnap = null;
+      initializedForOpen = false;
+      return;
+    }
+    if (initializedForOpen) return;
+    initializedForOpen = true;
+    const initialBranch = pinned().currentBranch ?? "";
+    queueMicrotask(() => {
+      batch(() => {
+        name.set(initialBranch);
+        error.set(null);
+      });
     });
   });
 
   const submit = async () => {
+    const wsId = pinned().workspaceId;
     const next = name().trim();
-    if (!next || busy()) return;
-    batch(() => {
-      busy.set(true);
-      error.set(null);
+    if (!next || isGitWorkspaceLocked(wsId)) return;
+    error.set(null);
+    const outcome = await runGitWorkspaceWriteOnce({
+      workspaceId: wsId,
+      label: "Rename branch",
+      write: () => props.git.renameBranch(wsId, next),
     });
-    try {
-      await props.git.renameBranch(props.workspaceId, next);
-      bumpDiffRevision(props.workspaceId);
+    if (outcome.status === "ok") {
       toast.success(`Renamed branch to ${next}`);
       props.onOpenChange(false);
-    } catch (cause) {
-      error.set(formatGitError(cause));
-    } finally {
-      busy.set(false);
+    } else if (outcome.status === "unknown" || outcome.status === "error") {
+      error.set(formatGitError(outcome.error));
     }
   };
 
@@ -510,14 +660,14 @@ export function RenameBranchDialog(props: {
             value={name()}
             placeholder="New branch name"
             accessibilityLabel="New branch name"
-            disabled={busy()}
+            disabled={locked()}
             onValueChange={(value) => {
               name.set(value);
               error.set(null);
             }}
             onSubmit={() => void submit()}
           />
-          <If when={error()}>
+          <If when={error() ?? unknownOutcome()?.message}>
             {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
           </If>
         </View>
@@ -526,7 +676,7 @@ export function RenameBranchDialog(props: {
           <Button variant="ghost" disabled={busy()} onPress={() => props.onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={!name().trim() || busy()} onPress={() => void submit()}>
+          <Button disabled={!name().trim() || locked()} onPress={() => void submit()}>
             {busy() ? "Renaming..." : "Rename"}
           </Button>
         </DialogFooter>
@@ -539,23 +689,51 @@ export function StashDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly workspaceId: string;
+  readonly serverId?: string;
   readonly currentBranch?: string;
   readonly git: GitPort;
 }) {
   const entries = signal<readonly StashEntry[]>([]);
   const loading = signal(false);
-  const busy = signal(false);
   const error = signal<string | null>(null);
 
+  let openSnap: {
+    readonly workspaceId: string;
+    readonly serverId?: string;
+    readonly currentBranch?: string;
+  } | null = null;
+  const pinned = () => {
+    if (!props.open) {
+      openSnap = null;
+      return {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBranch: props.currentBranch,
+      };
+    }
+    if (!openSnap) {
+      openSnap = {
+        workspaceId: props.workspaceId,
+        serverId: props.serverId,
+        currentBranch: props.currentBranch,
+      };
+    }
+    return openSnap;
+  };
+
+  const busy = () => isGitWorkspaceBusy(pinned().workspaceId);
+  const locked = () => isGitWorkspaceLocked(pinned().workspaceId);
+  const unknownOutcome = () => gitWorkspaceUnknownOutcome(pinned().workspaceId);
+
   let reqSeq = 0;
-  const load = async () => {
+  const load = async (wsId: string) => {
     const seq = ++reqSeq;
     batch(() => {
       loading.set(true);
       error.set(null);
     });
     try {
-      const list = await props.git.stashList(props.workspaceId, false);
+      const list = await props.git.stashList(wsId, false);
       if (seq !== reqSeq) return;
       batch(() => {
         entries.set(list);
@@ -570,29 +748,41 @@ export function StashDialog(props: {
     }
   };
 
+  let loadedForOpen = false;
   effect(() => {
-    if (!props.open) return;
-    queueMicrotask(() => void load());
+    if (!props.open) {
+      openSnap = null;
+      loadedForOpen = false;
+      reqSeq += 1;
+      return;
+    }
+    if (loadedForOpen) return;
+    loadedForOpen = true;
+    const wsId = pinned().workspaceId;
+    queueMicrotask(() => void load(wsId));
   });
 
   const saveStash = async () => {
-    if (busy()) return;
-    busy.set(true);
+    const snap = pinned();
+    const wsId = snap.workspaceId;
+    if (isGitWorkspaceLocked(wsId)) return;
     error.set(null);
-    try {
-      await props.git.stashSave(props.workspaceId, props.currentBranch);
-      bumpDiffRevision(props.workspaceId);
+    const outcome = await runGitWorkspaceWriteOnce({
+      workspaceId: wsId,
+      label: "Stash changes",
+      write: () => props.git.stashSave(wsId, snap.currentBranch),
+    });
+    if (outcome.status === "ok") {
       toast.success("Changes stashed");
-      await load();
-    } catch (cause) {
-      error.set(formatGitError(cause));
-    } finally {
-      busy.set(false);
+      await load(wsId);
+    } else if (outcome.status === "unknown" || outcome.status === "error") {
+      error.set(formatGitError(outcome.error));
     }
   };
 
   const popStash = async (entry: StashEntry) => {
-    if (busy()) return;
+    const wsId = pinned().workspaceId;
+    if (isGitWorkspaceLocked(wsId)) return;
     const answer = await AlertDialog.show({
       title: `Pop stash@{${entry.index}}?`,
       description: `Apply and remove "${entry.message}". Conflicts may leave the stash entry intact.`,
@@ -602,21 +792,23 @@ export function StashDialog(props: {
       ],
     });
     if (answer.action !== "pop") return;
-    busy.set(true);
     error.set(null);
-    try {
-      await props.git.stashPop(props.workspaceId, entry.index);
-      bumpDiffRevision(props.workspaceId);
+    const outcome = await runGitWorkspaceWriteOnce({
+      workspaceId: wsId,
+      label: "Pop stash",
+      write: () => props.git.stashPop(wsId, entry.index),
+    });
+    if (outcome.status === "ok") {
       toast.success("Stashed changes restored");
-      await load();
-    } catch (cause) {
+      await load(wsId);
+    } else if (outcome.status === "unknown") {
+      error.set(formatGitError(outcome.error));
+    } else if (outcome.status === "error") {
       await AlertDialog.show({
         title: "Failed to pop stash",
-        description: formatGitError(cause),
+        description: formatGitError(outcome.error),
         actions: [{ id: "ok", label: "OK" }],
       });
-    } finally {
-      busy.set(false);
     }
   };
 
@@ -635,15 +827,20 @@ export function StashDialog(props: {
 
         <View class="gap-3">
           <View class="flex-row justify-between gap-2">
-            <Button size="sm" variant="outline" disabled={busy()} onPress={() => void saveStash()}>
+            <Button size="sm" variant="outline" disabled={locked()} onPress={() => void saveStash()}>
               Stash changes
             </Button>
-            <Button size="sm" variant="ghost" disabled={loading() || busy()} onPress={() => void load()}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={loading() || busy()}
+              onPress={() => void load(pinned().workspaceId)}
+            >
               Refresh
             </Button>
           </View>
 
-          <If when={error()}>
+          <If when={error() ?? unknownOutcome()?.message}>
             {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
           </If>
 
@@ -677,7 +874,7 @@ export function StashDialog(props: {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={busy()}
+                          disabled={locked()}
                           onPress={() => void popStash(entry())}
                         >
                           Pop
