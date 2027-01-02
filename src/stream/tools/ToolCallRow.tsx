@@ -41,10 +41,10 @@ import {
   type TraceStatus,
 } from "@/ui";
 
-import { ToolDetailBody } from "../ToolDetailViews";
 import { basenameOf, formatDurationMs, formatToolTitle, type ToolCallStreamItem } from "../work-details";
 import { AitBrandMark } from "./AitBrandMark";
 import { describeToolCallRow, type ToolRowIconKind } from "./registry";
+import { ToolExpandedCard } from "./ToolExpandedCard";
 import { ToolShimmerText } from "./ToolShimmerText";
 
 /** Threshold before a running tool displays a live elapsed counter. */
@@ -267,12 +267,13 @@ export function ToolCallRow(props: ToolCallRowProps) {
           reveal={!reduceMotion()}
           style={{ alignItems: "stretch", minWidth: 0, width: "100%" }}
           content={
-            <View class="pl-6 pt-1.5 pb-1">
-              <ToolDetailBody
-                detail={props.tool.detail}
+            <View class="pt-1.5 pb-1">
+              <ToolExpandedCard
+                testID={`${rowId()}-card`}
+                tool={props.tool}
+                model={model()}
                 agentId={props.agentId}
                 onOpenTarget={props.onOpenTarget}
-                maxHeight={360}
               />
             </View>
           }
