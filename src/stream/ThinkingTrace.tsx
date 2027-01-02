@@ -14,19 +14,13 @@ import {
 } from "@/contracts";
 import { effectiveMonoFontFamily } from "@/theme";
 import {
-  OverflowText,
+  BrainIcon,
   TextView,
   Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceLine,
-  TraceTitle,
 } from "@/ui";
 
 import { createToolSheetState, ToolDetailSheet } from "./ToolDetailViews";
-import { ToolCallRow } from "./tools";
+import { ToolCallRow, TraceQuietRow } from "./tools";
 import {
   effectiveAutoExpandReasoning,
   extractReasoningFirstLine,
@@ -278,43 +272,27 @@ export function WorkGroup(props: WorkGroupProps) {
     };
 
     return (
-      <TraceCollapsible open={isOpen()} onOpenChange={(open) => openSig().set(open)}>
-        <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
-          <TraceLine
-            status={thought().streaming ? "running" : undefined}
-            style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-          >
-            <TraceTitle
-              class="text-sm text-muted-foreground"
-              style={{ fontSize: 14, lineHeight: 20 }}
-            >
-              {thoughtTitle(thought())}
-            </TraceTitle>
-            <If when={preview() != null}>
-              <TraceDescription
-                class="min-w-0 flex-1 truncate text-muted-foreground/80"
-                style={{ fontSize: 13, lineHeight: 20 }}
-              >
-                {preview() ?? ""}
-              </TraceDescription>
-            </If>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>
-          <View class="pl-3 pt-1.5 pb-1">
-            <TextView
-              markdown={thought().text.trim()}
-              selectable
-              options={{ streaming: thought().streaming }}
-              styles={computeReasoningStyles(
-                store.settings().bodyFontSize,
-                store.settings().uiFontSize,
-              )}
-              class="text-xs text-muted-foreground"
-            />
-          </View>
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
+      <TraceQuietRow
+        testID={`thought-row-${thought().id}`}
+        icon={BrainIcon}
+        title={thoughtTitle(thought())}
+        detail={preview()}
+        running={thought().streaming}
+        expandable
+        open={isOpen()}
+        onOpenChange={(open) => openSig().set(open)}
+      >
+        <TextView
+          markdown={thought().text.trim()}
+          selectable
+          options={{ streaming: thought().streaming }}
+          styles={computeReasoningStyles(
+            store.settings().bodyFontSize,
+            store.settings().uiFontSize,
+          )}
+          class="text-xs text-muted-foreground"
+        />
+      </TraceQuietRow>
     );
   }
 
@@ -380,7 +358,13 @@ export function WorkGroup(props: WorkGroupProps) {
                     <View class="gap-0.5">
                       <Trace>
                         {/* A springing list would be drawn over the rows that take its place. */}
-                        <TraceCollapsible
+                        <TraceQuietRow
+                          testID={`work-group-summary-${props.groupId}`}
+                          alwaysChevron
+                          title={combinedHeaderText()}
+                          meta={projection().durationLabel || null}
+                          running={projection().status === "running"}
+                          expandable
                           reveal={
                             !projection().surfacesOnCollapse &&
                             projection().headerReasoningPreview == null
@@ -388,54 +372,27 @@ export function WorkGroup(props: WorkGroupProps) {
                           open={projection().groupExpanded}
                           onOpenChange={(open) => groupOpenSig().set(open)}
                         >
-                          <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
-                            <TraceLine
-                              status={projection().status === "error" ? undefined : projection().status}
-                              style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+                          <View class="gap-0.5">
+                            <If
+                              when={isCompact()}
+                              else={
+                                <Scroll style={{ maxHeight: 400 }}>
+                                  <Trace>
+                                    <Each of={visibleItems()} key={(item) => item.id}>
+                                      {(item) => renderItemRow(item)}
+                                    </Each>
+                                  </Trace>
+                                </Scroll>
+                              }
                             >
-                              <OverflowText
-                                text={combinedHeaderText()}
-                                align="start"
-                                shrink
-                                trigger="hover"
-                                class="text-sm text-muted-foreground"
-                                style={{ fontSize: 14, lineHeight: 20 }}
-                                fadeWidth={20}
-                                surfaceToken="background"
-                              />
-                              <If when={projection().durationLabel.length > 0}>
-                                <TraceDescription
-                                  class="text-muted-foreground"
-                                  style={{ fontSize: 13, lineHeight: 20 }}
-                                >
-                                  {projection().durationLabel}
-                                </TraceDescription>
-                              </If>
-                            </TraceLine>
-                          </TraceCollapsibleTrigger>
-                          <TraceCollapsibleContent>
-                            <View class="pl-3 pt-1 gap-0.5">
-                              <If
-                                when={isCompact()}
-                                else={
-                                  <Scroll style={{ maxHeight: 400 }}>
-                                    <Trace>
-                                      <Each of={visibleItems()} key={(item) => item.id}>
-                                        {(item) => renderItemRow(item)}
-                                      </Each>
-                                    </Trace>
-                                  </Scroll>
-                                }
-                              >
-                                <Trace>
-                                  <Each of={visibleItems()} key={(item) => item.id}>
-                                    {(item) => renderItemRow(item)}
-                                  </Each>
-                                </Trace>
-                              </If>
-                            </View>
-                          </TraceCollapsibleContent>
-                        </TraceCollapsible>
+                              <Trace>
+                                <Each of={visibleItems()} key={(item) => item.id}>
+                                  {(item) => renderItemRow(item)}
+                                </Each>
+                              </Trace>
+                            </If>
+                          </View>
+                        </TraceQuietRow>
                       </Trace>
 
                       <If
@@ -444,14 +401,14 @@ export function WorkGroup(props: WorkGroupProps) {
                           projection().headerReasoningPreview != null
                         }
                       >
-                        <Text class="truncate pl-3 text-xs text-muted-foreground/80">
+                        <Text class="truncate pl-6 text-xs text-muted-foreground/80">
                           {projection().headerReasoningPreview ?? ""}
                         </Text>
                       </If>
 
                       {/* Errors, waiting approvals, and questions stay visible even when collapsed. */}
                       <If when={projection().surfacedItems.length > 0}>
-                        <View class="pl-3">
+                        <View class="pl-6">
                           <Trace>
                             <Each of={projection().surfacedItems} key={(t) => t.id}>
                               {(tool) =>
@@ -476,54 +433,28 @@ export function WorkGroup(props: WorkGroupProps) {
               }
             >
               <Trace>
-                <TraceCollapsible
+                <TraceQuietRow
+                  testID={`thought-group-${props.groupId}`}
+                  icon={BrainIcon}
+                  title={projection().headerTitle}
+                  detail={projection().headerReasoningPreview}
+                  meta={thoughtCount() > 1 ? `${thoughtCount()}` : null}
+                  running={isAnyThoughtStreaming()}
+                  expandable
                   open={projection().groupExpanded}
                   onOpenChange={(open) => groupOpenSig().set(open)}
                 >
-                  <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
-                    <TraceLine
-                      status={projection().status}
-                      style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-                    >
-                      <TraceTitle
-                        class="text-sm text-muted-foreground"
-                        style={{ fontSize: 14, lineHeight: 20 }}
-                      >
-                        {projection().headerTitle}
-                      </TraceTitle>
-                      <If when={thoughtCount() > 1}>
-                        <TraceDescription
-                          class="text-muted-foreground"
-                          style={{ fontSize: 13, lineHeight: 20 }}
-                        >
-                          {`${thoughtCount()}`}
-                        </TraceDescription>
-                      </If>
-                      <If when={projection().headerReasoningPreview != null}>
-                        <TraceDescription
-                          class="min-w-0 flex-1 truncate text-muted-foreground/80"
-                          style={{ fontSize: 13, lineHeight: 20 }}
-                        >
-                          {projection().headerReasoningPreview ?? ""}
-                        </TraceDescription>
-                      </If>
-                    </TraceLine>
-                  </TraceCollapsibleTrigger>
-                  <TraceCollapsibleContent>
-                    <View class="pl-3 pt-1.5 pb-1">
-                      <TextView
-                        markdown={combinedThoughtText()}
-                        selectable
-                        options={{ streaming: isAnyThoughtStreaming() }}
-                        styles={computeReasoningStyles(
-                          store.settings().bodyFontSize,
-                          store.settings().uiFontSize,
-                        )}
-                        class="text-xs text-muted-foreground"
-                      />
-                    </View>
-                  </TraceCollapsibleContent>
-                </TraceCollapsible>
+                  <TextView
+                    markdown={combinedThoughtText()}
+                    selectable
+                    options={{ streaming: isAnyThoughtStreaming() }}
+                    styles={computeReasoningStyles(
+                      store.settings().bodyFontSize,
+                      store.settings().uiFontSize,
+                    )}
+                    class="text-xs text-muted-foreground"
+                  />
+                </TraceQuietRow>
               </Trace>
             </If>
           }
@@ -603,51 +534,27 @@ export function ThinkingGroup(props: ThinkingGroupProps) {
     <If when={props.thoughts.length > 0}>
       <View>
         <Trace>
-          <TraceCollapsible open={isOpen()} onOpenChange={(open) => expandSig.set(open)}>
-            <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
-              <TraceLine
-                status={isStreaming() ? "running" : undefined}
-                style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-              >
-                <TraceTitle
-                  class="text-sm text-muted-foreground"
-                  style={{ fontSize: 14, lineHeight: 20 }}
-                >
-                  {headerTitle()}
-                </TraceTitle>
-                <If when={props.thoughts.length > 1}>
-                  <TraceDescription
-                    class="text-muted-foreground"
-                    style={{ fontSize: 13, lineHeight: 20 }}
-                  >
-                    {`${props.thoughts.length}`}
-                  </TraceDescription>
-                </If>
-                <If when={preview() != null}>
-                  <TraceDescription
-                    class="min-w-0 flex-1 truncate text-muted-foreground/80"
-                    style={{ fontSize: 13, lineHeight: 20 }}
-                  >
-                    {preview() ?? ""}
-                  </TraceDescription>
-                </If>
-              </TraceLine>
-            </TraceCollapsibleTrigger>
-            <TraceCollapsibleContent>
-              <View class="pl-3 pt-1.5 pb-1">
-                <TextView
-                  markdown={combinedText()}
-                  selectable
-                  options={{ streaming: isStreaming() }}
-                  styles={computeReasoningStyles(
-                    store.settings().bodyFontSize,
-                    store.settings().uiFontSize,
-                  )}
-                  class="text-xs text-muted-foreground"
-                />
-              </View>
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
+          <TraceQuietRow
+            icon={BrainIcon}
+            title={headerTitle()}
+            detail={preview()}
+            meta={props.thoughts.length > 1 ? `${props.thoughts.length}` : null}
+            running={isStreaming()}
+            expandable
+            open={isOpen()}
+            onOpenChange={(open) => expandSig.set(open)}
+          >
+            <TextView
+              markdown={combinedText()}
+              selectable
+              options={{ streaming: isStreaming() }}
+              styles={computeReasoningStyles(
+                store.settings().bodyFontSize,
+                store.settings().uiFontSize,
+              )}
+              class="text-xs text-muted-foreground"
+            />
+          </TraceQuietRow>
         </Trace>
       </View>
     </If>

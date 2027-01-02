@@ -67,6 +67,7 @@ import {
   CheckIcon,
   FileTextIcon,
   LayersIcon,
+  ListChevronsDownUpIcon,
   MessageSquareIcon,
   Undo2Icon,
 } from "@/ui";
@@ -77,6 +78,7 @@ import {
   ToolCallGroup,
   WorkGroup,
 } from "./ThinkingTrace";
+import { TraceQuietRow } from "./tools";
 import {
   groupStreamItemsToRows,
   type TimelineRow,
@@ -1163,36 +1165,21 @@ function CompactionItemView(props: {
     if (!before) return "";
     return after ? `${tokens(before)} → ${tokens(after)} tokens` : `${tokens(before)} tokens`;
   });
-  const line = () => (
-    <TraceLine
-      status={props.item.status === "loading" ? "running" : undefined}
-      style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-    >
-      <TraceTitle class="text-sm text-muted-foreground" style={{ fontSize: 14, lineHeight: 20 }}>
-        {title()}
-      </TraceTitle>
-      <If when={size()}>
-        <TraceDescription
-          class="min-w-0 truncate text-muted-foreground/80"
-          style={{ fontSize: 13, lineHeight: 20 }}
-        >
-          {size()}
-        </TraceDescription>
-      </If>
-    </TraceLine>
-  );
 
   return (
-    <If when={props.item.summary} else={line()}>
-      <TraceCollapsible open={expandedSig()} onOpenChange={(open) => expandedSig.set(open)}>
-        <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>{line()}</TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>
-          <View class="pl-3 pt-1.5 pb-1">
-            <TextView markdown={props.item.summary ?? ""} selectable />
-          </View>
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </If>
+    <TraceQuietRow
+      testID={`compaction-row-${props.item.id}`}
+      icon={ListChevronsDownUpIcon}
+      title={title()}
+      detail={size() || null}
+      running={props.item.status === "loading"}
+      error={props.item.status === "failed"}
+      expandable={Boolean(props.item.summary)}
+      open={expandedSig()}
+      onOpenChange={(open) => expandedSig.set(open)}
+    >
+      <TextView markdown={props.item.summary ?? ""} selectable />
+    </TraceQuietRow>
   );
 }
 
