@@ -150,6 +150,7 @@ export function ImageViewer(props: ImageViewerProps) {
 
   const zoomState = linkedSignal<ZoomTransform>(() => {
     void isOpen();
+    void activeIndex();
     void currentItem()?.src;
     return { scale: 1, x: 0, y: 0 };
   });
@@ -161,12 +162,14 @@ export function ImageViewer(props: ImageViewerProps) {
   const panYAnim = createAnimatedValue(0);
 
   let panMoved = false;
+  let zoomAnim: ReturnType<typeof Animated.parallel> | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const copiedSrc = signal<string | null>(null);
   const savedSrc = signal<string | null>(null);
 
   cleanup(() => {
+    zoomAnim?.stop();
     clearTimeout(copyTimer);
     clearTimeout(saveTimer);
   });
@@ -182,12 +185,21 @@ export function ImageViewer(props: ImageViewerProps) {
       return;
     }
     enterAnim.set(0);
-    void Animated.timing(enterAnim, { toValue: 1, duration: ENTER_DURATION_MS, easing: Easing.out(Easing.cubic) }).start();
+    const anim = Animated.timing(enterAnim, {
+      toValue: 1,
+      duration: ENTER_DURATION_MS,
+      easing: Easing.out(Easing.cubic),
+    });
+    void anim.start();
+    return () => anim.stop();
   });
 
   effect(() => {
     void isOpen();
+    void activeIndex();
     void currentItem()?.src;
+    zoomAnim?.stop();
+    zoomAnim = undefined;
     scaleAnim.set(1);
     panXAnim.set(0);
     panYAnim.set(0);
@@ -198,6 +210,8 @@ export function ImageViewer(props: ImageViewerProps) {
     if (!box) return;
     const clamped = clampZoomTransform(next, box, untracked(viewport));
     zoomState.set(clamped);
+    zoomAnim?.stop();
+    zoomAnim = undefined;
     if (!animated || reduceMotion()) {
       scaleAnim.set(clamped.scale);
       panXAnim.set(clamped.x);
@@ -205,11 +219,12 @@ export function ImageViewer(props: ImageViewerProps) {
       return;
     }
     const opts = { duration: 160, easing: Easing.out(Easing.cubic) };
-    void Animated.parallel([
+    zoomAnim = Animated.parallel([
       Animated.timing(scaleAnim, { toValue: clamped.scale, ...opts }),
       Animated.timing(panXAnim, { toValue: clamped.x, ...opts }),
       Animated.timing(panYAnim, { toValue: clamped.y, ...opts }),
-    ]).start();
+    ]);
+    void zoomAnim.start();
   };
 
   const zoomAt = (nextScale: number, focal: { readonly x: number; readonly y: number }, animated: boolean) => {

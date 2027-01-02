@@ -140,22 +140,19 @@ describe("ImageViewer UI", () => {
     app.dispose();
   });
 
-  test("fits wide, tall, tiny and huge images inside 1280 and 760 windows with clear close button and full backdrop", async () => {
-    for (const vp of [
-      { width: 1280, height: 800 },
-      { width: 760, height: 600 },
-    ] as const) {
-      const app = await open("./image-viewer.fixture.tsx", {
-        width: vp.width,
-        height: vp.height,
-        platform: "linux",
-        modules: {
-          nsh: {
-            "Image.getSize": headlessPngSize,
-          },
+  const assertFittedAtViewport = async (vp: { readonly width: number; readonly height: number }) => {
+    const app = await open("./image-viewer.fixture.tsx", {
+      width: vp.width,
+      height: vp.height,
+      platform: "linux",
+      modules: {
+        nsh: {
+          "Image.getSize": headlessPngSize,
         },
-      });
+      },
+    });
 
+    try {
       for (const kind of ["wide", "tall", "tiny", "huge"] as const) {
         await app.press(`id:open-${kind}`);
         await app.waitFor("id:image-viewer-close");
@@ -209,9 +206,17 @@ describe("ImageViewer UI", () => {
         await app.press("label:Close");
         await app.waitUntil(() => !app.shows("id:image-viewer-close"));
       }
-
+    } finally {
       app.dispose();
     }
+  };
+
+  test("fits wide, tall, tiny and huge images inside a 1280x800 window with clear close button and full backdrop", async () => {
+    await assertFittedAtViewport({ width: 1280, height: 800 });
+  });
+
+  test("fits wide, tall, tiny and huge images inside a 760x600 window with clear close button and full backdrop", async () => {
+    await assertFittedAtViewport({ width: 760, height: 600 });
   });
 
   test("closes three ways: close button, Escape key, and clicking outside on the dimmed backdrop", async () => {

@@ -72,18 +72,23 @@ export function computeStageInsets(options: {
   readonly titleBarHeight: number;
 }): StageInsets {
   if (options.mobile) {
+    const bottomExtra =
+      options.hasMultiple && options.hasCaption
+        ? 84
+        : options.hasMultiple || options.hasCaption
+          ? 72
+          : 24;
     return {
       top: options.safeArea.top + 56,
       right: options.safeArea.right,
-      bottom: options.safeArea.bottom + (options.hasMultiple || options.hasCaption ? 72 : 24),
+      bottom: options.safeArea.bottom + bottomExtra,
       left: options.safeArea.left,
     };
   }
   const top = Math.max(60, Math.max(options.safeArea.top, options.titleBarHeight) + 20);
-  const bottom = Math.max(
-    options.hasMultiple || options.hasCaption ? 68 : 48,
-    options.safeArea.bottom + 48,
-  );
+  const bottomBase =
+    options.hasMultiple && options.hasCaption ? 80 : options.hasMultiple || options.hasCaption ? 68 : 48;
+  const bottom = Math.max(bottomBase, options.safeArea.bottom + 48);
   const sideBase = options.viewportWidth >= 1000 ? 64 : 48;
   const side = options.hasMultiple ? Math.max(64, sideBase) : sideBase;
   return { top, right: side + options.safeArea.right, bottom, left: side + options.safeArea.left };
