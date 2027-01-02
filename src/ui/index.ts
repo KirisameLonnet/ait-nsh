@@ -81,6 +81,16 @@ export {
 } from "tyray-nsh-ui";
 
 export * from "./icons";
+export * from "./markdown-styles";
+export {
+  TextView,
+  type TextViewClasses,
+  type TextViewCustomNode,
+  type TextViewDocument,
+  type TextViewImage,
+  type TextViewProps,
+  type TextViewRef,
+} from "./text-view";
 export * from "./motion";
 export * from "./questionnaire";
 export * from "./surface-frame";
