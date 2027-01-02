@@ -68,13 +68,16 @@ export function TrackPill(props: {
       <FloatingChrome
         chromeRole="dock-pill"
         interactive
-        class={`${isMobileLayout() ? "h-9 px-3.5" : "h-7 px-3"} flex-row items-center gap-4 rounded-full hover:bg-ait-hover active:bg-ait-hover ${
+        class={`${isMobileLayout() ? "h-9 px-3.5" : "h-7 px-3"} flex-row items-center gap-2.5 rounded-full hover:bg-ait-hover active:bg-ait-hover ${
           props.open ? "bg-ait-selected" : ""
         }`.trim()}
       >
         <Each of={props.segments} key={(segment) => segment.mark ?? "plain"}>
           {(segment, index) => (
             <View class="flex-row items-center gap-2">
+              <If when={index() > 0}>
+                <Text class="text-xs text-muted-foreground">·</Text>
+              </If>
               <If when={index() === 0 && props.leading}>{props.leading}</If>
               <If when={segment().mark}>{(mark) => <Mark mark={mark()} />}</If>
               <Text class="text-xs font-medium whitespace-nowrap text-foreground">

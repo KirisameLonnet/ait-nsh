@@ -614,6 +614,7 @@ export type StreamItem =
       readonly author?: MessageAuthor;
       readonly transcript?: string;
       readonly sourceLabel?: string;
+      readonly originKind?: string;
       readonly rewindScopes?: readonly RewindScope[];
     })
   | (StreamItemBase & {

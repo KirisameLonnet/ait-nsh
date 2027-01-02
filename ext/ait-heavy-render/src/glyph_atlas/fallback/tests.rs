@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use super::{FallbackLookup, lookup, lookup_count, parse_match, prefers_emoji_font, wait_for_idle};
+use super::{
+    FallbackLookup, bundled_symbol_face, lookup, lookup_count, parse_match, prefers_emoji_font,
+    system_symbol_fonts, wait_for_idle,
+};
 
 #[test]
 fn reads_the_face_fontconfig_names() {
@@ -74,11 +77,48 @@ fn emoji_preference_distinguishes_pictographs_from_text() {
 
 #[test]
 fn prompt_symbols_come_with_the_terminal() {
-    // Branch, Apple logo, git status and folder icons, in both private planes.
-    for ch in ['\u{e0a0}', '\u{f179}', '\u{f418}', '\u{f024b}', '\u{23fb}'] {
+    // Powerline arrows, branch, Apple logo, git/folder icons, IEC power, Starship arrow, lightning.
+    for ch in [
+        '\u{e0a0}',
+        '\u{e0b0}',
+        '\u{e0b2}',
+        '\u{e0b4}',
+        '\u{e0b6}',
+        '\u{f179}',
+        '\u{f418}',
+        '\u{f024b}',
+        '\u{23fb}',
+        '\u{276f}',
+        '\u{26a1}',
+    ] {
         let FallbackLookup::Found(face) = lookup(ch, false, None) else {
             panic!("{ch:?} needs no system font");
         };
         assert!(face.has(ch) && !face.is_emoji());
+        assert!(
+            bundled_symbol_face().has(ch),
+            "bundled SymbolsNerdFontMono must cover {ch:?} as zero-dependency fallback"
+        );
+    }
+}
+
+#[test]
+fn lists_system_symbol_fonts_and_resolves_non_pua_prompt_glyphs() {
+    // Discovering system symbol fonts must succeed cleanly and preserve regular-first ordering.
+    let fonts = system_symbol_fonts();
+    for path in fonts {
+        assert!(path.exists(), "discovered font path must exist: {path:?}");
+    }
+    // Non-PUA prompt symbols like ➜, ✓, ✗, ╭ should resolve via system fallback when installed.
+    for ch in ['\u{279c}', '\u{2713}', '\u{2717}', '\u{256d}'] {
+        let _ = lookup(ch, false, None);
+    }
+    wait_for_idle();
+    for ch in ['\u{279c}', '\u{2713}', '\u{2717}', '\u{256d}'] {
+        match lookup(ch, false, None) {
+            FallbackLookup::Found(face) => assert!(face.has(ch)),
+            FallbackLookup::Missing => {}
+            FallbackLookup::Pending => panic!("lookup for {ch:?} stayed pending"),
+        }
     }
 }

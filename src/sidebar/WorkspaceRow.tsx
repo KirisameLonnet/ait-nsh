@@ -2,7 +2,13 @@ import { computed, openUrl, platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/contracts";
-import { HostBadgeChip, isGuestHost, mayWrite } from "@/hosts";
+import {
+  HostBadgeChip,
+  hostAppearanceStore,
+  isGuestHost,
+  mayWrite,
+  resolveHostBadgeDisplay,
+} from "@/hosts";
 import { isMobileLayout, PANE_ROW } from "@/theme";
 import {
   ArchiveIcon,
@@ -16,6 +22,7 @@ import {
   CopyIcon,
   ExternalLinkIcon,
   FolderGit2Icon,
+  FolderIcon,
   FolderOpenIcon,
   HoverCard,
   HoverCardContent,
@@ -31,6 +38,7 @@ import {
   MenuSubContent,
   MenuSubTrigger,
   MenuTrigger,
+  MonitorIcon,
   OverflowText,
   PencilIcon,
   PinIcon,
@@ -129,11 +137,18 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
       store.sidebarPrefs(),
       store.hosts(),
       effectiveLabels(store, props.workspace.serverId),
-    ),
+    ).filter((item) => {
+      if (item.kind !== "hostBadge") return true;
+      const appearance = hostAppearanceStore().get(item.serverId);
+      return resolveHostBadgeDisplay(appearance, item.isLocal) !== "hidden";
+    }),
   );
   const shownMeta = computed(() => {
     if (detailedRows()) return meta();
-    return active() ? meta().slice(0, ACTIVE_ROW_META_LIMIT) : [];
+    if (active()) return meta().slice(0, ACTIVE_ROW_META_LIMIT);
+    // In multi-host setups, keep remote host badges visible on every row (matching upstream)
+    // without adding branch/PR/checks clutter to inactive rows.
+    return meta().filter((item) => item.kind === "hostBadge");
   });
   const trailingChoice = () => store.sidebarPrefs().trailing ?? "diff";
   // Match upstream `hasSidebarWorkspaceTrailing`: under "diff", only the selected row shows diff
@@ -388,13 +403,23 @@ function WorkspaceDiffStat(props: { workspace: WorkspaceDescriptor; now: number 
   );
 }
 
-/** Leading 16pt status slot: a turning ring while an agent works, an alert when it waits for the
- * person, green when there is something to read, red when it failed. */
+/** Leading 16pt status slot matching upstream `WorkspaceStatusIndicator`:
+ * turning ring while working, alert when waiting on input, green dot when ready to review,
+ * workspace-kind icon with red dot overlay when failed, muted dot when idle. */
 export function StatusGlyph(props: { workspace: WorkspaceDescriptor }) {
+  const failedKindIcon = () => {
+    switch (props.workspace.isolation) {
+      case "local":
+        return MonitorIcon;
+      case "worktree":
+      case "sandboxed-worktree":
+        return FolderGit2Icon;
+      default:
+        return FolderIcon;
+    }
+  };
   const dotClass = () => {
     switch (props.workspace.status) {
-      case "failed":
-        return "size-2 rounded-full bg-destructive";
       case "attention":
         return "size-2 rounded-full bg-success";
       default:
@@ -404,11 +429,25 @@ export function StatusGlyph(props: { workspace: WorkspaceDescriptor }) {
     }
   };
   return (
-    <View class="mt-0.5 size-4 items-center justify-center">
+    <View class="relative mt-0.5 size-4 items-center justify-center">
       <If
         when={props.workspace.status === "running"}
         else={
-          <If when={props.workspace.status === "needs_input"} else={<View class={dotClass()} />}>
+          <If
+            when={props.workspace.status === "needs_input"}
+            else={
+              <If
+                when={props.workspace.status === "failed"}
+                else={<View class={dotClass()} />}
+              >
+                <Icon icon={failedKindIcon()} size={14} tint={token("muted-foreground")} />
+                <View
+                  class="size-2 rounded-full bg-destructive"
+                  style={{ position: "absolute", right: -1, bottom: -1 }}
+                />
+              </If>
+            }
+          >
             <AlertMark />
           </If>
         }

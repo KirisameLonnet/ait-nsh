@@ -226,7 +226,7 @@ function usageToneLogoTint(tone: UsageTone): string {
   return token("muted-foreground");
 }
 
-function UsageProviderMark(props: {
+export function UsageProviderMark(props: {
   readonly providerId: string;
   readonly size: number;
   readonly tint: string;

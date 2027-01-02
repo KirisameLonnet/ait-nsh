@@ -152,8 +152,8 @@ impl SwashFontState {
         }
 
         let primary_gid = primary.charmap().map(key.ch);
-        if primary_gid != 0 {
-            return rasterize_glyph_id(
+        if primary_gid != 0
+            && let Some(glyph) = rasterize_glyph_id(
                 &mut self.scale_cx,
                 primary,
                 primary_gid,
@@ -161,7 +161,9 @@ impl SwashFontState {
                 key.bold,
                 key.italic,
             )
-            .map_or(RasterOutcome::Missing, RasterOutcome::Ready);
+            && (key.ch.is_whitespace() || (glyph.width > 0 && glyph.height > 0))
+        {
+            return RasterOutcome::Ready(glyph);
         }
 
         match fallback::lookup(key.ch, false, waker) {

@@ -27,7 +27,7 @@ export const DEFAULT_SIDEBAR_PREFS: SidebarDisplayPrefs = {
   titleSource: "title",
   showBranch: true,
   showProject: false,
-  showHost: false,
+  showHost: true,
   showPr: true,
   showChecks: true,
   showServices: true,
