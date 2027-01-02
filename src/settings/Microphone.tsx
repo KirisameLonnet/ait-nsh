@@ -1,13 +1,13 @@
 // Settings of the microphone: its permission, and a test that shows the real level.
 
 import type { MicrophonePermission } from "ait-voice-pcm";
-import { cleanup, effect, openUrl, platform, signal, Text, token, View } from "nsh";
+import { cleanup, effect, openUrl, platform, signal, Text, View } from "nsh";
 
-import { Button, CheckIcon, Icon, Progress } from "@/ui";
+import { Badge, Button, Progress } from "@/ui";
 import { MicrophoneContext } from "@/voice/microphone";
 
 import { errorText } from "./account";
-import { isNarrow, SettingsCard } from "./settings-ui";
+import { isNarrow, SettingsCard, SettingsRow } from "./settings-ui";
 
 const POLL_MS = 100;
 /** The smoothed RMS of ordinary speech fills about half of the bar. */
@@ -59,47 +59,74 @@ export function MicrophonePermissionRow(props?: MicrophonePermissionRowProps) {
     queueMicrotask(load);
   });
 
+  const description = () => {
+    const perm = permission();
+    if (perm == null) return "Checking…";
+    if (perm === "granted") return "Voice input is allowed.";
+    if (perm === "denied") return "Allow the microphone in system settings.";
+    return LABELS[perm];
+  };
+
   return (
-    <View class="gap-1 py-3.5">
-      <View class="flex-row items-center gap-3">
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-sm font-medium text-foreground">Microphone</Text>
-          <Text class="text-xs text-muted-foreground">
-            {permission() == null ? "Checking…" : LABELS[permission()!]}
-          </Text>
-        </View>
-        <If when={permission() === "granted"}>
-          <View class="flex-row items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
-            <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
-            <Text class="text-xs text-muted-foreground">Granted</Text>
+    <View>
+      <SettingsRow
+        title="Microphone"
+        description={description()}
+        wrapDescription
+        badge={
+          <If when={permission() === "denied" && platform.os === "macos"}>
+            <Badge size="sm">Denied</Badge>
+          </If>
+        }
+        trailing={
+          <If
+            when={permission() === "granted"}
+            else={
+              <If
+                when={permission() === "undetermined"}
+                else={
+                  <If
+                    when={permission() === "denied" && platform.os === "macos"}
+                    else={
+                      <If when={permission() === "denied"}>
+                        <Badge size="sm">Denied</Badge>
+                      </If>
+                    }
+                  >
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      accessibilityLabel="Open Microphone settings"
+                      onPress={() => void openUrl(MACOS_MICROPHONE_SETTINGS_URL)}
+                    >
+                      Open Settings
+                    </Button>
+                  </If>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={requesting()}
+                  accessibilityLabel="Request microphone permission"
+                  onPress={request}
+                >
+                  {requesting() ? "Requesting..." : "Request"}
+                </Button>
+              </If>
+            }
+          >
+            <Badge size="sm">Granted</Badge>
+          </If>
+        }
+      />
+      <If when={failure()}>
+        {(text) => (
+          <View class="pb-2.5">
+            <Text class="text-xs text-destructive">{text()}</Text>
           </View>
-        </If>
-        <If when={permission() === "undetermined"}>
-          <Button
-            size="sm"
-            variant={isNarrow() ? "ghost" : "outline"}
-            disabled={requesting()}
-            accessibilityLabel="Request microphone permission"
-            onPress={request}
-          >
-            {requesting() ? "Requesting..." : "Request"}
-          </Button>
-        </If>
-        <If when={permission() === "denied" && platform.os === "macos"}>
-          <Button
-            size="sm"
-            variant={isNarrow() ? "ghost" : "outline"}
-            accessibilityLabel="Open Microphone settings"
-            onPress={() => void openUrl(MACOS_MICROPHONE_SETTINGS_URL)}
-          >
-            Open Settings
-          </Button>
-        </If>
-      </View>
-      <If when={permission() === "denied"}>
-        <Text class="text-xs text-muted-foreground">Allow the microphone in the system settings.</Text>
+        )}
       </If>
-      <If when={failure()}>{(text) => <Text class="text-xs text-destructive">{text()}</Text>}</If>
     </View>
   );
 }
