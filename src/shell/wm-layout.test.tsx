@@ -397,4 +397,119 @@ describe("WM multi-pane layout", () => {
       narrow.dispose();
     }
   }, 60_000);
+
+  test("440 / 600 / 900 wide with sidebar collapsed prioritizes active tab (>=120pt), keeps + right of tab, and prevents path/tab overlap", async () => {
+    for (const width of [440, 600, 900] as const) {
+      const app = await open(ENTRY, { width, height: 800, platform: "macos" });
+      try {
+        await app.waitFor("id:chrome-tab-panel-agent-foundation");
+        // Collapse sidebar when wide enough for it to be open (900pt).
+        if (app.shows("text:New workspace")) {
+          await app.press("label:Toggle sidebar");
+          await app.waitUntil(() => !app.shows("text:New workspace"));
+        }
+        await app.waitFor("label:New tab");
+        await app.waitUntil(() => {
+          const tab = app.layout("id:chrome-tab-panel-agent-foundation");
+          const plus = app.layout("label:New tab");
+          return tab != null && plus != null && tab.width >= 120;
+        });
+
+        const tab = app.layout("id:chrome-tab-panel-agent-foundation")!;
+        const plus = app.layout("label:New tab")!;
+        const more = app.layout("label:More actions")!;
+        expect(tab.width).toBeGreaterThanOrEqual(120);
+        expect(tab.x + tab.width).toBeLessThanOrEqual(plus.x + 2);
+        expect(plus.width).toBeGreaterThanOrEqual(20);
+        expect(more.width).toBeGreaterThanOrEqual(20);
+
+        // If the breadcrumb is visible (600 / 900pt), it must never overlap the active tab.
+        const fullBreadcrumb = app.layout("label:ait-nsh, NSH UI Foundation");
+        const wsOnlyBreadcrumb = app.layout("label:NSH UI Foundation");
+        const breadcrumb = fullBreadcrumb ?? wsOnlyBreadcrumb;
+        if (breadcrumb) {
+          expect(breadcrumb.x + breadcrumb.width).toBeLessThanOrEqual(tab.x + 2);
+        }
+      } finally {
+        app.dispose();
+      }
+    }
+  }, 90_000);
+
+  test("All tabs overflow picker appears only on overflow, lists pane tabs with search (>8), switches & closes per rules, and <360pt pane folds Maximize into More", async () => {
+    // 1. Single tab (no overflow): no All tabs button.
+    const fitting = await open(ENTRY, DESKTOP);
+    try {
+      await fitting.waitFor("text:UI Foundation Bootstrap");
+      expect(fitting.shows("label:All tabs")).toBe(false);
+    } finally {
+      fitting.dispose();
+    }
+
+    // 2. 12 tabs in center + Files in right (right pane does NOT overflow; center DOES overflow).
+    const seededTabs = [
+      ...Array.from({ length: 11 }, (_, i) => ({
+        serverId: "host-local",
+        workspaceId: "wks-foundation",
+        kind: "agent" as const,
+        id: `agent-extra-${i + 1}`,
+        title: `Session Tab ${i + 1}`,
+        zone: "center" as const,
+      })),
+      {
+        serverId: "host-local",
+        workspaceId: "wks-foundation",
+        kind: "files" as const,
+        zone: "right" as const,
+      },
+    ];
+    const overflow = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { "wm.seedPanels": JSON.stringify(seededTabs) },
+    });
+    try {
+      await overflow.waitFor("label:All tabs");
+      // Only center overflows (right has just Files), so exactly 1 All tabs button appears, to the left of center's +.
+      expect(overflow.count("label:All tabs")).toBe(1);
+      const pickerBtn = overflow.layout("label:All tabs")!;
+      const centerPlus = overflow.layout("label:New tab >> nth=0")!;
+      expect(pickerBtn.x + pickerBtn.width).toBeLessThanOrEqual(centerPlus.x + 2);
+
+      // Open All tabs -> shows search box (>8 tabs) and lists center's tabs (NOT right pane's Files).
+      await overflow.press("label:All tabs");
+      await overflow.waitFor("text:Session Tab 1");
+      expect(overflow.texts()).toContain("UI Foundation Bootstrap");
+      expect(overflow.texts()).toContain("Session Tab 11");
+      expect(overflow.shows("role:textField")).toBe(true);
+
+      // Select UI Foundation Bootstrap from the picker -> switches active tab cleanly.
+      await overflow.press("text:UI Foundation Bootstrap >> nth=1");
+      await overflow.waitUntil(() => !overflow.shows("role:textField"));
+
+      // Open All tabs again and close Session Tab 1 via its row close button (in default pane -> closes directly).
+      await overflow.press("label:All tabs");
+      await overflow.waitFor("text:Session Tab 1");
+      await overflow.hover("text:Session Tab 1 >> nth=1");
+      await overflow.press("label:Close tab Session Tab 1");
+      await overflow.waitUntil(() => !summary(overflow).includes("panel-agent:agent-extra-1,"));
+      await overflow.keyboard.press("escape");
+    } finally {
+      overflow.dispose();
+    }
+
+    // 3. Narrow pane (<360pt) in 3-column layout: folds inline Maximize into More actions menu.
+    const threeCol = await open(ENTRY, { width: 1120, height: 800, platform: "linux" });
+    try {
+      await threeCol.waitFor("text:UI Foundation Bootstrap");
+      await threeCol.press("label:Toggle explorer");
+      await threeCol.waitUntil(() => summary(threeCol).includes("right=panel-changes_tree"));
+      // Right dock default size is 320pt (<360pt): inline Maximize is folded into its More actions menu.
+      await threeCol.press("label:More actions >> nth=1");
+      await threeCol.waitFor("text:Maximize pane");
+      expect(threeCol.texts()).toContain("Maximize pane");
+      await threeCol.keyboard.press("escape");
+    } finally {
+      threeCol.dispose();
+    }
+  }, 90_000);
 });

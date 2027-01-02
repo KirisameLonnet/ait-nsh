@@ -43,8 +43,9 @@ import { TabDialogs } from "./TabMenu";
 import { TabletShell } from "./TabletShell";
 
 export function shellMode(): ShellMode {
+  if (platform.desktop) return "desktop";
   if (horizontalSizeClass() === "compact") return "compact";
-  return platform.desktop ? "desktop" : "tablet";
+  return "tablet";
 }
 
 export function AppShell() {

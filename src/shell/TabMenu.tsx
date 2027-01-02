@@ -52,6 +52,7 @@ import {
   GlobeIcon,
   Icon,
   Input,
+  MaximizeIcon,
   Menu,
   MenuContent,
   MenuGroupLabel,
@@ -64,6 +65,7 @@ import {
   MenuSubContent,
   MenuSubTrigger,
   MenuTrigger,
+  MinimizeIcon,
   PanelRightIcon,
   PencilIcon,
   RotateCwIcon,
@@ -207,9 +209,10 @@ export function WorkDetailsMenuSub(props: { readonly agentId: string }) {
   );
 }
 
-/** Desktop tab-bar `⋯` menu: split actions, plus temporary Work details switcher for agent tabs. */
+/** Desktop tab-bar `⋯` menu: split actions, optional narrow-pane maximize, plus temporary Work details switcher for agent tabs. */
 export function TabBarOverflowMenu(props: {
   readonly agentId?: string;
+  readonly maximizeAction?: { readonly zoomed: boolean; readonly onToggle: () => void };
   readonly onSplitRight: () => void;
   readonly onSplitDown: () => void;
 }) {
@@ -228,6 +231,19 @@ export function TabBarOverflowMenu(props: {
           {(id) => (
             <>
               <WorkDetailsMenuSub agentId={id()} />
+              <MenuSeparator />
+            </>
+          )}
+        </If>
+        <If when={props.maximizeAction}>
+          {(action) => (
+            <>
+              <MenuItem
+                icon={action().zoomed ? MinimizeIcon : MaximizeIcon}
+                onSelect={() => action().onToggle()}
+              >
+                {action().zoomed ? "Restore pane" : "Maximize pane"}
+              </MenuItem>
               <MenuSeparator />
             </>
           )}

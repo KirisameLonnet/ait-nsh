@@ -136,11 +136,34 @@ void Storage.getItem("wm.seedPanels").then((raw) => {
     const items = JSON.parse(raw) as {
       readonly serverId: string;
       readonly workspaceId: string;
-      readonly kind: "draft" | "files" | "changes_tree" | "pull_request";
+      readonly kind: "agent" | "draft" | "files" | "changes_tree" | "pull_request";
       readonly id?: string;
+      readonly title?: string;
       readonly zone?: "center" | "right" | "bottom";
     }[];
     for (const item of items) {
+      if (item.kind === "agent") {
+        const agentId = item.id ?? "seeded-agent";
+        store.upsertAgent({
+          id: agentId,
+          serverId: item.serverId,
+          workspaceId: item.workspaceId,
+          title: item.title ?? agentId,
+          providerId: "claude",
+          modelId: "sonnet",
+          modeId: "default",
+          subagents: [],
+          status: "idle",
+          unread: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        store.openWorkspaceTarget({ kind: "agent", agentId }, item.zone ?? "center", {
+          serverId: item.serverId,
+          workspaceId: item.workspaceId,
+        });
+        continue;
+      }
       const target =
         item.kind === "draft"
           ? ({ kind: "draft", draftId: item.id ?? "restored-draft" } as const)

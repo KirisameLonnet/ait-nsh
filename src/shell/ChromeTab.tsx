@@ -2,15 +2,17 @@
 // the content's colour joined to what is below it, the others have no fill until the pointer is on
 // them and are told apart by short vertical rules.
 
-import { signal, token, View } from "nsh";
+import { effect, token, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 
 import type { OpenWorkspacePanel } from "@/contracts";
+import { SUPPORTS_MASK_IMAGE } from "@/theme/surface-gate";
 import {
   BellIcon,
   CloseIcon,
   hasProviderIcon,
   Icon,
+  overflowEdgeGradient,
   OverflowText,
   ProviderIcon,
   AgentStatusIcon,
@@ -36,6 +38,7 @@ import {
 
 import { useShell } from "./actions";
 import { panelTitle } from "./PanelHost";
+import type { TabEdgeFade } from "./tab-bar-layout";
 
 /** Minimum width of inactive tabs, active tab, and maximum tab width; past these the strip scrolls. */
 export const TAB_MIN_WIDTH = 72;
@@ -89,7 +92,7 @@ function kindIcon(kind: OpenWorkspacePanel["target"]["kind"]): IconNode {
 }
 
 /** What leads a tab's title: an agent shows its provider with its state on the corner, the rest their kind. */
-function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
+export function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
   const { store } = useShell();
   const agent = () =>
     props.panel.target.kind === "agent"
@@ -166,16 +169,42 @@ export function ChromeTab(props: {
   /** At the pane's own left edge, which it continues straight up. */
   first: boolean;
   width: number;
+  edgeFade?: TabEdgeFade | null;
+  tabRef?: (ref: ViewRef) => void;
+  onScrollActivity?: () => void;
   onNaturalTextWidth?: (width: number) => void;
   onClose?: () => void;
 }) {
   const shell = useShell();
   const title = () => panelTitle(shell, props.panel);
+  let rootRef: ViewRef | undefined;
+
+  // Automatically scroll the active tab into full view (including both bottom feet).
+  effect(() => {
+    if (props.active) {
+      rootRef?.reveal({ horizontal: "nearest", animated: false });
+    }
+  });
+
+  const fade = () => props.edgeFade ?? null;
+  const useAlphaMask = () => SUPPORTS_MASK_IMAGE && fade()?.maskImage != null;
+  const sidebarBg = () => String(token("ait-sidebar"));
 
   return (
     <View
-      class="h-[32px] shrink-0 flex-row items-center"
-      style={{ width: props.width, minWidth: props.width, flexShrink: 0 }}
+      testID={`chrome-tab-${props.panel.panelId}`}
+      ref={(node) => {
+        rootRef = node;
+        props.tabRef?.(node);
+      }}
+      class="relative h-[32px] shrink-0 flex-row items-center"
+      style={{
+        width: props.width,
+        minWidth: props.width,
+        flexShrink: 0,
+        ...(useAlphaMask() ? { maskImage: fade()!.maskImage! } : {}),
+      }}
+      onWheel={props.onScrollActivity}
       onAuxClick={(event) => {
         if (event.button === "middle") props.onClose?.();
       }}
@@ -219,6 +248,34 @@ export function ChromeTab(props: {
           </BaseButton>
         </If>
       </View>
+      <If when={!SUPPORTS_MASK_IMAGE && fade()?.fadeLeft}>
+        <View
+          testID={`chrome-tab-${props.panel.panelId}-fade-left`}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: fade()!.leftFadeWidth,
+            pointerEvents: "none",
+            backgroundImage: overflowEdgeGradient(sidebarBg(), "start"),
+          }}
+        />
+      </If>
+      <If when={!SUPPORTS_MASK_IMAGE && fade()?.fadeRight}>
+        <View
+          testID={`chrome-tab-${props.panel.panelId}-fade-right`}
+          style={{
+            position: "absolute",
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: fade()!.rightFadeWidth,
+            pointerEvents: "none",
+            backgroundImage: overflowEdgeGradient(sidebarBg(), "end"),
+          }}
+        />
+      </If>
     </View>
   );
 }
