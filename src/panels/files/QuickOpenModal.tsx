@@ -3,7 +3,7 @@
 import { computed, platform, resource, signal, Text, View } from "nsh";
 
 import { AitStoreContext, CommandRegistryContext, DaemonClientContext, resolvePreferredZone } from "@/contracts";
-import { Command, type CommandEntry, type CommandItem, CommandRow, Dialog, DialogContent, ProjectIcon } from "@/ui";
+import { Command, type CommandEntry, type CommandItem, CommandRow, Dialog, DialogContent, FileTypeIcon, ProjectIcon } from "@/ui";
 
 import { baseName, dirName } from "./path";
 
@@ -100,6 +100,18 @@ export function QuickOpenModal() {
   };
 
   const renderRow = (entry: CommandEntry) => {
+    if (entry.id.startsWith("file:")) {
+      // `CommandRow` tints its icon, and these carry their own colors.
+      return (
+        <View
+          class="flex-row items-center gap-2.5 px-2.5"
+          style={{ minHeight: platform.desktop ? 32 : 44 }}
+        >
+          <FileTypeIcon name={baseName(entry.id.slice("file:".length))} size={16} />
+          <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{entry.label}</Text>
+        </View>
+      );
+    }
     if (entry.id.startsWith("workspace:")) {
       const workspaceId = entry.id.slice("workspace:".length);
       const workspace = store.workspaces().find((item) => item.id === workspaceId);

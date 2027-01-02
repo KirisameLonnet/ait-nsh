@@ -276,6 +276,13 @@ describe("Item 7: AppearanceCard and shared host badge", () => {
     await ready.app.press("label:Host badge, Name");
     await ready.app.press("text:Icon");
     await ready.logged('ait.hostAppearance={"s1":{"color":"emerald","badgeDisplay":"icon"}}');
+    await ready.app.waitFor("Preview");
+
+    await ready.app.press("label:Host badge, Icon");
+    await ready.app.press("text:Hidden");
+    await ready.logged('ait.hostAppearance={"s1":{"color":"emerald","badgeDisplay":"hidden"}}');
+    expect(ready.app.shows("text:Preview")).toBe(false);
+    expect(ready.app.shows("text:Example workspace")).toBe(false);
     ready.app.dispose();
 
     const failing = await start("storageFail", "appearance");

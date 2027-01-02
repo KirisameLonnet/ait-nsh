@@ -138,6 +138,12 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
   });
 
   const altLabel = () => props.alt || props.title || "Image";
+  const viewerAlt = () => props.alt || props.title || undefined;
+  const viewerFileName = () => {
+    const raw = props.src.trim();
+    if (!raw || raw.startsWith("data:")) return undefined;
+    return raw.split(/[\\/]/).pop()?.split(/[?#]/)[0] || undefined;
+  };
   const thumbWidth = () => Math.min(props.width ?? 360, 480);
   const thumbHeight = () => Math.min(props.height ?? 240, 320);
 
@@ -195,7 +201,11 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
               />
             </View>
             <ImageViewer
-              image={zoomed() ? { src: srcUri(), alt: altLabel() } : null}
+              image={
+                zoomed()
+                  ? { src: srcUri(), alt: viewerAlt(), fileName: viewerFileName() }
+                  : null
+              }
               onClose={() => zoomed.set(false)}
             />
           </>

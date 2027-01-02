@@ -27,6 +27,7 @@ import {
   GitPullRequestIcon,
   FilesIcon,
   FileIcon,
+  FileTypeIcon,
   CalendarClockIcon,
   SettingsIcon,
   StickyNoteIcon,
@@ -98,6 +99,10 @@ export function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
       ? store.agentById(props.panel.target.agentId, props.panel.serverId)
       : undefined;
   const tint = () => token(props.active ? "foreground" : "muted-foreground");
+  const fileName = () => {
+    const target = props.panel.target;
+    return target.kind === "file" ? target.path.split("/").pop() : undefined;
+  };
   const branded = () => {
     const id = agent()?.providerId;
     return hasProviderIcon(id) ? id : undefined;
@@ -107,7 +112,14 @@ export function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
       <AgentStatusIcon status={agent()?.status} unread={agent()?.unread && !props.active}>
         <If
           when={branded()}
-          else={<Icon icon={kindIcon(props.panel.target.kind)} size={14} tint={tint()} />}
+          else={
+            <If
+              when={fileName()}
+              else={<Icon icon={kindIcon(props.panel.target.kind)} size={14} tint={tint()} />}
+            >
+              {(name) => <FileTypeIcon name={name()} size={14} />}
+            </If>
+          }
         >
           {(id) => <ProviderIcon providerId={id()} size={14} tint={tint()} />}
         </If>

@@ -1,12 +1,41 @@
 // The Host's terminal profiles (`terminalProfiles` of its configuration). Every change writes the
 // whole list; members this page does not edit, such as the icon, are kept.
 
-import { computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 
 import type { TerminalProfileRecord } from "@/contracts/host-settings";
-import { Button, Input } from "@/ui";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  hasProviderIcon,
+  Icon,
+  Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  MoreIcon,
+  PencilIcon,
+  ProviderIcon,
+  TerminalIcon,
+  Trash2Icon,
+} from "@/ui";
 
-import { ConfigGate, ConfirmDialog, HostCard } from "./common";
+import {
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPageBody,
+  SettingsRow,
+} from "../settings-ui";
+import { ConfigGate, ConfirmDialog } from "./common";
 import { useDaemonConfig } from "./state";
 
 /** What a Host without the setting runs, as the protocol names it. */
@@ -32,10 +61,13 @@ const parseArgs = (raw: string) => {
   return parts.length > 0 ? parts : undefined;
 };
 
+const EMPTY_DRAFT: Draft = { id: null, name: "", command: "", args: "" };
+
 export function HostTerminalsSettingsPage(props: { readonly serverId: string }) {
   const host = useDaemonConfig(props.serverId);
   const profiles = computed(() => host.config()?.terminalProfiles ?? DEFAULT_TERMINAL_PROFILES);
-  const draft = signal<Draft | null>(null);
+  const dialogOpen = signal(false);
+  const draft = signal<Draft>(EMPTY_DRAFT);
   const tried = signal(false);
   const removing = signal<TerminalProfileRecord | null>(null);
 
@@ -43,12 +75,17 @@ export function HostTerminalsSettingsPage(props: { readonly serverId: string }) 
   const open = (next: Draft) => {
     tried.set(false);
     draft.set(next);
+    dialogOpen.set(true);
+  };
+  const close = () => {
+    tried.set(false);
+    dialogOpen.set(false);
   };
   const edit = (field: "name" | "command" | "args", value: string) =>
-    draft.update((current) => (current ? { ...current, [field]: value } : current));
+    draft.update((current) => ({ ...current, [field]: value }));
   const submit = async () => {
+    if (!dialogOpen()) return;
     const current = draft();
-    if (!current) return;
     tried.set(true);
     const name = current.name.trim();
     const command = current.command.trim();
@@ -59,7 +96,7 @@ export function HostTerminalsSettingsPage(props: { readonly serverId: string }) 
         ? [...profiles(), { id: newId(), name, command, args }]
         : profiles().map((one) => (one.id === current.id ? { ...one, name, command, args } : one));
     // A failed save keeps the form and its text.
-    if (await save(next)) draft.set(null);
+    if (await save(next)) close();
   };
   const move = (index: number, delta: -1 | 1) => {
     const next = [...profiles()];
@@ -71,137 +108,205 @@ export function HostTerminalsSettingsPage(props: { readonly serverId: string }) 
   };
 
   return (
-    <View class="gap-7">
+    <SettingsPageBody>
       <ConfigGate config={host} unavailable="Connect to this host to manage terminal profiles">
-        <View class="flex-row justify-end">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={host.writer.busy()}
-            onPress={() => open({ id: null, name: "", command: "", args: "" })}
+        <SettingsGroup
+          title="Terminal profiles"
+          description="Launch terminals with a preset command and arguments."
+          bare={profiles().length === 0}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={host.writer.busy()}
+              onPress={() => open({ id: null, name: "", command: "", args: "" })}
+            >
+              Add terminal profile
+            </Button>
+          }
+        >
+          <If
+            when={profiles().length > 0}
+            else={
+              <SettingsEmpty message="No profiles yet. Add one to launch terminals with a specific command." />
+            }
           >
-            Add terminal profile
-          </Button>
-        </View>
+            <Each of={profiles()} key={(profile) => profile.id}>
+              {(profile, index) => (
+                <SettingsRow
+                  leading={
+                    <View class="h-6 w-6 items-center justify-center">
+                      <If
+                        when={hasProviderIcon(profile().icon)}
+                        else={<Icon icon={TerminalIcon} size={18} tint={token("muted-foreground")} />}
+                      >
+                        <ProviderIcon
+                          providerId={profile().icon!}
+                          size={18}
+                          tint={token("muted-foreground")}
+                        />
+                      </If>
+                    </View>
+                  }
+                  title={profile().name}
+                  wrapTitle
+                  description={[profile().command, ...(profile().args ?? [])].join(" ")}
+                  wrapDescription
+                  monoDescription
+                  chevron={false}
+                  disabled={host.writer.busy()}
+                  accessibilityLabel={`Edit profile ${profile().name}`}
+                  onPress={() =>
+                    open({
+                      id: profile().id,
+                      name: profile().name,
+                      command: profile().command,
+                      args: profile().args?.join(" ") ?? "",
+                    })
+                  }
+                  trailing={
+                    <Menu>
+                      <MenuTrigger
+                        size="sm"
+                        variant="ghost"
+                        icon={MoreIcon}
+                        disabled={host.writer.busy()}
+                        accessibilityLabel={`Actions for ${profile().name}`}
+                      />
+                      <MenuContent align="end">
+                        <MenuItem
+                          icon={PencilIcon}
+                          accessibilityLabel={`Edit profile ${profile().name}`}
+                          onSelect={() =>
+                            open({
+                              id: profile().id,
+                              name: profile().name,
+                              command: profile().command,
+                              args: profile().args?.join(" ") ?? "",
+                            })
+                          }
+                        >
+                          Edit
+                        </MenuItem>
+                        <MenuItem
+                          icon={ArrowUpIcon}
+                          disabled={index() === 0 || host.writer.busy()}
+                          accessibilityLabel={`Move up ${profile().name}`}
+                          onSelect={() => move(index(), -1)}
+                        >
+                          Move up
+                        </MenuItem>
+                        <MenuItem
+                          icon={ArrowDownIcon}
+                          disabled={index() === profiles().length - 1 || host.writer.busy()}
+                          accessibilityLabel={`Move down ${profile().name}`}
+                          onSelect={() => move(index(), 1)}
+                        >
+                          Move down
+                        </MenuItem>
+                        <MenuSeparator />
+                        <MenuItem
+                          destructive
+                          icon={Trash2Icon}
+                          disabled={host.writer.busy()}
+                          accessibilityLabel={`Remove ${profile().name}`}
+                          onSelect={() => removing.set(profile())}
+                        >
+                          Remove
+                        </MenuItem>
+                      </MenuContent>
+                    </Menu>
+                  }
+                />
+              )}
+            </Each>
+          </If>
+        </SettingsGroup>
+      </ConfigGate>
 
-        <If when={profiles().length === 0}>
-          <Text class="text-sm text-muted-foreground">
-            No profiles yet. Add one to launch terminals with a specific command.
-          </Text>
-        </If>
-        <View class="gap-3">
-          <Each of={profiles()} key={(profile) => profile.id}>
-            {(profile, index) => (
-              <HostCard class="flex-row items-center justify-between gap-2 px-4 py-3">
-                <View class="min-w-0 flex-1 gap-0.5">
-                  <Text class="line-clamp-1 text-sm font-medium text-foreground">{profile().name}</Text>
-                  <Text class="line-clamp-1 text-xs text-muted-foreground">
-                    {[profile().command, ...(profile().args ?? [])].join(" ")}
-                  </Text>
-                </View>
-                <View class="flex-row items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    accessibilityLabel={`Move up ${profile().name}`}
-                    disabled={index() === 0 || host.writer.busy()}
-                    onPress={() => move(index(), -1)}
-                  >
-                    ↑
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    accessibilityLabel={`Move down ${profile().name}`}
-                    disabled={index() === profiles().length - 1 || host.writer.busy()}
-                    onPress={() => move(index(), 1)}
-                  >
-                    ↓
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    accessibilityLabel={`Edit profile ${profile().name}`}
-                    disabled={host.writer.busy()}
-                    onPress={() =>
-                      open({
-                        id: profile().id,
-                        name: profile().name,
-                        command: profile().command,
-                        args: profile().args?.join(" ") ?? "",
-                      })
-                    }
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    accessibilityLabel={`Remove ${profile().name}`}
-                    disabled={host.writer.busy()}
-                    onPress={() => removing.set(profile())}
-                  >
-                    Remove
-                  </Button>
-                </View>
-              </HostCard>
-            )}
-          </Each>
-        </View>
-
-        <If when={draft() !== null}>
-          <HostCard class="gap-3 p-5">
-            <Text class="text-sm font-semibold text-foreground">
-              {draft()?.id == null ? "Add terminal profile" : "Edit terminal profile"}
-            </Text>
+      <Dialog
+        open={dialogOpen()}
+        onOpenChange={(isOpen) => {
+          if (!isOpen && !host.writer.busy()) close();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {draft().id == null ? "Add terminal profile" : "Edit terminal profile"}
+            </DialogTitle>
+            <DialogDescription>
+              Configure the command and arguments used when opening this terminal profile.
+            </DialogDescription>
+          </DialogHeader>
+          <View class="gap-3">
             <View class="gap-1">
-              <Text class="text-xs text-muted-foreground">Name</Text>
+              <Text class="text-xs font-medium text-foreground">Name</Text>
               <Input
                 size="sm"
                 accessibilityLabel="Profile name"
-                value={draft()?.name ?? ""}
+                value={draft().name}
                 placeholder="Claude Code"
+                disabled={host.writer.busy()}
                 onValueChange={(value) => edit("name", value)}
               />
-              <If when={tried() && !draft()?.name.trim()}>
+              <If when={tried() && !draft().name.trim()}>
                 <Text class="text-xs text-destructive">Name is required</Text>
               </If>
             </View>
             <View class="gap-1">
-              <Text class="text-xs text-muted-foreground">Command</Text>
+              <Text class="text-xs font-medium text-foreground">Command</Text>
               <Input
                 size="sm"
+                class="font-mono"
                 accessibilityLabel="Profile command"
-                value={draft()?.command ?? ""}
+                value={draft().command}
                 placeholder="claude"
+                disabled={host.writer.busy()}
                 onValueChange={(value) => edit("command", value)}
               />
-              <If when={tried() && !draft()?.command.trim()}>
+              <If when={tried() && !draft().command.trim()}>
                 <Text class="text-xs text-destructive">Command is required</Text>
               </If>
             </View>
             <View class="gap-1">
-              <Text class="text-xs text-muted-foreground">Arguments</Text>
+              <Text class="text-xs font-medium text-foreground">Arguments</Text>
               <Input
                 size="sm"
+                class="font-mono"
                 accessibilityLabel="Profile arguments"
-                value={draft()?.args ?? ""}
+                value={draft().args}
                 placeholder="--dangerously-skip-permissions"
+                disabled={host.writer.busy()}
                 onValueChange={(value) => edit("args", value)}
               />
-              <Text class="text-xs text-muted-foreground">Space-separated arguments passed to the command</Text>
+              <Text class="text-xs text-muted-foreground">
+                Space-separated arguments passed to the command
+              </Text>
             </View>
-            <View class="flex-row justify-end gap-2">
-              <Button size="sm" variant="ghost" disabled={host.writer.busy()} onPress={() => draft.set(null)}>
-                Cancel
-              </Button>
-              <Button size="sm" disabled={host.writer.busy()} onPress={() => void submit()}>
-                {host.writer.busy() ? "Saving..." : "Save"}
-              </Button>
-            </View>
-          </HostCard>
-        </If>
-      </ConfigGate>
+            <If when={host.writer.problem()}>
+              {(problem) => (
+                <Text class="text-xs text-destructive">
+                  {problem().title}: {problem().message}
+                </Text>
+              )}
+            </If>
+          </View>
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={host.writer.busy()}
+              onPress={close}
+            >
+              Cancel
+            </Button>
+            <Button size="sm" disabled={host.writer.busy()} onPress={() => void submit()}>
+              {host.writer.busy() ? "Saving..." : "Save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={removing() !== null}
@@ -215,6 +320,6 @@ export function HostTerminalsSettingsPage(props: { readonly serverId: string }) 
         }}
         onClose={() => removing.set(null)}
       />
-    </View>
+    </SettingsPageBody>
   );
 }

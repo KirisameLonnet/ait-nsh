@@ -116,9 +116,12 @@ export type PopoverTriggerProps = BasePopoverTriggerProps & {
 export function Button(props: ButtonProps) {
   const [own, rest] = split(props, ["pill", "size", "class", "style", "hitSlop"]);
   const step = (): ControlStep => own.size ?? "md";
+  const resolvedVariant = () => (rest.variant === "outline" ? "secondary" : rest.variant);
   const surfaceClass = () => {
     const v = rest.variant ?? "default";
-    if (v === "secondary" || v === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (v === "secondary" || v === "outline") {
+      return "bg-ait-secondary border-transparent hover:bg-ait-selected active:border-transparent disabled:bg-ait-secondary disabled:border-transparent";
+    }
     if (v === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -145,6 +148,7 @@ export function Button(props: ButtonProps) {
   return (
     <BaseButton
       {...rest}
+      variant={resolvedVariant()}
       size={own.size}
       hitSlop={resolvedHitSlop()}
       class={`${surfaceClass()} ${own.class ?? ""}`.trim() || undefined}
@@ -156,9 +160,12 @@ export function Button(props: ButtonProps) {
 export function IconButton(props: IconButtonProps) {
   const [own, rest] = split(props, ["round", "size", "class", "style", "hitSlop"]);
   const step = (): ControlStep => own.size ?? "md";
+  const resolvedVariant = () => (rest.variant === "outline" ? "secondary" : rest.variant);
   const surfaceClass = () => {
     const v = rest.variant ?? "ghost";
-    if (v === "secondary" || v === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (v === "secondary" || v === "outline") {
+      return "bg-ait-secondary border-transparent hover:bg-ait-selected active:border-transparent disabled:bg-ait-secondary disabled:border-transparent";
+    }
     if (v === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -186,6 +193,7 @@ export function IconButton(props: IconButtonProps) {
   return (
     <BaseIconButton
       {...rest}
+      variant={resolvedVariant()}
       size={own.size}
       hitSlop={resolvedHitSlop()}
       class={`${surfaceClass()} ${own.class ?? ""}`.trim() || undefined}
@@ -200,7 +208,9 @@ export function RoundButton(props: RoundButtonProps) {
     own.diameter ?? (isMobileLayout() ? designTokens("mobile").roundActionDiameter : undefined);
   const surfaceClass = () => {
     const v = rest.variant ?? "default";
-    if (v === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (v === "secondary") {
+      return "bg-ait-secondary border-transparent hover:bg-ait-selected active:border-transparent disabled:bg-ait-secondary disabled:border-transparent";
+    }
     return "";
   };
   const resolvedHitSlop = () => {
@@ -222,10 +232,13 @@ export function RoundButton(props: RoundButtonProps) {
 export function MenuTrigger(props: MenuTriggerProps) {
   const [own, rest] = split(props, ["class", "style", "size", "round", "hitSlop"]);
   const step = (): ControlStep => own.size ?? "md";
+  const resolvedVariant = () => (rest.variant === "outline" ? "secondary" : rest.variant);
   const iconOnly = () => rest.icon != null && rest.children == null;
   const iconOnlyGhost = () => !rest.disabled && rest.variant === "ghost" && iconOnly();
   const surfaceClass = () => {
-    if (rest.variant === "secondary" || rest.variant === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (rest.variant === "secondary" || rest.variant === "outline") {
+      return "bg-ait-secondary border-transparent hover:bg-ait-selected active:border-transparent disabled:bg-ait-secondary disabled:border-transparent";
+    }
     if (rest.variant === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -271,6 +284,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
   return (
     <BaseMenuTrigger
       {...rest}
+      variant={resolvedVariant()}
       size={own.size}
       hitSlop={resolvedHitSlop()}
       class={combinedClass()}
@@ -282,10 +296,13 @@ export function MenuTrigger(props: MenuTriggerProps) {
 export function PopoverTrigger(props: PopoverTriggerProps) {
   const [own, rest] = split(props, ["class", "style", "size", "round", "hitSlop"]);
   const step = (): ControlStep => own.size ?? "md";
+  const resolvedVariant = () => (rest.variant === "outline" ? "secondary" : rest.variant);
   const iconOnly = () => rest.icon != null && rest.children == null;
   const iconOnlyGhost = () => !rest.disabled && rest.variant === "ghost" && iconOnly();
   const surfaceClass = () => {
-    if (rest.variant === "secondary" || rest.variant === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (rest.variant === "secondary" || rest.variant === "outline") {
+      return "bg-ait-secondary border-transparent hover:bg-ait-selected active:border-transparent disabled:bg-ait-secondary disabled:border-transparent";
+    }
     if (rest.variant === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -331,6 +348,7 @@ export function PopoverTrigger(props: PopoverTriggerProps) {
   return (
     <BasePopoverTrigger
       {...rest}
+      variant={resolvedVariant()}
       size={own.size}
       hitSlop={resolvedHitSlop()}
       class={combinedClass()}

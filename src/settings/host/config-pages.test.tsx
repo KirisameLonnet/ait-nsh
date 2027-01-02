@@ -84,10 +84,13 @@ describe("terminal profiles", () => {
     await logged('"name":"Three","command":"zsh","args":["-i","-l"]');
     expect(log()).toContain('"icon":"claude"');
     await app.waitFor("zsh -i -l");
+    await app.waitUntil(() => !app.shows("label:Profile name"));
+    await app.press("label:Actions for One");
     await app.press("label:Move down One");
     await logged('patch {"terminalProfiles":[{"id":"two"');
     // The removal waits for the user's answer.
     app.onDialog(() => "Remove");
+    await app.press("label:Actions for Two");
     await app.press("label:Remove Two");
     await app.waitUntil(() => !app.shows("text:Two"));
     expect(app.dialogs()[0]).toMatchObject({ title: "Remove profile?", message: 'Remove "Two"?' });
