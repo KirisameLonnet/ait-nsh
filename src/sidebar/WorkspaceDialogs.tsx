@@ -181,25 +181,25 @@ function ArchiveDialog() {
 
 function LabelManagerDialog() {
   const store = AitStoreContext();
-  const draft = signal("");
-  const editingId = signal<string | null>(null);
-  const editingName = signal("");
-  const boundServerId = signal<string | undefined>(undefined);
-
-  effect(() => {
-    if (!labelManagerOpen()) {
-      boundServerId.set(undefined);
-      return;
-    }
+  const boundServerId = computed<string | undefined>(() => {
+    if (!labelManagerOpen()) return undefined;
     const explicit = labelManagerServerId();
-    untracked(() => {
-      batch(() => {
-        boundServerId.set(explicit ?? store.activeServerId() ?? store.hosts()[0]?.id ?? undefined);
-        draft.set("");
-        editingId.set(null);
-        editingName.set("");
-      });
-    });
+    return untracked(() => explicit ?? store.activeServerId() ?? store.hosts()[0]?.id ?? undefined);
+  });
+  const draft = linkedSignal(() => {
+    labelManagerOpen();
+    labelManagerServerId();
+    return "";
+  });
+  const editingId = linkedSignal<string | null>(() => {
+    labelManagerOpen();
+    labelManagerServerId();
+    return null;
+  });
+  const editingName = linkedSignal(() => {
+    labelManagerOpen();
+    labelManagerServerId();
+    return "";
   });
 
   const serverId = () => boundServerId();
@@ -305,36 +305,43 @@ function NewProjectDialog() {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const createPort = useProjectCreatePort();
-  const hostId = signal<string | null>(null);
-  const mode = signal<"existing" | "github" | "directory">("existing");
-  const rootPath = signal("");
-  const debouncedPath = signal("");
-  const submitting = signal(false);
-  const error = signal<string | null>(null);
   const addHostOpen = signal(false);
 
   const onlineHosts = computed(() =>
     store.hosts().filter((h) => store.hostSnapshot(h.id)?.status === "online"),
   );
 
-  effect(() => {
-    if (!newProjectOpen()) return;
-    untracked(() =>
-      batch(() => {
-        const online = onlineHosts();
-        const active = store.activeServerId();
-        const initialHost =
-          (active && online.some((h) => h.id === active) ? active : null) ??
-          online[0]?.id ??
-          null;
-        hostId.set(initialHost);
-        mode.set("existing");
-        rootPath.set("");
-        debouncedPath.set("");
-        submitting.set(false);
-        error.set(null);
-      }),
-    );
+  const hostId = linkedSignal<string | null>(() => {
+    if (!newProjectOpen()) return null;
+    return untracked(() => {
+      const online = onlineHosts();
+      const active = store.activeServerId();
+      return (
+        (active && online.some((h) => h.id === active) ? active : null) ??
+        online[0]?.id ??
+        null
+      );
+    });
+  });
+  const mode = linkedSignal<"existing" | "github" | "directory">(() => {
+    newProjectOpen();
+    return "existing";
+  });
+  const rootPath = linkedSignal(() => {
+    newProjectOpen();
+    return "";
+  });
+  const debouncedPath = linkedSignal(() => {
+    newProjectOpen();
+    return "";
+  });
+  const submitting = linkedSignal(() => {
+    newProjectOpen();
+    return false;
+  });
+  const error = linkedSignal<string | null>(() => {
+    newProjectOpen();
+    return null;
   });
 
   effect(() => {
@@ -637,18 +644,18 @@ function MembersDialog() {
     return target ? (store.workspaceById(target.id, target.serverId) ?? target) : undefined;
   });
   const members = () => workspace()?.members ?? [];
-  const pending = signal(false);
-  const error = signal<string | null>(null);
+  const pending = linkedSignal(() => {
+    membersTarget();
+    return false;
+  });
+  const error = linkedSignal<string | null>(() => {
+    membersTarget();
+    return null;
+  });
   /** The member asked to be removed: its worktree and uncommitted changes go with it. */
-  const removing = signal<string | null>(null);
-
-  effect(() => {
-    if (!membersTarget()) return;
-    batch(() => {
-      pending.set(false);
-      error.set(null);
-      removing.set(null);
-    });
+  const removing = linkedSignal<string | null>(() => {
+    membersTarget();
+    return null;
   });
 
   const canEdit = () =>
@@ -767,23 +774,14 @@ function MembersDialog() {
 function ImportSessionDialog() {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
-  const query = signal("");
-  const importingId = signal<string | null>(null);
-  const previewing = signal<ImportableSession | null>(null);
-  const error = signal<string | null>(null);
-  const pinned = signal<{
+  const pinned = computed<{
     readonly serverId: string;
     readonly workspaceId: string | undefined;
     readonly cwd: string | undefined;
-  } | null>(null);
-
-  effect(() => {
+  } | null>(() => {
     const target = importSessionTarget();
-    if (!target) {
-      pinned.set(null);
-      return;
-    }
-    untracked(() => {
+    if (!target) return null;
+    return untracked(() => {
       const targetWs = target.workspaceId
         ? store.workspaceById(target.workspaceId, target.serverId)
         : undefined;
@@ -799,20 +797,28 @@ function ImportSessionDialog() {
         target.workspaceId ??
         (target.serverId == null ? sameHostActive?.id : undefined);
       const resolvedWs = wsId ? store.workspaceById(wsId, srvId) : undefined;
-      batch(() => {
-        pinned.set({
-          serverId: srvId,
-          workspaceId: wsId,
-          cwd:
-            target.cwd ??
-            resolvedWs?.path ??
-            (target.serverId == null ? sameHostActive?.path : undefined),
-        });
-        query.set("");
-        previewing.set(null);
-        error.set(null);
-      });
+      return {
+        serverId: srvId,
+        workspaceId: wsId,
+        cwd:
+          target.cwd ??
+          resolvedWs?.path ??
+          (target.serverId == null ? sameHostActive?.path : undefined),
+      };
     });
+  });
+  const query = linkedSignal(() => {
+    importSessionTarget();
+    return "";
+  });
+  const importingId = signal<string | null>(null);
+  const previewing = linkedSignal<ImportableSession | null>(() => {
+    importSessionTarget();
+    return null;
+  });
+  const error = linkedSignal<string | null>(() => {
+    importSessionTarget();
+    return null;
   });
 
   const serverId = computed(() => pinned()?.serverId ?? "");

@@ -37,6 +37,12 @@ describe("Add Host modal and SignedInScreen", () => {
     // User can still choose another connection method.
     await app.press("Connect another way");
     await app.waitFor("Welcome to Ait");
+
+    // Signing out and back in resets the "connect another way" override back to SignedInScreen.
+    await app.press("trigger-sign-out");
+    await app.waitFor("Welcome to Ait");
+    await app.press("trigger-sign-in");
+    await app.waitFor("You're signed in");
     app.dispose();
   });
 });

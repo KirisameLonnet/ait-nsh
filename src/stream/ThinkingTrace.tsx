@@ -22,6 +22,7 @@ import {
   TraceIcon,
   TraceLine,
   TraceTitle,
+  TriangleAlertIcon,
   type TraceStatus,
 } from "@/ui";
 
@@ -331,16 +332,15 @@ export function WorkGroup(props: WorkGroupProps) {
                     <If when={tool().status === "running"}>
                       <TraceIcon />
                     </If>
+                    <If when={tool().status === "error"}>
+                      <TraceIcon icon={TriangleAlertIcon} />
+                    </If>
                     <OverflowText
                       text={title()}
                       align="start"
                       shrink
                       trigger="hover"
-                      class={
-                        tool().status === "error"
-                          ? "text-sm text-destructive"
-                          : "text-sm text-muted-foreground"
-                      }
+                      class="text-sm text-muted-foreground"
                       style={{ fontSize: 14, lineHeight: 20 }}
                       fadeWidth={20}
                       surfaceToken="background"
@@ -396,16 +396,15 @@ export function WorkGroup(props: WorkGroupProps) {
           <If when={tool().status === "running"}>
             <TraceIcon />
           </If>
+          <If when={tool().status === "error"}>
+            <TraceIcon icon={TriangleAlertIcon} />
+          </If>
           <OverflowText
             text={title()}
             align="start"
             shrink
             trigger="hover"
-            class={
-              tool().status === "error"
-                ? "text-sm text-destructive"
-                : "text-sm text-muted-foreground"
-            }
+            class="text-sm text-muted-foreground"
             style={{ fontSize: 14, lineHeight: 20 }}
             fadeWidth={20}
             surfaceToken="background"
@@ -462,7 +461,7 @@ export function WorkGroup(props: WorkGroupProps) {
                         >
                           <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
                             <TraceLine
-                              status={projection().status}
+                              status={projection().status === "error" ? undefined : projection().status}
                               style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
                             >
                               <If when={projection().status === "running"}>
@@ -473,11 +472,7 @@ export function WorkGroup(props: WorkGroupProps) {
                                 align="start"
                                 shrink
                                 trigger="hover"
-                                class={
-                                  projection().status === "error"
-                                    ? "text-sm text-destructive"
-                                    : "text-sm text-muted-foreground"
-                                }
+                                class="text-sm text-muted-foreground"
                                 style={{ fontSize: 14, lineHeight: 20 }}
                                 fadeWidth={20}
                                 surfaceToken="background"

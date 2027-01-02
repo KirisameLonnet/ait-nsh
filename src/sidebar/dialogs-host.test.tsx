@@ -45,4 +45,32 @@ describe("SidebarDialogs host scoping", () => {
     );
     app.dispose();
   });
+
+  test("LabelManagerDialog and ImportSessionDialog reset draft and query when reopened", async () => {
+    const app = await open("./dialogs-host.fixture.tsx", { ...OPEN, reducedMotion: true });
+    await app.press("Open s2 labels");
+    await app.waitFor("label:New label name");
+    await app.type("label:New label name", "temp-draft");
+    expect(app.value("label:New label name")).toBe("temp-draft");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Manage labels"));
+
+    await app.press("Open s2 labels");
+    await app.waitFor("label:New label name");
+    expect(app.value("label:New label name")).toBe("");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Manage labels"));
+
+    await app.press("Open import active");
+    await app.waitFor("label:Filter external sessions");
+    await app.type("label:Filter external sessions", "narrow");
+    expect(app.value("label:Filter external sessions")).toBe("narrow");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("Import external session"));
+
+    await app.press("Open import active");
+    await app.waitFor("label:Filter external sessions");
+    expect(app.value("label:Filter external sessions")).toBe("");
+    app.dispose();
+  });
 });

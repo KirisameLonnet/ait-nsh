@@ -319,7 +319,29 @@ const sharingPort: SharingPort = {
   sendShared: () => Promise.reject(new Error("no shared session here")),
   host: () => ({ online: world.online, isGuest: false, supportsSharing: world.online }),
   account: () => ({ signedIn: false, centerUrl: null, userName: null, accountId: null }),
-  listShares: () => read(() => ({ shares: [], groups: [] })),
+  listShares: (serverId) =>
+    read(() => ({
+      shares:
+        serverId === "s1"
+          ? [
+              {
+                settingId: SHARE,
+                shareId: SHARE,
+                resourceKind: "project",
+                resourceKey: "/repo",
+                groupId: null,
+                permission: "viewer",
+                audience: "people",
+                recipients: [],
+                displayName: "Demo project",
+                projectName: "demo",
+                state: "accepted",
+                missingRecipients: [],
+              },
+            ]
+          : [],
+      groups: [],
+    })),
   listGroups: () => read(() => []),
   setShare: async (_serverId, input) => ({
     settingId: SHARE,
@@ -366,6 +388,11 @@ const hostList = signal([
 const store = {
   ...mock,
   hosts: () => hostList(),
+  hostSnapshot: (id: string) => ({
+    serverId: id,
+    status: world.online ? ("online" as const) : ("offline" as const),
+    features: {} as never,
+  }),
   openSettings: (section?: string, serverId?: string) => record("openSettings", section, serverId),
   removeHost: (id: string) => {
     record("removeHost", id);

@@ -2,7 +2,7 @@
 // Matches `vendor/ait/apps/mobile/src/components/add-project-flow.tsx` and
 // `vendor/ait/apps/mobile/src/i18n/resources/en/add-project-flow.ts`.
 
-import { batch, cleanup, computed, effect, resource, Scroll, signal, Text, token, View } from "nsh";
+import { batch, cleanup, computed, effect, linkedSignal, resource, Scroll, signal, Text, token, View } from "nsh";
 import { FileDialog, isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, DaemonClientContext, type ProjectDescriptor } from "@/contracts";
@@ -233,7 +233,10 @@ export function GithubCloneForm(props: {
   const searchNotice = signal<string | null>(null);
   const cloning = signal(false);
   const progress = signal<CloneProgressEvent | null>(null);
-  const elapsedSeconds = signal(0);
+  const elapsedSeconds = linkedSignal(() => {
+    cloning();
+    return 0;
+  });
   const error = signal<string | null>(null);
 
   // Debounce repository query for live search (no explicit Search button).
@@ -245,12 +248,8 @@ export function GithubCloneForm(props: {
 
   // Track elapsed clone duration while cloning is active.
   effect(() => {
-    if (!cloning()) {
-      elapsedSeconds.set(0);
-      return;
-    }
+    if (!cloning()) return;
     const startedAt = Date.now();
-    elapsedSeconds.set(0);
     const timer = setInterval(() => {
       elapsedSeconds.set(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
     }, 1000);

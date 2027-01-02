@@ -266,7 +266,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   // Floating Mod+F find bar (top-right overlay, zero permanent vertical footprint)
   const findOpenSig = signal(false);
   const findQuerySig = signal("");
-  const activeHitIndexSig = signal(0);
+  const rawHitIndexSig = signal(0);
   let findInputRef: InputRef | undefined;
 
   // Faint edge turn outline rail (hover-expand on desktop, sheet on mobile) + /btw + export
@@ -333,21 +333,17 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     return hits;
   });
 
-  // Clamp active hit index whenever hits change
-  effect(() => {
+  const activeHitIndex = computed(() => {
     const len = searchHits().length;
-    if (len === 0) {
-      activeHitIndexSig.set(0);
-    } else if (activeHitIndexSig() >= len) {
-      activeHitIndexSig.set(0);
-    }
+    if (len === 0) return 0;
+    const raw = rawHitIndexSig();
+    return raw < 0 || raw >= len ? 0 : raw;
   });
 
   const activeHit = computed<SearchHit | null>(() => {
     const hits = searchHits();
     if (hits.length === 0) return null;
-    const idx = Math.max(0, Math.min(activeHitIndexSig(), hits.length - 1));
-    return hits[idx] ?? null;
+    return hits[activeHitIndex()] ?? null;
   });
 
   // Outline entries derived from user prompts
@@ -553,8 +549,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   function stepSearch(delta: 1 | -1) {
     const hits = searchHits();
     if (hits.length === 0) return;
-    const nextIdx = (activeHitIndexSig() + delta + hits.length) % hits.length;
-    activeHitIndexSig.set(nextIdx);
+    const nextIdx = (activeHitIndex() + delta + hits.length) % hits.length;
+    rawHitIndexSig.set(nextIdx);
     const hit = hits[nextIdx];
     if (hit) showRow(hit.rowId, 0.5);
   }
@@ -633,7 +629,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                   value={findQuerySig()}
                   onValueChange={(v) => {
                     findQuerySig.set(v);
-                    activeHitIndexSig.set(0);
+                    rawHitIndexSig.set(0);
                   }}
                   onSubmit={() => stepSearch(1)}
                   placeholder="Find..."
@@ -647,7 +643,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                   ? ""
                   : searchHits().length === 0
                     ? "0"
-                    : `${activeHitIndexSig() + 1}/${searchHits().length}`}
+                    : `${activeHitIndex() + 1}/${searchHits().length}`}
               </Text>
               <IconButton
                 size="sm"

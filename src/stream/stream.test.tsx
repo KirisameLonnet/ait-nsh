@@ -135,4 +135,26 @@ describe("conversation", () => {
     await app.waitFor("Updating messages");
     app.dispose();
   });
+
+  test("clamps the active search hit when results shrink or clear", async () => {
+    const app = await open("stream.fixture.tsx", OPEN_FOLLOW);
+    await app.waitFor("text:Message 139.");
+    await app.press("text:find");
+    await app.waitFor("label:Find in conversation");
+    await app.type("label:Find in conversation", "Message 13");
+    await app.waitFor("text:1/10");
+    await app.press("label:Next match");
+    await app.waitFor("text:2/10");
+    await app.press("label:Next match");
+    await app.waitFor("text:3/10");
+
+    // Shrink the stream to a single matching message: active hit clamps cleanly to 1/1.
+    await app.press("text:shrink");
+    await app.waitFor("text:1/1");
+
+    // Empty the stream: hit counter shows 0.
+    await app.press("text:empty");
+    await app.waitFor("text:0");
+    app.dispose();
+  });
 });

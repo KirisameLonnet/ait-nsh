@@ -490,27 +490,28 @@ function ProjectEditDialog(props: {
   readonly currentIconUri: string | null;
   readonly onSaved: () => void;
 }) {
-  const target = signal<{ readonly serverId: string; readonly project: ProjectDescriptor } | null>(null);
-  const name = signal("");
-  const iconChoice = signal<"unchanged" | "automatic" | "upload">("unchanged");
-  const pickedFile = signal<{ name: string; mimeType: string; data: string } | null>(null);
-  const saving = signal(false);
-  const error = signal<{ scope: "name" | "icon"; message: string; unknown?: boolean } | null>(null);
-
-  effect(() => {
-    if (!props.open) {
-      target.set(null);
-      return;
-    }
-    batch(() => {
-      target.set({ serverId: props.serverId, project: props.project });
-      name.set(props.customName ?? "");
-      iconChoice.set("unchanged");
-      pickedFile.set(null);
-      saving.set(false);
-      error.set(null);
-    });
+  const target = computed<{ readonly serverId: string; readonly project: ProjectDescriptor } | null>(
+    () => (props.open ? untracked(() => ({ serverId: props.serverId, project: props.project })) : null),
+  );
+  const name = linkedSignal(() => (props.open ? untracked(() => props.customName ?? "") : ""));
+  const iconChoice = linkedSignal<"unchanged" | "automatic" | "upload">(() => {
+    props.open;
+    return "unchanged";
   });
+  const pickedFile = linkedSignal<{ name: string; mimeType: string; data: string } | null>(() => {
+    props.open;
+    return null;
+  });
+  const saving = linkedSignal(() => {
+    props.open;
+    return false;
+  });
+  const error = linkedSignal<{ scope: "name" | "icon"; message: string; unknown?: boolean } | null>(
+    () => {
+      props.open;
+      return null;
+    },
+  );
 
   const pendingRename = computed(() => {
     const trimmed = name().trim();
