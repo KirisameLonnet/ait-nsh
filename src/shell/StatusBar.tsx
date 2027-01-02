@@ -13,7 +13,6 @@ import type {
 import { isReadOnly } from "@/panels/files";
 import { ScriptsPopoverBody, summarizeWorkspaceScripts } from "@/panels/terminal";
 import {
-  Button,
   ContextMenu,
   ContextMenuCheckboxItem,
   ContextMenuContent,
@@ -29,12 +28,13 @@ import {
   PopoverContent,
   PopoverTrigger,
   Progress,
-  RotateCwIcon,
   tooltipBubble,
 } from "@/ui";
 import { newWorkspaceOpen } from "@/sidebar";
 
 import { useShell } from "./actions";
+import { hostMonitorHistoryFor } from "./host-monitor-model";
+import { HostMonitor } from "./HostMonitor";
 import { sidebarVisible } from "./state";
 import { StatusBarContext } from "./StatusBarContext";
 import { StatusBarGit } from "./StatusBarGit";
@@ -166,14 +166,6 @@ function toggleStatusBarItem(id: StatusBarItemKey) {
   });
 }
 
-const HOST_DOT: Record<HostConnectionStatus, string> = {
-  online: "size-2 rounded-full bg-success",
-  connecting: "size-2 rounded-full bg-warning",
-  idle: "size-2 rounded-full bg-muted-foreground",
-  offline: "size-2 rounded-full bg-destructive",
-  error: "size-2 rounded-full bg-destructive",
-};
-
 const USAGE_METERS_MIN_WIDTH = 860;
 
 export interface StatusBarDensity {
@@ -271,15 +263,13 @@ function memoryPercent(metrics: HostSystemMetrics | undefined): number | null {
   return (metrics.memoryUsedBytes / metrics.memoryTotalBytes) * 100;
 }
 
-type MonitorState = "offline" | "upgrade" | "failed" | "loading" | null;
-
 export function StatusBar() {
   const shell = useShell();
   const { store } = shell;
   restoreStatusBarItems();
+  const monitorHistory = hostMonitorHistoryFor(store);
 
   const serverId = computed(() => store.activeServerId());
-  const host = computed(() => store.hosts().find((h) => h.id === serverId()));
   const snapshot = computed(() => {
     const id = serverId();
     return id ? store.hostSnapshot(id) : undefined;
@@ -290,19 +280,16 @@ export function StatusBar() {
   });
   const status = computed<HostConnectionStatus>(() => snapshot()?.status ?? "offline");
   const connected = computed(() => status() === "online");
-  const isOffline = computed(() => status() === "offline" || status() === "error");
   const supported = computed(() => snapshot()?.features.hostStats !== false);
   const failed = computed(() => statsState()?.status === "error");
   const metrics = computed(() => snapshot()?.metrics);
-  const monitorState = computed<MonitorState>(() => {
-    if (!connected()) return "offline";
-    if (!supported()) return "upgrade";
-    if (failed()) return "failed";
-    if (!metrics()) return "loading";
-    return null;
-  });
   const stale = computed(() => !connected() || !supported() || failed());
-  const liveMetrics = computed(() => (stale() ? undefined : metrics()));
+  const liveMetrics = computed(() => {
+    const id = serverId();
+    const m = metrics();
+    if (id && m) monitorHistory.pushMetrics(id, m);
+    return stale() ? undefined : m;
+  });
 
   const cpuPct = computed(() => {
     const m = liveMetrics();
@@ -370,11 +357,6 @@ export function StatusBar() {
 
   const version = computed(() => `Ait ${appInfo().version}`);
 
-  const reconnectHost = () => {
-    const id = serverId();
-    if (id) store.retryHostConnection?.(id);
-  };
-
   const openTaskBoard = () => {
     store.openWorkspaceTarget({ kind: "taskboard" }, "center");
   };
@@ -404,161 +386,8 @@ export function StatusBar() {
         class="min-h-[30px] flex-row items-center gap-2 overflow-hidden bg-transparent py-0.5 pr-2 pl-1"
       >
         <View class="min-w-0 flex-1 flex-row items-center gap-2.5 overflow-hidden">
-          {/* Host group: single status dot, click reconnects when offline */}
-          <Popover
-            onOpenChange={(next) => {
-              if (next && isOffline()) reconnectHost();
-            }}
-          >
-            <PopoverTrigger>
-              <View
-                role="button"
-                accessibilityLabel={
-                  isOffline()
-                    ? `Host offline: ${host()?.name ?? "No host"}. Click to reconnect`
-                    : `Host status: ${host()?.name ?? "No host"}`
-                }
-                tooltip={tooltipBubble(
-                  isOffline()
-                    ? `${host()?.name ?? "No host"} · Offline — click to reconnect`
-                    : `${host()?.name ?? "No host"} · ${status()}`,
-                )}
-                class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-ait-hover"
-              >
-                <View class={HOST_DOT[status()]} />
-                <Text
-                  class={`line-clamp-1 text-xs font-medium ${
-                    isOffline() ? "text-destructive" : "text-foreground"
-                  }`}
-                  style={{ maxWidth: density().hostMaxWidth }}
-                >
-                  {host()?.name ?? "No host"}
-                </Text>
-                <If when={isOffline()}>
-                  <Icon icon={RotateCwIcon} size={11} tint={token("destructive")} />
-                </If>
-              </View>
-            </PopoverTrigger>
-            <PopoverContent side="top" align="start" width={290}>
-              <View class="gap-2.5">
-                <View class="flex-row items-center justify-between gap-2">
-                  <View class="min-w-0 flex-1">
-                    <Text class="line-clamp-1 text-sm font-medium text-foreground">
-                      {host()?.name ?? "No host"}
-                    </Text>
-                    <If when={metrics()?.platform}>
-                      {(plat) => (
-                        <Text class="text-xs text-muted-foreground">
-                          {plat()}
-                          {metrics()?.cpuCount != null ? ` · ${metrics()!.cpuCount} cores` : ""}
-                        </Text>
-                      )}
-                    </If>
-                  </View>
-                  <Text
-                    class={`text-xs ${isOffline() ? "text-destructive" : "text-muted-foreground"}`}
-                  >
-                    {monitorState() === "offline"
-                      ? "Offline"
-                      : monitorState()
-                        ? "Paused"
-                        : "Live"}
-                  </Text>
-                </View>
-
-                <Detail label="Status" value={status()} />
-                <If when={snapshot()?.latencyMs != null}>
-                  <Detail label="Latency" value={`${snapshot()?.latencyMs} ms`} />
-                </If>
-
-                <If when={isOffline() && serverId() != null}>
-                  <View class="items-start gap-2 rounded-md bg-foreground/5 p-2">
-                    <Text class="text-xs text-muted-foreground">
-                      {snapshot()?.errorMessage ?? "Unable to reach this host."}
-                    </Text>
-                    <Button size="sm" variant="outline" onPress={reconnectHost}>
-                      Reconnect
-                    </Button>
-                  </View>
-                </If>
-
-                <If when={monitorState() === "upgrade"}>
-                  <Text class="text-xs text-muted-foreground">
-                    Update this host to view resource statistics.
-                  </Text>
-                </If>
-                <If when={monitorState() === "loading"}>
-                  <Text class="text-xs text-muted-foreground">Reading host statistics…</Text>
-                </If>
-                <If when={monitorState() === "failed"}>
-                  <View class="gap-2 rounded-md bg-foreground/5 p-2">
-                    <Text class="text-xs text-destructive">
-                      {statsState()?.error ?? "Refresh failed. Showing the last sample."}
-                    </Text>
-                    <View class="flex-row">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onPress={() => {
-                          const id = serverId();
-                          if (id) store.retryHostStats?.(id);
-                        }}
-                      >
-                        Retry
-                      </Button>
-                    </View>
-                  </View>
-                </If>
-
-                <If when={metrics()}>
-                  {(m) => (
-                    <View class="gap-1.5">
-                      <Detail
-                        label={stale() ? "CPU (last)" : "CPU"}
-                        value={formatPercent(
-                          m().cpuPercentRaw === undefined ? m().cpuPercent : m().cpuPercentRaw,
-                        )}
-                      />
-                      <Detail
-                        label={
-                          typeof m().memoryPressurePercent === "number"
-                            ? "Memory pressure"
-                            : stale()
-                              ? "Memory (last)"
-                              : "Memory"
-                        }
-                        value={`${formatBytes(m().memoryUsedBytes)} / ${formatBytes(m().memoryTotalBytes)}`}
-                      />
-                      <If when={systemDisk(m())}>
-                        {(disk) => (
-                          <Detail
-                            label="Disk"
-                            value={`${formatBytes(disk().availableBytes)} free / ${formatBytes(disk().totalBytes)}`}
-                          />
-                        )}
-                      </If>
-                      <If when={m().netRxBytesPerSec != null || m().netTxBytesPerSec != null}>
-                        <Detail
-                          label="Network"
-                          value={`↓ ${formatRate(m().netRxBytesPerSec)} · ↑ ${formatRate(m().netTxBytesPerSec)}`}
-                        />
-                      </If>
-                      <If when={m().uptimeSeconds != null}>
-                        <Detail
-                          label="Uptime"
-                          value={`${Math.floor((m().uptimeSeconds ?? 0) / 3600)} h`}
-                        />
-                      </If>
-                    </View>
-                  )}
-                </If>
-
-                <If when={host()?.daemonVersion}>
-                  {(daemonVersion) => <Detail label="Host version" value={daemonVersion()} />}
-                </If>
-              </View>
-            </PopoverContent>
-          </Popover>
+          {/* Host group: single status dot, click opens HostMonitor (and reconnects when offline) */}
+          <HostMonitor hostMaxWidth={density().hostMaxWidth} />
 
           <If when={shows("cpu") && (density().showCpuMem || cpuAlert()) && cpuPct() != null}>
             <View
@@ -799,14 +628,5 @@ export function StatusBar() {
         </Each>
       </ContextMenuContent>
     </ContextMenu>
-  );
-}
-
-function Detail(props: { label: string; value: string }) {
-  return (
-    <View class="flex-row items-center justify-between gap-4">
-      <Text class="text-xs text-muted-foreground">{props.label}</Text>
-      <Text class="text-xs text-foreground">{props.value}</Text>
-    </View>
   );
 }

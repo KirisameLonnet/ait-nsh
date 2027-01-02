@@ -71,6 +71,16 @@ export interface HostDiskMetrics {
   readonly availableBytes: number;
 }
 
+export interface HostMetricsSample {
+  readonly at: number;
+  readonly cpuPercent: number | null;
+  readonly memoryUsedBytes: number;
+  readonly memoryTotalBytes: number;
+  readonly memoryPressurePercent?: number | null;
+  readonly rxBytesPerSec: number | null;
+  readonly txBytesPerSec: number | null;
+}
+
 export interface HostSystemMetrics {
   readonly cpuPercent: number;
   readonly cpuPercentRaw?: number | null;
@@ -87,6 +97,7 @@ export interface HostSystemMetrics {
   readonly cpuCount?: number;
   readonly uptimeSeconds?: number;
   readonly sampledAt?: number;
+  readonly history?: readonly HostMetricsSample[];
 }
 
 export interface HostFeatureFlags {
