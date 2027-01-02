@@ -28,6 +28,8 @@ export {
   MenuTrigger,
   type MenuTriggerProps,
   PasswordInput,
+  PopoverContent,
+  type PopoverContentProps,
   PopoverTrigger,
   type PopoverTriggerProps,
   RoundButton,
@@ -37,6 +39,8 @@ export {
   SelectTrigger,
   Separator,
   SheetContent,
+  Switch,
+  type SwitchProps,
 } from "./controls";
 
 // Selective exports from `tyray-nsh-ui` (strictly excluding its `applyTheme` / theme state).

@@ -1,3 +1,4 @@
+import { token } from "nsh";
 import { describe, expect, test } from "nsh/test";
 
 import {
@@ -42,6 +43,7 @@ import {
   transparentOf,
   withAlpha,
   computeThemeSurfacesFor,
+  overlaySurfaceStyle,
   parseMajorOsVersion,
   resolveSurfaceTier,
   supportsInteractiveGlassFor,
@@ -258,6 +260,12 @@ describe("surface-gate six-platform hard material split", () => {
     expect(androidElevated.class).toContain("glass-none");
     expect(androidElevated.class).toContain("bg-card");
     expect(androidElevated.style.borderCurve).toBeUndefined();
+  });
+});
+
+describe("overlay surface", () => {
+  test("dialogs, menus and popovers take the theme's popover color, never a fixed one", () => {
+    expect(overlaySurfaceStyle()).toEqual({ backgroundColor: token("popover") });
   });
 });
 

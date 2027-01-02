@@ -20,6 +20,8 @@
   page and still asks twice.
 - The built-in daemon card and switch show only where there is an `aitd` to run: this client release ships none.
 - The switch knob is white on and off in light and dark.
+- Dialogs, forms and menus use solid reading surfaces over scrolling content, new-tab actions show their icons,
+  and the default dark theme gives the white on-switch knob at least 3:1 track contrast.
 - The system accent colors primary buttons, on switches, focus rings and marks only, with white on it from 3:1
   contrast. Menu, list and picker rows highlight with a translucent wash, dark fields are no longer black
   boxes, and the Host picker's Add host row has an icon and the same height as the others.

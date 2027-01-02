@@ -1,5 +1,5 @@
 import type { BackdropMaterial, MacOsBackdrop, ViewStyle } from "nsh";
-import { colorScheme, platform } from "nsh";
+import { colorScheme, platform, token } from "nsh";
 import type { ThemePatch } from "shadcn-nsh/theme";
 
 export type SurfaceTier = "apple-liquid-glass" | "apple-frosted" | "flat-crisp";
@@ -223,6 +223,14 @@ export function computeFloatingChromeSurface(
 }
 
 /**
+ * Dialogs, forms, menus and popovers need a stable reading surface above scrolling content: the theme's own
+ * opaque popover color, so every palette keeps its contrast with `popover-foreground`.
+ */
+export function overlaySurfaceStyle(): ViewStyle {
+  return { backgroundColor: token("popover") };
+}
+
+/**
  * Controlled floating chrome surface gate.
  * Business views MUST NEVER hardcode `glass`, `glass-clear`, `glassEffect`, or `backdropFilter`.
  */
@@ -274,7 +282,7 @@ export function computeThemeSurfacesFor(
     return {
       chrome: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
       dock: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
-      overlay: { material: "acrylic" },
+      overlay: { material: "acrylic", intensity: 1 },
       modal: { material: "acrylic", intensity: 1 },
       hint: { material: "acrylic" },
     };

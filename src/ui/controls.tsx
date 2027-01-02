@@ -3,7 +3,7 @@
 // `src/theme/design-tokens.ts` so neither layout leaks dimensions into the other.
 
 import type { InputStyle, JSX, ViewProps, ViewStyle } from "nsh";
-import { split, Text, token, View } from "nsh";
+import { colorScheme, computed, split, Text, token, View } from "nsh";
 import {
   Attachment as BaseAttachment,
   type AttachmentProps,
@@ -25,7 +25,7 @@ import {
   menuItemLabel,
   menuItemSize,
   MenuItem as BaseMenuItem,
-  type MenuItemProps,
+  type MenuItemProps as BaseMenuItemProps,
   MenuSeparator as BaseMenuSeparator,
   type MenuSeparatorProps,
   MenuSubTrigger as BaseMenuSubTrigger,
@@ -34,12 +34,16 @@ import {
   type MenuTriggerProps as BaseMenuTriggerProps,
   PasswordInput as BasePasswordInput,
   type PasswordInputProps,
+  PopoverContent as BasePopoverContent,
+  type PopoverContentProps as BasePopoverContentProps,
   PopoverTrigger as BasePopoverTrigger,
   type PopoverTriggerProps as BasePopoverTriggerProps,
   RoundButton as BaseRoundButton,
   type RoundButtonProps,
   SegmentedControl as BaseSegmentedControl,
   type SegmentedControlProps,
+  Switch as BaseSwitch,
+  type SwitchProps as BaseSwitchProps,
   SelectTrigger as BaseSelectTrigger,
   type SelectTriggerProps,
   Separator as BaseSeparator,
@@ -54,6 +58,10 @@ import {
   hitSlopFor,
   isMobileLayout,
   IS_APPLE_PLATFORM,
+  activeThemeId,
+  DEFAULT_THEME_ID,
+  needsDarkDefaultSwitchTrackContrast,
+  overlaySurfaceStyle,
 } from "@/theme";
 
 import { CheckIcon } from "./icons";
@@ -371,19 +379,20 @@ export function SegmentedControl(props: SegmentedControlProps) {
 
 export function SheetContent(props: SheetContentProps) {
   const [own, rest] = split(props, ["side", "style"]);
-  const sheetStyle = (): ViewStyle | null => {
-    if (!isMobileLayout()) return null;
+  const sheetStyle = (): ViewStyle => {
+    if (!isMobileLayout()) return overlaySurfaceStyle();
     const side = own.side ?? "bottom";
     const t = designTokens("mobile");
     const curve: ViewStyle = IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {};
     if (side === "bottom") {
       return {
+        ...overlaySurfaceStyle(),
         borderTopLeftRadius: t.sheetTopRadius,
         borderTopRightRadius: t.sheetTopRadius,
         ...curve,
       };
     }
-    return curve;
+    return { ...overlaySurfaceStyle(), ...curve };
   };
   return <BaseSheetContent {...rest} side={own.side} style={[sheetStyle(), own.style ?? null]} />;
 }
@@ -391,10 +400,18 @@ export function SheetContent(props: SheetContentProps) {
 export function DialogContent(props: DialogContentProps) {
   const [own, rest] = split(props, ["style"]);
   const dialogStyle = (): ViewStyle => ({
+    ...overlaySurfaceStyle(),
     borderRadius: designTokens().dialogRadius,
     ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
   });
   return <BaseDialogContent {...rest} style={[dialogStyle(), own.style ?? null]} />;
+}
+
+export type PopoverContentProps = BasePopoverContentProps;
+
+export function PopoverContent(props: PopoverContentProps) {
+  const [own, rest] = split(props, ["style"]);
+  return <BasePopoverContent {...rest} style={[overlaySurfaceStyle(), own.style ?? null]} />;
 }
 
 // ============================================================================
@@ -551,13 +568,15 @@ export function MenuContent(props: MenuContentProps) {
       minWidth={own.minWidth ?? (mobile() ? 210 : undefined)}
       popupStyle={[
         mobile()
-          ? { padding: 6, maxWidth: 264, borderRadius: 14 }
-          : null,
+          ? { ...overlaySurfaceStyle(), padding: 6, maxWidth: 264, borderRadius: 14 }
+          : overlaySurfaceStyle(),
         own.popupStyle ?? null,
       ]}
     />
   );
 }
+
+export type MenuItemProps = BaseMenuItemProps;
 
 export function MenuItem(props: MenuItemProps) {
   const [own, rest] = split(props, ["style"]);
@@ -565,6 +584,21 @@ export function MenuItem(props: MenuItemProps) {
     <BaseMenuItem
       {...rest}
       style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+    />
+  );
+}
+
+export type SwitchProps = BaseSwitchProps;
+
+/** Keep the white thumb distinct from the default dark theme's on-track. */
+export function Switch(props: SwitchProps) {
+  const contrastTrack = computed(() =>
+    needsDarkDefaultSwitchTrackContrast(activeThemeId() === DEFAULT_THEME_ID, colorScheme() === "dark"),
+  );
+  return (
+    <BaseSwitch
+      {...props}
+      trackClass={`${contrastTrack() ? "checked:bg-muted-foreground" : ""} ${props.trackClass ?? ""}`.trim()}
     />
   );
 }
