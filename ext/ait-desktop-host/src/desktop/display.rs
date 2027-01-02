@@ -81,7 +81,10 @@ pub(crate) fn parse_edid(bytes: &[u8]) -> Option<ParsedEdid> {
         } else if block[3] == 0xFC && model_name.is_none() {
             // Monitor Name descriptor (ASCII terminated by 0x0A or padded with spaces).
             let raw = &block[5..18];
-            let end = raw.iter().position(|&b| b == 0x0A || b == 0x00).unwrap_or(raw.len());
+            let end = raw
+                .iter()
+                .position(|&b| b == 0x0A || b == 0x00)
+                .unwrap_or(raw.len());
             if let Ok(text) = std::str::from_utf8(&raw[..end]) {
                 let trimmed = text.trim();
                 if !trimmed.is_empty() {
@@ -320,7 +323,10 @@ fn collect_hyprland_monitors_json(json_str: &str, map: &mut BTreeMap<String, Mon
         let Some(obj) = item.as_object() else {
             continue;
         };
-        let Some(connector) = obj.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+        let Some(connector) = obj
+            .get("name")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
         else {
             continue;
         };

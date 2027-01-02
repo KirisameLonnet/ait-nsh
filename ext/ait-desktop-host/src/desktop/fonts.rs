@@ -77,11 +77,7 @@ fn is_usable_family_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-fn insert_family(
-    families: &mut BTreeMap<String, SystemFontInfo>,
-    family: &str,
-    monospace: bool,
-) {
+fn insert_family(families: &mut BTreeMap<String, SystemFontInfo>, family: &str, monospace: bool) {
     let key = family.to_ascii_lowercase();
     if let Some(existing) = families.get_mut(&key) {
         existing.monospace |= monospace;
@@ -283,9 +279,14 @@ fn extract_family_name(name_table: &[u8]) -> Option<String> {
         let encoding_id = u16::from_be_bytes([name_table[base + 2], name_table[base + 3]]);
         let language_id = u16::from_be_bytes([name_table[base + 4], name_table[base + 5]]);
         let name_id = u16::from_be_bytes([name_table[base + 6], name_table[base + 7]]);
-        let length = usize::from(u16::from_be_bytes([name_table[base + 8], name_table[base + 9]]));
-        let offset =
-            usize::from(u16::from_be_bytes([name_table[base + 10], name_table[base + 11]]));
+        let length = usize::from(u16::from_be_bytes([
+            name_table[base + 8],
+            name_table[base + 9],
+        ]));
+        let offset = usize::from(u16::from_be_bytes([
+            name_table[base + 10],
+            name_table[base + 11],
+        ]));
 
         if name_id != 1 && name_id != 16 {
             continue;

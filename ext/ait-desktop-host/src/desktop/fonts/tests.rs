@@ -6,10 +6,7 @@ use crate::SystemFontInfo;
 
 fn build_minimal_ttf(family: &str, fixed_pitch: bool) -> Vec<u8> {
     // Build a minimal valid TrueType header with `name` (ID 1, Windows UTF-16BE English) and `post`.
-    let utf16: Vec<u8> = family
-        .encode_utf16()
-        .flat_map(u16::to_be_bytes)
-        .collect();
+    let utf16: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
     let mut name_table = Vec::new();
     name_table.extend_from_slice(&0u16.to_be_bytes()); // format 0
     name_table.extend_from_slice(&1u16.to_be_bytes()); // count = 1
@@ -19,7 +16,9 @@ fn build_minimal_ttf(family: &str, fixed_pitch: bool) -> Vec<u8> {
     name_table.extend_from_slice(&0x0409u16.to_be_bytes()); // languageID = en-US
     name_table.extend_from_slice(&1u16.to_be_bytes()); // nameID = Family
     name_table.extend_from_slice(
-        &u16::try_from(utf16.len()).expect("family fits u16").to_be_bytes(),
+        &u16::try_from(utf16.len())
+            .expect("family fits u16")
+            .to_be_bytes(),
     );
     name_table.extend_from_slice(&0u16.to_be_bytes()); // offset 0
     name_table.extend_from_slice(&utf16);

@@ -144,10 +144,7 @@ fn parses_gtk_settings_xrdb_and_gsettings_font_scales() {
 
 #[test]
 fn scans_drm_sysfs_connected_monitors_and_skips_disconnected() {
-    let dir = std::env::temp_dir().join(format!(
-        "ait-drm-test-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("ait-drm-test-{}", std::process::id()));
     let dp1 = dir.join("card1-DP-1");
     let hdmi1 = dir.join("card1-HDMI-A-1");
     std::fs::create_dir_all(&dp1).expect("create dp1 dir");
