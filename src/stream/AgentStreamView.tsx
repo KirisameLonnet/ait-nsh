@@ -10,6 +10,7 @@ import {
   linkedSignal,
   List,
   platform,
+  reduceMotion,
   safeArea,
   Scroll,
   signal,
@@ -95,6 +96,7 @@ import { ChatOutlineRail, ChatOutlineSheet, createChatOutline } from "./chat-out
 import { TimelineExport } from "./TimelineExport";
 import { ToolDetailBody } from "./ToolDetailViews";
 import { QuotaResumeCard } from "./QuotaResumeCard";
+import { createStreamFollowMotion } from "./stream-follow-motion";
 
 // ============================================================================
 // Public Slot & Component Props
@@ -253,6 +255,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   // The core decides whether the list follows its end; this view only reports and obeys.
   // A finger may stop near the end to follow again, a pointer has to reach it.
   const follow = interaction?.follow({ resume: platform.desktop || platform.os === "web" ? 1 : 64 });
+  const followMotion = createStreamFollowMotion();
+  cleanup(() => followMotion.dispose());
   const showJumpSig = signal(false);
   const followingSig = signal(true);
   const nearStartSig = signal(false);
@@ -404,9 +408,16 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     followingSig.set(view.following);
     if (view.scroll && view.scroll.serial !== served) {
       served = view.scroll.serial;
-      listRef?.scrollToEnd({ animated: view.scroll.animated });
+      const end = viewportHeight > 0 && contentHeight > 0 ? Math.max(0, contentHeight - viewportHeight) : 0;
+      if (view.scroll.animated && placed && viewportHeight > 0 && contentHeight > 0) {
+        followMotion.jumpToBottom(offsetNow, end, viewportHeight, listRef);
+      } else {
+        followMotion.noteProgrammatic("end");
+        listRef?.scrollToEnd({ animated: false });
+        followMotion.snap();
+      }
       if (viewportHeight > 0 && contentHeight > 0) {
-        offsetNow = Math.max(0, contentHeight - viewportHeight);
+        offsetNow = end;
         syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
       }
       follow?.resized(viewportHeight, contentHeight);
@@ -425,42 +436,85 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   }
 
   function handleScroll(e: ScrollEvent) {
+    const prevOffset = offsetNow;
+    const distanceFromEnd = Math.max(0, e.contentSize.height - (e.offset.y + e.size.height));
+    const isProgrammatic = followMotion.consumeProgrammatic(e.offset.y, prevOffset, distanceFromEnd);
     hasScrolled = true;
     viewportHeight = e.size.height;
     contentHeight = e.contentSize.height;
     offsetNow = e.offset.y;
     nearStartSig.set(e.offset.y <= 96);
     syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
+    if (!isProgrammatic) {
+      const upDelta = prevOffset - e.offset.y;
+      if (!placed) {
+        followMotion.snap();
+      } else if (upDelta > 0.5) {
+        followMotion.onUserScroll(upDelta);
+      } else if (e.offset.y > prevOffset + 0.5) {
+        followMotion.onUserScroll(0);
+      }
+    }
     if (!follow) return;
     apply(
       follow.scrolled({
         offset: e.offset.y,
         viewport: e.size.height,
         content: e.contentSize.height,
-        cause: null,
+        cause: isProgrammatic ? "command" : null,
       }),
     );
   }
 
   /** Neither change of height reports a scroll; the list itself stays at its end. */
   function resized(next: { content?: number; viewport?: number }) {
+    const prevContent = contentHeight;
+    const prevViewport = viewportHeight;
+    const prevEnd = prevViewport > 0 && prevContent > 0 ? Math.max(0, prevContent - prevViewport) : 0;
     contentHeight = next.content ?? contentHeight;
     viewportHeight = next.viewport ?? viewportHeight;
     viewportSig.set(viewportHeight);
-    if (viewportHeight > 0 && contentHeight > 0) {
-      if (!hasScrolled && followingSig() && contentHeight > viewportHeight) {
-        offsetNow = contentHeight - viewportHeight;
+    const viewportChanged = next.viewport !== undefined && Math.abs(next.viewport - prevViewport) > 0.5;
+    const newEnd = viewportHeight > 0 && contentHeight > 0 ? Math.max(0, contentHeight - viewportHeight) : 0;
+    const isFollowing = follow ? follow.view().following : followingSig();
+    const hasNewer = stream().hasNewer ?? false;
+
+    if (rows().length === 0) {
+      placed = false;
+      followMotion.snap();
+    } else if (!placed && viewportHeight > 0 && contentHeight > 0) {
+      placed = true;
+      offsetNow = newEnd;
+      syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
+      goToEnd("initialEntry");
+      return;
+    } else if (placed && isFollowing && !hasNewer && viewportHeight > 0 && contentHeight > 0) {
+      if (followMotion.isSettlingJumpToEnd() && !viewportChanged) {
+        // Virtualized rows finishing measurement after `scrollToEnd` adjust `contentHeight`;
+        // keep the active jump-to-bottom glide running untouched while aligning physical offset.
+        if (Math.abs(newEnd - offsetNow) > 0.5) {
+          followMotion.noteProgrammatic("end");
+          listRef?.scrollToEnd({ animated: false });
+        }
+      } else if (!viewportChanged && newEnd > prevEnd + 0.5) {
+        followMotion.followGrowth(newEnd - prevEnd, newEnd, viewportHeight, listRef);
+      } else {
+        if (Math.abs(newEnd - offsetNow) > 0.5) {
+          followMotion.noteProgrammatic(newEnd);
+          listRef?.scrollToOffset({ offset: newEnd, animated: false });
+        }
+        followMotion.snap();
+      }
+      offsetNow = newEnd;
+      syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
+    } else if (viewportHeight > 0 && contentHeight > 0) {
+      if (!hasScrolled && isFollowing && contentHeight > viewportHeight) {
+        offsetNow = newEnd;
       }
       syncEdgeBounds(offsetNow, viewportHeight, contentHeight);
     }
+
     if (follow && viewportHeight > 0) apply(follow.resized(viewportHeight, contentHeight));
-    // A history read after the view was built still opens at its end. The list holds an end it
-    // was already at, and one that had no rows or no size was at none.
-    if (rows().length === 0) placed = false;
-    else if (!placed && viewportHeight > 0 && contentHeight > 0) {
-      placed = true;
-      goToEnd("initialEntry");
-    }
   }
 
   async function jumpToBottom() {
@@ -473,8 +527,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   function showRow(rowId: string, viewPosition: number): boolean {
     const index = untracked(rows).findIndex((row) => row.id === rowId);
     if (index < 0) return false;
+    followMotion.onDetach();
     if (follow) apply(follow.release());
-    listRef?.scrollToIndex({ index, viewPosition, animated: true });
+    listRef?.scrollToIndex({ index, viewPosition, animated: !reduceMotion() });
     return true;
   }
 
@@ -795,9 +850,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           each={rows()}
           keyExtractor={(row) => row.id}
           initialScrollAtEnd
-          // While following, the platform holds the end as a reply grows: it knows where the
-          // reader is before any event says so. Detached, rows above never move what is read.
-          maintainVisibleContentPosition={followingSig() ? { autoscrollToBottomThreshold: 64 } : {}}
+          // Anchor visible content when older history prepends above; tail growth and
+          // jump-to-bottom glide smoothly via `followMotion` without instant `ScrollBy` jumps.
+          maintainVisibleContentPosition={{}}
           ref={(node) => {
             listRef = node;
           }}
@@ -806,6 +861,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           onScroll={handleScroll}
+          onScrollDragStart={() => followMotion.onDragStart()}
+          onScrollEnd={() => followMotion.onScrollEnd()}
           onViewableItemsChange={(info) => {
             if (info.viewableItems.length === 0) return;
             let top = info.viewableItems[0]!;
@@ -828,7 +885,12 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           empty={<View class="items-center justify-center py-16">{renderEmpty()}</View>}
         >
           {(row, index) => (
-            <View style={{ marginBottom: gapBelowTimelineRow(row(), rows()[index() + 1]) }}>
+            <View
+              style={{
+                marginBottom: gapBelowTimelineRow(row(), rows()[index() + 1]),
+                transform: [{ translateY: followMotion.shiftY }],
+              }}
+            >
               <MessageTurnRow
                 agentId={props.agentId}
                 row={row()}
