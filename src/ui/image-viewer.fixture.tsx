@@ -3,6 +3,8 @@ import { mount, signal, Text, View } from "nsh";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 import { ImageViewer, type ImageViewerImage } from "@/ui";
 
+import { bytesToBase64 } from "./image-viewer-model";
+
 initThemeBus(BUILTIN_THEME_PRESETS);
 
 const CRC_TABLE = (() => {
@@ -72,23 +74,6 @@ function zlibStore(raw: Uint8Array): Uint8Array {
   return out;
 }
 
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function encodeBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!;
-    const b = i + 1 < bytes.length ? bytes[i + 1]! : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2]! : 0;
-    const t = (a << 16) | (b << 8) | c;
-    out += B64[(t >> 18) & 0x3f];
-    out += B64[(t >> 12) & 0x3f];
-    out += i + 1 < bytes.length ? B64[(t >> 6) & 0x3f] : "=";
-    out += i + 2 < bytes.length ? B64[t & 0x3f] : "=";
-  }
-  return out;
-}
-
 type Rgb = readonly [number, number, number];
 
 /** Generates a valid indexed PNG `data:` URI with exact pixel dimensions for tests and shots. */
@@ -151,7 +136,7 @@ function makeIndexedPng(
     png.set(chunk, offset);
     offset += chunk.length;
   }
-  return `data:image/png;base64,${encodeBase64(png)}`;
+  return `data:image/png;base64,${bytesToBase64(png)}`;
 }
 
 const WIDE_PALETTE: readonly Rgb[] = [
@@ -294,12 +279,6 @@ function ImageViewerFixture() {
         onClose={() => {
           log.update((prev) => [...prev, "close"]);
           activeKey.set(null);
-        }}
-        onCopy={(img) => {
-          log.update((prev) => [...prev, `copy:${img.alt ?? ""}`]);
-        }}
-        onSave={(img) => {
-          log.update((prev) => [...prev, `save:${img.alt ?? ""}`]);
         }}
       />
     </View>

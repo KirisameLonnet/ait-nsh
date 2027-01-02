@@ -97,13 +97,17 @@ export * from "./scroll-bounds";
 export * from "./lib/move-item";
 export * from "./overflow-text";
 export {
+  ImageViewer,
+  type ImageViewerImage,
+  type ImageViewerProps,
+} from "./image-viewer";
+export {
   computeFittedImageSize,
   computeStageInsets,
   formatImageCaption,
-  ImageViewer,
   isHashOnlyFileName,
-  type ImageViewerImage,
-  type ImageViewerProps,
+  zoomAroundPoint,
   type Size2D,
   type StageInsets,
-} from "./image-viewer";
+  type ZoomTransform,
+} from "./image-viewer-model";
