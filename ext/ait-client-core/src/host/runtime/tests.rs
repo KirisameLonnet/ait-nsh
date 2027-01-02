@@ -262,6 +262,7 @@ async fn an_answer_to_a_creation_does_not_undo_what_the_updates_told() {
             "agent.create.request",
             ScriptedAction::Respond(json!({
                 "agent": wire_agent(&json!({"id": "ag", "status": "running"})),
+                "error": null,
             })),
         );
 

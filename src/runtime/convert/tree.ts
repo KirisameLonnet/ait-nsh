@@ -9,6 +9,7 @@ import type {
   HostEndpoint,
   HostFeatureFlags,
   HostProfile,
+  SharedGrant,
   HostRuntimeSnapshot,
   HostSystemMetrics,
   ProjectDescriptor,
@@ -37,6 +38,17 @@ export function toHostProfile(view: HostView): HostProfile {
     preferredKind: view.sharePermission
       ? "shared"
       : (active?.kind ?? (view.connections.length === 0 ? "accountRelay" : "directTcp")),
+    sharePermission: view.sharePermission ?? undefined,
+    share: view.share
+      ? {
+          resourceKind: view.share.resourceKind as SharedGrant["resourceKind"],
+          resourceKey: view.share.resourceKey,
+          displayName: view.share.displayName,
+          role: view.share.role ?? undefined,
+          canSendMessage: view.share.canSendMessage,
+          allows: view.share.allows,
+        }
+      : undefined,
     endpoints,
     daemonVersion: view.version ?? undefined,
   };

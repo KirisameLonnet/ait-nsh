@@ -60,7 +60,7 @@ export function WorkingDiffPanel(props: { ctx: PanelRenderContext }) {
     () => daemon.getDiff(workspaceId(), prefs().mode, { ignoreWhitespace: prefs().ignoreWhitespace }),
   );
 
-  const writable = () => !isReadOnly(store, workspaceId());
+  const writable = () => !isReadOnly(store, workspaceId(), "checkout.discard_changes.request");
   const focus = () => {
     const requested = diffFocus(workspaceId());
     if (requested) return requested;

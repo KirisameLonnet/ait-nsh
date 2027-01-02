@@ -20,7 +20,7 @@ const NAMES = `
   Rocket RotateCw Save Search Send Server Settings Settings2 Share2 Shield ShieldAlert ShieldCheck
   ShieldEllipsis ShieldOff SlidersHorizontal Sparkles Split Square SquarePen SquareTerminal Star
   StickyNote Stethoscope Terminal TestTube TextAlignStart Trash2 TriangleAlert Undo2 Upload Users
-  WrapText Wrench X Zap ShieldPlus
+  User WrapText Wrench X Zap ShieldPlus
 `
   .split(/\s+/)
   .filter(Boolean)

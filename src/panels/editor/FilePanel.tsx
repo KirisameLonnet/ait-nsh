@@ -71,7 +71,7 @@ export function FileEditor(props: FileEditorProps) {
   const isSvg = name.toLowerCase().endsWith(".svg");
   const previewable = kind === "markdown" || kind === "html" || isSvg;
 
-  const readOnly = computed(() => isReadOnly(store, workspaceId));
+  const readOnly = computed(() => isReadOnly(store, workspaceId, "fs.file.write.request"));
 
   const doc = createFileDocument({
     read: () => daemon.readFile(workspaceId, path),

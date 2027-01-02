@@ -40,7 +40,7 @@ describe("settings sections", () => {
   test("each entry point's section lands on its page", () => {
     const at = (section?: string) => resolveInitialSettingsSelection(section);
     expect(at()).toEqual({ scope: "app", section: "general" });
-    expect(at("sharing")).toEqual({ scope: "host", section: "access-rules" });
+    expect(at("sharing")).toEqual({ scope: "sharing" });
     for (const section of ["host", "usage", "terminals", "workspaces", "projects"]) {
       expect(at(section)).toEqual({ scope: "host", section });
     }

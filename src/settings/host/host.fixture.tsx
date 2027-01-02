@@ -13,6 +13,7 @@ import {
   type StorageWorkspace,
   type WorkspaceStorage,
 } from "@/contracts/host-settings";
+import { type SharingPort, SharingPortContext } from "@/sharing";
 import { type DaemonPort, setDaemonPort } from "@/hosts";
 import { BUILTIN_THEME_PRESETS } from "@/theme/presets";
 import { initThemeBus } from "@/theme/theme-bus";
@@ -272,6 +273,37 @@ function Fixture() {
   );
 }
 
+const sharingPort: SharingPort = {
+  sharedTimeline: () => Promise.reject(new Error("no shared session here")),
+  sendShared: () => Promise.reject(new Error("no shared session here")),
+  host: () => ({ online: world.online, isGuest: false, supportsSharing: world.online }),
+  account: () => ({ signedIn: false, centerUrl: null, userName: null, accountId: null }),
+  listShares: () => read(() => ({ shares: [], groups: [] })),
+  listGroups: () => read(() => []),
+  setShare: async (_serverId, input) => ({
+    settingId: SHARE,
+    shareId: SHARE,
+    resourceKind: input.resourceKind,
+    resourceKey: input.resourceKey,
+    groupId: input.groupId ?? null,
+    permission: input.permission,
+    audience: input.audience,
+    recipients: input.recipients ?? [],
+    displayName: input.displayName ?? null,
+    projectName: input.projectName ?? null,
+    state: "accepted",
+    missingRecipients: [],
+  }),
+  removeShare: async () => ({ removed: true }),
+  listTasks: () => read(() => []),
+  submitTask: async () => ({ id: "task-1" }),
+  createInvitation: async () => {
+    throw new Error("Sign in to AIT to generate an invitation link.");
+  },
+  soleRecipient: async () => null,
+};
+
+
 // A native dialog holds every press until it is answered: its host's name being read switches.
 let switchOnNameRead: (() => void) | null = null;
 
@@ -304,7 +336,9 @@ mount(() => (
     <AccountContext.Provider value={accountStub}>
       <HostRequestContext.Provider value={async () => ({})}>
         <HostSettingsPortContext.Provider value={port}>
-          <Fixture />
+          <SharingPortContext.Provider value={sharingPort}>
+            <Fixture />
+          </SharingPortContext.Provider>
         </HostSettingsPortContext.Provider>
       </HostRequestContext.Provider>
     </AccountContext.Provider>

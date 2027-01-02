@@ -25,6 +25,7 @@ import {
   orderHostsLocalFirst,
   useLocalDaemon,
 } from "@/hosts";
+import { SharedWithMePage } from "@/sharing";
 import { DESKTOP_TOKENS, IS_APPLE_PLATFORM, PANE_ROW } from "@/theme";
 import {
   ArrowLeftIcon,
@@ -63,6 +64,7 @@ import {
   SquareTerminalIcon,
   StethoscopeIcon,
   toast,
+  UsersIcon,
 } from "@/ui";
 
 import {
@@ -121,6 +123,7 @@ const serverOf = (store: AitStorePort) =>
   "";
 
 function sectionOf(selection: SettingsSelection) {
+  if (selection.scope === "sharing") return { label: "Shared", icon: UsersIcon };
   return selection.scope === "app"
     ? {
         label: APP_SETTINGS_SECTIONS.find((s) => s.id === selection.section)!.label,
@@ -240,7 +243,10 @@ export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
   const store = AitStoreContext();
   const addHostOpen = signal(false);
   const selection = computed(() => selectionOf(store));
-  const isSelected = (section: string) => selection().section === section;
+  const isSelected = (section: string) => {
+    const current = selection();
+    return current.scope === "sharing" ? section === "sharing" : current.section === section;
+  };
   const show = (section: string) => store.openSettings(section, store.settingsRoute()?.serverId);
   const floating = untracked(() => props.titleBar !== undefined);
   const headerHeight = signal(floating ? 84 : 40);
@@ -286,6 +292,12 @@ export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
                 />
               )}
             </Each>
+            <NavRow
+              icon={UsersIcon}
+              label="Shared"
+              selected={isSelected("sharing")}
+              onPress={() => show("sharing")}
+            />
             <GroupLabel text="Host" />
             <HostSelect onAddHost={() => addHostOpen.set(true)} />
             <Each of={HOST_SETTINGS_SECTIONS} key={(s) => s.id}>
@@ -331,7 +343,10 @@ export function SettingsPage() {
   const store = AitStoreContext();
   const selection = computed(() => selectionOf(store));
   // A section starts at its top; another Host is the same section with other values.
-  const key = computed(() => `${selection().scope}:${selection().section}`);
+  const key = computed(() => {
+    const current = selection();
+    return current.scope === "sharing" ? current.scope : `${current.scope}:${current.section}`;
+  });
 
   const unbind = keymap.bind("escape", () => store.closeSettings(), { when: "notEditing" });
   cleanup(unbind);
@@ -362,12 +377,15 @@ export function SettingsPage() {
                   }}
                 >
                   <If when={selection().scope === "app"}>
-                    <AppSettingsPageRouter section={selection().section as AppSettingsSectionId} />
+                    <AppSettingsPageRouter section={(selection() as { section: AppSettingsSectionId }).section} />
+                  </If>
+                  <If when={selection().scope === "sharing"}>
+                    <SharedWithMePage />
                   </If>
                   <If when={selection().scope === "host"}>
                     <HostSettingsPageRouter
                       serverId={serverOf(store)}
-                      section={selection().section as HostSettingsSectionId}
+                      section={(selection() as { section: HostSettingsSectionId }).section}
                     />
                   </If>
                 </View>

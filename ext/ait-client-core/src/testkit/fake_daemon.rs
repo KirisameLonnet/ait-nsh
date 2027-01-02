@@ -59,6 +59,9 @@ pub struct FakeDaemonConfig {
     pub expected_token: Option<String>,
     /// Methods of the protocol this daemon does not implement, like an older host.
     pub unimplemented: Vec<String>,
+    /// For a guest session: the handshake's `share_permission`, and the methods aitd would
+    /// leave in `implemented_capabilities` for it.
+    pub guest: Option<(Value, Vec<String>)>,
 }
 
 impl Default for FakeDaemonConfig {
@@ -80,6 +83,7 @@ impl Default for FakeDaemonConfig {
             require_split_mode: false,
             expected_token: None,
             unimplemented: Vec::new(),
+            guest: None,
         }
     }
 }
@@ -476,6 +480,8 @@ async fn perform_fake_handshake(
         .filter(|method| !config.unimplemented.contains(method))
         .collect();
 
+    let (permission, allowed) = config.guest.unzip();
+    let implemented = allowed.unwrap_or(implemented);
     let info = ServerInfo {
         server_id: config.server_id,
         instance_id: Some(config.instance_id),
@@ -486,12 +492,15 @@ async fn perform_fake_handshake(
         limits: None,
         extra: Map::new(),
     };
-    let reply = serde_json::json!({
+    let mut reply = serde_json::json!({
         "type": "server_info",
         "info": info,
         "negotiated_capabilities": offered_caps,
         "connection_id": format!("conn_{channel_index}"),
     });
+    if let Some(permission) = permission {
+        reply["share_permission"] = permission;
+    }
     sock.send(Outgoing::Text(reply.to_string())).ok()?;
     Some(channel_index)
 }

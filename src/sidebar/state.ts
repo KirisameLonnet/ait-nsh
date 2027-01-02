@@ -6,6 +6,7 @@ import { isAvailable as desktopAvailable, openPath, revealPath } from "nsh/deskt
 
 import { createDesktopOpenerPort } from "@/desktop/opener";
 import type { AitStorePort, ProjectDescriptor, WorkspaceDescriptor, WorkspaceLabel } from "@/contracts";
+import { isGuestHost, visibleHosts } from "@/hosts";
 import { impactHaptic, moveItem, toast } from "@/ui";
 
 import { buildSections, flattenSections, workspaceOrderKey } from "./model";
@@ -244,9 +245,19 @@ export function effectiveWorkspaces(store: AitStorePort): readonly WorkspaceDesc
 
 /** The sections of the tree as they are filtered and grouped now. */
 export function sidebarSections(store: AitStorePort) {
+  const allowedHostIds = new Set(visibleHosts(store.hosts()).map((host) => host.id));
+  const hostsById = new Map(store.hosts().map((host) => [host.id, host]));
+  const workspaces = effectiveWorkspaces(store).filter((ws) => {
+    const host = hostsById.get(ws.serverId);
+    return !host || !isGuestHost(host) || allowedHostIds.has(ws.serverId);
+  });
+  const projects = store.projects().filter((project) => {
+    const host = hostsById.get(project.serverId);
+    return !host || !isGuestHost(host) || allowedHostIds.has(project.serverId);
+  });
   return buildSections(
-    effectiveWorkspaces(store),
-    store.projects(),
+    workspaces,
+    projects,
     store.sidebarPrefs(),
     pinnedProjects(),
     pinnedOrder(),

@@ -279,7 +279,13 @@ impl AgentRuntime {
 
     #[must_use]
     pub(crate) fn is_read_only(&self) -> bool {
-        self.provider_subagent || self.host.is_read_only()
+        !self.may("agent.message.send.request")
+    }
+
+    /// Whether this session takes the write `method` from this client.
+    #[must_use]
+    pub(crate) fn may(&self, method: &str) -> bool {
+        !self.provider_subagent && self.host.may(method)
     }
 
     #[must_use]
@@ -492,7 +498,7 @@ impl AgentRuntime {
     }
 
     pub(crate) async fn stop(&self, keep_queue: Option<bool>) -> Result<(), CoreError> {
-        if self.is_read_only() {
+        if !self.may("agent.cancel.request") {
             return Err(CoreError::read_only(
                 "Cannot stop a read-only agent session.",
             ));
@@ -520,7 +526,7 @@ impl AgentRuntime {
         message_id: String,
         mode: RewindMode,
     ) -> Result<String, CoreError> {
-        if self.is_read_only() {
+        if !self.may("agent.rewind.request") {
             return Err(CoreError::read_only(
                 "Cannot rewind a read-only agent session.",
             ));

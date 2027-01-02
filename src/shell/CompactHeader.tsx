@@ -3,6 +3,7 @@
 
 import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 
+import { HostColorDot } from "@/hosts";
 import { copyText, IconChevronDown, IconEllipsis, IconMenu, IconPanelRight } from "@/sidebar";
 import { COMPACT_BUBBLE } from "@/theme";
 import {
@@ -137,6 +138,9 @@ export function CompactHeader() {
               overflow: "hidden",
             }}
           >
+            <If when={shell.store.activeWorkspace()?.serverId ?? shell.store.activeServerId()}>
+              {(serverId) => <HostColorDot serverId={serverId()} size={6} />}
+            </If>
             <OverflowText
               text={title()}
               trigger="hover"

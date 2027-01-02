@@ -1,5 +1,5 @@
 import type { ViewProps } from "nsh";
-import { computed, horizontalSizeClass, signal, split, Text, token, View } from "nsh";
+import { computed, effect, horizontalSizeClass, signal, split, Text, token, View } from "nsh";
 import { control } from "shadcn-nsh/theme";
 
 import {
@@ -39,7 +39,10 @@ import {
 } from "@/ui";
 import { PlusIcon, SettingsIcon } from "@/ui/icons";
 
+import { hostAppearanceStore } from "./appearance";
+import { HostColorDot } from "./HostAppearanceBadge";
 import { changeDaemonSettings, useLocalDaemon } from "./local-daemon";
+import { sharedHostPrefsStore, visibleHosts } from "./shared-prefs";
 
 // ============================================================================
 // Host Ordering, Share-Grant Merging & Connection Labels
@@ -263,7 +266,11 @@ export function HostPicker(props: HostPickerProps) {
   ]);
 
   const store = AitStoreContext();
-  const orderedHosts = computed(() => orderHostsLocalFirst(store.hosts()));
+  effect(() => {
+    void hostAppearanceStore().load();
+    void sharedHostPrefsStore().load();
+  });
+  const orderedHosts = computed(() => orderHostsLocalFirst(visibleHosts(store.hosts())));
   const searchable = computed(() => orderedHosts().length > 10);
 
   const daemon = useLocalDaemon();
@@ -339,7 +346,12 @@ export function HostPicker(props: HostPickerProps) {
                 class="w-full"
                 leading={
                   <If when={selectedHost()}>
-                    <HostStatusDot status={selectedSnapshot()?.status} />
+                  {(host) => (
+                    <View class="flex-row items-center gap-1.5">
+                      <HostColorDot serverId={host().id} size={7} />
+                      <HostStatusDot status={selectedSnapshot()?.status} />
+                    </View>
+                  )}
                   </If>
                 }
               >
@@ -479,8 +491,12 @@ export interface HostChooserModalProps {
  */
 export function HostChooserModal(props: HostChooserModalProps) {
   const store = AitStoreContext();
+  effect(() => {
+    void hostAppearanceStore().load();
+    void sharedHostPrefsStore().load();
+  });
   const isCompact = computed(() => horizontalSizeClass() === "compact");
-  const orderedHosts = computed(() => orderHostsLocalFirst(store.hosts()));
+  const orderedHosts = computed(() => orderHostsLocalFirst(visibleHosts(store.hosts())));
   const autoHandledSig = signal(false);
 
   // Auto-resolve trivial 0/1 host cases without requiring an extra click.
@@ -571,6 +587,7 @@ export function HostChooserModal(props: HostChooserModalProps) {
           return (
             <View class="min-h-11 flex-row items-center justify-between gap-2">
               <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                <HostColorDot serverId={entry.id} size={7} />
                 <HostStatusDot status={snap?.status} />
                 <View class="min-w-0 flex-1">
                   <Text class="truncate text-sm font-medium text-foreground">{entry.label}</Text>

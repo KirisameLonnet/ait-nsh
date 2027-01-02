@@ -38,6 +38,7 @@ import { type TerminalRenamePort, TerminalRenamePortContext } from "@/panels/ter
 import { type AgentStatisticsPort, AgentStatisticsPortContext } from "@/usage/agent-statistics-port";
 import { createRuntime } from "@/runtime/start";
 import { type ProjectSettingsPort, ProjectSettingsPortContext } from "@/settings";
+import { type SharingPort, SharingPortContext } from "@/sharing";
 import { AppShell, registerAllPanels } from "@/shell";
 import {
   type ImportSessionPreviewPort,
@@ -70,6 +71,7 @@ export interface AitAppPorts {
   readonly importPreview?: ImportSessionPreviewPort;
   readonly fileWatch?: FileWatchPort;
   readonly terminalRename?: TerminalRenamePort;
+  readonly sharing?: SharingPort;
   readonly downloads?: FileDownloadPort;
   readonly opener?: DesktopOpenerPort;
   readonly interaction?: InteractionPort;
@@ -129,18 +131,20 @@ export function createAitAppRoot(ports: AitAppPorts) {
                                         <ImportSessionPreviewPortContext.Provider value={ports.importPreview}>
                                           <FileWatchPortContext.Provider value={ports.fileWatch}>
                                             <TerminalRenamePortContext.Provider value={ports.terminalRename}>
-                                              <FileDownloadPortContext.Provider value={ports.downloads}>
-                                                <DesktopOpenerContext.Provider value={ports.opener ?? unsupportedDesktopOpener}>
-                                                  <InteractionContext.Provider value={interaction ?? null}>
-                                                    <VoiceControlsContext.Provider value={ports.voiceControls}>
-                                                      <View class="flex-1 selection:bg-primary/25">
-                                                        <AppShell />
-                                                        <BrowserResidency />
-                                                      </View>
-                                                    </VoiceControlsContext.Provider>
-                                                  </InteractionContext.Provider>
-                                                </DesktopOpenerContext.Provider>
-                                              </FileDownloadPortContext.Provider>
+                                              <SharingPortContext.Provider value={ports.sharing}>
+                                                <FileDownloadPortContext.Provider value={ports.downloads}>
+                                                  <DesktopOpenerContext.Provider value={ports.opener ?? unsupportedDesktopOpener}>
+                                                    <InteractionContext.Provider value={interaction ?? null}>
+                                                      <VoiceControlsContext.Provider value={ports.voiceControls}>
+                                                        <View class="flex-1 selection:bg-primary/25">
+                                                          <AppShell />
+                                                          <BrowserResidency />
+                                                        </View>
+                                                      </VoiceControlsContext.Provider>
+                                                    </InteractionContext.Provider>
+                                                  </DesktopOpenerContext.Provider>
+                                                </FileDownloadPortContext.Provider>
+                                              </SharingPortContext.Provider>
                                             </TerminalRenamePortContext.Provider>
                                           </FileWatchPortContext.Provider>
                                         </ImportSessionPreviewPortContext.Provider>
@@ -185,6 +189,7 @@ const DefaultRoot = createAitAppRoot({
   importPreview: runtime.importPreview,
   fileWatch: runtime.fileWatch,
   terminalRename: runtime.terminalRename,
+  sharing: runtime.sharing,
   downloads: runtime.downloads,
   opener: runtime.opener,
   interaction: runtime.interaction,

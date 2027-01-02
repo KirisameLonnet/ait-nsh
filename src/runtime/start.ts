@@ -10,6 +10,7 @@ import {
 } from "./desktop-bridge";
 import { createDesktopOpenerPort } from "../desktop/opener";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
+import { hideSharedHosts, leaveHiddenHost, setActiveSharedAccount } from "../hosts/shared-prefs";
 import { syncBuiltIn } from "../settings/host-sync";
 import { createAgentProfilesPort } from "./agent-profiles";
 import { createAgentSkillsPort } from "./agent-skills";
@@ -30,6 +31,7 @@ import { createPullRequestPort } from "./pr";
 import { createProjectCreatePort } from "./project-create";
 import { createProjectSettingsPort } from "./project-settings";
 import { createWorkspaceSetupPort } from "./setup";
+import { createSharingPort } from "./sharing";
 import { createAitStore } from "./store";
 import { createTerminalRenamePort } from "./terminal-rename";
 import { createVoice } from "./voice";
@@ -59,6 +61,7 @@ export function createRuntime() {
   const importPreview = createImportSessionPreviewPort(Core);
   const fileWatch = createFileWatchPort(Core);
   const terminalRename = createTerminalRenamePort(Core);
+  const sharing = createSharingPort(Core, Account, { onAccountKey: setActiveSharedAccount });
   const downloads = createFileDownloadPort(Core);
   const opener = createDesktopOpenerPort();
 
@@ -113,6 +116,7 @@ export function createRuntime() {
       });
     });
     effect(state.presence);
+    effect(() => leaveHiddenHost(state.store));
     startDesktopNotifications(state.store);
     startAccount();
     effect(() => {
@@ -161,7 +165,7 @@ export function createRuntime() {
 
   return {
     voice: voice.controls,
-    store: state.store,
+    store: hideSharedHosts(state.store),
     daemon: refreshing(daemon),
     bots,
     hostSettings,
@@ -178,6 +182,7 @@ export function createRuntime() {
     importPreview,
     fileWatch,
     terminalRename,
+    sharing,
     downloads,
     opener,
     interaction: createInteraction(Core, createDraftStorage(Storage)),

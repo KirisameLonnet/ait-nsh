@@ -30,8 +30,8 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
   const switchOpen = signal(false);
   const baseOpen = signal(false);
 
-  const writable = () => !isReadOnly(store, props.ctx.workspaceId);
-  const discardable = () => mode() === "uncommitted" && writable();
+  const may = (method: string) => !isReadOnly(store, props.ctx.workspaceId, method);
+  const discardable = () => mode() === "uncommitted" && may("checkout.discard_changes.request");
 
   const discard = async (paths: readonly string[], label: string) => {
     failure.set("");
@@ -74,7 +74,7 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
               role="button"
               accessibilityLabel="Switch branch"
               onPress={() => {
-                if (writable()) switchOpen.set(true);
+                if (may("checkout.branch.switch.request")) switchOpen.set(true);
               }}
               class="min-w-0 flex-1 rounded-md px-2 py-1 active:bg-muted"
             >
@@ -82,7 +82,7 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
                 {workspace()?.branch}
               </Text>
             </View>
-            <If when={writable()}>
+            <If when={may("checkout.set_base.request")}>
               <View
                 role="button"
                 accessibilityLabel="Base branch"

@@ -4,7 +4,10 @@
 
 import { computed, signal, Text, View } from "nsh";
 
+import { AitStoreContext } from "@/contracts";
 import type { AccessRule, HostShares, RecentDenial } from "@/contracts/host-settings";
+import { isGuestHost } from "@/hosts";
+import { HostSharingSheet } from "@/sharing";
 import { Badge, Button, Input } from "@/ui";
 
 import {
@@ -50,7 +53,12 @@ function Field(props: { readonly label: string; readonly children: import("nsh")
 }
 
 export function HostAccessRulesSettingsPage(props: { readonly serverId: string }) {
+  const store = AitStoreContext();
   const port = useHostSettingsPort();
+  const sharingOpen = signal(false);
+  const host = computed(() => store.hosts().find((one) => one.id === props.serverId));
+  const hostName = computed(() => host()?.name ?? props.serverId);
+  const isGuest = computed(() => isGuestHost(host()));
   const online = () => port.host(props.serverId).online;
   const data = createHostData<Loaded>(online, async () => {
     try {
@@ -139,7 +147,29 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
 
       <If when={online() && data.value() !== undefined}>
         <View class="gap-2">
-          <Text class="text-sm font-semibold text-foreground">Default access from shares</Text>
+          <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <Text class="text-sm font-semibold text-foreground">Default access from shares</Text>
+            <If when={!isGuest()}>
+              <View class="flex-row items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  accessibilityLabel="Edit in Shared"
+                  onPress={() => store.openSettings("sharing", props.serverId)}
+                >
+                  Edit in Shared
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  accessibilityLabel="Share this node"
+                  onPress={() => sharingOpen.set(true)}
+                >
+                  Share…
+                </Button>
+              </View>
+            </If>
+          </View>
           <If when={(data.value()?.shares.shares.length ?? 0) > 0}>
             <HostCard class="px-5 py-2">
               <Each of={data.value()?.shares.shares ?? []} key={(share) => share.settingId}>
@@ -323,6 +353,15 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
             </HostCard>
           </View>
         </If>
+      </If>
+
+      <If when={!isGuest()}>
+        <HostSharingSheet
+          open={sharingOpen()}
+          serverId={props.serverId}
+          hostName={hostName()}
+          onClose={() => sharingOpen.set(false)}
+        />
       </If>
     </View>
   );

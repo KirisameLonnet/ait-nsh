@@ -2,6 +2,7 @@ import { computed, openUrl, platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/contracts";
+import { HostBadgeChip, isGuestHost, mayWrite } from "@/hosts";
 import { isMobileLayout, PANE_ROW } from "@/theme";
 import {
   ContextMenu,
@@ -99,6 +100,7 @@ const ACTIVE_ROW_META_LIMIT = 2;
  */
 export function WorkspaceRow(props: WorkspaceRowProps) {
   const store = AitStoreContext();
+  const may = (method: string) => mayWrite(store, props.workspace, method);
   const hovered = signal(false);
   const menuOpen = signal(false);
   const active = computed(() => store.activeWorkspaceId() === props.workspace.id);
@@ -158,7 +160,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
                 surfaceToken={titleSurface()}
               />
               <If when={props.workspace.viewerOnly}>
-                <View class="shrink-0" accessible accessibilityLabel="Viewer, read-only">
+                <View class="shrink-0" accessible accessibilityLabel={`${readOnlyLabel(store, props.workspace)}, read-only`}>
                   <Icon icon={IconEye} size={12} tint={token("muted-foreground")} />
                 </View>
               </If>
@@ -210,7 +212,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
                 <Text class="text-sm font-medium text-foreground">{heading()}</Text>
                 <Text class="text-xs text-muted-foreground">
                   {ISOLATION_TITLES[props.workspace.isolation]}
-                  {props.workspace.viewerOnly ? " · Viewer" : ""}
+                  {props.workspace.viewerOnly ? ` · ${readOnlyLabel(store, props.workspace)}` : ""}
                 </Text>
                 <If when={meta().length > 0}>
                   <View class="gap-1">
@@ -285,16 +287,18 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
   return (
     <If when={isMobileLayout()} else={row()}>
       <SwipeActions>
-        <SwipeActionsLeading>
-          <SwipeAction
-            tone="primary"
-            icon={IconPin}
-            onPress={() => store.toggleWorkspacePin(props.workspace.id, props.workspace.serverId)}
-          >
-            {props.workspace.pinned ? "Unpin" : "Pin"}
-          </SwipeAction>
-        </SwipeActionsLeading>
-        <If when={!props.workspace.viewerOnly}>
+        <If when={may("workspace.pin.set.request")}>
+          <SwipeActionsLeading>
+            <SwipeAction
+              tone="primary"
+              icon={IconPin}
+              onPress={() => store.toggleWorkspacePin(props.workspace.id, props.workspace.serverId)}
+            >
+              {props.workspace.pinned ? "Unpin" : "Pin"}
+            </SwipeAction>
+          </SwipeActionsLeading>
+        </If>
+        <If when={may("workspace.archive.request")}>
           <SwipeActionsTrailing>
             <SwipeAction tone="destructive" onPress={() => setArchiveTarget(props.workspace)}>
               Archive
@@ -311,6 +315,12 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
 function changes(workspace: WorkspaceDescriptor) {
   const stats = workspace.diffStats;
   return stats != null && (stats.additions > 0 || stats.deletions > 0) ? stats : undefined;
+}
+
+/** "Viewer" only for that role: a custom grant may be read-only without being it. */
+function readOnlyLabel(store: AitStorePort, workspace: WorkspaceDescriptor): string {
+  const role = store.hosts().find((one) => one.id === workspace.serverId)?.share?.role;
+  return role === "custom" ? "Custom access" : "Viewer";
 }
 
 /** The row's end: the diff or the last activity, as the display preferences say. */
@@ -412,40 +422,54 @@ function MetaValue(props: { item: MetaItem }) {
     if (props.item.kind === "pr") void openUrl(props.item.url);
   };
   return (
-    <View class="min-w-0 flex-row items-center gap-1">
-      <If when={labelColor()}>
-        {(color) => <View class={labelDotClass(color())} />}
-      </If>
-      <If
-        when={props.item.kind === "pr"}
-        else={
-          <Text
-            class={`truncate ${textClass()}`}
-            style={
-              props.item.key === "branch"
-                ? { numberOfLines: 1, textOverflow: "ellipsis-middle" }
-                : undefined
+    <If
+      when={props.item.kind === "hostBadge" ? props.item : null}
+      else={
+        <View class="min-w-0 flex-row items-center gap-1">
+          <If when={labelColor()}>
+            {(color) => <View class={labelDotClass(color())} />}
+          </If>
+          <If
+            when={props.item.kind === "pr"}
+            else={
+              <Text
+                class={`truncate ${textClass()}`}
+                style={
+                  props.item.key === "branch"
+                    ? { numberOfLines: 1, textOverflow: "ellipsis-middle" }
+                    : undefined
+                }
+              >
+                {props.item.text}
+              </Text>
             }
           >
-            {props.item.text}
-          </Text>
-        }
-      >
-        <View role="link" hitSlop={6} onPress={open}>
-          <Text class={`truncate ${textClass()}`}>
-            {props.item.text}
-          </Text>
+            <View role="link" hitSlop={6} onPress={open}>
+              <Text class={`truncate ${textClass()}`}>
+                {props.item.text}
+              </Text>
+            </View>
+          </If>
         </View>
-      </If>
-    </View>
+      }
+    >
+      {(badge) => (
+        <HostBadgeChip
+          serverId={badge().serverId}
+          label={badge().text}
+          isLocal={badge().isLocal}
+        />
+      )}
+    </If>
   );
 }
 
 /** The actions shared by the row's context menu and its ellipsis menu. */
 function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort; pinnedList?: readonly WorkspaceDescriptor[] }) {
   const ws = () => props.workspace;
-  const host = () => props.store.hosts().find((h) => h.id === ws().serverId);
+  const host = () => (props.store.allHosts?.() ?? props.store.hosts()).find((h) => h.id === ws().serverId);
   const isLocalHost = () => host()?.isLocal === true;
+  const may = (method: string) => mayWrite(props.store, ws(), method);
 
   return (
     <>
@@ -464,15 +488,19 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
         <MenuItem onSelect={() => openWorkspaceInNewWindow(ws())}>Open in new window</MenuItem>
       </If>
       <MenuSeparator />
-      <MenuItem disabled={ws().viewerOnly} onSelect={() => setRenameTarget(ws())}>
+      <MenuItem disabled={!may("workspace.title.set.request")} onSelect={() => setRenameTarget(ws())}>
         Rename…
       </MenuItem>
-      <MenuItem onSelect={() => props.store.markWorkspaceRead(ws().id, !ws().unread, ws().serverId)}>
-        {ws().unread ? "Mark as read" : "Mark as unread"}
-      </MenuItem>
-      <MenuItem onSelect={() => props.store.toggleWorkspacePin(ws().id, ws().serverId)}>
-        {ws().pinned ? "Unpin" : "Pin"}
-      </MenuItem>
+      <If when={may(ws().unread ? "workspace.mark_unread.request" : "workspace.clear_attention.request")}>
+        <MenuItem onSelect={() => props.store.markWorkspaceRead(ws().id, !ws().unread, ws().serverId)}>
+          {ws().unread ? "Mark as read" : "Mark as unread"}
+        </MenuItem>
+      </If>
+      <If when={may("workspace.pin.set.request")}>
+        <MenuItem onSelect={() => props.store.toggleWorkspacePin(ws().id, ws().serverId)}>
+          {ws().pinned ? "Unpin" : "Pin"}
+        </MenuItem>
+      </If>
       <If when={props.pinnedList && props.pinnedList.length > 1 ? props.pinnedList : undefined}>
         {(list) => {
           const idx = () => list().findIndex((one) => one.id === ws().id && one.serverId === ws().serverId);
@@ -500,30 +528,36 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
           );
         }}
       </If>
-      <MenuSub>
-        <MenuSubTrigger>Labels</MenuSubTrigger>
-        <MenuSubContent>
-          <Each of={effectiveLabels(props.store, ws().serverId)} key={(l) => l.id}>
-            {(label) => (
-              <MenuCheckboxItem
-                checked={effectiveLabelIds(ws()).includes(label().id)}
-                onCheckedChange={() => toggleWorkspaceLabel(props.store, ws(), label().id)}
-              >
-                {label().name}
-              </MenuCheckboxItem>
-            )}
-          </Each>
-          <MenuItem inset onSelect={() => setLabelManagerOpen(true, ws().serverId)}>
-            Manage labels…
-          </MenuItem>
-        </MenuSubContent>
-      </MenuSub>
+      <If when={may("workspace.label.assignment.set.request")}>
+        <MenuSub>
+          <MenuSubTrigger>Labels</MenuSubTrigger>
+          <MenuSubContent>
+            <Each of={effectiveLabels(props.store, ws().serverId)} key={(l) => l.id}>
+              {(label) => (
+                <MenuCheckboxItem
+                  checked={effectiveLabelIds(ws()).includes(label().id)}
+                  onCheckedChange={() => toggleWorkspaceLabel(props.store, ws(), label().id)}
+                >
+                  {label().name}
+                </MenuCheckboxItem>
+              )}
+            </Each>
+            <If when={may("workspace.label.update.request")}>
+              <MenuItem inset onSelect={() => setLabelManagerOpen(true, ws().serverId)}>
+                Manage labels…
+              </MenuItem>
+            </If>
+          </MenuSubContent>
+        </MenuSub>
+      </If>
       <If when={ws().members}>
         <MenuItem onSelect={() => setMembersTarget(ws())}>Projects…</MenuItem>
       </If>
-      <MenuItem onSelect={() => setShareTarget(ws())}>Share…</MenuItem>
+      <If when={!ws().viewerOnly && !isGuestHost(host())}>
+        <MenuItem onSelect={() => setShareTarget(ws())}>Share…</MenuItem>
+      </If>
       <MenuItem
-        disabled={ws().viewerOnly}
+        disabled={!may("agent.import.request")}
         onSelect={() =>
           setImportSessionTarget({
             serverId: ws().serverId,
@@ -543,7 +577,11 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
         Workspace settings
       </MenuItem>
       <MenuSeparator />
-      <MenuItem destructive disabled={ws().viewerOnly} onSelect={() => setArchiveTarget(ws())}>
+      <MenuItem
+        destructive
+        disabled={!may("workspace.archive.request")}
+        onSelect={() => setArchiveTarget(ws())}
+      >
         Archive…
       </MenuItem>
     </>

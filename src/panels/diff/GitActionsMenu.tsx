@@ -44,6 +44,19 @@ const LABELS: Record<GitActionKind, string> = {
   reset_workspace: "Reset workspace",
 };
 
+/** The method each action writes with. */
+const METHODS: Record<GitActionKind, string> = {
+  commit: "checkout.commit.request",
+  pull: "checkout.pull.request",
+  push: "checkout.push.request",
+  rebase: "checkout.rebase.request",
+  create_pr: "checkout.pr.create.request",
+  merge_pr: "checkout.pr.merge.request",
+  auto_merge_pr: "checkout.forge.set_auto_merge.request",
+  merge_branch: "checkout.merge.request",
+  reset_workspace: "checkout.reset_workspace.request",
+};
+
 function mergePrLabel(method: MergeMethod): string {
   return `Merge PR (${method})`;
 }
@@ -168,14 +181,17 @@ export function GitActionsMenu(props: { workspaceId: string }) {
     void execute(action, { [prompt.param]: value });
   };
 
+  const may = (method: string) => !isReadOnly(store, props.workspaceId, method);
   const Item = (own: { action: GitActionKind; destructive?: boolean }) => (
-    <MenuItem destructive={own.destructive} onSelect={() => start(own.action)}>
-      {LABELS[own.action]}
-    </MenuItem>
+    <If when={may(METHODS[own.action])}>
+      <MenuItem destructive={own.destructive} onSelect={() => start(own.action)}>
+        {LABELS[own.action]}
+      </MenuItem>
+    </If>
   );
 
   return (
-    <If when={workspace() && !isReadOnly(store, props.workspaceId)}>
+    <If when={workspace() && Object.values(METHODS).some(may)}>
       <View class="flex-row items-center">
         <Menu>
           <MenuTrigger
@@ -198,21 +214,31 @@ export function GitActionsMenu(props: { workspaceId: string }) {
               {(gitPort) => (
                 <>
                   <MenuSeparator />
-                  <MenuItem onSelect={() => switchOpen.set(true)}>Switch branch…</MenuItem>
-                  <MenuItem onSelect={() => baseOpen.set(true)}>Base branch…</MenuItem>
-                  <MenuItem onSelect={() => renameOpen.set(true)}>Rename branch…</MenuItem>
-                  <MenuItem onSelect={() => stashOpen.set(true)}>Stashes…</MenuItem>
-                  <MenuItem
-                    onSelect={() => {
-                      void confirmMergeFromBase(
-                        gitPort(),
-                        props.workspaceId,
-                        workspace()?.baseBranch,
-                      );
-                    }}
-                  >
-                    Merge from base
-                  </MenuItem>
+                  <If when={may("checkout.branch.switch.request")}>
+                    <MenuItem onSelect={() => switchOpen.set(true)}>Switch branch…</MenuItem>
+                  </If>
+                  <If when={may("checkout.set_base.request")}>
+                    <MenuItem onSelect={() => baseOpen.set(true)}>Base branch…</MenuItem>
+                  </If>
+                  <If when={may("checkout.rename_branch.request")}>
+                    <MenuItem onSelect={() => renameOpen.set(true)}>Rename branch…</MenuItem>
+                  </If>
+                  <If when={may("checkout.stash.save.request")}>
+                    <MenuItem onSelect={() => stashOpen.set(true)}>Stashes…</MenuItem>
+                  </If>
+                  <If when={may("checkout.merge_from_base.request")}>
+                    <MenuItem
+                      onSelect={() => {
+                        void confirmMergeFromBase(
+                          gitPort(),
+                          props.workspaceId,
+                          workspace()?.baseBranch,
+                        );
+                      }}
+                    >
+                      Merge from base
+                    </MenuItem>
+                  </If>
                   <MenuItem
                     onSelect={() => {
                       void (async () => {
@@ -239,33 +265,37 @@ export function GitActionsMenu(props: { workspaceId: string }) {
             </If>
             <If when={hasOpenPr()}>
               <MenuSeparator />
-              <Each of={MERGE_METHODS} key={(method) => `merge-${method}`}>
-                {(method) => (
-                  <MenuItem
-                    onSelect={() =>
-                      void execute("merge_pr", { mergeMethod: method() }, mergePrLabel(method()))
-                    }
-                  >
-                    {mergePrLabel(method())}
-                  </MenuItem>
-                )}
-              </Each>
+              <If when={may(METHODS.merge_pr)}>
+                <Each of={MERGE_METHODS} key={(method) => `merge-${method}`}>
+                  {(method) => (
+                    <MenuItem
+                      onSelect={() =>
+                        void execute("merge_pr", { mergeMethod: method() }, mergePrLabel(method()))
+                      }
+                    >
+                      {mergePrLabel(method())}
+                    </MenuItem>
+                  )}
+                </Each>
+              </If>
               <MenuSeparator />
-              <Each of={MERGE_METHODS} key={(method) => `auto-${method}`}>
-                {(method) => (
-                  <MenuItem
-                    onSelect={() =>
-                      void execute(
-                        "auto_merge_pr",
-                        { enabled: true, mergeMethod: method() },
-                        autoMergeLabel(method()),
-                      )
-                    }
-                  >
-                    {autoMergeLabel(method())}
-                  </MenuItem>
-                )}
-              </Each>
+              <If when={may(METHODS.auto_merge_pr)}>
+                <Each of={MERGE_METHODS} key={(method) => `auto-${method}`}>
+                  {(method) => (
+                    <MenuItem
+                      onSelect={() =>
+                        void execute(
+                          "auto_merge_pr",
+                          { enabled: true, mergeMethod: method() },
+                          autoMergeLabel(method()),
+                        )
+                      }
+                    >
+                      {autoMergeLabel(method())}
+                    </MenuItem>
+                  )}
+                </Each>
+              </If>
               <MenuItem
                 onSelect={() =>
                   void execute("auto_merge_pr", { enabled: false }, "Disable auto-merge")

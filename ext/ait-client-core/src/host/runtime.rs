@@ -30,8 +30,8 @@ use crate::time::{self, format_rfc3339, now_ms};
 use crate::tree::{parse_agent_view, parse_project_view, parse_workspace_view};
 use crate::{
     AgentSession, AgentView, ComposerModel, CoreError, CorePreferences, DownloadedArtifact,
-    DraftConfig, HostConnectionView, HostFile, HostStatus, HostView, Presence, SharePermission,
-    TerminalSession, TransferProgress, UploadInput,
+    DraftConfig, HostConnectionView, HostFile, HostShare, HostStatus, HostView, Presence,
+    SharePermission, TerminalSession, TransferProgress, UploadInput,
 };
 
 mod events;
@@ -151,6 +151,12 @@ struct State {
     share_permission: Option<SharePermission>,
     /// The saved share of the host, which direct connections have.
     base_share: Option<SharePermission>,
+    /// The grant the account announced, if the host is shared with it.
+    shared: Option<HostShare>,
+    /// The role of the last guest handshake.
+    role: Option<String>,
+    /// For a guest, the only methods it may call; none while the owner is connected.
+    allows: Option<Vec<String>>,
     ways: Vec<Way>,
     last_success: Option<String>,
     status: HostStatus,
@@ -231,6 +237,36 @@ fn start_driving(conn: &DaemonConnection) {
     });
 }
 
+/// Subscribes `conn` to `ids`. If a narrowed guest grant refuses one id (or one disappeared),
+/// falls back to the admitted subset so allowed agents continue streaming.
+async fn sync_timeline_set(conn: DaemonConnection, ids: Vec<String>) {
+    const METHOD: &str = "agent.timeline.set_subscription.request";
+    match conn
+        .request(METHOD, json!({ "agentIds": &ids }), None)
+        .await
+    {
+        Ok(_) => return,
+        Err(error)
+            if ids.len() > 1 && matches!(error.code.as_str(), "forbidden" | "agent_not_found") => {}
+        Err(_) => return,
+    }
+    let mut kept = Vec::new();
+    for id in ids {
+        if conn
+            .request(METHOD, json!({ "agentIds": [&id] }), None)
+            .await
+            .is_ok()
+        {
+            kept.push(id);
+        }
+    }
+    if !kept.is_empty() {
+        let _ = conn
+            .request(METHOD, json!({ "agentIds": kept }), None)
+            .await;
+    }
+}
+
 impl HostRuntime {
     /// A runtime that does nothing until [`Self::start`].
     pub(crate) fn new(
@@ -283,6 +319,9 @@ impl HostRuntime {
                 label,
                 share_permission: effective,
                 base_share: share_permission,
+                shared: None,
+                role: None,
+                allows: guest_only.then(Vec::new),
                 ways,
                 last_success,
                 status: HostStatus::Idle,
@@ -397,6 +436,21 @@ impl HostRuntime {
             .any(|name| name == feature)
     }
 
+    /// Whether this client is connected as a guest through a share.
+    pub(crate) fn is_guest(&self) -> bool {
+        self.state.borrow().allows.is_some()
+    }
+
+    /// Whether this client may call `method` to write. A guest may only when its grant names
+    /// it; nothing unknown is allowed.
+    pub(crate) fn may(&self, method: &str) -> bool {
+        let state = self.state.borrow();
+        match &state.allows {
+            Some(allows) => allows.iter().any(|allowed| allowed == method),
+            None => state.share_permission != Some(SharePermission::View),
+        }
+    }
+
     /// Whether the host implements a method.
     pub(crate) fn implements_method(&self, method: &str) -> bool {
         self.state
@@ -434,6 +488,26 @@ impl HostRuntime {
             status: state.status,
             connections,
             share_permission: state.share_permission,
+            share: state
+                .share_permission
+                .and(state.shared.clone())
+                .map(|share| {
+                    // Without a live handshake nothing is known about the role.
+                    let (role, allows) = match state.status {
+                        HostStatus::Online => {
+                            (state.role.clone(), state.allows.clone().unwrap_or_default())
+                        }
+                        _ => (None, Vec::new()),
+                    };
+                    HostShare {
+                        role,
+                        can_send_message: allows
+                            .iter()
+                            .any(|method| method == "agent.message.send.request"),
+                        allows,
+                        ..share
+                    }
+                }),
             version: info.and_then(|info| info.version.clone()),
             instance_id: info.and_then(|info| info.instance_id.clone()),
             features: state.features.clone(),
@@ -464,6 +538,15 @@ impl HostRuntime {
     /// Its name on this device.
     pub(crate) fn set_label(&self, label: String) {
         self.state.borrow_mut().label = label;
+        self.publish();
+    }
+
+    /// Keeps what the account says is shared.
+    pub(crate) fn set_share(&self, share: HostShare) {
+        if self.state.borrow().shared.as_ref() == Some(&share) {
+            return;
+        }
+        self.state.borrow_mut().shared = Some(share);
         self.publish();
     }
 
@@ -572,6 +655,10 @@ impl HostRuntime {
         timeout: Option<Duration>,
     ) -> Result<Value, CoreError> {
         let conn = self.connection()?;
+        let refused = self.state.borrow().allows.is_some() && !self.may(method);
+        if refused {
+            return Err(CoreError::read_only("This share does not allow that."));
+        }
         conn.request(method, params, timeout).await
     }
 
@@ -714,19 +801,16 @@ impl HostRuntime {
         }
     }
 
-    fn timeline_set(&self) -> Value {
-        let ids: Vec<String> = self.state.borrow().timelines.keys().cloned().collect();
-        json!({ "agentIds": ids })
+    fn timeline_ids(&self) -> Vec<String> {
+        self.state.borrow().timelines.keys().cloned().collect()
     }
 
     fn send_timeline_set(&self) {
         let Ok(conn) = self.connection() else { return };
-        let params = self.timeline_set();
+        let ids = self.timeline_ids();
         time::spawn_local(async move {
             // A lost connection sends the whole set again when it returns.
-            let _ = conn
-                .request("agent.timeline.set_subscription.request", params, None)
-                .await;
+            sync_timeline_set(conn, ids).await;
         });
     }
 
@@ -1030,7 +1114,7 @@ impl HostRuntime {
         })
     }
 
-    fn put_agent(&self, agent: AgentView) {
+    pub(crate) fn put_agent(&self, agent: AgentView) {
         let runtime = self.sessions.borrow().agents.get(&agent.agent_id).cloned();
         if let Some(core) = self.core.upgrade() {
             core.edit_tree(|tree| tree.upsert_agent(agent.clone()));
@@ -1124,9 +1208,11 @@ impl HostRuntime {
 
     /// Begins a list of `directory`: updates are held from now on.
     fn begin_list(&self, directory: Directory) -> Value {
+        // Real aitd refuses directory subscriptions on guest listings because they describe
+        // whole-host streams.
         let options = ListOptions {
             sync: self.supports_feature("directorySync"),
-            subscribe: true,
+            subscribe: !self.is_guest(),
             observed: self.supports_feature("unifiedSubagentAgents"),
         };
         self.directories.borrow_mut()[directory_index(directory)].begin(directory, options)
@@ -1315,11 +1401,19 @@ impl HostRuntime {
             let guest = state.ways.iter().any(|way| {
                 way.spec.route.connection_id() == id && way.spec.route.share().is_some()
             });
-            state.share_permission = if guest {
-                Some(conn.guest_permission())
+            if guest {
+                let (role, allows) = conn.guest_grant();
+                state.share_permission = Some(match role.as_deref() {
+                    Some("collaborator" | "operate") => SharePermission::Edit,
+                    _ => SharePermission::View,
+                });
+                state.role = role;
+                state.allows = Some(allows);
             } else {
-                state.base_share
-            };
+                state.share_permission = state.base_share;
+                state.role = None;
+                state.allows = None;
+            }
             state.features = features::derive(&info, state.share_permission.is_some());
             state.info = Some(info);
             state.status = HostStatus::Online;
@@ -1392,14 +1486,9 @@ impl HostRuntime {
         if !self.is_current(epoch) {
             return;
         }
-        if !self.state.borrow().timelines.is_empty() {
-            let _ = conn
-                .request(
-                    "agent.timeline.set_subscription.request",
-                    self.timeline_set(),
-                    None,
-                )
-                .await;
+        let timeline_ids = self.timeline_ids();
+        if !timeline_ids.is_empty() {
+            sync_timeline_set(conn.clone(), timeline_ids).await;
         }
         if !self.is_current(epoch) {
             return;

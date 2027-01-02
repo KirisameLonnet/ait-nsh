@@ -71,6 +71,8 @@ export const APP_SCOPE = "";
 export interface AitStorePort {
   // Hosts
   readonly hosts: () => readonly HostProfile[];
+  /** `hosts()` with the shared Hosts the user hid; absent where nothing is hidden. */
+  readonly allHosts?: () => readonly HostProfile[];
   readonly hostSnapshot: (serverId: string) => HostRuntimeSnapshot | undefined;
   readonly activeServerId: () => string | null;
   upsertHost(host: HostProfile, snapshot?: HostRuntimeSnapshot): void;

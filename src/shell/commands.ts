@@ -19,6 +19,7 @@ import {
   setNewProjectOpen,
   openNewWorkspace,
 } from "@/sidebar";
+import { mayWrite } from "@/hosts/shared-prefs";
 import { getAgentStreamController } from "@/stream";
 import { appearanceMode, setAppearance } from "@/theme";
 import { toast } from "@/ui";
@@ -127,6 +128,12 @@ function actions(shell: ShellActions): Record<string, Action> {
     return store.agentById(panel.target.agentId, panel.serverId);
   };
 
+  // What a guest may not do is not offered, as in the workspace menus.
+  const mayActive = (method: string) => () => {
+    const workspace = store.activeWorkspace();
+    return hasWorkspace() && workspace !== undefined && mayWrite(store, workspace, method);
+  };
+
   return {
     "files.quickOpen": { run: () => toggleQuickOpen("all") },
     "files.search": { when: hasWorkspace, run: () => toggleQuickOpen("files") },
@@ -158,11 +165,11 @@ function actions(shell: ShellActions): Record<string, Action> {
     "shell.previous-workspace": { run: stepWorkspace(-1) },
     "shell.next-workspace": { run: stepWorkspace(1) },
     "shell.pin-workspace": {
-      when: hasWorkspace,
+      when: mayActive("workspace.pin.set.request"),
       run: () => store.toggleWorkspacePin(scope().workspaceId, scope().serverId),
     },
     "shell.archive-workspace": {
-      when: hasWorkspace,
+      when: mayActive("workspace.archive.request"),
       run: () => setArchiveTarget(store.activeWorkspace() ?? null),
     },
     "shell.tab-menu": {

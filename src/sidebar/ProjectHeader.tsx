@@ -4,7 +4,9 @@ import { platform, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable, openPath } from "nsh/desktop";
 
 import { AitStoreContext, type ProjectDescriptor } from "@/contracts";
+import { isGuestHost, mayWrite } from "@/hosts";
 import { openProjectSettings } from "@/settings";
+import { openShareSheet } from "@/sharing";
 import { isMobileLayout, PANE_ROW } from "@/theme";
 import { AnimatedChevron, ContextMenu, ContextMenuContent, ContextMenuTrigger, Icon, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, OverflowText, toast } from "@/ui";
 
@@ -26,7 +28,9 @@ export function ProjectHeader(props: {
   collapsed: boolean;
   count: number;
 }) {
+  const store = AitStoreContext();
   const pinned = () => pinnedProjects().has(props.sectionKey);
+  const mayCreate = () => mayWrite(store, props.project, "workspace.create.request");
 
   const foldContent = () => (
     <View
@@ -92,14 +96,16 @@ export function ProjectHeader(props: {
           class={isMobileLayout() ? "flex-row items-center gap-1.5" : "flex-row items-center gap-1"}
           classList={{ "opacity-0 group-hover:opacity-100": platform.desktop && !isMobileLayout() }}
         >
-          <IconButton
-            size={isMobileLayout() ? "md" : "sm"}
-            icon={IconPlus}
-            accessibilityLabel={`Create a new workspace for ${props.title}`}
-            onPress={() =>
-              openNewWorkspace({ serverId: props.project.serverId, projectId: props.project.id })
-            }
-          />
+          <If when={mayCreate()}>
+            <IconButton
+              size={isMobileLayout() ? "md" : "sm"}
+              icon={IconPlus}
+              accessibilityLabel={`Create a new workspace for ${props.title}`}
+              onPress={() =>
+                openNewWorkspace({ serverId: props.project.serverId, projectId: props.project.id })
+              }
+            />
+          </If>
           <If when={!isMobileLayout()}>
           <Menu>
             <MenuTrigger
@@ -130,7 +136,9 @@ function ProjectMenuItems(props: {
 }) {
   const store = AitStoreContext();
   const pinned = () => pinnedProjects().has(props.sectionKey);
-  const local = () => store.hosts().find((h) => h.id === props.project.serverId)?.isLocal === true;
+  const host = () => (store.allHosts?.() ?? store.hosts()).find((h) => h.id === props.project.serverId);
+  const local = () => host()?.isLocal === true;
+  const may = (method: string) => mayWrite(store, props.project, method);
   const canRemove = () =>
     store.hostSnapshot(props.project.serverId)?.features.projectRemove === true;
   const openFolder = () => {
@@ -142,13 +150,15 @@ function ProjectMenuItems(props: {
   };
   return (
     <>
-      <MenuItem
-        onSelect={() =>
-          openNewWorkspace({ serverId: props.project.serverId, projectId: props.project.id })
-        }
-      >
-        New workspace
-      </MenuItem>
+      <If when={may("workspace.create.request")}>
+        <MenuItem
+          onSelect={() =>
+            openNewWorkspace({ serverId: props.project.serverId, projectId: props.project.id })
+          }
+        >
+          New workspace
+        </MenuItem>
+      </If>
       <MenuItem onSelect={() => toggleProjectPin(props.sectionKey)}>
         {pinned() ? "Unpin" : "Pin to top"}
       </MenuItem>
@@ -159,17 +169,33 @@ function ProjectMenuItems(props: {
       >
         Open project settings
       </MenuItem>
+      <If when={!isGuestHost(host())}>
+        <MenuItem
+          onSelect={() =>
+            openShareSheet({
+              serverId: props.project.serverId,
+              resourceKind: "project",
+              resourceKey: props.project.id,
+              displayName: props.project.name,
+            })
+          }
+        >
+          Share…
+        </MenuItem>
+      </If>
       <If when={desktopAvailable && local() && props.project.rootPath}>
         <MenuItem onSelect={openFolder}>Open in file manager</MenuItem>
       </If>
-      <MenuSeparator />
-      <MenuItem
-        destructive
-        disabled={!canRemove()}
-        onSelect={() => setRemoveProjectTarget(props.project)}
-      >
-        Remove project
-      </MenuItem>
+      <If when={may("project.remove.request")}>
+        <MenuSeparator />
+        <MenuItem
+          destructive
+          disabled={!canRemove()}
+          onSelect={() => setRemoveProjectTarget(props.project)}
+        >
+          Remove project
+        </MenuItem>
+      </If>
     </>
   );
 }

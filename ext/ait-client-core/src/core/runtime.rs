@@ -20,8 +20,8 @@ use crate::time::{self, now_ms};
 use crate::tree::TreeState;
 use crate::{
     AccountView, AgentView, AttentionNotice, CoreError, CoreOptions, CorePreferences, HostInput,
-    HostProbe, HostSession, HostView, Presence, SendBehavior, SharePermission, ToolDetailLevel,
-    TreePatch, TreeSnapshot,
+    HostProbe, HostSession, HostShare, HostView, Presence, SendBehavior, SharePermission,
+    ToolDetailLevel, TreePatch, TreeSnapshot,
 };
 
 const CLIENT_ID_KEY: &str = "ait.core.client_id";
@@ -49,6 +49,8 @@ pub(crate) struct RelayHost {
     pub(crate) server_id: String,
     pub(crate) label: String,
     pub(crate) route: Route,
+    /// The grant, for a host shared with the account.
+    pub(crate) share: Option<HostShare>,
 }
 
 /// The dialers of the platform.
@@ -426,8 +428,13 @@ impl CoreRuntime {
                     }
                 }
                 Err(_) => {
-                    self.create_host(relay.server_id, relay.label, None, vec![spec], None);
+                    self.create_host(relay.server_id.clone(), relay.label, None, vec![spec], None);
                 }
+            }
+            if let Some(share) = relay.share
+                && let Ok(host) = self.host(&relay.server_id)
+            {
+                host.set_share(share);
             }
         }
     }

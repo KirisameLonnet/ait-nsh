@@ -76,7 +76,10 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
   const workspaceId = () => props.ctx.workspaceId;
   const workspace = computed(() => store.workspaces().find((item) => item.id === workspaceId()));
   const badgePr = () => workspace()?.pr;
-  const writable = () => !isReadOnly(store, workspaceId());
+  const may = (method: string) => !isReadOnly(store, workspaceId(), method);
+  const mayUpdate = () => may("checkout.pr.update.request");
+  const mayAutoMerge = () =>
+    may("checkout.forge.set_auto_merge.request") || may("checkout.github.set_auto_merge.request");
   const checks = () => CHECKS[badgePr()?.checksStatus ?? "none"];
 
   const viewMode = signal<"overview" | "diff">("overview");
@@ -390,9 +393,9 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
               {(status) => (
                 <View class="gap-5">
                   {/* Status badges & actions */}
-                  <If when={writable() && isOpen()}>
+                  <If when={(mayUpdate() || mayAutoMerge()) && isOpen()}>
                     <View class="flex-row flex-wrap items-center gap-2">
-                      <If when={status().isDraft}>
+                      <If when={status().isDraft && mayUpdate()}>
                         <Button
                           size="sm"
                           disabled={actionBusy()}
@@ -401,7 +404,7 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
                           Mark ready
                         </Button>
                       </If>
-                      <If when={status().autoMergeEnabled}>
+                      <If when={status().autoMergeEnabled && mayAutoMerge()}>
                         <Button
                           size="sm"
                           variant="outline"
@@ -411,7 +414,7 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
                           Disable auto-merge
                         </Button>
                       </If>
-                      <If when={!status().autoMergeEnabled}>
+                      <If when={!status().autoMergeEnabled && mayAutoMerge()}>
                         <Button
                           size="sm"
                           variant="outline"
@@ -421,14 +424,16 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
                           Auto-merge (squash)
                         </Button>
                       </If>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={actionBusy()}
-                        onPress={() => void runPrUpdate(status(), "close")}
-                      >
-                        Close PR
-                      </Button>
+                      <If when={mayUpdate()}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={actionBusy()}
+                          onPress={() => void runPrUpdate(status(), "close")}
+                        >
+                          Close PR
+                        </Button>
+                      </If>
                     </View>
                   </If>
 

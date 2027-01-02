@@ -160,7 +160,7 @@ impl TerminalRuntime {
         let feed_channel = TerminalFeedChannel::new();
         register_terminal_feed(feed_id.clone(), feed_channel.clone());
 
-        let read_only = host.is_read_only();
+        let read_only = !host.may("terminal.input");
         let runtime = Rc::new(Self {
             host,
             feed_channel: feed_channel.clone(),
@@ -525,7 +525,7 @@ impl TerminalRuntime {
             let guard = self.inner.borrow();
             (guard.read_only, guard.slot, guard.terminal_id.clone())
         };
-        if read_only {
+        if read_only || !self.host.may("terminal.input") {
             return;
         }
         if let Some(slot) = slot {
@@ -568,7 +568,7 @@ impl TerminalRuntime {
             guard.notify_change();
             (guard.read_only, guard.slot, guard.terminal_id.clone())
         };
-        if read_only {
+        if read_only || !self.host.may("terminal.input") {
             return;
         }
 
@@ -604,11 +604,8 @@ impl TerminalRuntime {
 
     /// Kills the terminal process via `terminal.kill.request`.
     pub(crate) async fn kill(&self) -> Result<(), CoreError> {
-        let (read_only, terminal_id) = {
-            let guard = self.inner.borrow();
-            (guard.read_only, guard.terminal_id.clone())
-        };
-        if read_only {
+        let terminal_id = self.inner.borrow().terminal_id.clone();
+        if !self.host.may("terminal.kill.request") {
             return Err(CoreError::read_only("Cannot kill a read-only terminal."));
         }
         let _ = self

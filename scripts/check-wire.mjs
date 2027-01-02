@@ -272,6 +272,27 @@ export async function runtimeFrames() {
   const terminalRenameUsed = await testing.exerciseTerminalRename(terminalRename);
   const terminalRenameUnused = Object.keys(terminalRename).filter((name) => !terminalRenameUsed.has(name));
   if (terminalRenameUnused.length > 0) throw new Error(`terminalRename port methods without a check: ${terminalRenameUnused.join(", ")}`);
+  const { createSharingPort } = await runtime("sharing.ts");
+  const stubAccount = {
+    view: () => ({
+      phase: "signedOut",
+      center: { kind: "auto" },
+      centerUrl: null,
+      userName: null,
+      deviceVerified: false,
+      credentialPersistenceUnavailable: false,
+      error: null,
+    }),
+    onChange: () => () => {},
+    request: async () => ({}),
+  };
+  const sharing = createSharingPort(core, stubAccount);
+  const sharingUsed = await testing.exerciseSharing(sharing);
+  const sharingCenterOnly = new Set(["createInvitation", "soleRecipient"]);
+  const sharingUnused = Object.keys(sharing).filter(
+    (name) => !sharingUsed.has(name) && !sharingCenterOnly.has(name),
+  );
+  if (sharingUnused.length > 0) throw new Error(`sharing port methods without a check: ${sharingUnused.join(", ")}`);
   const frames = sent.map(({ method, params }, at) => ({
     kind: "request",
     method,

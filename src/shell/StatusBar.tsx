@@ -12,6 +12,7 @@ import type {
   HostSystemMetrics,
   StatusBarUsageMode,
 } from "@/contracts";
+import { HostColorDot } from "@/hosts";
 import {
   Button,
   CheckIcon,
@@ -360,6 +361,9 @@ export function StatusBar() {
               class="min-h-[24px] shrink-0 flex-row items-center gap-2 rounded-md px-2 py-0.5 hover:bg-ait-hover"
             >
               <View class={HOST_DOT[snapshot()?.status ?? "offline"]} />
+              <If when={serverId()}>
+                {(sid) => <HostColorDot serverId={sid()} size={7} />}
+              </If>
               <Text
                 class="line-clamp-1 text-xs font-medium text-foreground"
                 style={{ maxWidth: density().hostMaxWidth }}

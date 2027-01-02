@@ -25,3 +25,6 @@ export {
 export * from "./NoHost";
 export * from "./local-daemon";
 export * from "./LocalDaemonCard";
+export * from "./appearance";
+export * from "./HostAppearanceBadge";
+export * from "./shared-prefs";

@@ -1,11 +1,12 @@
-import { computed, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { HostStatusDot, LocalDaemonCard, useLocalDaemon } from "@/hosts";
-import { Badge, Progress } from "@/ui";
+import { HostStatusDot, isGuestHost, LocalDaemonCard, useLocalDaemon } from "@/hosts";
+import { HostSharingSheet } from "@/sharing";
+import { Badge, Button, Progress } from "@/ui";
 
-import { HostCard } from "./common";
-import { HostName } from "./HostName";
+import { AppearanceCard } from "./AppearanceCard";
+import { HostCard, HostRow } from "./common";
 import { RestartDaemonCard } from "./RestartDaemonCard";
 
 
@@ -13,6 +14,7 @@ export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
   const store = AitStoreContext();
   const host = computed(() => store.hosts().find((h) => h.id === props.serverId));
   const snapshot = computed(() => store.hostSnapshot(props.serverId));
+  const sharingOpen = signal(false);
 
   const daemon = useLocalDaemon();
   // The built-in daemon's own host, or one the core knows as this machine.
@@ -83,8 +85,38 @@ export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
                 )}
               </If>
 
-              <HostName serverId={props.serverId} />
             </HostCard>
+
+            <AppearanceCard serverId={props.serverId} />
+
+            <If when={!isGuestHost(h())}>
+              <View class="gap-2">
+                <Text class="text-sm font-semibold text-foreground">Sharing</Text>
+                <HostCard class="px-5 py-1">
+                  <HostRow
+                    title="Share this node"
+                    description="Give people or groups access to every project and workspace on this Host."
+                    trailing={
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        accessibilityLabel="Manage host sharing"
+                        onPress={() => sharingOpen.set(true)}
+                      >
+                        Manage
+                      </Button>
+                    }
+                  />
+                </HostCard>
+              </View>
+
+              <HostSharingSheet
+                open={sharingOpen()}
+                serverId={props.serverId}
+                hostName={h().name}
+                onClose={() => sharingOpen.set(false)}
+              />
+            </If>
 
             <If when={isBuiltIn()}>
               <LocalDaemonCard />
