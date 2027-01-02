@@ -35,12 +35,7 @@ describe("schedules against a real daemon", () => {
       await app.press("Probe & Connect");
       await app.waitFor("Seeded space", slow);
       await app.press("Seeded space");
-      // Open Schedules through the compact More menu (DesktopShell has no direct Schedules button).
-      await app.setViewport(480, 1200);
-      await app.waitFor("label:More", slow);
-      await app.press("label:More");
-      await app.waitFor("text:Schedules", slow);
-      await app.press("text:Schedules");
+      await app.press("text:Schedules >> nth=0");
       await app.waitFor("New schedule >> nth=0", slow);
     });
 
@@ -58,7 +53,7 @@ describe("schedules against a real daemon", () => {
 
     await step("run now and verify history + open conversation", async () => {
       await app.press("Run now");
-      await app.press("History");
+      await app.press("text:History >> nth=1");
       await see("Run history");
       // Wait for the fake Claude peer run to succeed and record its output.
       await see("Succeeded");
@@ -70,10 +65,7 @@ describe("schedules against a real daemon", () => {
     });
 
     await step("create interval schedule, pause, resume, delete", async () => {
-      await app.waitFor("label:More", slow);
-      await app.press("label:More");
-      await app.waitFor("text:Schedules", slow);
-      await app.press("text:Schedules");
+      await app.press("text:Schedules >> nth=0");
       await app.waitFor("← Back to schedules", slow);
       await app.press("← Back to schedules");
       await app.waitFor("New schedule >> nth=0", slow);

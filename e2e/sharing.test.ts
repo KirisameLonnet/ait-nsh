@@ -36,7 +36,7 @@ describe("guest sharing against a real daemon", () => {
       await step("sign in as the guest account on the local center", async () => {
         await app.waitFor("Welcome to Ait", slow);
         await app.press("Direct connection");
-        await app.press("Account Relay");
+        await app.press("text:Online Service >> nth=0");
         await app.waitFor("Sign in / Register", slow);
         await app.press("label:Service entry");
         await app.waitFor("Custom URL", slow);
@@ -172,7 +172,7 @@ describe("guest sharing against a real daemon", () => {
 
       await step("revoking the share immediately removes access", async () => {
         ask("revoke");
-        await app.waitFor("Welcome to Ait", slow);
+        await app.waitFor("You're signed in", slow);
         expect(shows("Seeded space")).toBe(false);
       });
     },

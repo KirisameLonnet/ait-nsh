@@ -41,7 +41,7 @@ describe("the account against a local center", () => {
       await step("open the account sign-in", async () => {
         await app.waitFor("Welcome to Ait", slow);
         await app.press("Direct connection");
-        await app.press("Account Relay");
+        await app.press("text:Online Service >> nth=0");
         await app.waitFor("Sign in / Register", slow);
         // The suite has no session bus, so no key store.
         await app.waitUntil(() => shows("No system keyring is available."), slow);
@@ -111,7 +111,7 @@ describe("the account against a local center", () => {
         await app.waitFor("Welcome to Ait", slow);
         ask("signed-out");
         await app.press("Direct connection");
-        await app.press("Account Relay");
+        await app.press("text:Online Service >> nth=0");
         await app.waitFor("Sign in / Register", slow);
         expect(shows("Ada E2E")).toBe(false);
       });

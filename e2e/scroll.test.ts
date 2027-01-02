@@ -62,9 +62,7 @@ describe("scrolling and what survives a restart", () => {
       await app.press("Seeded space");
       // Opening the workspace shows its agent; leave it for the board and come back from there.
       await app.waitFor("label:New tab", slow);
-      await app.press("label:New tab");
-      // The menu's item: the sidebar has a row of the same name before it.
-      await app.press("Task Board >> nth=1");
+      await app.press("text:Task Board >> nth=0");
       await app.press("label:Open conversation");
       await see(`Claude: turn ${turns}`);
       expect(app.shows(JUMP)).toBe(false);
