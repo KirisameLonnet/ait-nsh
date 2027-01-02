@@ -224,16 +224,11 @@ mount(() => (
                 <View class="min-h-0 flex-1">
                   <AppShell />
                 </View>
-                {/* Invisible test readout + quick scope switcher buttons (height 0 / test-only). */}
+                {/* Invisible test readout + quick scope switcher buttons (test-only). */}
                 <View class="flex-row items-center gap-1 px-2 py-0.5">
-                  <Text testID="wm-strip-summary" class="text-[10px] text-muted-foreground">
-                    {stripSummary()}
-                  </Text>
-                  <Text testID="wm-summary" class="text-[10px] text-muted-foreground">
-                    {layoutSummary()}
-                  </Text>
                   <View
                     role="button"
+                    class="shrink-0"
                     accessibilityLabel="switch-host-a-git"
                     onPress={() => store.selectWorkspace(HOST_A, WKS_SHARED)}
                   >
@@ -241,6 +236,7 @@ mount(() => (
                   </View>
                   <View
                     role="button"
+                    class="shrink-0"
                     accessibilityLabel="switch-host-a-plain"
                     onPress={() => store.selectWorkspace(HOST_A, "wks-plain")}
                   >
@@ -248,11 +244,18 @@ mount(() => (
                   </View>
                   <View
                     role="button"
+                    class="shrink-0"
                     accessibilityLabel="switch-host-b-same-id"
                     onPress={() => store.selectWorkspace(HOST_B, WKS_SHARED)}
                   >
                     <Text class="text-[10px]">B-same</Text>
                   </View>
+                  <Text testID="wm-strip-summary" class="min-w-0 shrink text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {stripSummary()}
+                  </Text>
+                  <Text testID="wm-summary" class="min-w-0 shrink text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {layoutSummary()}
+                  </Text>
                 </View>
               </View>
             </PanelRegistryContext.Provider>

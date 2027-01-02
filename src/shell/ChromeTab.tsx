@@ -194,6 +194,7 @@ export function ChromeTab(props: {
   const title = () => panelTitle(shell, props.panel);
   let rootRef: ViewRef | undefined;
   let laidOut = false;
+  let pendingReveal = false;
 
   const revealSelf = () => {
     if (!rootRef || !laidOut) return;
@@ -204,7 +205,18 @@ export function ChromeTab(props: {
   // Automatically scroll the active tab into full view (including both bottom feet).
   effect(() => {
     if (props.active) {
+      pendingReveal = true;
       revealSelf();
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (props.active) {
+            pendingReveal = false;
+            revealSelf();
+          }
+        });
+      }
+    } else {
+      pendingReveal = false;
     }
   });
 
@@ -218,9 +230,13 @@ export function ChromeTab(props: {
         props.tabRef?.(node);
       }}
       onLayout={(event) => {
-        const firstLayout = !laidOut && event.bounds.size.width > 0;
-        if (event.bounds.size.width > 0) laidOut = true;
-        if (firstLayout && props.active) revealSelf();
+        const w = event.bounds.size.width;
+        const firstLayout = !laidOut && w > 0;
+        if (w > 0) laidOut = true;
+        if ((firstLayout || pendingReveal) && props.active) {
+          pendingReveal = false;
+          revealSelf();
+        }
       }}
       class="relative h-[32px] shrink-0 flex-row items-center"
       style={{

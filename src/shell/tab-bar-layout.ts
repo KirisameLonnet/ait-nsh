@@ -145,6 +145,11 @@ export interface TabStripMaskInput {
   readonly hasMoreLeft: boolean;
   /** True when the strip has scrolled content beyond its right edge. */
   readonly hasMoreRight: boolean;
+  /**
+   * True for the selected tab fused to the opaque pane: do not dissolve its solid body at a strip
+   * boundary unless the selected tab itself is clipped past that boundary.
+   */
+  readonly active?: boolean;
   /** Width in points of the edge fade band. Defaults to `TAB_STRIP_FADE_WIDTH` (24pt). */
   readonly fadePx?: number;
 }
@@ -157,13 +162,21 @@ export interface TabStripMaskInput {
  *   solid base color over a translucent or gradient window backdrop.
  */
 export function computeTabStripMask(input: TabStripMaskInput): TabEdgeFade {
-  const { tabLeft, tabWidth, stripLeft, stripRight, hasMoreLeft, hasMoreRight } = input;
+  const { tabLeft, tabWidth, stripLeft, stripRight, active } = input;
   const stripSpan = stripRight - stripLeft;
-  if (tabWidth <= 0 || stripSpan <= 0 || (!hasMoreLeft && !hasMoreRight)) {
+  if (tabWidth <= 0 || stripSpan <= 0 || (!input.hasMoreLeft && !input.hasMoreRight)) {
     return { maskImage: null, fadeLeft: false, fadeRight: false };
   }
   const tabRight = tabLeft + tabWidth;
   if (tabRight <= stripLeft || tabLeft >= stripRight) {
+    return { maskImage: null, fadeLeft: false, fadeRight: false };
+  }
+
+  // An unclipped active tab is fused solidly to the opaque pane below; only fade an edge of the
+  // active tab if the user actually scrolled the active tab itself past that strip boundary.
+  const hasMoreLeft = input.hasMoreLeft && (!active || tabLeft < stripLeft - 1);
+  const hasMoreRight = input.hasMoreRight && (!active || tabRight > stripRight + 1);
+  if (!hasMoreLeft && !hasMoreRight) {
     return { maskImage: null, fadeLeft: false, fadeRight: false };
   }
 

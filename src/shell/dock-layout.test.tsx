@@ -727,6 +727,31 @@ describe("default tab bar, session close relocation, and same-bar deduplication"
     });
     expect(middleClear.maskImage).toBeNull();
 
+    // An unclipped active tab scrolled flush to stripLeft stays solid (no fade bleed over pane corner),
+    // while a clipped active tab scrolled partially past stripLeft still fades smoothly.
+    expect(
+      computeTabStripMask({
+        tabLeft: 100,
+        tabWidth: 120,
+        stripLeft: 100,
+        stripRight: 400,
+        hasMoreLeft: true,
+        hasMoreRight: true,
+        active: true,
+      }),
+    ).toEqual({ maskImage: null, fadeLeft: false, fadeRight: false });
+    const clippedActive = computeTabStripMask({
+      tabLeft: 80,
+      tabWidth: 120,
+      stripLeft: 100,
+      stripRight: 400,
+      hasMoreLeft: true,
+      hasMoreRight: true,
+      active: true,
+    });
+    expect(clippedActive.fadeLeft).toBe(true);
+    expect(clippedActive.fadeRight).toBe(false);
+
     // At right end (scrolled all the way right): NO right fade, only left fade!
     const atRightEnd = computeTabStripMask({
       tabLeft: 280,

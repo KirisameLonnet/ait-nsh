@@ -428,11 +428,11 @@ function topGroups(node: DockNode): Extract<DockNode, { type: "tabs" }>[] {
 }
 
 /** Minimal padding/spacer reserve in a tab bar besides its measured `+` button and end tools. */
-const STRIP_RESERVE = 10;
+const STRIP_RESERVE = 16;
 /** Default `+` button width before layout measurement. */
 const NEW_TAB_WIDTH = 24;
-/** Width of the overflow "All tabs" picker trigger when shown to the left of `+`. */
-const ALL_TABS_PICKER_WIDTH = 24;
+/** Width of the overflow "All tabs" picker trigger + gap when shown to the left of `+`. */
+const ALL_TABS_PICKER_WIDTH = 26;
 /** Width of the sidebar-toggle button + prefix padding when the sidebar is collapsed. */
 const SIDEBAR_TOGGLE_PREFIX_WIDTH = 44;
 /** Default end-tools width before layout measurement. */
@@ -822,7 +822,6 @@ function DockWorkspace(props: {
   const naturalTextWidths = signal<ReadonlyMap<string, number>>(new Map());
   const tabEdgeFades = signal<ReadonlyMap<string, TabEdgeFade>>(new Map());
   const paneCorners = signal<ReadonlyMap<string, PaneTopCorners>>(new Map());
-  const measuredStripOverflow = signal<ReadonlySet<string>>(new Set());
   const tabRefs = new Map<string, ViewRef>();
   const paneRefs = new Map<string, ViewRef>();
   const prefixRefs = new Map<string, ViewRef>();
@@ -916,9 +915,7 @@ function DockWorkspace(props: {
       const wanted = Math.min(TAB_MAX_WIDTH, Math.max(1, Math.ceil(s.naturalWidth)));
       return acc + Math.min(wanted, s.active ? MIN_ACTIVE_TAB_VISIBLE_WIDTH : TAB_MIN_WIDTH);
     }, 0);
-    const overflowing =
-      totalFloor > roomWithoutPicker ||
-      (group.panels.length > 1 && measuredStripOverflow().has(gKey));
+    const overflowing = totalFloor > roomWithoutPicker;
     const room = overflowing
       ? Math.max(MIN_ACTIVE_TAB_VISIBLE_WIDTH, roomWithoutPicker - ALL_TABS_PICKER_WIDTH)
       : roomWithoutPicker;
@@ -997,6 +994,7 @@ function DockWorkspace(props: {
             stripRight,
             hasMoreLeft,
             hasMoreRight,
+            active: id === activeId,
           }),
         ]);
 
@@ -1024,7 +1022,6 @@ function DockWorkspace(props: {
           gKey,
           fades,
           cornersEntry,
-          actualOverflow: group.panels.length > 1 && (hasMoreLeft || hasMoreRight),
           snapshot: {
             key: gKey,
             hasMoreLeft,
@@ -1041,12 +1038,10 @@ function DockWorkspace(props: {
     if (disposed) return "";
     const nextFades = new Map<string, TabEdgeFade>();
     const nextCorners = new Map<string, PaneTopCorners>();
-    const nextOverflow = new Set<string>();
     const nextGroups: StripGeometrySnapshot["groups"][number][] = [];
     for (const res of results) {
       if (!res) continue;
       nextGroups.push(res.snapshot);
-      if (res.actualOverflow) nextOverflow.add(res.gKey);
       for (const [id, fade] of res.fades) {
         if (fade.maskImage) nextFades.set(id, fade);
       }
@@ -1054,11 +1049,6 @@ function DockWorkspace(props: {
         nextCorners.set(res.cornersEntry[0], res.cornersEntry[1]);
       }
     }
-    const prevOverflow = untracked(measuredStripOverflow);
-    const overflowSame =
-      prevOverflow.size === nextOverflow.size &&
-      [...nextOverflow].every((k) => prevOverflow.has(k));
-    if (!overflowSame) measuredStripOverflow.set(nextOverflow);
     const snapKey = hostScopedKey(serverId, workspaceId);
     const prevSnap = untracked(stripGeometrySnapshots).get(snapKey);
     const nextSnap: StripGeometrySnapshot = { groups: nextGroups };
@@ -1109,7 +1099,7 @@ function DockWorkspace(props: {
           } else {
             idleFrames += 1;
           }
-          if (idleFrames < 3 && momentumRaf === 0) {
+          if (idleFrames < 8 && momentumRaf === 0) {
             momentumRaf = requestAnimationFrame(runFrame);
           }
         });
@@ -1437,7 +1427,7 @@ function DockWorkspace(props: {
         renderEmpty={() => (
           <View class="min-h-0 flex-1 flex-col bg-transparent">
             <TitleBar
-              class="relative h-11 items-center gap-1 pr-1"
+              class="relative h-11 items-center pr-1"
               style={{
                 height: 44,
                 paddingLeft: props.sidebarToggle
