@@ -84,8 +84,8 @@ describe("guest sharing against a real daemon", () => {
         await app.press("Seeded space");
         await app.waitFor("label:New tab", slow);
         await app.press("label:New tab");
-        await app.waitFor("text:New agent", slow);
-        await app.press("text:New agent");
+        await app.waitFor("text:Agent", slow);
+        await app.press("text:Agent");
         await app.waitFor("label:Message", slow);
         await app.type("label:Message", "workspace collaborator hello");
         await app.waitUntil(() => app.enabled("label:Send"), slow);
