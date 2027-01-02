@@ -1,5 +1,7 @@
 // The Host's structured diffs as `DiffResult`: the patch is put back into the unified format.
 
+import type { TimelineRow } from "ait-client-core";
+
 import type { DiffFileSummary } from "../../contracts/models";
 import type { DiffResult } from "../../contracts/transport";
 import { list, num, obj, str } from "../wire";
@@ -104,6 +106,68 @@ export function snapshotDiff(files: readonly TurnSnapshotFile[], path?: string):
       .join(""),
     files: shown.map(({ patch: _, ...file }) => file),
   };
+}
+
+/**
+ * Locates the diff for one response in `rows`: prefers a recorded `turn-changes` snapshot in the
+ * matching response segment (even if the plugin row omitted `turnId` or the turn had no `turnId`),
+ * falling back to edit/write tool calls in that same segment.
+ */
+export function findTurnDiffInRows(
+  rows: readonly TimelineRow[],
+  turnId: string,
+  path?: string,
+): DiffResult | undefined {
+  const segments: TimelineRow[][] = [];
+  let current: TimelineRow[] | undefined;
+  let currentTurnId = "";
+  for (const row of rows) {
+    const isMeta = row.body.kind === "plugin" || row.body.kind === "turn_footer";
+    const rowTurnId = row.turnId ?? "";
+    const startsNew =
+      !current ||
+      (!isMeta &&
+        ((row.body.kind === "user_message" && (!rowTurnId || rowTurnId !== currentTurnId)) ||
+          (rowTurnId !== "" && currentTurnId !== "" && rowTurnId !== currentTurnId)));
+    if (startsNew || !current) {
+      current = [];
+      segments.push(current);
+      currentTurnId = isMeta ? "" : rowTurnId;
+    } else if (!isMeta && !currentTurnId && rowTurnId) {
+      currentTurnId = rowTurnId;
+    }
+    current.push(row);
+  }
+
+  const diffOfSegment = (segment: readonly TimelineRow[]): DiffResult | undefined => {
+    for (const row of segment) {
+      const files = row.body.kind === "plugin" ? readTurnSnapshot(row.body.wire) : undefined;
+      const recorded = files && snapshotDiff(files, path);
+      if (recorded) return recorded;
+    }
+    const calls = segment.flatMap((row) => (row.body.kind === "tool_call" ? [row.body.call] : []));
+    if (calls.length > 0) {
+      const derived = turnDiff(calls, path);
+      if (derived.files.length > 0 || path === undefined) return derived;
+    }
+    return undefined;
+  };
+
+  if (turnId) {
+    const matched = segments.find((segment) =>
+      segment.some((row) => row.turnId === turnId || row.id === turnId),
+    );
+    return matched ? diffOfSegment(matched) : undefined;
+  }
+
+  // Legacy/untagged fallback when caller passes empty turnId: check untagged segments newest first.
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    const segment = segments[i]!;
+    if (segment.some((row) => Boolean(row.turnId))) continue;
+    const found = diffOfSegment(segment);
+    if (found && found.files.length > 0) return found;
+  }
+  return undefined;
 }
 
 /** The diff of a turn without a recorded one, from the edit and write calls of its timeline rows. */

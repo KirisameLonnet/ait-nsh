@@ -286,6 +286,9 @@ pub enum TimelineBody {
     Compaction {
         /// How far it is.
         status: CompactionStatus,
+        /// What triggered it (`"auto"` or `"manual"`), when reported.
+        #[prop(nullable)]
+        trigger: Option<String>,
         /// Tokens in the context before.
         #[prop(nullable)]
         pre_tokens: Option<f64>,

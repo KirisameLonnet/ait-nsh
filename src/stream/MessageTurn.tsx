@@ -1154,12 +1154,13 @@ function CompactionItemView(props: {
 }) {
   const expandedSig = signal(false);
   const tokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
-  const title = () =>
-    props.item.status === "loading"
-      ? "Compacting context"
-      : props.item.status === "failed"
-        ? "Context compaction failed"
-        : "Context compacted";
+  const title = () => {
+    if (props.item.status === "loading") return "Compacting context";
+    if (props.item.status === "failed") return "Context compaction failed";
+    if (props.item.trigger === "auto") return "Context automatically compacted";
+    if (props.item.trigger === "manual") return "Context manually compacted";
+    return "Context compacted";
+  };
   const size = computed(() => {
     const { tokensBefore: before, tokensAfter: after } = props.item;
     if (!before) return "";
@@ -1325,6 +1326,14 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
             return <NotificationItemView item={item} />;
           case "compaction":
             return <CompactionItemView item={item} />;
+          case "turn_changes":
+            return (
+              <TurnChangesCard
+                agentId={props.agentId}
+                changes={item.changes}
+                onOpenTarget={props.onOpenTarget}
+              />
+            );
           case "voice":
             return <VoiceItemView item={item} />;
         }

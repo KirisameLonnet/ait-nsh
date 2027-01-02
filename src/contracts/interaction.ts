@@ -37,7 +37,8 @@ export type ComposerPort = Pick<
   | "setText"
   | "submit"
   | "retryAttachment"
->;
+> &
+  Partial<Pick<ComposerModel, "resolveCommand">>;
 
 /** Whether a list follows its end. */
 export type FollowPort = Pick<FollowController, "view" | "scrolled" | "request" | "release" | "resized" | "setHistory">;
