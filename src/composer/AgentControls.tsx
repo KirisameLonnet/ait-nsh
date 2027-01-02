@@ -8,6 +8,7 @@ import {
   Text,
   token,
   View,
+  windowSize,
 } from "nsh";
 
 import type {
@@ -26,11 +27,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   Icon,
-  Menu,
-  MenuContent,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuTrigger,
   OverflowText,
   Sheet,
   SheetContent,
@@ -40,8 +36,8 @@ import {
   tooltipBubble,
 } from "@/ui";
 
-import { AgentFeaturePage, AgentFeatureRows, type AgentFeaturesProps } from "./AgentFeatures";
-import { ChevronDownIcon, LockIcon, modeIcon, ZapIcon } from "./icons";
+import { AgentOptions } from "./AgentOptions";
+import { ChevronDownIcon, LockIcon, ZapIcon } from "./icons";
 import { CapsuleChoice } from "./CapsuleChoice";
 import { draftModeId, pickThinking, shortModelName } from "./logic";
 import {
@@ -84,7 +80,7 @@ export interface AgentControlsProps {
   draftId?: string;
   serverId?: string;
   workspaceId?: string;
-  /** Which part to render on desktop: mode trigger on the left, model/features trigger on the right, or both. */
+  /** Which part to render: workflow/options on the left, model configuration on the right, or both. */
   section?: "all" | "mode" | "model";
   /** Collapses the desktop mode button to icon + chevron in narrow panes. */
   compactModeLabel?: boolean;
@@ -96,7 +92,7 @@ export interface AgentControlsProps {
   hideThinkingLabel?: boolean;
   /** Hides the chevron on the desktop model button. */
   hideModelChevron?: boolean;
-  /** Shows the permission mode picker inside the model popover when the standalone mode trigger is folded. */
+  /** Keep a separate options trigger beside the model when the footer folds the left slot. */
   includeModeInPopover?: boolean;
   /** Omit when the transport cannot switch speed; the toggle then stays hidden. */
   onFastModeChange?: (fast: boolean) => void;
@@ -452,7 +448,6 @@ export function AgentControls(props: AgentControlsProps) {
     if (!options?.length || !chosen) return undefined;
     return options.find((option) => option.id === chosen)?.label;
   };
-  const modeLabel = () => modes().find((m) => m.id === mode())?.label ?? (mode() || "Mode");
 
   const refreshPresets = () => {
     contextNonce.update((n) => n + 1);
@@ -898,73 +893,6 @@ export function AgentControls(props: AgentControlsProps) {
     }
   };
 
-  /** The feature page shown in place of the models; each opening starts at the models. */
-  const featurePage = linkedSignal<string | null>(() => {
-    open();
-    return null;
-  });
-  const featureProps = (): AgentFeaturesProps => ({
-    features: features(),
-    valueOf: featureValueOf,
-    onPick: (id, value) => void pickFeature(id, value),
-    page: featurePage(),
-    onPage: (page) => featurePage.set(page),
-  });
-
-  const hasFeaturesOrSpeed = () => speedOptions().length > 1 || features().length > 0;
-
-  const featuresAndSpeedBody = () => (
-    <View class="gap-3">
-      <If when={speedOptions().length > 1}>
-        <View class="gap-1.5">
-          <View class="flex-row items-center gap-1.5 px-1">
-            <Icon icon={ZapIcon} size={12} tint={token("muted-foreground")} />
-            <Text class="text-xs font-medium text-muted-foreground">Speed</Text>
-          </View>
-          <CapsuleChoice
-            options={speedOptions()}
-            value={speed()}
-            accessibilityLabel="Response speed"
-            onPick={(id) => id && void pickSpeed(id)}
-          />
-        </View>
-      </If>
-
-      <If when={features().length > 0}>
-        <View>
-          <AgentFeatureRows {...featureProps()} />
-        </View>
-      </If>
-    </View>
-  );
-
-  const extraFooter = () => (
-    <View class="gap-2">
-      <If when={hasFeaturesOrSpeed()}>
-        <View class="pt-1">{featuresAndSpeedBody()}</View>
-      </If>
-      <If when={props.includeModeInPopover && modes().length > 0}>
-        <View class="gap-1.5 pt-1">
-          <Text class="px-2 text-xs font-medium text-muted-foreground">Mode</Text>
-          <View class="flex-row flex-wrap gap-1 px-1">
-            <Each of={modes()} key={(m) => m.id}>
-              {(item) => (
-                <View
-                  role="radio"
-                  accessibilityState={{ checked: mode() === item().id }}
-                  onPress={() => void pickMode(item().id)}
-                  class={`flex-row items-center gap-1 rounded-md px-2 py-1 ${mode() === item().id ? PANE_ROW.selected : PANE_ROW.hover}`}
-                >
-                  <Text class="text-xs text-foreground">{item().label}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </View>
-      </If>
-    </View>
-  );
-
   const actualModelSummary = () => [modelLabel(), thinkingLabel()].filter(Boolean).join(" · ");
   const triggerDisplayName = () => activePreset()?.name ?? modelLabel();
   const triggerLabel = () => {
@@ -981,25 +909,39 @@ export function AgentControls(props: AgentControlsProps) {
     return props.iconOnlyModel ? triggerLabel() : null;
   };
 
-  // What the next turn runs on. A long name gives way; narrow tiers collapse to provider icon only.
+  // Compact controls wrap the readable model name. The picker carries its additional version.
   const modelSummary = (withChevron: boolean) => (
-    <View class="min-w-0 shrink flex-row items-center gap-1.5">
+    <View class={`${horizontalSizeClass() === "compact" ? "flex-1" : "shrink"} min-w-0 flex-row items-center gap-1.5 overflow-hidden`}>
       <If when={locked() && !props.iconOnlyModel}>
         <Icon icon={LockIcon} size={12} tint={token("muted-foreground")} />
       </If>
       <ProviderGlyph providerId={choice().providerId} size={14} tint={token("foreground")} />
       <If when={!props.iconOnlyModel}>
-        <OverflowText
-          text={triggerDisplayName()}
-          align="start"
-          shrink
-          trigger="hover"
-          class="text-[13px] text-foreground"
-          fadeWidth={14}
-          surfaceToken="card"
-        />
+        <If
+          when={horizontalSizeClass() === "compact"}
+          else={
+            <OverflowText
+              text={triggerDisplayName()}
+              align="start"
+              shrink
+              trigger="hover"
+              class="text-[13px] text-foreground"
+              fadeWidth={14}
+              surfaceToken="card"
+            />
+          }
+        >
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text testID="agent-current-model" class="min-w-0 text-[13px] text-foreground">
+              {triggerDisplayName()}
+            </Text>
+            <If when={!activePreset() && !props.hideThinkingLabel && thinkingLabel()}>
+              {(label) => <Text testID="agent-current-thinking" class="text-[13px] text-muted-foreground">{label()}</Text>}
+            </If>
+          </View>
+        </If>
       </If>
-      <If when={!activePreset() && !props.hideThinkingLabel && thinkingLabel()}>
+      <If when={horizontalSizeClass() !== "compact" && !activePreset() && !props.hideThinkingLabel && thinkingLabel()}>
         {(label) => <Text class="shrink-0 text-[13px] text-muted-foreground">{label()}</Text>}
       </If>
       <If when={!props.iconOnlyModel && speed() === "fast"}>
@@ -1017,42 +959,22 @@ export function AgentControls(props: AgentControlsProps) {
   const showMode = () => section() === "all" || section() === "mode";
   const showModel = () => section() === "all" || section() === "model";
 
+  const hasOptions = () => modes().length > 0 || features().length > 0 || speedOptions().length > 1;
   const modeTrigger = () => (
-    <Menu>
-      <MenuTrigger variant="ghost" size="sm">
-        <View
-          role="button"
-          accessible
-          focusable
-          accessibilityLabel={`Mode: ${modeLabel()}`}
-          tooltip={tooltipBubble(`Mode: ${modeLabel()}`)}
-          class={
-            props.hideModeChevron
-              ? "h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-ait-hover"
-              : "h-7 shrink-0 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-ait-hover"
-          }
-        >
-          <Icon icon={modeIcon(mode(), choice().providerId)} size={14} tint={token("muted-foreground")} />
-          <If when={!props.compactModeLabel}>
-            <Text class="text-[13px] text-muted-foreground">{modeLabel()}</Text>
-          </If>
-          <If when={!props.hideModeChevron}>
-            <Icon icon={ChevronDownIcon} size={12} tint={token("muted-foreground")} />
-          </If>
-        </View>
-      </MenuTrigger>
-      <MenuContent side="top" align="start">
-        <MenuRadioGroup value={mode()} onValueChange={(next) => void pickMode(next)}>
-          <Each of={modes()} key={(m) => m.id}>
-            {(item) => (
-              <MenuRadioItem value={item().id} description={item().description}>
-                {item().label}
-              </MenuRadioItem>
-            )}
-          </Each>
-        </MenuRadioGroup>
-      </MenuContent>
-    </Menu>
+    <AgentOptions
+      providerId={choice().providerId}
+      modes={modes()}
+      mode={mode()}
+      features={features()}
+      valueOf={featureValueOf}
+      speedOptions={speedOptions()}
+      speed={speed()}
+      compactLabel={props.compactModeLabel ?? (props.includeModeInPopover === true || horizontalSizeClass() === "compact")}
+      hideChevron={props.hideModeChevron ?? (props.includeModeInPopover === true || horizontalSizeClass() === "compact")}
+      onPickMode={(id) => void pickMode(id)}
+      onPickFeature={(id, value) => void pickFeature(id, value)}
+      onPickSpeed={(id) => void pickSpeed(id)}
+    />
   );
 
   const openProviderPresetSettings = () => {
@@ -1119,9 +1041,6 @@ export function AgentControls(props: AgentControlsProps) {
           {modelSummary(true)}
         </View>
       )}
-      showOverride={featurePage() != null}
-      overrideBody={<AgentFeaturePage {...featureProps()} />}
-      footerExtra={hasFeaturesOrSpeed() || props.includeModeInPopover ? extraFooter() : undefined}
     />
   );
 
@@ -1164,12 +1083,12 @@ export function AgentControls(props: AgentControlsProps) {
           onPress={openMobileModelBrowser}
           class={`min-h-[48px] flex-row items-center justify-between gap-3 rounded-xl px-3 py-2.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
         >
-          <View class="flex-row items-center gap-2.5">
+          <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
             <ProviderGlyph providerId={choice().providerId} size={16} tint={token("foreground")} />
             <Text class="text-[15px] font-medium text-foreground">Model</Text>
           </View>
-          <View class="min-w-0 shrink flex-row items-center gap-1.5">
-            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">
+          <View class="min-w-0 shrink flex-row items-center gap-1.5" style={{ maxWidth: "60%" }}>
+            <Text class="min-w-0 shrink text-right text-sm text-muted-foreground">
               {triggerDisplayName()}
             </Text>
             <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
@@ -1215,54 +1134,32 @@ export function AgentControls(props: AgentControlsProps) {
           <Text class="text-sm font-medium text-muted-foreground">Save as preset…</Text>
         </View>
       </If>
-
-      <If when={hasFeaturesOrSpeed()}>{featuresAndSpeedBody()}</If>
-
-      <If when={modes().length > 0}>
-        <View class="gap-1.5">
-          <Text class="px-2 text-xs font-medium text-muted-foreground">Mode</Text>
-          <Each of={modes()} key={(m) => m.id}>
-            {(item) => (
-              <View
-                role="radio"
-                accessibilityState={{ checked: mode() === item().id }}
-                onPress={() => void pickMode(item().id)}
-                class={`min-h-[48px] justify-center gap-1 rounded-xl px-3.5 py-3 ${mode() === item().id ? PANE_ROW.selected : PANE_ROW.hover} ${PANE_ROW.pressed}`}
-              >
-                <Text class="text-[15px] font-medium text-foreground">{item().label}</Text>
-                <If when={item().description}>
-                  <Text class="text-xs text-muted-foreground">{item().description ?? ""}</Text>
-                </If>
-              </View>
-            )}
-          </Each>
-        </View>
-      </If>
     </View>
   );
 
   return (
-    <View class="min-w-0 shrink flex-row items-center gap-1.5">
+    <View class={`${horizontalSizeClass() === "compact" && showModel() ? "flex-1" : "shrink"} min-w-0 flex-row items-center gap-1.5`}>
       <If
         when={horizontalSizeClass() === "compact"}
         else={
           <View class="min-w-0 shrink flex-row items-center gap-1.5">
-            <If when={showMode() && modes().length > 0}>{modeTrigger()}</If>
+            <If when={(showMode() || props.includeModeInPopover) && hasOptions()}>{modeTrigger()}</If>
             <If when={showModel()}>{modelPopover()}</If>
           </View>
         }
       >
+        <If when={showMode() && hasOptions()}>{modeTrigger()}</If>
         <If when={showModel()}>
-          <Button
-            size="sm"
-            pill
-            variant="ghost"
-            class="min-w-0 shrink px-1"
+          <View
+            role="button"
+            accessible
+            focusable
+            class="min-h-[40px] min-w-0 flex-1 flex-row items-center rounded-full px-1 hover:bg-ait-hover"
             accessibilityLabel={triggerLabel()}
             onPress={openMobileSheet}
           >
             {modelSummary(false)}
-          </Button>
+          </View>
           <Sheet
             open={open()}
             onOpenChange={(next) => {
@@ -1274,115 +1171,117 @@ export function AgentControls(props: AgentControlsProps) {
             }}
           >
             <SheetContent side="bottom" detents={[{ fraction: 0.85 }]} autoFocus={false}>
-              <SheetHeader>
-                <SheetTitle>Agent settings</SheetTitle>
-              </SheetHeader>
+              <If when={mobilePage() === "root"}>
+                <SheetHeader>
+                  <SheetTitle>Model settings</SheetTitle>
+                </SheetHeader>
+              </If>
               <View class="gap-3 px-4 pb-6">
-                <If when={featurePage() == null} else={<AgentFeaturePage {...featureProps()} />}>
-                  <If
-                    when={mobilePage() === "root"}
-                    else={
-                      <View class="gap-2" testID="agent-controls-model-browser-sheet">
+                <If
+                  when={mobilePage() === "root"}
+                  else={
+                    <View class="gap-2" testID="agent-controls-model-browser-sheet">
+                      <If when={mobileBrowserController.view().kind === "all"}>
                         <View
-                          role="button"
-                          accessibilityLabel="Back to agent settings"
-                          onPress={() => {
-                            mobileBrowserController.resetSearch();
-                            mobilePage.set("root");
-                          }}
-                          class={`min-h-[40px] flex-row items-center gap-1.5 rounded-xl px-2 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
-                        >
-                          <Icon icon={ChevronLeftIcon} size={15} tint={token("muted-foreground")} />
-                          <Text class="text-sm font-medium text-foreground">Select model</Text>
+                        role="button"
+                        accessibilityLabel="Back to agent settings"
+                        onPress={() => {
+                          mobileBrowserController.resetSearch();
+                          mobilePage.set("root");
+                        }}
+                        class={`min-h-[40px] flex-row items-center gap-1.5 rounded-xl px-2 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                      >
+                        <Icon icon={ChevronLeftIcon} size={15} tint={token("muted-foreground")} />
+                        <Text class="text-sm font-medium text-foreground">Select model</Text>
                         </View>
-                        <ModelBrowser
-                          controller={mobileBrowserController}
-                          providers={mobileProviders()}
-                          selectedProviderId={choice().providerId}
-                          selectedModelId={effectiveModelId()}
-                          isLoading={isProvidersLoading()}
-                          presets={presets()}
-                          activePreset={activePreset()}
-                          presetSelectionSupported={supportsPresetSelection()}
-                          presetSelectionKnown={presetSelectionKnown()}
-                          presetActive={presetActive()}
-                          presetContextUnavailable={presetContextUnavailable()}
-                          requirePresetSource={useLiveContext()}
-                          presetPermissionDenied={presetPermissionDenied()}
-                          orchestrationConfig={agent()?.orchestrationConfig ?? null}
-                          canSwitchProvider={canSwitchProvider()}
-                          showProfilesSection={false}
-                          searchAllOnFocus
-                          isRetryingProvider={retryingProvider()}
-                          maxListHeight={420}
-                          onSelectModel={(pid, mid, m) => {
-                            pickModel(pid, mid, m);
-                            mobileBrowserController.resetSearch();
-                            mobilePage.set("root");
-                          }}
-                          onApplyPreset={(preset) => {
-                            void applyPreset(preset);
+                      </If>
+                      <ModelBrowser
+                        controller={mobileBrowserController}
+                        providers={mobileProviders()}
+                        selectedProviderId={choice().providerId}
+                        selectedModelId={effectiveModelId()}
+                        isLoading={isProvidersLoading()}
+                        presets={presets()}
+                        activePreset={activePreset()}
+                        presetSelectionSupported={supportsPresetSelection()}
+                        presetSelectionKnown={presetSelectionKnown()}
+                        presetActive={presetActive()}
+                        presetContextUnavailable={presetContextUnavailable()}
+                        requirePresetSource={useLiveContext()}
+                        presetPermissionDenied={presetPermissionDenied()}
+                        orchestrationConfig={agent()?.orchestrationConfig ?? null}
+                        canSwitchProvider={canSwitchProvider()}
+                        showProfilesSection={false}
+                        searchAllOnFocus
+                        isRetryingProvider={retryingProvider()}
+                        maxListHeight={Math.max(96, windowSize().height * 0.85 - 180)}
+                        onSelectModel={(pid, mid, m) => {
+                          pickModel(pid, mid, m);
+                          mobileBrowserController.resetSearch();
+                          mobilePage.set("root");
+                        }}
+                        onApplyPreset={(preset) => {
+                          void applyPreset(preset);
+                          open.set(false);
+                        }}
+                        onEditPreset={serverId() ? openProviderPresetSettings : undefined}
+                        onRetryProvider={(pid) => void retryProvider(pid)}
+                        onOpenProviderSettings={
+                          serverId()
+                            ? () => {
+                                open.set(false);
+                                store.openSettings("providers", serverId());
+                              }
+                            : undefined
+                        }
+                      />
+                    </View>
+                  }
+                >
+                  <ModelBrowser
+                    controller={mobileRootController}
+                    providers={mobileProviders()}
+                    selectedProviderId={choice().providerId}
+                    selectedModelId={effectiveModelId()}
+                    isLoading={isProvidersLoading()}
+                    profiles={mobileProfiles()}
+                    presets={presets()}
+                    activePreset={activePreset()}
+                    presetSelectionSupported={supportsPresetSelection()}
+                    presetSelectionKnown={presetSelectionKnown()}
+                    presetActive={presetActive()}
+                    presetContextUnavailable={presetContextUnavailable()}
+                    requirePresetSource={useLiveContext()}
+                    presetPermissionDenied={presetPermissionDenied()}
+                    canSwitchProvider={canSwitchProvider()}
+                    locked={locked()}
+                    lockedMessage={MODEL_LOCKED}
+                    searchAllOnFocus
+                    maxListHeight={Math.max(96, windowSize().height * 0.85 - 160)}
+                    rootBrowseContent={mobileSettingsRoot()}
+                    onSelectModel={(pid, mid, m) => {
+                      pickModel(pid, mid, m);
+                      mobileRootController.showAll();
+                    }}
+                    onApplyProfile={(profile) => {
+                      void applyProfile(profile);
+                      open.set(false);
+                    }}
+                    onEditProfiles={
+                      serverId()
+                        ? () => {
                             open.set(false);
-                          }}
-                          onEditPreset={serverId() ? openProviderPresetSettings : undefined}
-                          onRetryProvider={(pid) => void retryProvider(pid)}
-                          onOpenProviderSettings={
-                            serverId()
-                              ? () => {
-                                  open.set(false);
-                                  store.openSettings("providers", serverId());
-                                }
-                              : undefined
+                            store.openSettings("agents", serverId());
                           }
-                        />
-                      </View>
+                        : undefined
                     }
-                  >
-                    <ModelBrowser
-                      controller={mobileRootController}
-                      providers={mobileProviders()}
-                      selectedProviderId={choice().providerId}
-                      selectedModelId={effectiveModelId()}
-                      isLoading={isProvidersLoading()}
-                      profiles={mobileProfiles()}
-                      presets={presets()}
-                      activePreset={activePreset()}
-                      presetSelectionSupported={supportsPresetSelection()}
-                      presetSelectionKnown={presetSelectionKnown()}
-                      presetActive={presetActive()}
-                      presetContextUnavailable={presetContextUnavailable()}
-                      requirePresetSource={useLiveContext()}
-                      presetPermissionDenied={presetPermissionDenied()}
-                      canSwitchProvider={canSwitchProvider()}
-                      locked={locked()}
-                      lockedMessage={MODEL_LOCKED}
-                      searchAllOnFocus
-                      maxListHeight={600}
-                      rootBrowseContent={mobileSettingsRoot()}
-                      onSelectModel={(pid, mid, m) => {
-                        pickModel(pid, mid, m);
-                        mobileRootController.showAll();
-                      }}
-                      onApplyProfile={(profile) => {
-                        void applyProfile(profile);
-                        open.set(false);
-                      }}
-                      onEditProfiles={
-                        serverId()
-                          ? () => {
-                              open.set(false);
-                              store.openSettings("agents", serverId());
-                            }
-                          : undefined
-                      }
-                      onApplyPreset={(preset) => {
-                        void applyPreset(preset);
-                        open.set(false);
-                      }}
-                      onEditPreset={serverId() ? openProviderPresetSettings : undefined}
-                      onRetryProvider={(pid) => void retryProvider(pid)}
-                    />
-                  </If>
+                    onApplyPreset={(preset) => {
+                      void applyPreset(preset);
+                      open.set(false);
+                    }}
+                    onEditPreset={serverId() ? openProviderPresetSettings : undefined}
+                    onRetryProvider={(pid) => void retryProvider(pid)}
+                  />
                 </If>
               </View>
             </SheetContent>

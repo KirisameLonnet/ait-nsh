@@ -51,6 +51,7 @@ import {
   partitionShownModels,
   resolveModelBrowserAllView,
   resolveProviderPresetRows,
+  resolveModelRowLabel,
   type BrowserProvider,
   type ModelBrowserRow,
   type ModelBrowserView,
@@ -183,6 +184,7 @@ function ModelRowItem(props: {
   readonly showProviderLabel?: boolean;
   readonly onSelect: (providerId: string, modelId: string, model?: ProviderModelOption) => void;
 }) {
+  const label = () => resolveModelRowLabel(props.row);
   const description = () =>
     props.showProviderLabel
       ? buildProviderQualifiedDescription(props.row)
@@ -193,11 +195,13 @@ function ModelRowItem(props: {
       role="button"
       testID={`model-row-${props.row.providerId}-${props.row.modelId}`}
       accessibilityLabel={
-        description() ? `${props.row.modelLabel}, ${description()}` : props.row.modelLabel
+        description() ? `${label()}, ${description()}` : label()
       }
+      accessibilityDescription={description()}
+      tooltip={tooltipBubble([props.row.modelLabel, description()].filter(Boolean).join("\n"))}
       accessibilityState={{ selected: props.selected }}
       onPress={() => props.onSelect(props.row.providerId, props.row.modelId, props.row.model)}
-      class={rowClass(props.selected)}
+      class={rowClass()}
     >
       <View class="w-4 shrink-0 items-center justify-center">
         <ProviderGlyph
@@ -207,14 +211,12 @@ function ModelRowItem(props: {
         />
       </View>
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-sm text-foreground">{props.row.modelLabel}</Text>
-        <If when={description()}>
-          {(desc) => (
-            <Text class="truncate text-xs text-muted-foreground" tooltip={tooltipBubble(desc())}>
-              {desc()}
-            </Text>
-          )}
-        </If>
+        <Text
+          testID={`model-identity-${props.row.providerId}-${props.row.modelId}`}
+          class="text-sm text-foreground"
+        >
+          {label()}
+        </Text>
       </View>
       <If when={props.selected}>
         <View class="w-4 shrink-0 items-center justify-center">

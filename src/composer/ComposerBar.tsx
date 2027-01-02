@@ -828,7 +828,7 @@ export function ComposerBar(props: ComposerBarProps) {
                 <View
                   class={
                     isMobileLayout()
-                      ? "-ml-[7px] min-w-0 shrink flex-row items-center gap-2"
+                      ? "-ml-[7px] min-w-0 flex-1 flex-row items-center gap-2"
                       : "min-w-0 shrink flex-row items-center gap-1"
                   }
                 >

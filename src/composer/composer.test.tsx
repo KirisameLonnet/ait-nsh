@@ -97,10 +97,11 @@ describe("composer dock", () => {
     expect(app.texts()).toContain("Worker a");
   });
 
-  test("fits a phone and gathers the settings into one sheet", async () => {
+  test("fits a phone with separate workflow and model entries", async () => {
     const app = await open("./composer.fixture.tsx");
+    expect(app.shows("id:agent-options-trigger")).toBe(true);
     await app.press("Gemini Pro");
-    expect(app.texts()).toContain("Agent settings");
+    expect(app.texts()).toContain("Model settings");
   });
 
   test("Enter sends, Up recalls the prompt and Down restores the empty draft", async () => {
@@ -324,22 +325,24 @@ describe("composer dock", () => {
     ]);
     await app.press("label:Back to the first agent");
 
-    // Very narrow split pane (200px): folds secondary controls into a single popover trigger; nothing overlaps.
+    // A narrow split pane keeps separate mode and model icons without overlaps.
     await app.press("label:Set width 200");
-    await app.waitUntil(() => !app.shows("label:Mode: Accept Edits"));
+    await app.waitUntil(() => !app.texts().includes("Gemini Pro"));
+    expect(app.shows("label:Mode: Accept Edits")).toBe(true);
     expect(app.texts()).not.toContain("Accept Edits");
     expect(app.texts()).not.toContain("Gemini Pro");
     expect(app.shows("label:Context window details")).toBe(false);
     assertNoOverlap(app, 212, [
       "label:Attach",
+      "label:Mode: Accept Edits",
       "label:Gemini Pro High",
       "label:Stop turn",
       "label:Queue",
     ]);
 
-    // Collapsed controls remain reachable inside the popover.
-    await app.press("label:Gemini Pro High");
-    await app.waitFor("Mode");
+    // Permissions stay reachable through their own entry.
+    await app.press("label:Mode: Accept Edits");
+    await app.waitFor("id:agent-permission-options");
     expect(app.texts()).toContain("Accept Edits");
     app.dispose();
   });

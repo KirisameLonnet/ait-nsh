@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Planning and permissions have their own composer menu. Model choices show complete versions,
+  and the narrow composer keeps the readable model name and Thinking visible.
+
 - Quota reset times and the selected font name wrap fully in narrow windows and at larger text sizes.
 
 - Long popovers scroll within the available window space. Menu actions and compact settings

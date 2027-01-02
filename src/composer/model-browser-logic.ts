@@ -160,6 +160,20 @@ export interface ModelBrowserRow {
   readonly model?: ProviderModelOption;
 }
 
+/** Keep the provider's readable name and append any extra version suffix of the same public ID. */
+export function resolveModelRowLabel(
+  row: Pick<ModelBrowserRow, "providerId" | "modelId" | "modelLabel" | "connection">,
+): string {
+  if (!row.modelId || row.connection || parseModelRoute(row.modelId)) return row.modelLabel;
+  const words = row.modelLabel.match(/[a-z0-9]+/gi);
+  if (!words?.length) return row.modelLabel;
+  const provider = row.providerId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const identity = row.modelId.replace(new RegExp(`^${provider}[-_./]`, "i"), "");
+  const pattern = new RegExp(`^${words.join("[-_. /]*")}[-_. /]+(.+)$`, "i");
+  const suffix = pattern.exec(row.modelId)?.[1] ?? pattern.exec(identity)?.[1];
+  return suffix ? `${row.modelLabel} · ${suffix}` : row.modelLabel;
+}
+
 export type ProviderModelSelection =
   | { readonly kind: "models"; readonly rows: readonly ModelBrowserRow[]; readonly error?: string }
   | { readonly kind: "loading" }
