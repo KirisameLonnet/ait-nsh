@@ -6,7 +6,7 @@
 import { computed, effect, Image, signal, Text, token, untracked, View } from "nsh";
 
 import type { ComposerAttachment } from "@/contracts";
-import { Button, ImageViewer, Spinner } from "@/ui";
+import { Button, ImageViewer, type ImageViewerImage, Spinner } from "@/ui";
 
 import {
   deleteCachedImageDataUri,
@@ -42,11 +42,29 @@ function shortErrorLabel(message: string | null): string {
   return "Image unavailable";
 }
 
-function UserMessageLocalImage(props: { readonly image: UserImageAttachment }) {
-  const zoomed = signal(false);
-  const failed = signal(false);
+function remoteSourceFileName(source: string): string | undefined {
+  const raw = source.trim();
+  if (!raw || raw.startsWith("data:")) return undefined;
+  return raw.split(/[\\/]/).pop() || undefined;
+}
 
-  const label = () => props.image.name || "Image";
+function syncRemoteImageUri(
+  source: string,
+  serverId: string | undefined,
+  workspaceRoot: string | undefined,
+): string | null {
+  const res = resolveAssistantImageSource(source, workspaceRoot);
+  if (!res) return null;
+  if (res.kind === "direct") return res.uri;
+  const key = sourceCacheKey(serverId, res.cwd, res.path);
+  return key ? (getCachedImageDataUri(key) ?? null) : null;
+}
+
+function UserMessageLocalImage(props: {
+  readonly image: UserImageAttachment;
+  readonly onOpen: () => void;
+}) {
+  const failed = signal(false);
 
   return (
     <If
@@ -66,7 +84,7 @@ function UserMessageLocalImage(props: { readonly image: UserImageAttachment }) {
       <View
         role="button"
         accessibilityLabel="Open image"
-        onPress={() => zoomed.set(true)}
+        onPress={props.onOpen}
         class="overflow-hidden rounded-md bg-muted/60 active:opacity-80"
         style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }}
       >
@@ -76,21 +94,19 @@ function UserMessageLocalImage(props: { readonly image: UserImageAttachment }) {
           onError={() => failed.set(true)}
         />
       </View>
-      <ImageViewer
-        image={zoomed() ? { src: props.image.uri, alt: label() } : null}
-        onClose={() => zoomed.set(false)}
-      />
     </If>
   );
 }
 
 function UserMessageRemoteImageTile(props: {
+  readonly entryKey: string;
   readonly source: string;
   readonly serverId?: string;
   readonly workspaceRoot?: string;
+  readonly onOpen: () => void;
+  readonly onUriResolved: (key: string, uri: string | null) => void;
 }) {
   const port = AssistantImagePortContext();
-  const zoomed = signal(false);
   const retryTick = signal(0);
 
   const resolved = computed(() =>
@@ -136,12 +152,14 @@ function UserMessageRemoteImageTile(props: {
     let cancelled = false;
 
     const applyReady = (nextUri: string) => {
+      props.onUriResolved(props.entryKey, nextUri);
       if (untracked(phase) === "ready" && untracked(uri) === nextUri) return;
       uri.set(nextUri);
       errorText.set(null);
       phase.set("ready");
     };
     const applyError = (message: string) => {
+      props.onUriResolved(props.entryKey, null);
       if (untracked(phase) === "error" && untracked(errorText) === message) return;
       uri.set(null);
       errorText.set(message);
@@ -189,13 +207,6 @@ function UserMessageRemoteImageTile(props: {
       cancelled = true;
     };
   });
-
-  const altLabel = () => {
-    const raw = props.source.trim();
-    if (raw.startsWith("data:")) return "Image";
-    const name = raw.split(/[\\/]/).pop();
-    return name || "Image";
-  };
 
   const canRetry = () => {
     const res = resolved();
@@ -246,29 +257,24 @@ function UserMessageRemoteImageTile(props: {
       }
     >
       {(srcUri) => (
-        <>
-          <View
-            role="button"
-            accessibilityLabel="Open image"
-            onPress={() => zoomed.set(true)}
-            class="overflow-hidden rounded-md bg-muted/60 active:opacity-80"
-            style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }}
-          >
-            <Image
-              src={srcUri()}
-              style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE, objectFit: "cover" }}
-              onError={() => {
-                uri.set(null);
-                errorText.set("Failed to decode image");
-                phase.set("error");
-              }}
-            />
-          </View>
-          <ImageViewer
-            image={zoomed() ? { src: srcUri(), alt: altLabel() } : null}
-            onClose={() => zoomed.set(false)}
+        <View
+          role="button"
+          accessibilityLabel="Open image"
+          onPress={props.onOpen}
+          class="overflow-hidden rounded-md bg-muted/60 active:opacity-80"
+          style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }}
+        >
+          <Image
+            src={srcUri()}
+            style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE, objectFit: "cover" }}
+            onError={() => {
+              props.onUriResolved(props.entryKey, null);
+              uri.set(null);
+              errorText.set("Failed to decode image");
+              phase.set("error");
+            }}
           />
-        </>
+        </View>
       )}
     </If>
   );
@@ -287,21 +293,86 @@ export function UserMessageImages(props: UserMessageImagesProps) {
     remoteSources().map((source, index) => ({ key: `${source}:${index}`, source })),
   );
 
+  const viewingLocalIndex = signal<number | null>(null);
+  const viewingRemoteKey = signal<string | null>(null);
+  const resolvedRemoteUris = signal<Readonly<Record<string, string>>>({});
+
+  const localViewerImages = computed<readonly ImageViewerImage[]>(() =>
+    localImages().map((img) => ({
+      src: img.uri,
+      alt: img.name || undefined,
+      fileName: img.name || undefined,
+    })),
+  );
+
+  const remoteViewerEntries = computed(() => {
+    const resolved = resolvedRemoteUris();
+    const out: (ImageViewerImage & { readonly key: string })[] = [];
+    for (const entry of indexedSources()) {
+      const uri =
+        resolved[entry.key] ?? syncRemoteImageUri(entry.source, props.serverId, props.workspaceRoot);
+      if (!uri) continue;
+      const name = remoteSourceFileName(entry.source);
+      out.push({ key: entry.key, src: uri, alt: name, fileName: name });
+    }
+    return out;
+  });
+
+  const remoteViewerIndex = computed(() => {
+    const key = viewingRemoteKey();
+    if (!key) return -1;
+    return remoteViewerEntries().findIndex((entry) => entry.key === key);
+  });
+
+  const handleRemoteUriResolved = (key: string, nextUri: string | null) => {
+    const current = untracked(resolvedRemoteUris)[key] ?? null;
+    if (current === nextUri) return;
+    resolvedRemoteUris.update((prev) => {
+      if (nextUri === null) {
+        if (!(key in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      }
+      return { ...prev, [key]: nextUri };
+    });
+  };
+
   return (
     <If when={localImages().length > 0 || indexedSources().length > 0}>
       <View class="flex-row flex-wrap gap-2">
         <Each of={localImages()} key={(img) => img.id}>
-          {(img) => <UserMessageLocalImage image={img()} />}
+          {(img, index) => (
+            <UserMessageLocalImage
+              image={img()}
+              onOpen={() => viewingLocalIndex.set(index())}
+            />
+          )}
         </Each>
         <Each of={indexedSources()} key={(entry) => entry.key}>
           {(entry) => (
             <UserMessageRemoteImageTile
+              entryKey={entry().key}
               source={entry().source}
               serverId={props.serverId}
               workspaceRoot={props.workspaceRoot}
+              onOpen={() => viewingRemoteKey.set(entry().key)}
+              onUriResolved={handleRemoteUriResolved}
             />
           )}
         </Each>
+        <ImageViewer
+          open={viewingLocalIndex() !== null}
+          images={localViewerImages()}
+          initialIndex={viewingLocalIndex() ?? 0}
+          onClose={() => viewingLocalIndex.set(null)}
+        />
+        <ImageViewer
+          open={remoteViewerIndex() >= 0}
+          images={remoteViewerEntries()}
+          initialIndex={Math.max(0, remoteViewerIndex())}
+          onClose={() => viewingRemoteKey.set(null)}
+        />
       </View>
     </If>
   );
