@@ -60,6 +60,7 @@ import {
   OverflowText,
   PencilIcon,
   ReadingCanvas,
+  menuEdgeMask,
   ScrollEdgeFade,
   scrollEdgeInset,
   Sheet,
@@ -737,7 +738,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                     </View>
                     <View class="relative overflow-hidden">
                       <Scroll
-                        style={{ maxHeight: 312 }}
+                        style={{ ...menuEdgeMask(outlineDesktopBounds), maxHeight: 312 }}
                         contentStyle={{ gap: 2, paddingVertical: 4 }}
                         onScroll={outlineDesktopBounds.onScroll}
                         onLayout={outlineDesktopBounds.onLayout}
@@ -833,7 +834,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               </SheetHeader>
               <View class="relative pb-2">
                 <Scroll
-                  style={{ maxHeight: 360 }}
+                  style={{ ...menuEdgeMask(outlineSheetBounds), maxHeight: 360 }}
                   contentStyle={{ gap: 4, paddingVertical: 4 }}
                   onScroll={outlineSheetBounds.onScroll}
                   onLayout={outlineSheetBounds.onLayout}
@@ -1039,6 +1040,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
         <ScrollEdgeFade
           edge="bottom"
           floating
+          blur
           inset={bottomFadeInset()}
           viewport={viewportSig()}
           active={!atBottomSig()}

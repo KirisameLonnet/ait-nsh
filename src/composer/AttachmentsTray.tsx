@@ -1,4 +1,4 @@
-import { Clipboard, effect, Image, Picker, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, effect, Image, Picker, Scroll, signal, Text, token, View } from "nsh";
 
 import type { AttachmentView } from "ait-client-core";
 
@@ -18,6 +18,7 @@ import {
   IconButton,
   ImageIcon,
   ImageViewer,
+  type ImageViewerImage,
   Menu,
   MenuContent,
   MenuItem,
@@ -317,7 +318,22 @@ export interface AttachmentsTrayProps {
 
 /** Attachment chips with their upload state; images open full size. */
 export function AttachmentsTray(props: AttachmentsTrayProps) {
-  const viewing = signal<{ src: string; alt?: string } | null>(null);
+  const viewingId = signal<string | null>(null);
+  const galleryImages = computed(() => {
+    const out: (ImageViewerImage & { readonly id: string })[] = [];
+    for (const item of props.items) {
+      const source = attachmentSource(item.id);
+      if (source?.kind === "image") {
+        out.push({ id: item.id, src: source.uri, alt: source.name, fileName: source.name });
+      }
+    }
+    return out;
+  });
+  const viewingIndex = computed(() => {
+    const id = viewingId();
+    if (!id) return -1;
+    return galleryImages().findIndex((img) => img.id === id);
+  });
 
   return (
     <If when={props.items.length > 0}>
@@ -342,8 +358,7 @@ export function AttachmentsTray(props: AttachmentsTrayProps) {
                   role={image() ? "button" : undefined}
                   accessibilityLabel={image() ? `Preview ${label()}` : undefined}
                   onPress={() => {
-                    const current = image();
-                    if (current) viewing.set({ src: current.uri, alt: current.name });
+                    if (image()) viewingId.set(item().id);
                   }}
                   class="min-w-0 shrink flex-row items-center gap-1.5"
                 >
@@ -374,7 +389,12 @@ export function AttachmentsTray(props: AttachmentsTrayProps) {
             );
           }}
         </Each>
-        <ImageViewer image={viewing()} onClose={() => viewing.set(null)} />
+        <ImageViewer
+          open={viewingIndex() >= 0}
+          images={galleryImages()}
+          initialIndex={Math.max(0, viewingIndex())}
+          onClose={() => viewingId.set(null)}
+        />
       </View>
     </If>
   );

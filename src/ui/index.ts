@@ -87,6 +87,7 @@ export * from "./surface-frame";
 export * from "./lib/haptics";
 export * from "./lib/measure";
 export * from "./lib/press-stretch";
+export * from "./file-type-icon";
 export * from "./provider-icon";
 export * from "./project-icon";
 export * from "./capsule";
@@ -97,3 +98,14 @@ export * from "./scroll-edge-fade";
 export * from "./scroll-bounds";
 export * from "./lib/move-item";
 export * from "./overflow-text";
+export {
+  computeFittedImageSize,
+  computeStageInsets,
+  formatImageCaption,
+  ImageViewer,
+  isHashOnlyFileName,
+  type ImageViewerImage,
+  type ImageViewerProps,
+  type Size2D,
+  type StageInsets,
+} from "./image-viewer";

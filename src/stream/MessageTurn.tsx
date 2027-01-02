@@ -819,7 +819,6 @@ function AssistantMessageView(props: {
           selectable
           links="report"
           options={{ streaming: props.item.streaming }}
-          streamingCaret={props.item.streaming ? true : undefined}
           searchMatches={searchMatches()}
           currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
           contextMenu={[

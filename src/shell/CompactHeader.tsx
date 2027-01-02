@@ -43,6 +43,7 @@ import {
   MenuSubTrigger,
   OverflowText,
   PlayIcon,
+  menuEdgeMask,
   ScrollEdgeFade,
   Settings2Icon,
   SettingsIcon,
@@ -406,6 +407,7 @@ function TabSwitcherSheet() {
             <Scroll
               class="max-h-[360px]"
               contentStyle={{ paddingVertical: 8 }}
+              style={menuEdgeMask(listBounds)}
               onScroll={listBounds.onScroll}
               onLayout={listBounds.onLayout}
             >

@@ -7,6 +7,7 @@ import { AlertDialog } from "nsh/base";
 
 import { AitStoreContext, type ProjectDescriptor } from "@/contracts";
 import {
+  ArrowLeftIcon,
   Badge,
   Button,
   Dialog,
@@ -15,11 +16,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  IconButton,
+  Icon,
   Input,
   Menu,
   MenuContent,
   MenuItem,
+  MenuSeparator,
   MenuTrigger,
   MoreIcon,
   PencilIcon,
@@ -28,6 +30,7 @@ import {
   Spinner,
   Switch,
   toast,
+  Trash2Icon,
   useProjectIconLoader,
 } from "@/ui";
 
@@ -55,7 +58,12 @@ import {
   setSelectedProjectSettingsTarget,
   useProjectSettingsPort,
 } from "./project-port";
-import { isNarrow } from "./settings-ui";
+import {
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPageBody,
+  SettingsRow,
+} from "./settings-ui";
 
 const SCRIPT_SERVICE_TYPE = "service";
 
@@ -135,7 +143,7 @@ export function ProjectSettingsSection(props: { readonly serverId: string }) {
   const backToProjects = () => setSelectedProjectSettingsTarget(null);
 
   return (
-    <View class="gap-6">
+    <SettingsPageBody>
       <If
         when={selectedProject()}
         else={
@@ -153,14 +161,19 @@ export function ProjectSettingsSection(props: { readonly serverId: string }) {
           <If
             when={port}
             else={
-              <View class="gap-4">
-                <Button size="sm" variant="ghost" onPress={backToProjects}>
-                  Back to projects
-                </Button>
-                <Text class="text-sm text-muted-foreground">
-                  This project isn't editable on this host.
-                </Text>
-              </View>
+              <SettingsPageBody>
+                <View class="flex-row items-center">
+                  <Button size="sm" variant="ghost" onPress={backToProjects}>
+                    <View class="flex-row items-center gap-1.5">
+                      <Icon icon={ArrowLeftIcon} size={14} tint={token("muted-foreground")} />
+                      <Text class="text-sm font-medium text-foreground">Back to projects</Text>
+                    </View>
+                  </Button>
+                </View>
+                <SettingsGroup title="Project" bare>
+                  <SettingsEmpty message="This project isn't editable on this host." />
+                </SettingsGroup>
+              </SettingsPageBody>
             }
           >
             {(activePort) => (
@@ -174,7 +187,7 @@ export function ProjectSettingsSection(props: { readonly serverId: string }) {
           </If>
         )}
       </If>
-    </View>
+    </SettingsPageBody>
   );
 }
 
@@ -185,71 +198,45 @@ function ProjectListView(props: {
   readonly onOpen: (projectId: string) => void;
 }) {
   return (
-    <View class="gap-6">
-      <View class={isNarrow() ? "border-b border-border pb-4" : "pb-1"}>
-        <Text class="text-xl font-bold tracking-tight text-foreground">Projects</Text>
-      </View>
-
+    <SettingsGroup title="Projects" bare={props.projects.length === 0}>
       <If
         when={props.projects.length > 0}
-        else={
-          <View class={isNarrow() ? "rounded-lg bg-ait-card-header p-6" : "py-3"}>
-            <Text class="text-xs text-muted-foreground">No projects registered on this host.</Text>
-          </View>
-        }
+        else={<SettingsEmpty message="No projects registered on this host." />}
       >
-        <View class="gap-2">
-          <Each of={props.projects} key={(p) => p.id}>
-            {(proj) => (
-              <View
-                role={props.editable ? "button" : undefined}
-                onPress={() => {
-                  if (props.editable) props.onOpen(proj().id);
-                }}
-                class={`gap-1.5 rounded-lg active:bg-muted ${
-                  isNarrow() ? "bg-ait-card-header p-4" : "-mx-3 px-3 py-3 hover:bg-ait-hover"
-                }`}
-              >
-                <View class="flex-row items-center justify-between gap-2">
-                  <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                    <ProjectIcon
-                      serverId={props.serverId}
-                      projectId={proj().id}
-                      name={proj().name}
-                      rootPath={proj().rootPath}
-                      iconRevision={proj().iconRevision}
-                      customIconRevision={proj().customIconRevision}
-                      size={24}
-                    />
-                    <Text class="truncate text-sm font-semibold text-foreground">
-                      {proj().name}
-                    </Text>
-                    <If when={proj().pinned}>
-                      <Badge size="sm" variant="outline">
-                        Pinned
-                      </Badge>
-                    </If>
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <If when={proj().defaultBranch}>
-                      {(br) => (
-                        <Badge size="sm" variant="outline">
-                          {br()}
-                        </Badge>
-                      )}
-                    </If>
-                    <If when={props.editable}>
-                      <Text class="text-xs text-muted-foreground">›</Text>
-                    </If>
-                  </View>
-                </View>
-                <Text class="truncate text-xs text-muted-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>{proj().rootPath}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
+        <Each of={props.projects} key={(p) => p.id}>
+          {(proj) => (
+            <SettingsRow
+              leading={
+                <ProjectIcon
+                  serverId={props.serverId}
+                  projectId={proj().id}
+                  name={proj().name}
+                  rootPath={proj().rootPath}
+                  iconRevision={proj().iconRevision}
+                  customIconRevision={proj().customIconRevision}
+                  size={24}
+                />
+              }
+              title={proj().name}
+              badge={
+                <If when={proj().pinned}>
+                  <Badge size="sm">Pinned</Badge>
+                </If>
+              }
+              description={proj().rootPath}
+              monoDescription
+              trailing={
+                <If when={proj().defaultBranch}>
+                  {(br) => <Badge size="sm">{br()}</Badge>}
+                </If>
+              }
+              chevron={props.editable}
+              onPress={props.editable ? () => props.onOpen(proj().id) : undefined}
+            />
+          )}
+        </Each>
       </If>
-    </View>
+    </SettingsGroup>
   );
 }
 
@@ -350,52 +337,60 @@ function ProjectSettingsDetail(props: {
   });
 
   return (
-    <View class="gap-5">
+    <SettingsPageBody>
       <View class="flex-row items-center">
         <Button size="sm" variant="ghost" onPress={props.onBack}>
-          ← Back to projects
+          <View class="flex-row items-center gap-1.5">
+            <Icon icon={ArrowLeftIcon} size={14} tint={token("muted-foreground")} />
+            <Text class="text-sm font-medium text-foreground">Back to projects</Text>
+          </View>
         </Button>
       </View>
 
       <If
         when={canEdit()}
         else={
-          <View class={isNarrow() ? "gap-3 rounded-lg bg-ait-card-header p-5" : "gap-3 py-2"}>
-            <Text class="text-sm text-muted-foreground">
-              {hostState().online
-                ? "This project isn't editable on this host."
-                : "Host is offline. Reconnect to edit project settings."}
-            </Text>
-          </View>
+          <SettingsGroup title="Project" bare>
+            <SettingsEmpty
+              message={
+                hostState().online
+                  ? "This project isn't editable on this host."
+                  : "Host is offline. Reconnect to edit project settings."
+              }
+            />
+          </SettingsGroup>
         }
       >
-        <View class="gap-5">
-          <View class="flex-row items-center gap-3">
-            <ProjectIcon
-              serverId={props.serverId}
-              projectId={props.project.id}
-              name={props.project.name}
-              rootPath={props.project.rootPath}
-              iconRevision={props.project.iconRevision}
-              customIconRevision={props.project.customIconRevision}
-              overrideUri={iconUri() ?? undefined}
-              size={36}
+        <SettingsPageBody>
+          <SettingsGroup title="Project">
+            <SettingsRow
+              leading={
+                <ProjectIcon
+                  serverId={props.serverId}
+                  projectId={props.project.id}
+                  name={props.project.name}
+                  rootPath={props.project.rootPath}
+                  iconRevision={props.project.iconRevision}
+                  customIconRevision={props.project.customIconRevision}
+                  overrideUri={iconUri() ?? undefined}
+                  size={32}
+                />
+              }
+              title={props.project.name}
+              description={props.project.rootPath}
+              monoDescription
+              trailing={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  accessibilityLabel="Edit project"
+                  onPress={() => editOpen.set(true)}
+                >
+                  Edit
+                </Button>
+              }
             />
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="truncate text-base font-semibold text-foreground">
-                {props.project.name}
-              </Text>
-              <Text class="truncate text-xs text-muted-foreground">
-                {props.project.rootPath}
-              </Text>
-            </View>
-            <IconButton
-              icon={PencilIcon}
-              size="sm"
-              accessibilityLabel="Edit project"
-              onPress={() => editOpen.set(true)}
-            />
-          </View>
+          </SettingsGroup>
 
           <If when={loading()}>
             <View class="items-center justify-center py-10">
@@ -407,15 +402,19 @@ function ProjectSettingsDetail(props: {
             {(err) => {
               const copy = () => readFailureCopy(err().kind, err().error);
               return (
-                <View class="gap-3 rounded-lg bg-muted p-4">
-                  <Text class="text-sm font-semibold text-destructive">{copy().title}</Text>
-                  <Text class="text-xs text-muted-foreground">{copy().description}</Text>
-                  <View class="flex-row justify-start">
-                    <Button size="sm" variant="outline" onPress={() => void loadConfig()}>
-                      Reload
-                    </Button>
-                  </View>
-                </View>
+                <SettingsGroup title="Configuration">
+                  <SettingsRow
+                    title={copy().title}
+                    description={copy().description}
+                    descriptionTone="destructive"
+                    wrapDescription
+                    trailing={
+                      <Button size="sm" variant="outline" onPress={() => void loadConfig()}>
+                        Reload
+                      </Button>
+                    }
+                  />
+                </SettingsGroup>
               );
             }}
           </If>
@@ -454,9 +453,9 @@ function ProjectSettingsDetail(props: {
             currentIconUri={iconUri()}
             onSaved={() => void loadIcon()}
           />
-        </View>
+        </SettingsPageBody>
       </If>
-    </View>
+    </SettingsPageBody>
   );
 }
 
@@ -813,94 +812,73 @@ function ProjectConfigForm(props: {
   };
 
   return (
-    <View class="gap-6">
+    <SettingsPageBody>
       {/* Worktree lifecycle hooks */}
-      <View class="gap-3">
-        <View class="gap-0.5">
-          <Text class="text-sm font-semibold text-foreground">Worktree lifecycle hooks</Text>
-          <Text class="text-xs text-muted-foreground">
-            Commands that run when a worktree is created or torn down for this project
-          </Text>
-        </View>
-
-        <View class={isNarrow() ? "gap-4 rounded-lg bg-ait-card-header p-4" : "gap-4"}>
-          <If when={props.hasUncommittedWorktreeSetupChanges}>
-            <View class="gap-1 rounded-md bg-muted p-3">
-              <Text class="text-xs font-semibold text-foreground">Commit ait.json changes</Text>
-              <Text class="text-xs text-muted-foreground">
-                New worktrees use the setup script from the base branch you select.
-              </Text>
-            </View>
-          </If>
-
-          <View class="gap-1.5">
-            <Text class="text-xs font-medium text-foreground">Setup</Text>
-            <Input
-              multiline
-              grow={3}
-              value={draft().setupText}
-              placeholder="npm install"
-              accessibilityLabel="Worktree setup commands"
-              onValueChange={(text) => draft.update((d) => ({ ...d, setupText: text }))}
-            />
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs font-medium text-foreground">Teardown</Text>
-            <Input
-              multiline
-              grow={3}
-              value={draft().teardownText}
-              placeholder="docker compose down"
-              accessibilityLabel="Worktree teardown commands"
-              onValueChange={(text) => draft.update((d) => ({ ...d, teardownText: text }))}
-            />
-          </View>
-        </View>
-      </View>
-
-      {/* Scripts */}
-      <View class="gap-3">
-        <View class="flex-row items-center justify-between gap-2">
-          <View class="min-w-0 flex-1 gap-0.5">
-            <Text class="text-sm font-semibold text-foreground">Scripts</Text>
+      <SettingsGroup
+        title="Worktree lifecycle hooks"
+        description="Commands that run when a worktree is created or torn down for this project."
+        cardClass="gap-4 py-4"
+      >
+        <If when={props.hasUncommittedWorktreeSetupChanges}>
+          <View class="gap-0.5">
+            <Text class="text-xs font-medium text-foreground">Commit ait.json changes</Text>
             <Text class="text-xs text-muted-foreground">
-              Long-running services and one-off commands you can launch from any agent in this project
+              New worktrees use the setup script from the base branch you select.
             </Text>
           </View>
+        </If>
+
+        <View class="gap-1.5">
+          <Text class="text-xs font-medium text-foreground">Setup</Text>
+          <Input
+            multiline
+            grow={3}
+            class="font-mono"
+            value={draft().setupText}
+            placeholder="npm install"
+            accessibilityLabel="Worktree setup commands"
+            onValueChange={(text) => draft.update((d) => ({ ...d, setupText: text }))}
+          />
+        </View>
+
+        <View class="gap-1.5">
+          <Text class="text-xs font-medium text-foreground">Teardown</Text>
+          <Input
+            multiline
+            grow={3}
+            class="font-mono"
+            value={draft().teardownText}
+            placeholder="docker compose down"
+            accessibilityLabel="Worktree teardown commands"
+            onValueChange={(text) => draft.update((d) => ({ ...d, teardownText: text }))}
+          />
+        </View>
+      </SettingsGroup>
+
+      {/* Scripts */}
+      <SettingsGroup
+        title="Scripts"
+        description="Long-running services and one-off commands you can launch from any agent."
+        bare={draft().scripts.length === 0}
+        action={
           <Button size="sm" variant="outline" onPress={addScript}>
             Add script
           </Button>
-        </View>
-
-        <View class={isNarrow() ? "rounded-lg bg-ait-card-header" : ""}>
-          <If
-            when={draft().scripts.length > 0}
-            else={
-              <View class="p-4">
-                <Text class="text-xs text-muted-foreground">No scripts yet.</Text>
-              </View>
-            }
-          >
-            <Each of={draft().scripts} key={(s) => s.id}>
-              {(script, index) => (
-                <View
-                  class={`flex-row items-center justify-between gap-3 py-3 ${
-                    isNarrow() ? `px-4 ${index() > 0 ? "border-t border-border" : ""}` : ""
-                  }`}
-                >
-                  <View
-                    role="button"
-                    class="min-w-0 flex-1 gap-0.5"
-                    onPress={() => scriptEdit.set({ id: script().id, original: script() })}
-                  >
-                    <Text class="truncate text-sm font-medium text-foreground">
-                      {script().name || "Untitled script"}
-                    </Text>
-                    <Text class="truncate text-xs text-muted-foreground">
-                      {scriptHint(script())}
-                    </Text>
-                  </View>
+        }
+      >
+        <If
+          when={draft().scripts.length > 0}
+          else={<SettingsEmpty message="No scripts yet." />}
+        >
+          <Each of={draft().scripts} key={(s) => s.id}>
+            {(script) => (
+              <SettingsRow
+                title={script().name || "Untitled script"}
+                description={scriptHint(script())}
+                monoDescription
+                chevron={false}
+                onPress={() => scriptEdit.set({ id: script().id, original: script() })}
+                trailing={
                   <Menu>
                     <MenuTrigger
                       variant="ghost"
@@ -910,112 +888,135 @@ function ProjectConfigForm(props: {
                     />
                     <MenuContent align="end">
                       <MenuItem
+                        icon={PencilIcon}
                         onSelect={() => scriptEdit.set({ id: script().id, original: script() })}
                       >
                         Edit
                       </MenuItem>
-                      <MenuItem destructive onSelect={() => void confirmRemoveScript(script())}>
+                      <MenuSeparator />
+                      <MenuItem
+                        destructive
+                        icon={Trash2Icon}
+                        onSelect={() => void confirmRemoveScript(script())}
+                      >
                         Remove
                       </MenuItem>
                     </MenuContent>
                   </Menu>
-                </View>
-              )}
-            </Each>
-          </If>
-        </View>
-      </View>
-
-      {/* Metadata generation prompts */}
-      <View class="gap-3">
-        <View class="gap-0.5">
-          <Text class="text-sm font-semibold text-foreground">Metadata generation</Text>
-          <Text class="text-xs text-muted-foreground">
-            Project-specific instructions injected into AI prompts for branch names, commit messages, and pull requests
-          </Text>
-        </View>
-
-        <View class={isNarrow() ? "gap-4 rounded-lg bg-ait-card-header p-4" : "gap-4"}>
-          <Each of={METADATA_PROMPT_KEYS} key={(k) => k}>
-            {(key) => (
-              <View class="gap-1.5">
-                <Text class="text-xs font-medium text-foreground">
-                  {METADATA_PROMPT_FIELDS[key()].title}
-                </Text>
-                <Input
-                  multiline
-                  grow={3}
-                  value={draft().metadataPrompts[key()]}
-                  placeholder={METADATA_PROMPT_FIELDS[key()].placeholder}
-                  accessibilityLabel={METADATA_PROMPT_FIELDS[key()].title}
-                  onValueChange={(text) =>
-                    draft.update((d) => ({
-                      ...d,
-                      metadataPrompts: { ...d.metadataPrompts, [key()]: text },
-                    }))
-                  }
-                />
-              </View>
+                }
+              />
             )}
           </Each>
-        </View>
-      </View>
+        </If>
+      </SettingsGroup>
+
+      {/* Metadata generation prompts */}
+      <SettingsGroup
+        title="Metadata generation"
+        description="Project-specific instructions for branch names, commit messages, and pull requests."
+        cardClass="gap-4 py-4"
+      >
+        <Each of={METADATA_PROMPT_KEYS} key={(k) => k}>
+          {(key) => (
+            <View class="gap-1.5">
+              <Text class="text-xs font-medium text-foreground">
+                {METADATA_PROMPT_FIELDS[key()].title}
+              </Text>
+              <Input
+                multiline
+                grow={3}
+                value={draft().metadataPrompts[key()]}
+                placeholder={METADATA_PROMPT_FIELDS[key()].placeholder}
+                accessibilityLabel={METADATA_PROMPT_FIELDS[key()].title}
+                onValueChange={(text) =>
+                  draft.update((d) => ({
+                    ...d,
+                    metadataPrompts: { ...d.metadataPrompts, [key()]: text },
+                  }))
+                }
+              />
+            </View>
+          )}
+        </Each>
+      </SettingsGroup>
 
       {/* Write error callouts */}
       <If when={writeError()?.kind === "stale"}>
-        <View class="gap-3 rounded-lg bg-muted p-4">
-          <Text class="text-sm font-semibold text-destructive">Config changed on disk</Text>
-          <Text class="text-xs text-muted-foreground">
-            Reload to fetch the latest ait.json before saving.
-          </Text>
-          <View class="flex-row gap-2">
-            <Button size="sm" variant="outline" onPress={() => {
-              writeError.set(null);
-              props.onReload();
-            }}>
-              Reload
-            </Button>
-          </View>
-        </View>
+        <SettingsGroup title="Save error">
+          <SettingsRow
+            title="Config changed on disk"
+            description="Reload to fetch the latest ait.json before saving."
+            descriptionTone="destructive"
+            wrapDescription
+            trailing={
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => {
+                  writeError.set(null);
+                  props.onReload();
+                }}
+              >
+                Reload
+              </Button>
+            }
+          />
+        </SettingsGroup>
       </If>
 
       <If when={writeError()?.kind === "unknown"}>
-        <View class="gap-3 rounded-lg bg-muted p-4">
-          <Text class="text-sm font-semibold text-destructive">Save outcome unknown</Text>
-          <Text class="text-xs text-muted-foreground">{writeError()?.message}</Text>
-          <View class="flex-row gap-2">
-            <Button size="sm" variant="outline" onPress={() => {
-              writeError.set(null);
-              props.onReload();
-            }}>
-              Reload
-            </Button>
-          </View>
-        </View>
+        <SettingsGroup title="Save error">
+          <SettingsRow
+            title="Save outcome unknown"
+            description={writeError()?.message}
+            descriptionTone="destructive"
+            wrapDescription
+            trailing={
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => {
+                  writeError.set(null);
+                  props.onReload();
+                }}
+              >
+                Reload
+              </Button>
+            }
+          />
+        </SettingsGroup>
       </If>
 
       <If when={writeError()?.kind === "failed"}>
-        <View class="gap-3 rounded-lg bg-muted p-4">
-          <Text class="text-sm font-semibold text-destructive">Couldn't save ait.json</Text>
-          <Text class="text-xs text-muted-foreground">
-            {writeError()?.message ?? "Try again, or reload the latest version from disk."}
-          </Text>
-          <View class="flex-row gap-2">
-            <Button size="sm" variant="outline" onPress={() => void save()}>
-              Try again
-            </Button>
-            <Button size="sm" variant="outline" onPress={() => {
-              writeError.set(null);
-              props.onReload();
-            }}>
-              Reload
-            </Button>
-          </View>
-        </View>
+        <SettingsGroup title="Save error">
+          <SettingsRow
+            title="Couldn't save ait.json"
+            description={writeError()?.message ?? "Try again, or reload the latest version from disk."}
+            descriptionTone="destructive"
+            wrapDescription
+            trailing={
+              <View class="flex-row items-center gap-2">
+                <Button size="sm" variant="outline" onPress={() => void save()}>
+                  Try again
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => {
+                    writeError.set(null);
+                    props.onReload();
+                  }}
+                >
+                  Reload
+                </Button>
+              </View>
+            }
+          />
+        </SettingsGroup>
       </If>
 
       <View class="flex-row justify-end">
-        <Button disabled={saveDisabled()} onPress={() => void save()}>
+        <Button size="sm" disabled={saveDisabled()} onPress={() => void save()}>
           {saving() ? "Saving..." : "Save"}
         </Button>
       </View>
@@ -1036,7 +1037,7 @@ function ProjectConfigForm(props: {
           />
         )}
       </If>
-    </View>
+    </SettingsPageBody>
   );
 }
 
@@ -1100,6 +1101,7 @@ function ScriptEditDialog(props: {
             <Input
               multiline
               grow={4}
+              class="font-mono"
               value={props.script.commandText}
               placeholder="npm run dev"
               accessibilityLabel="Script command"
@@ -1134,10 +1136,12 @@ function ScriptEditDialog(props: {
         </View>
 
         <DialogFooter>
-          <Button variant="ghost" onPress={props.onCancel}>
+          <Button size="sm" variant="secondary" onPress={props.onCancel}>
             Cancel
           </Button>
-          <Button onPress={handleSave}>Save</Button>
+          <Button size="sm" onPress={handleSave}>
+            Save
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
