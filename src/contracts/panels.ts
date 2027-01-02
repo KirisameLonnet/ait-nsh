@@ -29,7 +29,8 @@ export type WorkspaceTabTarget =
   | { readonly kind: "sessions"; readonly serverId?: string }
   | { readonly kind: "sharing" }
   | { readonly kind: "bots"; readonly workspaceId?: string; readonly serverId?: string }
-  | { readonly kind: "setup"; readonly workspaceId?: string };
+  | { readonly kind: "setup"; readonly workspaceId?: string }
+  | { readonly kind: "notifications" };
 
 export type WorkspaceTabKind = WorkspaceTabTarget["kind"];
 
@@ -109,6 +110,7 @@ export function isAppTarget(target: WorkspaceTabTarget): boolean {
     case "schedule":
     case "sessions":
     case "sharing":
+    case "notifications":
       return true;
     case "bots":
       return target.workspaceId == null;
@@ -126,6 +128,7 @@ export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
     case "schedule":
     case "notebook":
     case "setup":
+    case "notifications":
       return target.kind;
     case "draft":
       return `draft:${target.draftId}`;

@@ -26,6 +26,7 @@ import {
   type ToolDetailDensity,
 } from "@/contracts";
 import { hasConfiguredUpdater } from "@/desktop/updates";
+import { notify } from "@/notifications";
 import {
   activeThemeId,
   appearanceMode,
@@ -1789,6 +1790,13 @@ export function AboutSettingsPage(props?: AboutSettingsPageProps) {
       });
       if (result.status === "available") {
         availableUpdateSig.set(result.update);
+        notify({
+          id: `app-update:${result.version}`,
+          source: "update",
+          level: "info",
+          title: `Update v${result.version.replace(/^v/i, "")} available`,
+          body: result.message,
+        });
       } else {
         availableUpdateSig.set(null);
       }
@@ -1811,9 +1819,17 @@ export function AboutSettingsPage(props?: AboutSettingsPageProps) {
       await downloadUpdate();
       await installAndRestart();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       updateResultSig.set({
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: msg,
+      });
+      notify({
+        id: "app-update-error",
+        source: "update",
+        level: "error",
+        title: "Update installation failed",
+        body: msg,
       });
     } finally {
       installingUpdateSig.set(false);

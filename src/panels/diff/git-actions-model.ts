@@ -11,6 +11,7 @@ import type {
   ProjectDescriptor,
   WorkspaceDescriptor,
 } from "@/contracts";
+import { notify } from "@/notifications";
 import { bumpDiffRevision, errorMessage, isReadOnly } from "@/panels/files";
 
 import { formatGitError, type GitPort, isGitUnknownOutcomeError } from "./git-port";
@@ -427,16 +428,33 @@ export async function runGitWorkspaceWriteOnce<T = void>(args: {
     if (bumpDiff) bumpDiffRevision(workspaceId);
     return { status: "ok", value };
   } catch (error) {
+    const formatted = formatGitError(error);
     if (isUnknownOutcomeError(error)) {
       unknownSig.update((map) => ({
         ...map,
         [workspaceId]: {
           actionLabel: label,
-          message: formatGitError(error),
+          message: formatted,
         },
       }));
+      notify({
+        id: `git-error:${workspaceId}:${label}`,
+        source: "git",
+        level: "error",
+        title: `${label} outcome unknown`,
+        body: formatted,
+        scope: { workspaceId },
+      });
       return { status: "unknown", error };
     }
+    notify({
+      id: `git-error:${workspaceId}:${label}`,
+      source: "git",
+      level: "error",
+      title: `${label} failed`,
+      body: formatted,
+      scope: { workspaceId },
+    });
     return { status: "error", error };
   } finally {
     busySig.update((map) => ({ ...map, [workspaceId]: false }));
@@ -537,7 +555,16 @@ export async function checkGitWorkspaceStatus(args: {
     });
     return true;
   } catch (error) {
-    await showError("Refresh failed", formatGitError(error));
+    const formatted = formatGitError(error);
+    notify({
+      id: `git-refresh:${workspaceId}`,
+      source: "git",
+      level: "error",
+      title: "Git refresh failed",
+      body: formatted,
+      scope: { serverId, workspaceId },
+    });
+    await showError("Refresh failed", formatted);
     return false;
   } finally {
     busySig.update((map) => ({ ...map, [workspaceId]: false }));

@@ -51,4 +51,5 @@ aitd                         由 vendor/ait 构建的独立进程
 - [无头核心](headless-core.md)：`ext/` 的职责、连接、同步、队列与审批、凭据。
 - [外壳与表面](ui-and-surfaces.md)：三种布局、材质分流、主题总线、字量预算、侧栏、时间线与输入区。
 - [工作台面板](workstation-panels.md)：标签、终端、Diff、编辑器、文件树和记事本。
+- [通知卡片与通知中心](notifications.md)：`src/notifications/` 接口、来源注册、卡片行为与持久化边界。
 - [浏览器与语音](browser-and-voice.md)：回环隧道、自动化、听写和实时语音。

@@ -7,6 +7,7 @@ import { Button as BaseButton } from "nsh/base";
 
 import type { OpenWorkspacePanel } from "@/contracts";
 import {
+  BellIcon,
   CloseIcon,
   hasProviderIcon,
   Icon,
@@ -82,6 +83,8 @@ function kindIcon(kind: OpenWorkspacePanel["target"]["kind"]): IconNode {
       return HistoryIcon;
     case "sharing":
       return UsersIcon;
+    case "notifications":
+      return BellIcon;
   }
 }
 

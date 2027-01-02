@@ -4,6 +4,7 @@
 import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 
 import { HostColorDot, mayWrite } from "@/hosts";
+import { unreadNotificationCount } from "@/notifications";
 import {
   copyText,
   IconChevronDown,
@@ -16,6 +17,7 @@ import {
 import { COMPACT_BUBBLE } from "@/theme";
 import {
   ArchiveIcon,
+  BellIcon,
   Button,
   CalendarClockIcon,
   ContextMenu,
@@ -244,6 +246,15 @@ function OverflowMenu(props: {
     <Menu open={props.open} onOpenChange={(open) => props.onOpenChange(open)}>
       <MenuAnchor x={props.anchorX} y={BUBBLE} />
       <MenuContent align="end" side="bottom" sideOffset={8} collisionPadding={16} minWidth={220}>
+        <MenuItem
+          icon={BellIcon}
+          onSelect={() => shell.open({ kind: "notifications" }, "center")}
+        >
+          {unreadNotificationCount() > 0
+            ? `Notifications (${unreadNotificationCount()})`
+            : "Notifications"}
+        </MenuItem>
+        <MenuSeparator />
         <If when={scripts().length > 0}>
           <MenuSub>
             <MenuSubTrigger
