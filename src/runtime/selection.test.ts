@@ -2,6 +2,7 @@
 // swapped for another.
 
 import type { HostView } from "ait-client-core";
+import { computed } from "nsh";
 import { describe, expect, test } from "nsh/test";
 
 import { createDaemonClient } from "./daemon";
@@ -207,5 +208,102 @@ describe("the Host in use", () => {
     });
     expect(imported.serverId).toBe("s2");
     expect(imported.workspaceId).toBe("s2/w2");
+  });
+
+  test("hosts() keeps its identity and skips downstream updates when pushed HostViews have unchanged profiles", async () => {
+    const app = await start([view("s1"), view("s2")]);
+    let reads = 0;
+    const derived = computed(() => {
+      reads += 1;
+      return app.store.hosts();
+    });
+    const first = derived();
+    expect(reads).toBe(1);
+
+    // Rebuilt HostView objects with identical profiles (and even a status change, which belongs to hostSnapshot).
+    app.list([view("s1", "offline"), view("s2", "online")]);
+    expect(derived()).toBe(first);
+    expect(reads).toBe(1);
+
+    // A genuine profile change (host rename) notifies downstream readers.
+    app.list([
+      { ...view("s1", "offline"), label: "Renamed" } as unknown as HostView,
+      view("s2", "online"),
+    ]);
+    const updated = derived();
+    expect(updated).not.toBe(first);
+    expect(updated[0]?.name).toBe("Renamed");
+    expect(reads).toBe(2);
+  });
+
+  test("refreshMetrics polling skips downstream updates when metrics and ready state are unchanged", async () => {
+    const recorder = recordingCore();
+    let payload = {
+      current: { cpuPercent: 12.5, memoryUsedBytes: 1000, memoryTotalBytes: 4000, at: 100 },
+      disks: [{ mount: "/", totalBytes: 10_000, availableBytes: 5_000 }],
+      platform: "macos",
+      cpuCount: 8,
+      uptimeSeconds: 3600,
+    };
+    const hostList = [
+      {
+        serverId: "s1",
+        label: "Local",
+        status: "online",
+        connections: [],
+        features: ["hostStats"],
+        isLocal: true,
+        error: null,
+      } as unknown as HostView,
+    ];
+    const core: CorePort = {
+      ...recorder.core,
+      hosts: () => hostList,
+      host: (serverId: string) =>
+        ({
+          ...recorder.core.host(serverId),
+          request: async (method: string) =>
+            method === "daemon.host_stats.request" ? { ...payload, current: { ...payload.current } } : {},
+        }) as unknown as ReturnType<CorePort["host"]>,
+    };
+    const state = createAitStore({
+      core,
+      storage: { getItem: async () => null, setItem: async () => {} },
+    });
+    state.started();
+    await settle();
+
+    let snapshotReads = 0;
+    const snap = computed(() => {
+      snapshotReads += 1;
+      return state.store.hostSnapshot("s1");
+    });
+    let stateReads = 0;
+    const statsState = computed(() => {
+      stateReads += 1;
+      return state.store.resourceState?.("hostStats", "s1");
+    });
+
+    expect(snap()?.metrics?.cpuPercent).toBe(12.5);
+    expect(statsState()).toEqual({ status: "ready" });
+    expect(snapshotReads).toBe(1);
+    expect(stateReads).toBe(1);
+
+    // Repeat 2s polling with unchanged metrics: neither metrics nor ready state should fire downstream updates.
+    state.refreshMetrics();
+    await settle();
+    expect(snap()?.metrics?.cpuPercent).toBe(12.5);
+    expect(statsState()).toEqual({ status: "ready" });
+    expect(snapshotReads).toBe(1);
+    expect(stateReads).toBe(1);
+
+    // When a metric value changes, metrics subscribers update while ready state stays quiet.
+    payload = { ...payload, current: { ...payload.current, cpuPercent: 25 } };
+    state.refreshMetrics();
+    await settle();
+    expect(snap()?.metrics?.cpuPercent).toBe(25);
+    expect(statsState()).toEqual({ status: "ready" });
+    expect(snapshotReads).toBe(2);
+    expect(stateReads).toBe(1);
   });
 });

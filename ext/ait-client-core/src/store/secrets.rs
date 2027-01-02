@@ -6,16 +6,57 @@
 //! kept in memory only and NEVER written to plaintext files.
 
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
+use std::ffi::OsStr;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use ait_wire::device_proof::{DeviceKey, PRIVATE_KEY_BYTES};
 
 use crate::CoreError;
 
-/// Service identifier used in OS keyrings.
+/// Default service identifier used in OS keyrings when no distinct app ID is present.
 pub(crate) const KEYRING_SERVICE: &str = "dev.ait.client";
 /// Keyring account name for the device's P-256 private key.
 pub(crate) const DEVICE_KEY_ACCOUNT: &str = "device-p256-key-v1";
+
+/// Resolves the OS keyring service name from the NSH app identity or data directory.
+///
+/// Falls back to [`KEYRING_SERVICE`] (`"dev.ait.client"`) when no distinct app ID is present so
+/// official builds keep their existing keychain entries unchanged.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub(crate) fn keyring_service_for(app_id: Option<&str>, data_dir: Option<&Path>) -> String {
+    if let Some(id) = app_id.map(str::trim).filter(|id| !id.is_empty()) {
+        return id.to_owned();
+    }
+    if let Some(name) = data_dir
+        .and_then(Path::file_name)
+        .and_then(OsStr::to_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && *name != "default")
+    {
+        return name.to_owned();
+    }
+    KEYRING_SERVICE.to_owned()
+}
+
+/// Returns the OS keyring service name for the active NSH app.
+///
+/// Reads the app identity from `nsh_core` (matching the app ID that backs KV storage's data
+/// directory) and falls back to [`KEYRING_SERVICE`] outside an NSH app context.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub(crate) fn current_keyring_service() -> String {
+    let app_id = if nsh_core::prelude::try_os().is_some() {
+        nsh_core::prelude::app_info().and_then(|info| info.id)
+    } else {
+        None
+    };
+    let data_dir = nsh_core::data_dir();
+    keyring_service_for(app_id.as_deref(), data_dir.as_deref())
+}
 
 /// Abstraction over secret storage backends (OS keyring, Web IndexedDB/memory, test mock).
 pub(crate) trait SecretBackend: Send + Sync {
@@ -85,22 +126,29 @@ mod native_keyring {
 
     use keyring_core::{CredentialStore, Entry, Error as KeyringError};
 
-    use super::{KEYRING_SERVICE, MemorySecretBackend, SecretBackend};
+    use super::{MemorySecretBackend, SecretBackend};
     use crate::CoreError;
 
     /// OS keyring backend powered by `keyring-core` with safe in-memory fallback when the host OS
     /// credential service is unavailable.
     pub(crate) struct OsKeyringBackend {
+        service: String,
         store: Option<Arc<CredentialStore>>,
         memory_fallback: Arc<MemorySecretBackend>,
     }
 
     impl OsKeyringBackend {
-        /// Attempts to initialize the platform's native credential store.
+        /// Attempts to initialize the platform's native credential store for `service`.
         #[must_use]
-        pub(crate) fn open() -> Arc<Self> {
-            let store = open_platform_store();
+        pub(crate) fn open(service: String) -> Arc<Self> {
+            Self::with_store(service, open_platform_store())
+        }
+
+        /// Creates a backend bound to `service` over an explicit credential store (used in tests).
+        #[must_use]
+        pub(crate) fn with_store(service: String, store: Option<Arc<CredentialStore>>) -> Arc<Self> {
             Arc::new(Self {
+                service,
                 store,
                 memory_fallback: MemorySecretBackend::new(false),
             })
@@ -109,7 +157,7 @@ mod native_keyring {
         fn entry(&self, account: &str) -> Option<Result<Entry, KeyringError>> {
             self.store
                 .as_ref()
-                .map(|store| Entry::new_in_store(store, KEYRING_SERVICE, account))
+                .map(|store| Entry::new_in_store(store, &self.service, account))
         }
     }
 
@@ -240,7 +288,9 @@ impl SecretStore {
             if cfg!(test) {
                 return Self::memory(true);
             }
-            Self::new(native_keyring::OsKeyringBackend::open())
+            Self::new(native_keyring::OsKeyringBackend::open(
+                current_keyring_service(),
+            ))
         }
         #[cfg(target_arch = "wasm32")]
         {

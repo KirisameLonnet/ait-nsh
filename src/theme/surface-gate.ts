@@ -499,26 +499,33 @@ export function supportsMaskImage(os: SurfacePlatformOs): boolean {
 export const SUPPORTS_BACKDROP_FILTER = supportsBackdropFilter(platform.os);
 export const SUPPORTS_MASK_IMAGE = supportsMaskImage(platform.os);
 
+export interface ScrollEdgeFadeOptions {
+  /** Floating chrome overlaps this edge (e.g. title bar, sidebar footer, composer, mobile bubbles). */
+  readonly floating?: boolean;
+  /** Whether this edge wants system-native backdrop blur (`true` by default; `false` forces fade-only). */
+  readonly blur?: boolean;
+}
+
 /**
- * Edge transition of a scrolling column.
+ * Edge transition of a scrolling column, gated by a single capability (`supportsBackdropFilter`).
  *
- * - Mobile (single column): always converges at the screen edge (y=0 / bottom=0) with zero opaque
- *   solid band. Uses `progressive-blur` wherever `supportsBackdropFilter` is true (iOS, macOS
- *   narrow, Android, Web) and falls back to a smooth veil (`linear-fade`) on Linux GPUI.
- * - Desktop (multi-pane workbench): never blur, never a top fade; only a narrow linear fade
- *   directly above the composer.
+ * - Mobile or `floating` edge: uses `progressive-blur` (system-native compositor blur) when
+ *   `blur !== false` and `supportsBackdropFilter(ctx.os)` is true, falling back to `linear-fade`
+ *   otherwise.
+ * - Desktop non-floating edge: no top fade; hairline `linear-fade` above the composer.
  */
 export function computeScrollEdgeFade(
   ctx: SurfacePlatformContext,
   edge: ScrollEdge,
   formFactor: "mobile" | "desktop",
+  options?: ScrollEdgeFadeOptions,
 ): ScrollEdgeFadeSpec {
-  if (formFactor === "desktop") {
+  if (formFactor === "desktop" && options?.floating !== true) {
     if (edge === "top") return { kind: "none", extension: 0, blur: 0 };
     return { kind: "linear-fade", extension: DESKTOP_EDGE_FADE_BOTTOM, blur: 0 };
   }
   const extension = edge === "top" ? MOBILE_EDGE_FADE_TOP : MOBILE_EDGE_FADE_BOTTOM;
-  if (supportsBackdropFilter(ctx.os)) {
+  if (options?.blur !== false && supportsBackdropFilter(ctx.os)) {
     return { kind: "progressive-blur", extension, blur: MOBILE_EDGE_BLUR_RADIUS };
   }
   return { kind: "linear-fade", extension, blur: 0 };
@@ -527,8 +534,9 @@ export function computeScrollEdgeFade(
 export function scrollEdgeFade(
   edge: ScrollEdge,
   formFactor: "mobile" | "desktop",
+  options?: ScrollEdgeFadeOptions,
 ): ScrollEdgeFadeSpec {
-  return computeScrollEdgeFade({ os: platform.os, version: platform.version }, edge, formFactor);
+  return computeScrollEdgeFade({ os: platform.os, version: platform.version }, edge, formFactor, options);
 }
 
 /** `#rrggbb[aa]` with its alpha channel set to `alpha` in `[0, 1]`, preserving exact hue. */

@@ -225,7 +225,8 @@ describe("surface-gate six-platform hard material split", () => {
       extension: MOBILE_EDGE_FADE_BOTTOM,
       blur: 0,
     });
-    // Desktop: never blur, never top fade, only a hairline linear fade above composer.
+    // Desktop: non-floating keeps hairline bottom fade; floating edges use native blur when
+    // supported unless `blur: false` forces fade-only (e.g. desktop chat top edge).
     for (const os of ["macos", "windows", "linux", "web"]) {
       expect(computeScrollEdgeFade({ os, version: "26.0" }, "top", "desktop")).toEqual({
         kind: "none",
@@ -237,6 +238,31 @@ describe("surface-gate six-platform hard material split", () => {
         extension: DESKTOP_EDGE_FADE_BOTTOM,
         blur: 0,
       });
+      expect(
+        computeScrollEdgeFade({ os, version: "26.0" }, "top", "desktop", {
+          floating: true,
+          blur: false,
+        }),
+      ).toEqual({
+        kind: "linear-fade",
+        extension: MOBILE_EDGE_FADE_TOP,
+        blur: 0,
+      });
+      expect(
+        computeScrollEdgeFade({ os, version: "26.0" }, "bottom", "desktop", { floating: true }),
+      ).toEqual(
+        supportsBackdropFilter(os)
+          ? {
+              kind: "progressive-blur",
+              extension: MOBILE_EDGE_FADE_BOTTOM,
+              blur: MOBILE_EDGE_BLUR_RADIUS,
+            }
+          : {
+              kind: "linear-fade",
+              extension: MOBILE_EDGE_FADE_BOTTOM,
+              blur: 0,
+            },
+      );
     }
     expect(transparentOf("#18181bff")).toBe("#18181b00");
     expect(transparentOf("#ffffff")).toBe("#ffffff00");
