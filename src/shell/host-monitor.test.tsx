@@ -12,6 +12,7 @@ import {
   formatUptime,
   HOST_HISTORY_CAPACITY,
   HostMonitorHistory,
+  isIgnoredDiskMount,
   normalizeDisks,
   resolveHostMonitorState,
   resolveMonitorHostId,
@@ -107,17 +108,36 @@ describe("host monitor series segmentation & scaling", () => {
     expect(model.windowSeconds).toBe(8);
   });
 
-  test("breaks line across timestamp gaps exceeding 10 seconds", () => {
+  test("restarts cleanly from the most recent contiguous run after a pause gap > 10s", () => {
     const samples: HostMetricsSample[] = [
       makeSample(10_000, { cpuPercent: 15 }),
       makeSample(12_000, { cpuPercent: 18 }),
       makeSample(35_000, { cpuPercent: 40 }),
       makeSample(37_000, { cpuPercent: 44 }),
+      makeSample(39_000, { cpuPercent: 48 }),
     ];
     const model = buildSeriesSegments(samples, (s) => s.cpuPercent);
-    expect(model.segments.length).toBe(2);
-    expect(model.segments[0]!.points.map((p) => p.at)).toEqual([10_000, 12_000]);
-    expect(model.segments[1]!.points.map((p) => p.at)).toEqual([35_000, 37_000]);
+    expect(model.segments.length).toBe(1);
+    expect(model.segments[0]!.points.map((p) => p.at)).toEqual([35_000, 37_000, 39_000]);
+    expect(model.domain).toEqual([35_000, 39_000]);
+    expect(model.windowSeconds).toBe(4);
+  });
+
+  test("keeps segment id stable as new contiguous samples append", () => {
+    const initial: HostMetricsSample[] = [
+      makeSample(10_000, { cpuPercent: 20 }),
+      makeSample(12_000, { cpuPercent: 24 }),
+    ];
+    const extended: HostMetricsSample[] = [
+      ...initial,
+      makeSample(14_000, { cpuPercent: 28 }),
+    ];
+    const before = buildSeriesSegments(initial, (s) => s.cpuPercent);
+    const after = buildSeriesSegments(extended, (s) => s.cpuPercent);
+    expect(before.segments.length).toBe(1);
+    expect(after.segments.length).toBe(1);
+    expect(after.segments[0]!.id).toBe(before.segments[0]!.id);
+    expect(after.segments[0]!.id).toBe("10000");
   });
 
   test("omits single isolated points so hasLine stays false until >= 2 contiguous points exist", () => {
@@ -143,7 +163,7 @@ describe("host monitor series segmentation & scaling", () => {
   });
 });
 
-describe("host monitor selection, states & formatting", () => {
+describe("host monitor selection, states & disk filtering", () => {
   test("resolves host selection and keeps offline picked host until removed", () => {
     const hosts = [{ id: "h1" }, { id: "h2" }];
     expect(resolveMonitorHostId(hosts, null, "h1")).toBe("h1");
@@ -175,7 +195,33 @@ describe("host monitor selection, states & formatting", () => {
     ).toEqual({ state: null, stale: false });
   });
 
-  test("formats percentages, bytes, rates, uptime, platforms, and normalized disks", () => {
+  test("filters 0-capacity, worktree/overlay, system virtual, and same-device duplicate mounts", () => {
+    expect(isIgnoredDiskMount("/home/dev/.ait-server-desktop/worktrees/abc/ait")).toBe(true);
+    expect(isIgnoredDiskMount("/proc")).toBe(true);
+    expect(isIgnoredDiskMount("/System/Volumes/VM")).toBe(true);
+    expect(isIgnoredDiskMount("/Volumes/Work")).toBe(false);
+
+    const disks = normalizeDisks({
+      cpuPercent: 10,
+      memoryUsedBytes: 100,
+      memoryTotalBytes: 200,
+      platform: "linux",
+      disks: [
+        { mount: "/home/dev/.ait-server-desktop/worktrees/abc/ait", totalBytes: 0, availableBytes: 0 },
+        { mount: "/mnt/empty-zero", totalBytes: 0, availableBytes: 0 },
+        { mount: "/var/bind-of-root", totalBytes: 1000, availableBytes: 400 },
+        { mount: "/run/user/1000", totalBytes: 500, availableBytes: 499 },
+        { mount: "/Volumes/Work", totalBytes: 2000, availableBytes: 500 },
+        { mount: "/", totalBytes: 1000, availableBytes: 400 },
+      ],
+    });
+    expect(disks.map((d) => d.mount)).toEqual(["/", "/Volumes/Work"]);
+    expect(disks[0]!.label).toBe("System");
+    expect(disks[0]!.usedBytes).toBe(600);
+    expect(sameNormalizedDisks(disks, [...disks])).toBe(true);
+  });
+
+  test("formats percentages, bytes, rates, uptime, and platforms", () => {
     expect(formatPercentParts(null)).toEqual({ text: "—" });
     expect(formatPercentParts(6.42)).toEqual({ text: "6.4", unit: "%" });
     expect(formatPercentParts(42.7)).toEqual({ text: "43", unit: "%" });
@@ -186,26 +232,11 @@ describe("host monitor selection, states & formatting", () => {
     expect(formatUptime(20)).toBe("<1m");
     expect(formatPlatformName("macos")).toBe("macOS");
     expect(formatPlatformName("linux")).toBe("Linux");
-
-    const disks = normalizeDisks({
-      cpuPercent: 10,
-      memoryUsedBytes: 100,
-      memoryTotalBytes: 200,
-      platform: "macos",
-      disks: [
-        { mount: "/Volumes/Work", totalBytes: 2000, availableBytes: 500 },
-        { mount: "/", totalBytes: 1000, availableBytes: 400 },
-      ],
-    });
-    expect(disks.map((d) => d.mount)).toEqual(["/", "/Volumes/Work"]);
-    expect(disks[0]!.label).toBe("APFS");
-    expect(disks[0]!.usedBytes).toBe(600);
-    expect(sameNormalizedDisks(disks, [...disks])).toBe(true);
   });
 });
 
 describe("HostMonitor UI", () => {
-  test("opens online monitor popover with CPU, memory, network, disks, and footer; updates on tick and closes cleanly", async () => {
+  test("opens online monitor popover with CPU, memory, network, disks, and footer; closes cleanly", async () => {
     const app = await open(ENTRY, { width: 1280, height: 760, platform: "linux" });
     try {
       await app.waitFor("label:Host status: Studio Mac");
@@ -219,20 +250,18 @@ describe("HostMonitor UI", () => {
       expect(texts).toContain("Live");
       expect(texts).toContain("4 ms");
       expect(texts).toContain("CPU");
-      expect(texts).toContain("Memory pressure");
+      expect(texts).toContain("Pressure");
       expect(texts).toContain("Network");
       expect(texts).toContain("APFS");
       expect(texts).toContain("/Volumes/Work");
       expect(texts.some((t) => t.includes("macOS · 12 cores · Up 4d 3h · v0.12.4"))).toBe(true);
 
-      // Verify popover fits comfortably without clipping inside the viewport.
       const box = app.layout("id:host-monitor-popover");
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(340);
       expect(box!.width).toBeLessThanOrEqual(400);
       expect(box!.height).toBeLessThan(560);
 
-      // Close button disposes popover content.
       await app.press("label:Close host monitor");
       await app.waitUntil(() => !app.shows("id:host-monitor-popover"));
     } finally {
@@ -256,7 +285,6 @@ describe("HostMonitor UI", () => {
       expect(app.texts()).toContain("/data");
       expect(app.texts()).not.toContain("APFS");
 
-      // Switch to offline host in the same switcher
       await app.press("label:Select monitored host");
       await app.waitFor("text:Edge Node");
       await app.press("text:Edge Node");
@@ -264,7 +292,6 @@ describe("HostMonitor UI", () => {
       expect(app.texts()).toContain("Offline");
       expect(app.texts()).toContain("Reconnect");
 
-      // Return to Follow workspace
       await app.press("label:Select monitored host");
       await app.waitFor("text:Follow workspace");
       await app.press("text:Follow workspace");
@@ -277,7 +304,6 @@ describe("HostMonitor UI", () => {
   test("renders offline, upgrade, failed, and loading states with working Reconnect and Retry actions", async () => {
     const app = await open(ENTRY, { width: 1280, height: 760, platform: "linux" });
     try {
-      // Offline state
       await app.press("label:scenario offline");
       await app.waitFor("label:Host offline: Studio Mac. Click to reconnect");
       await app.press("label:Host offline: Studio Mac. Click to reconnect");
@@ -289,7 +315,6 @@ describe("HostMonitor UI", () => {
       await app.press("label:Close host monitor");
       await app.waitUntil(() => !app.shows("id:host-monitor-popover"));
 
-      // Upgrade state
       await app.press("label:scenario upgrade");
       await app.waitFor("label:Host status: Studio Mac");
       await app.press("label:Host status: Studio Mac");
@@ -298,7 +323,6 @@ describe("HostMonitor UI", () => {
       await app.press("label:Close host monitor");
       await app.waitUntil(() => !app.shows("id:host-monitor-popover"));
 
-      // Failed state with Retry button
       await app.press("label:scenario failed");
       await app.press("label:Host status: Studio Mac");
       await app.waitFor("text:Stats request timed out.");
@@ -308,7 +332,6 @@ describe("HostMonitor UI", () => {
       await app.press("label:Close host monitor");
       await app.waitUntil(() => !app.shows("id:host-monitor-popover"));
 
-      // Loading state
       await app.press("label:scenario loading");
       await app.press("label:Host status: Studio Mac");
       await app.waitFor("text:Reading host statistics…");
@@ -317,4 +340,64 @@ describe("HostMonitor UI", () => {
       app.dispose();
     }
   });
+
+  for (const width of [320, 380] as const) {
+    test(`keeps all text inside card inner edge and prevents disk path overlap at ${width}px with extreme values`, async () => {
+      const app = await open(ENTRY, {
+        width: 900,
+        height: 760,
+        platform: "linux",
+        storage: {
+          "shots.scenario": "stress",
+          "shots.inlineWidth": String(width),
+        },
+      });
+      try {
+        await app.waitFor("id:host-monitor-popover");
+        const texts = app.texts();
+        // Zero-capacity and worktree/bind duplicate mounts must not be rendered.
+        expect(texts.some((t) => t.includes("worktrees"))).toBe(false);
+        expect(texts.some((t) => t.includes("bind-duplicate"))).toBe(false);
+        expect(texts.some((t) => t.includes("0 B / 0 B"))).toBe(false);
+
+        const card = app.layout("id:host-monitor-popover")!;
+        expect(card).not.toBeNull();
+        const innerRight = card.x + card.width + 0.5;
+
+        // Every metric/header/footer element stays strictly within the card's inner right edge.
+        for (const id of [
+          "id:host-monitor-status",
+          "id:host-monitor-cpu-value",
+          "id:host-monitor-cpu-note",
+          "id:host-monitor-mem-value",
+          "id:host-monitor-mem-note",
+          "id:host-monitor-net-scale",
+          "id:host-monitor-net-down",
+          "id:host-monitor-net-up",
+          "id:host-monitor-footer-meta",
+          "id:host-monitor-footer-clock",
+        ]) {
+          const box = app.layout(id);
+          expect(box).not.toBeNull();
+          expect(box!.x + box!.width).toBeLessThanOrEqual(innerRight);
+        }
+
+        // Disk list with >4 valid disks stays bounded in height (inner scroll).
+        const disksBox = app.layout("id:host-monitor-disks")!;
+        expect(disksBox).not.toBeNull();
+        expect(disksBox.height).toBeLessThanOrEqual(160);
+
+        // Every disk path ends at or left of its right-side size label, and both stay inside card.
+        for (let i = 0; i < 6; i += 1) {
+          const pathBox = app.layout(`id:host-monitor-disk-path-${i}`);
+          const sizeBox = app.layout(`id:host-monitor-disk-size-${i}`);
+          if (!pathBox || !sizeBox) continue;
+          expect(pathBox.x + pathBox.width).toBeLessThanOrEqual(sizeBox.x + 0.5);
+          expect(sizeBox.x + sizeBox.width).toBeLessThanOrEqual(innerRight);
+        }
+      } finally {
+        app.dispose();
+      }
+    });
+  }
 });

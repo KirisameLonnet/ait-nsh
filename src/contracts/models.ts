@@ -1029,21 +1029,59 @@ export interface ScheduleEntry {
   readonly quotaFailureId?: string;
 }
 
+export type UsageTone = "default" | "ok" | "warning" | "danger";
+
+export type UsageReportStatus = "available" | "unavailable" | "error";
+
+export type UsageProblem =
+  | {
+      readonly kind: "expired";
+      readonly expiresAt: string;
+      readonly refreshedBy?: string;
+    }
+  | {
+      readonly kind: "rejected";
+      readonly status: number;
+      readonly refreshedBy?: string;
+    }
+  | {
+      readonly kind: "no_quota";
+      readonly detail: string;
+    };
+
+export interface UsageDetail {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: UsageTone;
+}
+
 export interface UsageWindow {
   readonly id: string;
   readonly label: string;
+  readonly shortLabel?: string;
+  readonly summary?: boolean;
   readonly used: number;
   readonly limit: number;
+  /** True when neither `usedPct` nor `remainingPct` was reported; never render as 0%. */
+  readonly unknown?: boolean;
   readonly unit: "tokens" | "requests" | "percent" | "credits";
   readonly resetsAt?: number;
   readonly runsOutAt?: number;
+  readonly shortfallPct?: number;
+  readonly tone?: UsageTone;
   readonly pinned: boolean;
 }
 
 export interface UsageBalance {
+  readonly id?: string;
+  readonly label?: string;
   readonly currency: string;
+  readonly used?: number;
   readonly remaining: number;
   readonly total?: number;
+  readonly resetsAt?: number;
+  readonly tone?: UsageTone;
 }
 
 export interface UsageHistoryPoint {
@@ -1059,11 +1097,19 @@ export interface UsageReport {
   readonly serverId: string;
   readonly providerId: string;
   readonly providerName: string;
+  readonly status?: UsageReportStatus;
+  readonly problem?: UsageProblem;
+  readonly error?: string;
+  readonly stale?: boolean;
+  readonly sourceLabel?: string;
   readonly accountLabel?: string;
   readonly planBadge?: string;
+  readonly fetchedAt?: number;
   readonly updatedAt: number;
   readonly windows: readonly UsageWindow[];
   readonly balance?: UsageBalance;
+  readonly balances?: readonly UsageBalance[];
+  readonly details?: readonly UsageDetail[];
   readonly history: readonly UsageHistoryPoint[];
 }
 

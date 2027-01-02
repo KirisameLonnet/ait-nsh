@@ -3,13 +3,14 @@
 // side-by-side CPU & Memory stats + sparklines, Network down/up dual-line chart,
 // per-disk progress bars, and a compact host metadata footer.
 
-import { computed, signal, Text, token, View } from "nsh";
+import { computed, Scroll, signal, Text, token, View } from "nsh";
 
 import type { HostConnectionStatus, HostMetricsSample } from "@/contracts";
 import {
   Area,
   Button,
   CloseIcon,
+  createScrollEdgeBounds,
   Grid,
   HardDriveIcon,
   Icon,
@@ -24,6 +25,7 @@ import {
   PopoverTrigger,
   Progress,
   RotateCwIcon,
+  ScrollEdgeFade,
   Select,
   SelectContent,
   SelectItem,
@@ -55,7 +57,8 @@ import {
 } from "./host-monitor-model";
 
 const POPOVER_WIDTH = 380;
-const MAX_VISIBLE_DISKS = 4;
+const DISK_SCROLL_THRESHOLD = 4;
+const DISK_LIST_MAX_HEIGHT = 134;
 
 const HOST_DOT: Record<HostConnectionStatus, string> = {
   online: "size-2 rounded-full bg-success",
@@ -280,8 +283,7 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
   const disks = computed<readonly NormalizedDiskRow[]>(() => normalizeDisks(metrics()), {
     equals: sameNormalizedDisks,
   });
-  const visibleDisks = computed(() => disks().slice(0, MAX_VISIBLE_DISKS));
-  const hiddenDiskCount = computed(() => Math.max(0, disks().length - MAX_VISIBLE_DISKS));
+  const scrollDisks = computed(() => disks().length > DISK_SCROLL_THRESHOLD);
 
   const statusLabel = computed(() => {
     const s = state();
@@ -345,16 +347,20 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
   };
 
   return (
-    <View testID="host-monitor-popover" class="gap-3">
+    <View testID="host-monitor-popover" class="min-w-0 gap-3 overflow-hidden">
       {/* Row 1: Host switcher, live/offline state, latency, close */}
-      <View class="flex-row items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+      <View class="min-w-0 flex-row items-center justify-between gap-2 overflow-hidden">
+        <View class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
           <If
             when={hosts().length > 1}
             else={
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5 px-0.5">
-                <Icon icon={MonitorIcon} size={14} tint={token("muted-foreground")} />
-                <Text class="truncate text-sm font-semibold text-foreground">
+              <View class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden px-0.5">
+                <Icon icon={MonitorIcon} size={14} tint={token("muted-foreground")} class="shrink-0" />
+                <Text
+                  testID="host-monitor-title"
+                  class="min-w-0 flex-1 shrink line-clamp-1 text-sm font-semibold text-foreground"
+                  style={{ minWidth: 0, flexShrink: 1 }}
+                >
                   {targetHost()?.name ?? "No host"}
                 </Text>
               </View>
@@ -376,8 +382,8 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
                 variant="ghost"
                 icon={MonitorIcon}
                 accessibilityLabel="Select monitored host"
-                class="max-w-[210px] border-0 bg-transparent px-1.5 font-semibold text-foreground hover:bg-ait-hover"
-                style={{ minWidth: 0 }}
+                class="min-w-0 max-w-full shrink border-0 bg-transparent px-1.5 font-semibold text-foreground hover:bg-ait-hover"
+                style={{ minWidth: 0, flexShrink: 1 }}
               />
               <SelectContent
                 side="bottom"
@@ -496,31 +502,38 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
       <If when={metrics() != null}>
         <View class="gap-2.5">
           {/* CPU & Memory side by side */}
-          <View class="gap-1.5">
-            <View class="flex-row gap-2.5">
+          <View class="min-w-0 gap-1.5">
+            <View class="min-w-0 flex-row gap-2.5">
               {/* CPU card */}
-              <View class="min-w-0 flex-1 gap-2 rounded-lg bg-foreground/[0.04] p-2.5">
-                <View class="gap-0.5">
-                  <Legend color={cpuColor()} label="CPU" />
-                  <View class="flex-row items-baseline gap-0.5">
+              <View
+                testID="host-monitor-cpu-card"
+                class="min-w-0 flex-1 gap-2 overflow-hidden rounded-lg bg-foreground/[0.04] p-2.5"
+              >
+                <View class="min-w-0 gap-0.5 overflow-hidden">
+                  <Legend color={cpuColor()} label="CPU" class="min-w-0 overflow-hidden" />
+                  <View class="min-w-0 flex-row items-baseline gap-0.5 overflow-hidden">
                     <Text
                       testID="host-monitor-cpu-value"
-                      class={`text-2xl font-semibold tracking-tight ${
+                      class={`min-w-0 shrink line-clamp-1 text-2xl font-semibold tracking-tight ${
                         stale()
                           ? "text-muted-foreground"
                           : cpuAlert()
                             ? "text-destructive"
                             : "text-foreground"
                       }`}
-                      style={{ fontVariant: ["tabular-nums"] }}
+                      style={{ minWidth: 0, flexShrink: 1, fontVariant: ["tabular-nums"] }}
                     >
                       {cpuParts().text}
                     </Text>
                     <If when={cpuParts().unit}>
-                      {(u) => <Text class="text-xs text-muted-foreground">{u()}</Text>}
+                      {(u) => <Text class="shrink-0 text-xs text-muted-foreground">{u()}</Text>}
                     </If>
                   </View>
-                  <Text class="truncate text-[11px] text-muted-foreground">
+                  <Text
+                    testID="host-monitor-cpu-note"
+                    class="min-w-0 w-full line-clamp-1 text-[11px] text-muted-foreground"
+                    style={{ minWidth: 0, flexShrink: 1 }}
+                  >
                     {stale() ? "Last sample" : "Utilization"}
                   </Text>
                 </View>
@@ -538,27 +551,36 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
               </View>
 
               {/* Memory card */}
-              <View class="min-w-0 flex-1 gap-2 rounded-lg bg-foreground/[0.04] p-2.5">
-                <View class="gap-0.5">
+              <View
+                testID="host-monitor-mem-card"
+                class="min-w-0 flex-1 gap-2 overflow-hidden rounded-lg bg-foreground/[0.04] p-2.5"
+              >
+                <View class="min-w-0 gap-0.5 overflow-hidden">
                   <Legend
                     color={memColor()}
-                    label={usesPressure() ? "Memory pressure" : "Memory"}
+                    label={usesPressure() ? "Pressure" : "Memory"}
+                    class="min-w-0 overflow-hidden"
                   />
-                  <View class="flex-row items-baseline gap-0.5">
+                  <View class="min-w-0 flex-row items-baseline gap-0.5 overflow-hidden">
                     <Text
                       testID="host-monitor-mem-value"
-                      class={`text-2xl font-semibold tracking-tight ${
+                      class={`min-w-0 shrink line-clamp-1 text-2xl font-semibold tracking-tight ${
                         stale() ? "text-muted-foreground" : "text-foreground"
                       }`}
-                      style={{ fontVariant: ["tabular-nums"] }}
+                      style={{ minWidth: 0, flexShrink: 1, fontVariant: ["tabular-nums"] }}
                     >
                       {memParts().text}
                     </Text>
                     <If when={memParts().unit}>
-                      {(u) => <Text class="text-xs text-muted-foreground">{u()}</Text>}
+                      {(u) => <Text class="shrink-0 text-xs text-muted-foreground">{u()}</Text>}
                     </If>
                   </View>
-                  <Text class="truncate text-[11px] text-muted-foreground">
+                  <Text
+                    testID="host-monitor-mem-note"
+                    tooltip={tooltipBubble(memSubtitle())}
+                    class="min-w-0 w-full line-clamp-1 text-[11px] text-muted-foreground"
+                    style={{ minWidth: 0, flexShrink: 1, fontVariant: ["tabular-nums"] }}
+                  >
                     {memSubtitle()}
                   </Text>
                 </View>
@@ -576,51 +598,63 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
               </View>
             </View>
 
-            <View class="flex-row items-center justify-between px-0.5">
-              <Text class="text-[11px] text-muted-foreground">{recentCaption()}</Text>
-              <Text class="text-[11px] text-muted-foreground">0–100%</Text>
+            <View class="flex-row items-center justify-between gap-2 px-0.5">
+              <Text class="min-w-0 shrink line-clamp-1 text-[11px] text-muted-foreground">
+                {recentCaption()}
+              </Text>
+              <Text class="shrink-0 text-[11px] text-muted-foreground">0–100%</Text>
             </View>
           </View>
 
           {/* Row 3: Network — two numbers + dual-line chart */}
-          <View class="gap-2 rounded-lg bg-foreground/[0.04] p-2.5">
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-medium text-muted-foreground">Network</Text>
+          <View
+            testID="host-monitor-net-card"
+            class="min-w-0 gap-2 overflow-hidden rounded-lg bg-foreground/[0.04] p-2.5"
+          >
+            <View class="min-w-0 flex-row items-center justify-between gap-2">
+              <Text class="min-w-0 shrink line-clamp-1 text-xs font-medium text-muted-foreground">
+                Network
+              </Text>
               <Text
-                class="text-[11px] text-muted-foreground"
-                style={{ fontVariant: ["tabular-nums"] }}
+                testID="host-monitor-net-scale"
+                class="shrink-0 text-[11px] text-muted-foreground"
+                style={{ flexShrink: 0, fontVariant: ["tabular-nums"] }}
               >
                 {`0–${formatRate(networkScaleMax())}`}
               </Text>
             </View>
 
-            <View class="flex-row items-stretch gap-4">
-              <View class="min-w-0 flex-1 flex-row items-stretch gap-2">
+            <View class="min-w-0 flex-row items-stretch gap-3">
+              <View class="min-w-0 flex-1 flex-row items-stretch gap-2 overflow-hidden">
                 <View
                   class="my-0.5 w-0.5 shrink-0 rounded-full"
                   style={{ backgroundColor: rxColor() }}
                 />
                 <Stat
+                  testID="host-monitor-net-down"
                   label="Down"
                   value={currentRx()}
+                  truncate
                   valueClass={stale() ? "text-muted-foreground" : undefined}
                   selectable={false}
-                  class="min-w-0 flex-1"
-                  style={{ paddingVertical: 0 }}
+                  class="min-w-0 flex-1 overflow-hidden"
+                  style={{ paddingVertical: 0, minWidth: 0 }}
                 />
               </View>
-              <View class="min-w-0 flex-1 flex-row items-stretch gap-2">
+              <View class="min-w-0 flex-1 flex-row items-stretch gap-2 overflow-hidden">
                 <View
                   class="my-0.5 w-0.5 shrink-0 rounded-full"
                   style={{ backgroundColor: txColor() }}
                 />
                 <Stat
+                  testID="host-monitor-net-up"
                   label="Up"
                   value={currentTx()}
+                  truncate
                   valueClass={stale() ? "text-muted-foreground" : undefined}
                   selectable={false}
-                  class="min-w-0 flex-1"
-                  style={{ paddingVertical: 0 }}
+                  class="min-w-0 flex-1 overflow-hidden"
+                  style={{ paddingVertical: 0, minWidth: 0 }}
                 />
               </View>
             </View>
@@ -689,48 +723,50 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
             </View>
           </View>
 
-          {/* Row 4: Disks — each disk one compact row (name, used/total, thin progress bar) */}
-          <If when={visibleDisks().length > 0}>
-            <View class="gap-2.5 px-0.5">
-              <Each of={visibleDisks()} key={(disk) => disk.mount}>
-                {(disk) => (
-                  <View class="gap-1.5">
-                    <View class="flex-row items-center justify-between gap-2">
-                      <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                        <Icon icon={HardDriveIcon} size={12} tint={token("muted-foreground")} />
-                        <Text class="truncate text-xs font-medium text-foreground">
-                          {disk().label}
-                        </Text>
+          {/* Row 4: Disks — each disk one compact row (middle-ellipsized path, fixed right size, thin bar); scrolls when > 4 */}
+          <If when={disks().length > 0}>
+            <If
+              when={scrollDisks()}
+              else={
+                <View testID="host-monitor-disks" class="min-w-0 gap-2.5 px-0.5">
+                  <Each of={disks()} key={(disk) => disk.mount}>
+                    {(disk, idx) => (
+                      <DiskMetricRow disk={disk()} index={idx()} stale={stale()} />
+                    )}
+                  </Each>
+                </View>
+              }
+            >
+              {(() => {
+                const diskScroll = createScrollEdgeBounds();
+                return (
+                  <View class="relative min-w-0">
+                    <Scroll
+                      testID="host-monitor-disks"
+                      class="min-w-0 px-0.5"
+                      style={{ maxHeight: DISK_LIST_MAX_HEIGHT }}
+                      onScroll={diskScroll.onScroll}
+                      onLayout={diskScroll.onLayout}
+                    >
+                      <View class="min-w-0 gap-2.5 pb-1" onLayout={diskScroll.onContentLayout}>
+                        <Each of={disks()} key={(disk) => disk.mount}>
+                          {(disk, idx) => (
+                            <DiskMetricRow disk={disk()} index={idx()} stale={stale()} />
+                          )}
+                        </Each>
                       </View>
-                      <Text
-                        class="shrink-0 text-xs text-muted-foreground"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {`${formatBytes(disk().usedBytes)} / ${formatBytes(disk().totalBytes)}`}
-                      </Text>
-                    </View>
-                    <Progress
-                      value={disk().usedPercent}
-                      height={4}
-                      tone={disk().usedPercent >= 90 ? "destructive" : undefined}
-                      trackClass="bg-foreground/10"
-                      indicatorClass={
-                        stale() && disk().usedPercent < 90 ? "bg-muted-foreground" : undefined
-                      }
-                      indicatorStyle={
-                        stale() && disk().usedPercent < 90 ? { backgroundImage: "none" } : undefined
-                      }
-                      accessibilityLabel={`${disk().label} disk usage`}
+                    </Scroll>
+                    <ScrollEdgeFade
+                      edge="bottom"
+                      floating
+                      blur={false}
+                      surfaceToken="ait-sidebar"
+                      active={!diskScroll.atBottom()}
                     />
                   </View>
-                )}
-              </Each>
-              <If when={hiddenDiskCount() > 0}>
-                <Text class="text-[11px] text-muted-foreground">
-                  {`+${hiddenDiskCount()} more`}
-                </Text>
-              </If>
-            </View>
+                );
+              })()}
+            </If>
           </If>
         </View>
       </If>
@@ -739,16 +775,22 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
       <If when={footerText().length > 0 || sampleClock() != null}>
         <View
           testID="host-monitor-footer"
-          class="flex-row items-center justify-between gap-2 px-0.5"
+          class="min-w-0 flex-row items-center justify-between gap-2 overflow-hidden px-0.5"
         >
-          <Text class="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+          <Text
+            testID="host-monitor-footer-meta"
+            tooltip={tooltipBubble(footerText())}
+            class="min-w-0 flex-1 shrink line-clamp-1 text-[11px] text-muted-foreground"
+            style={{ minWidth: 0, flexShrink: 1 }}
+          >
             {footerText()}
           </Text>
           <If when={sampleClock()}>
             {(clock) => (
               <Text
+                testID="host-monitor-footer-clock"
                 class="shrink-0 text-[11px] text-muted-foreground"
-                style={{ fontVariant: ["tabular-nums"] }}
+                style={{ flexShrink: 0, fontVariant: ["tabular-nums"] }}
               >
                 {clock()}
               </Text>
@@ -756,6 +798,57 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
           </If>
         </View>
       </If>
+    </View>
+  );
+}
+
+function DiskMetricRow(props: {
+  readonly disk: NormalizedDiskRow;
+  readonly index: number;
+  readonly stale: boolean;
+}) {
+  return (
+    <View testID={`host-monitor-disk-row-${props.index}`} class="min-w-0 gap-1.5 overflow-hidden">
+      <View class="min-w-0 flex-row items-center gap-2 overflow-hidden">
+        <View
+          tooltip={tooltipBubble(props.disk.mount)}
+          class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden"
+        >
+          <Icon
+            icon={HardDriveIcon}
+            size={12}
+            tint={token("muted-foreground")}
+            class="shrink-0"
+          />
+          <Text
+            testID={`host-monitor-disk-path-${props.index}`}
+            class="min-w-0 flex-1 shrink line-clamp-1 text-xs font-medium text-foreground"
+            style={{ minWidth: 0, flexShrink: 1, textOverflow: "ellipsis-middle" }}
+          >
+            {props.disk.label}
+          </Text>
+        </View>
+        <Text
+          testID={`host-monitor-disk-size-${props.index}`}
+          class="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
+          style={{ flexShrink: 0, fontVariant: ["tabular-nums"] }}
+        >
+          {`${formatBytes(props.disk.usedBytes)} / ${formatBytes(props.disk.totalBytes)}`}
+        </Text>
+      </View>
+      <Progress
+        value={props.disk.usedPercent}
+        height={4}
+        tone={props.disk.usedPercent >= 90 ? "destructive" : undefined}
+        trackClass="bg-foreground/10"
+        indicatorClass={
+          props.stale && props.disk.usedPercent < 90 ? "bg-muted-foreground" : undefined
+        }
+        indicatorStyle={
+          props.stale && props.disk.usedPercent < 90 ? { backgroundImage: "none" } : undefined
+        }
+        accessibilityLabel={`${props.disk.label} disk usage`}
+      />
     </View>
   );
 }

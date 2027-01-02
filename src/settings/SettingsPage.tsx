@@ -401,7 +401,11 @@ export function SettingsPage() {
                 onLayout={scrollBounds.onLayout}
               >
                 <View
-                  class="w-full max-w-[720px] self-center px-6 pt-6 pb-12"
+                  class={`w-full self-center px-6 pt-6 pb-12 ${
+                    selection().scope === "host" && selection().section === "usage"
+                      ? "max-w-[1080px]"
+                      : "max-w-[720px]"
+                  }`}
                   onLayout={(event) => {
                     setSettingsPaneWidth(Math.round(event.bounds.size.width));
                     scrollBounds.onContentLayout(event);

@@ -12,8 +12,12 @@ import type {
   SlashCommandItem,
   TerminalProfile,
   UsageBalance,
+  UsageDetail,
   UsageHistoryPoint,
+  UsageProblem,
   UsageReport,
+  UsageReportStatus,
+  UsageTone,
   UsageWindow,
   WorkspaceLabel,
   WorkspaceScriptDescriptor,
@@ -61,6 +65,40 @@ export function toProviders(result: unknown, configResult?: unknown): ProviderDe
   });
 }
 
+function toUsageTone(raw: unknown): UsageTone | undefined {
+  const s = str(raw);
+  return s === "default" || s === "ok" || s === "warning" || s === "danger" ? s : undefined;
+}
+
+function toUsageStatus(raw: unknown): UsageReportStatus {
+  const s = str(raw);
+  if (s === "unavailable" || s === "error") return s;
+  return "available";
+}
+
+function toUsageProblem(raw: unknown): UsageProblem | undefined {
+  const p = obj(raw);
+  const kind = str(p.kind);
+  if (kind === "expired") {
+    return compact({
+      kind: "expired" as const,
+      expiresAt: str(p.expiresAt) ?? "",
+      refreshedBy: str(p.refreshedBy),
+    }) as unknown as UsageProblem;
+  }
+  if (kind === "rejected") {
+    return compact({
+      kind: "rejected" as const,
+      status: num(p.status) ?? 401,
+      refreshedBy: str(p.refreshedBy),
+    }) as unknown as UsageProblem;
+  }
+  if (kind === "no_quota") {
+    return { kind: "no_quota", detail: str(p.detail) ?? "" };
+  }
+  return undefined;
+}
+
 export function toUsage(serverId: string, result: unknown, history: unknown, pinned: ReadonlySet<string>): UsageReport[] {
   const rows: UsageHistoryPoint[] = list(obj(history).rows).map((raw) => {
     const row = obj(raw);
@@ -77,38 +115,107 @@ export function toUsage(serverId: string, result: unknown, history: unknown, pin
   return list(obj(result).providers).map((raw) => {
     const provider = obj(raw);
     const id = str(provider.providerId) ?? str(provider.provider) ?? "";
+    const status = toUsageStatus(provider.status);
+    const problem = toUsageProblem(provider.problem);
+    const error = str(provider.error);
     const last = obj(provider.lastSuccessful);
+    const lastReport = obj(last.report);
+    const hasCurrentData = list(provider.windows).length > 0 || list(provider.balances).length > 0;
+    const hasLastData = list(lastReport.windows).length > 0 || list(lastReport.balances).length > 0;
     // The quotas are the provider's own fields. A failed read has none: the last good one stands in.
-    const report = list(provider.windows).length > 0 || list(provider.balances).length > 0 ? provider : obj(last.report);
+    const report = hasCurrentData ? provider : hasLastData ? lastReport : provider;
+    const stale = status !== "available" && !hasCurrentData && hasLastData;
     const windows: UsageWindow[] = list(report.windows).map((rawWindow) => {
       const window = obj(rawWindow);
-      const used = num(window.usedPct) ?? (num(window.remainingPct) !== undefined ? 100 - num(window.remainingPct)! : 0);
+      const rawUsed = num(window.usedPct);
+      const rawRemaining = num(window.remainingPct);
+      const unknown = rawUsed === undefined && rawRemaining === undefined;
+      const used = unknown
+        ? 0
+        : Math.min(100, Math.max(0, rawUsed ?? 100 - rawRemaining!));
       const windowId = str(window.id) ?? "";
-      return {
+      return compact({
         id: windowId,
         label: str(window.label) ?? windowId,
+        shortLabel: str(window.shortLabel),
+        summary: typeof window.summary === "boolean" ? window.summary : undefined,
         used,
         limit: 100,
-        unit: "percent",
+        unknown: unknown ? true : undefined,
+        unit: "percent" as const,
         resetsAt: time(window.resetsAt),
         runsOutAt: time(window.runsOutAt),
+        shortfallPct: num(window.shortfallPct),
+        tone: toUsageTone(window.tone),
         pinned: pinned.has(`${serverId}/${id}/${windowId}`),
-      };
+      }) as unknown as UsageWindow;
     });
-    const first = obj(list(report.balances)[0]);
-    const balance: UsageBalance | undefined =
-      num(first.remaining) === undefined
-        ? undefined
-        : { currency: (str(first.unit) ?? "usd").toUpperCase(), remaining: num(first.remaining)!, total: num(first.limit) };
+    const balances: UsageBalance[] = list(report.balances)
+      .map(obj)
+      .flatMap((entry): UsageBalance[] => {
+        const remaining = num(entry.remaining);
+        const usedVal = num(entry.used);
+        const limitVal = num(entry.limit);
+        if (remaining === undefined && usedVal === undefined) return [];
+        const resolvedRemaining =
+          remaining ?? (limitVal !== undefined && usedVal !== undefined ? Math.max(0, limitVal - usedVal) : 0);
+        return [
+          compact({
+            id: str(entry.id),
+            label: str(entry.label),
+            currency: (str(entry.unit) ?? "usd").toUpperCase(),
+            used: usedVal,
+            remaining: resolvedRemaining,
+            total: limitVal,
+            resetsAt: time(entry.resetsAt),
+            tone: toUsageTone(entry.tone),
+          }) as unknown as UsageBalance,
+        ];
+      });
+    const details: UsageDetail[] = list(report.details)
+      .map(obj)
+      .flatMap((entry): UsageDetail[] => {
+        const detailId = str(entry.id);
+        const label = str(entry.label);
+        const value = str(entry.value);
+        if (!label || value === undefined) return [];
+        return [
+          compact({
+            id: detailId ?? label,
+            label,
+            value,
+            tone: toUsageTone(entry.tone),
+          }) as unknown as UsageDetail,
+        ];
+      });
+    const firstBalance = balances[0];
+    const balance: UsageBalance | undefined = firstBalance
+      ? { currency: firstBalance.currency, remaining: firstBalance.remaining, total: firstBalance.total }
+      : undefined;
+    const fetchedAt = time(provider.fetchedAt) ?? time(obj(result).fetchedAt);
+    const updatedAt =
+      (stale ? time(last.fetchedAt) : undefined) ??
+      time(provider.successfulAt) ??
+      time(last.fetchedAt) ??
+      fetchedAt ??
+      0;
     return {
       serverId,
       providerId: id,
       providerName: str(provider.displayName) ?? str(provider.label) ?? id,
+      status,
+      ...(problem ? { problem } : {}),
+      ...(error ? { error } : {}),
+      ...(stale ? { stale: true } : {}),
+      ...(str(provider.sourceLabel) ? { sourceLabel: str(provider.sourceLabel) } : {}),
       accountLabel: str(provider.accountLabel),
       planBadge: str(provider.planLabel) ?? str(report.planLabel),
-      updatedAt: time(provider.successfulAt) ?? time(last.fetchedAt) ?? time(provider.fetchedAt) ?? time(obj(result).fetchedAt) ?? 0,
+      ...(fetchedAt !== undefined ? { fetchedAt } : {}),
+      updatedAt,
       windows,
       balance,
+      ...(balances.length > 0 ? { balances } : {}),
+      ...(details.length > 0 ? { details } : {}),
       history: rows.filter((row) => row.providerId === id),
     };
   });

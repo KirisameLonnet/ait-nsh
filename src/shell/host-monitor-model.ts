@@ -217,40 +217,44 @@ export function buildSeriesSegments(
 
   const cutoff = end - windowMs;
   const visible = samples.filter((s) => s.at >= cutoff);
-  const firstAt = visible[0]?.at ?? end;
+  // After a pause/sleep gap exceeding `gapMs`, restart from the most recent contiguous run
+  // rather than showing disconnected historical fragments.
+  let runStart = 0;
+  for (let i = visible.length - 1; i > 0; i -= 1) {
+    if (visible[i]!.at - visible[i - 1]!.at > gapMs) {
+      runStart = i;
+      break;
+    }
+  }
+  const activeRun = visible.slice(runStart);
+  const firstAt = activeRun[0]?.at ?? end;
   const span = Math.max(HOST_HISTORY_MIN_SPAN_MS, end - firstAt);
   const domainStart = end - span;
   const windowSeconds = Math.max(0, Math.round((end - firstAt) / 1000));
 
   const segments: SeriesSegment[] = [];
   let current: SeriesPoint[] = [];
-  let previousAt: number | null = null;
 
   const flush = () => {
     if (current.length >= 2) {
       segments.push({
-        id: `${current[0]!.at}-${current[current.length - 1]!.at}-${segments.length}`,
+        id: String(current[0]!.at),
         points: current,
       });
     }
     current = [];
   };
 
-  for (const sample of visible) {
+  for (const sample of activeRun) {
     const raw = pick(sample);
     if (raw == null || !Number.isFinite(raw)) {
       flush();
-      previousAt = null;
       continue;
-    }
-    if (previousAt !== null && sample.at - previousAt > gapMs) {
-      flush();
     }
     let value = raw;
     if (clampMin !== undefined && value < clampMin) value = clampMin;
     if (clampMax !== undefined && value > clampMax) value = clampMax;
     current.push({ at: sample.at, value });
-    previousAt = sample.at;
   }
   flush();
 
@@ -383,6 +387,52 @@ export function formatSampleClock(timestampMs: number | null | undefined): strin
   return `${hh}:${mm}:${ss}`;
 }
 
+const IGNORED_MOUNT_PREFIXES = [
+  "/proc",
+  "/sys",
+  "/dev",
+  "/run",
+  "/snap/",
+  "/private/var/vm",
+  "/System/Volumes/VM",
+  "/System/Volumes/Preboot",
+  "/System/Volumes/Update",
+  "/System/Volumes/xarts",
+  "/System/Volumes/iSCPreboot",
+  "/System/Volumes/Hardware",
+  "/System/Volumes/Recovery",
+] as const;
+
+const IGNORED_MOUNT_FRAGMENTS = [
+  "/.ait-server-desktop/worktrees/",
+  "/.ait/worktrees/",
+  "/layerfs/",
+  "/Library/Developer/CoreSimulator/",
+] as const;
+
+/** True when a mount path represents a virtual, system-internal, or isolated worktree overlay mount. */
+export function isIgnoredDiskMount(mount: string): boolean {
+  const normalized = mount.trim().replace(/\\/g, "/");
+  if (!normalized) return true;
+  if (normalized === "/") return false;
+  for (const prefix of IGNORED_MOUNT_PREFIXES) {
+    if (prefix.endsWith("/")) {
+      if (normalized.startsWith(prefix)) return true;
+    } else if (normalized === prefix || normalized.startsWith(`${prefix}/`)) {
+      return true;
+    }
+  }
+  for (const fragment of IGNORED_MOUNT_FRAGMENTS) {
+    if (normalized.includes(fragment)) return true;
+  }
+  return false;
+}
+
+function mountDepth(mount: string): number {
+  if (mount === "/") return 0;
+  return mount.split("/").filter(Boolean).length;
+}
+
 export function normalizeDisks(metrics: HostSystemMetrics | undefined): readonly NormalizedDiskRow[] {
   if (!metrics) return [];
   let source: readonly HostDiskMetrics[];
@@ -397,26 +447,52 @@ export function normalizeDisks(metrics: HostSystemMetrics | undefined): readonly
     return [];
   }
 
-  const ordered = [...source].sort((a, b) => {
+  // Filter out zero-capacity mounts and virtual/overlay/worktree mounts.
+  const valid = source.filter(
+    (disk) =>
+      Number.isFinite(disk.totalBytes) &&
+      disk.totalBytes > 0 &&
+      !isIgnoredDiskMount(disk.mount),
+  );
+
+  // Order shallowest mount first (`/` first) so bind/overlay duplicates collapse to the primary mount.
+  const ordered = [...valid].sort((a, b) => {
     if (a.mount === "/") return -1;
     if (b.mount === "/") return 1;
+    const depthDiff = mountDepth(a.mount) - mountDepth(b.mount);
+    if (depthDiff !== 0) return depthDiff;
+    if (a.mount.length !== b.mount.length) return a.mount.length - b.mount.length;
     return a.mount.localeCompare(b.mount);
   });
 
-  return ordered.map((disk) => {
+  // Deduplicate same-device bind/overlay mounts (identical total + available bytes, or duplicate mount).
+  const seenMounts = new Set<string>();
+  const seenVolumes = new Set<string>();
+  const rows: NormalizedDiskRow[] = [];
+
+  for (const disk of ordered) {
     const totalBytes = Math.max(0, disk.totalBytes);
     const availableBytes = Math.max(0, Math.min(totalBytes, disk.availableBytes));
+    const mountKey = disk.mount.trim();
+    const volumeKey = `${totalBytes}:${availableBytes}`;
+    if (seenMounts.has(mountKey) || seenVolumes.has(volumeKey)) continue;
+    seenMounts.add(mountKey);
+    seenVolumes.add(volumeKey);
+
     const usedBytes = Math.max(0, totalBytes - availableBytes);
-    const usedPercent = totalBytes > 0 ? Math.min(100, Math.max(0, (usedBytes / totalBytes) * 100)) : 0;
-    return {
+    const usedPercent =
+      totalBytes > 0 ? Math.min(100, Math.max(0, (usedBytes / totalBytes) * 100)) : 0;
+    rows.push({
       mount: disk.mount,
       label: formatDiskLabel(disk.mount, metrics.platform),
       totalBytes,
       availableBytes,
       usedBytes,
       usedPercent,
-    };
-  });
+    });
+  }
+
+  return rows;
 }
 
 export function sameNormalizedDisks(
