@@ -69,6 +69,16 @@ function signInDemo() {
   for (const fn of listeners) fn(next);
 }
 
+function signOutDemo() {
+  const next: AccountView = {
+    ...accountViewSig(),
+    phase: "signedOut",
+    userName: null,
+  };
+  accountViewSig.set(next);
+  for (const fn of listeners) fn(next);
+}
+
 mount(() => (
   <AitStoreContext.Provider value={store}>
     <DaemonClientContext.Provider value={daemon}>
@@ -79,6 +89,9 @@ mount(() => (
               <View class="flex-row gap-2 p-2">
                 <View role="button" onPress={signInDemo}>
                   <Text>trigger-sign-in</Text>
+                </View>
+                <View role="button" onPress={signOutDemo}>
+                  <Text>trigger-sign-out</Text>
                 </View>
               </View>
               <NoHost />

@@ -23,6 +23,7 @@ import { createFileDownloadPort } from "./downloads";
 import { createFileWatchPort } from "./file-watch";
 import { createHostSettingsPort } from "./host-settings";
 import { localProjectOpener } from "./open-local-project";
+import { projectIconCache } from "./project-icon-cache";
 import { createDaemonClient } from "./daemon";
 import { createImportSessionPreviewPort } from "./import-preview";
 import { createProvidersPort } from "./providers";
@@ -113,6 +114,10 @@ export function createRuntime() {
     const starting = Core.start({ clientVersion });
     state.connect();
     void state.restore();
+    void projectIconCache.restore();
+    effect(() => {
+      projectIconCache.setHosts(state.store.hosts().map((host) => host.id));
+    });
     starting.then(state.started, (error: unknown) => {
       console.error(`The client core did not start: ${String(error)}`);
       state.started();

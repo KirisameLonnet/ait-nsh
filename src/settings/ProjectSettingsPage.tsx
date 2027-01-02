@@ -2,7 +2,7 @@
 // Matches `vendor/ait/apps/mobile/src/screens/project-settings-screen.tsx` and
 // `vendor/ait/apps/mobile/src/components/project-edit-sheet.tsx`.
 
-import { batch, computed, effect, Image, linkedSignal, Picker, signal, Text, token, untracked, View } from "nsh";
+import { batch, computed, effect, linkedSignal, Picker, signal, Text, token, untracked, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
 import { AitStoreContext, type ProjectDescriptor } from "@/contracts";
@@ -23,9 +23,12 @@ import {
   MenuTrigger,
   MoreIcon,
   PencilIcon,
+  ProjectIcon,
+  ProjectIconView,
   Spinner,
   Switch,
   toast,
+  useProjectIconLoader,
 } from "@/ui";
 
 import {
@@ -80,11 +83,6 @@ function toBase64(bytes: Uint8Array): string {
     text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   }
   return btoa(text);
-}
-
-function projectMonogram(name: string): string {
-  const trimmed = name.trim();
-  return trimmed.length > 0 ? trimmed.slice(0, 1).toUpperCase() : "?";
 }
 
 function scriptHint(script: ProjectScriptDraft): string {
@@ -213,7 +211,16 @@ function ProjectListView(props: {
                 }`}
               >
                 <View class="flex-row items-center justify-between gap-2">
-                  <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                  <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                    <ProjectIcon
+                      serverId={props.serverId}
+                      projectId={proj().id}
+                      name={proj().name}
+                      rootPath={proj().rootPath}
+                      iconRevision={proj().iconRevision}
+                      customIconRevision={proj().customIconRevision}
+                      size={24}
+                    />
                     <Text class="truncate text-sm font-semibold text-foreground">
                       {proj().name}
                     </Text>
@@ -364,9 +371,14 @@ function ProjectSettingsDetail(props: {
       >
         <View class="gap-5">
           <View class="flex-row items-center gap-3">
-            <ProjectAvatar
-              uri={iconUri()}
+            <ProjectIcon
+              serverId={props.serverId}
+              projectId={props.project.id}
               name={props.project.name}
+              rootPath={props.project.rootPath}
+              iconRevision={props.project.iconRevision}
+              customIconRevision={props.project.customIconRevision}
+              overrideUri={iconUri() ?? undefined}
               size={36}
             />
             <View class="min-w-0 flex-1 gap-0.5">
@@ -448,36 +460,6 @@ function ProjectSettingsDetail(props: {
   );
 }
 
-function ProjectAvatar(props: {
-  readonly uri: string | null;
-  readonly name: string;
-  readonly size: number;
-}) {
-  return (
-    <If
-      when={props.uri}
-      else={
-        <View
-          class="items-center justify-center rounded-md bg-muted"
-          style={{ width: props.size, height: props.size }}
-        >
-          <Text class="text-sm font-semibold text-foreground">
-            {projectMonogram(props.name)}
-          </Text>
-        </View>
-      }
-    >
-      {(src) => (
-        <Image
-          src={src()}
-          class="rounded-md border border-border"
-          style={{ width: props.size, height: props.size }}
-        />
-      )}
-    </If>
-  );
-}
-
 function ProjectEditDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -490,27 +472,29 @@ function ProjectEditDialog(props: {
   readonly currentIconUri: string | null;
   readonly onSaved: () => void;
 }) {
-  const target = signal<{ readonly serverId: string; readonly project: ProjectDescriptor } | null>(null);
-  const name = signal("");
-  const iconChoice = signal<"unchanged" | "automatic" | "upload">("unchanged");
-  const pickedFile = signal<{ name: string; mimeType: string; data: string } | null>(null);
-  const saving = signal(false);
-  const error = signal<{ scope: "name" | "icon"; message: string; unknown?: boolean } | null>(null);
-
-  effect(() => {
-    if (!props.open) {
-      target.set(null);
-      return;
-    }
-    batch(() => {
-      target.set({ serverId: props.serverId, project: props.project });
-      name.set(props.customName ?? "");
-      iconChoice.set("unchanged");
-      pickedFile.set(null);
-      saving.set(false);
-      error.set(null);
-    });
+  const iconLoader = useProjectIconLoader();
+  const target = computed<{ readonly serverId: string; readonly project: ProjectDescriptor } | null>(
+    () => (props.open ? untracked(() => ({ serverId: props.serverId, project: props.project })) : null),
+  );
+  const name = linkedSignal(() => (props.open ? untracked(() => props.customName ?? "") : ""));
+  const iconChoice = linkedSignal<"unchanged" | "automatic" | "upload">(() => {
+    props.open;
+    return "unchanged";
   });
+  const pickedFile = linkedSignal<{ name: string; mimeType: string; data: string } | null>(() => {
+    props.open;
+    return null;
+  });
+  const saving = linkedSignal(() => {
+    props.open;
+    return false;
+  });
+  const error = linkedSignal<{ scope: "name" | "icon"; message: string; unknown?: boolean } | null>(
+    () => {
+      props.open;
+      return null;
+    },
+  );
 
   const pendingRename = computed(() => {
     const trimmed = name().trim();
@@ -588,6 +572,7 @@ function ProjectEditDialog(props: {
       if (icon) {
         try {
           await props.port.setIcon(bound.serverId, bound.project.id, icon);
+          iconLoader?.invalidate(bound.serverId, bound.project.id);
         } catch (cause) {
           error.set({
             scope: "icon",
@@ -642,9 +627,10 @@ function ProjectEditDialog(props: {
             <View class="gap-2">
               <Text class="text-xs font-medium text-foreground">Icon</Text>
               <View class="flex-row flex-wrap items-center gap-2.5">
-                <ProjectAvatar
-                  uri={previewUri()}
+                <ProjectIconView
+                  iconDataUri={previewUri()}
                   name={props.project.name}
+                  projectKey={`${props.serverId}:${props.project.id}`}
                   size={40}
                 />
                 <Button

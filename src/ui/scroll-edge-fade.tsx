@@ -38,6 +38,13 @@ export interface ScrollEdgeFadeProps {
   readonly bare?: boolean;
 }
 
+/**
+ * How far a blur over the see-through window base reaches past the sides it is cut at (points). A
+ * blur has no pixels beyond its own bounds and repeats the last ones, so it shifts the base's color
+ * there: cut at its bounds, it leaves a visible line against the base beside it.
+ */
+const BLUR_BLEED = 64;
+
 /** How far past floating chrome its content is back at full strength (points). */
 const MASK_RUN = { top: 32, bottom: 40 } as const;
 /** What is left of the content where the chrome begins. */
@@ -101,12 +108,26 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   return (
     <If when={active() && spec().kind !== "none"}>
       <If when={spec().kind === "progressive-blur"}>
-        <ProgressiveBlur
-          edge={props.edge}
-          blur={spec().blur}
-          fadeStop={1}
-          style={{ height: band(), zIndex: 12, ...placement() }}
-        />
+        <View
+          testID={props.bare ? `scroll-edge-blur-${props.edge}` : undefined}
+          style={{
+            position: "absolute",
+            start: 0,
+            end: 0,
+            height: band(),
+            zIndex: 12,
+            overflow: "hidden",
+            pointerEvents: "none",
+            ...placement(),
+          }}
+        >
+          <ProgressiveBlur
+            edge={props.edge}
+            blur={spec().blur}
+            fadeStop={1}
+            style={{ height: band(), ...(props.bare ? { start: -BLUR_BLEED, end: -BLUR_BLEED } : {}) }}
+          />
+        </View>
       </If>
       <If when={!props.bare}>
         <View

@@ -118,7 +118,7 @@ export function StatusBarGit(props: StatusBarGitProps) {
               role="button"
               accessibilityLabel={triggerA11y()}
               tooltip={tooltipBubble(triggerTooltip())}
-              class="min-h-[26px] min-w-0 shrink flex-row items-center gap-2 rounded-md px-1.5 hover:bg-ait-hover"
+              class="min-h-[26px] min-w-0 shrink flex-row items-center gap-2 rounded-md px-1.5 hover:bg-foreground/6"
             >
               <If when={props.showBranch && workspace()?.branch}>
                 <View class="min-w-0 shrink flex-row items-center gap-1">
@@ -342,7 +342,7 @@ export function StatusBarGit(props: StatusBarGitProps) {
                                 class={`flex-1 items-center rounded px-1.5 py-0.5 ${
                                   currentMergeMethod() === m()
                                     ? "bg-foreground/12"
-                                    : "hover:bg-ait-hover"
+                                    : "hover:bg-foreground/6"
                                 }`}
                               >
                                 <Text
@@ -392,7 +392,7 @@ export function StatusBarGit(props: StatusBarGitProps) {
                     role="button"
                     accessibilityLabel="More Git actions"
                     onPress={() => more.update((shown) => !shown)}
-                    class="min-h-[28px] flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-ait-hover active:bg-foreground/12"
+                    class="min-h-[28px] flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-foreground/6 active:bg-foreground/12"
                   >
                     <Text class="min-w-0 flex-1 text-xs text-muted-foreground">More</Text>
                     <Icon
@@ -533,7 +533,7 @@ function CardActionRow(props: {
         if (!props.disabled) props.onPress();
       }}
       class={`min-h-[28px] flex-row items-center gap-2 rounded-md px-2 py-1 ${
-        props.disabled ? "opacity-45" : "hover:bg-ait-hover active:bg-foreground/12"
+        props.disabled ? "opacity-45" : "hover:bg-foreground/6 active:bg-foreground/12"
       }`}
     >
       <Text

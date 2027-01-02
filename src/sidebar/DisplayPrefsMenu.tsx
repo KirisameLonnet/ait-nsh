@@ -12,6 +12,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  ProjectIcon,
   SegmentedControl,
   SegmentedControlItem,
   Sheet,
@@ -168,8 +169,8 @@ function PrefsPanel(props: { store: AitStorePort }) {
             onPress={() => page.set("filters")}
             class={
               isMobileLayout()
-                ? "min-h-[48px] flex-row items-center justify-between rounded-xl px-3 py-2.5 hover:bg-ait-hover active:bg-ait-hover"
-                : "flex-row items-center justify-between rounded-md px-2 py-1.5 hover:bg-ait-hover"
+                ? "min-h-[48px] flex-row items-center justify-between rounded-xl px-3 py-2.5 hover:bg-foreground/6 active:bg-foreground/16"
+                : "flex-row items-center justify-between rounded-md px-2 py-1.5 hover:bg-foreground/6"
             }
           >
             <Text class="text-sm text-foreground">
@@ -244,6 +245,17 @@ function FiltersPage(props: { store: AitStorePort; onBack: () => void }) {
             <ChoiceRow
               title={project().name}
               hint={hostName(project().serverId)}
+              leading={
+                <ProjectIcon
+                  serverId={project().serverId}
+                  projectId={project().id}
+                  name={project().name}
+                  rootPath={project().rootPath}
+                  iconRevision={project().iconRevision}
+                  customIconRevision={project().customIconRevision}
+                  size={16}
+                />
+              }
               selected={
                 prefs().projectFilterId === project().id &&
                 prefs().hostFilterId === project().serverId

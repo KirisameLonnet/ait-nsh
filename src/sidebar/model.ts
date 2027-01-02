@@ -50,8 +50,10 @@ export interface SidebarSection {
   readonly kind: "pinned" | "project" | "status";
   readonly status?: WorkspaceStatus;
   readonly workspaces: readonly WorkspaceDescriptor[];
-  /** The project of a project section. */
+  /** The project of a project section; the first Host's, when several have a copy of it. */
   readonly project?: ProjectDescriptor;
+  /** Every Host's copy of the project, `project` first, when there is more than one. */
+  readonly copies?: readonly ProjectDescriptor[];
 }
 
 /** One row of the virtualized tree: a section header or a workspace. */
@@ -123,6 +125,27 @@ export function hasActiveFilters(prefs: SidebarDisplayPrefs): boolean {
 
 const byRecency = (a: WorkspaceDescriptor, b: WorkspaceDescriptor) => b.updatedAt - a.updatedAt;
 
+const placementKey = (serverId: string, id: string) => `project:${serverId}:${id}`;
+
+/**
+ * Copies of one upstream repository on several Hosts are one project, as in the original. A Host
+ * with two clones of it keeps those apart: which one belongs with the others is not known.
+ */
+function mergeCopies(projects: readonly ProjectDescriptor[]): ProjectDescriptor[][] {
+  const byKey = new Map<string, ProjectDescriptor[]>();
+  for (const project of projects) {
+    if (!project.projectKey) continue;
+    const copies = byKey.get(project.projectKey);
+    if (copies) copies.push(project);
+    else byKey.set(project.projectKey, [project]);
+  }
+  return [...byKey.values()]
+    .map((copies) =>
+      copies.filter((one) => copies.filter((other) => other.serverId === one.serverId).length === 1),
+    )
+    .filter((copies) => copies.length > 1);
+}
+
 export function buildSections(
   workspaces: readonly WorkspaceDescriptor[],
   projects: readonly ProjectDescriptor[],
@@ -159,8 +182,21 @@ export function buildSections(
 
   // `rest` is already newest-first, so insertion order is "most recently active project first".
   const groups = new Map<string, WorkspaceDescriptor[]>();
+  const copiesOf = new Map<string, readonly ProjectDescriptor[]>();
+  const sectionKeyOf = new Map<string, string>();
+  for (const copies of mergeCopies(projects)) {
+    const keys = copies.map((one) => placementKey(one.serverId, one.id));
+    // One copy's own key stands for all, so a pin or fold made before the others came still holds.
+    const shared = keys.find((key) => pinnedProjects.has(key)) ?? [...keys].sort()[0]!;
+    copiesOf.set(shared, copies);
+    for (const key of keys) sectionKeyOf.set(key, shared);
+  }
+  const groupKey = (serverId: string, id: string) => {
+    const own = placementKey(serverId, id);
+    return sectionKeyOf.get(own) ?? own;
+  };
   for (const ws of rest) {
-    const key = `project:${ws.serverId}:${ws.projectId}`;
+    const key = groupKey(ws.serverId, ws.projectId);
     const members = groups.get(key);
     if (members) members.push(ws);
     else groups.set(key, [ws]);
@@ -173,15 +209,20 @@ export function buildSections(
       if (project.superGroup) continue;
       if (prefs.hostFilterId !== "all" && project.serverId !== prefs.hostFilterId) continue;
       if (prefs.projectFilterId !== "all" && project.id !== prefs.projectFilterId) continue;
-      const key = `project:${project.serverId}:${project.id}`;
+      const key = groupKey(project.serverId, project.id);
       // One that only has pinned workspaces is already on screen under "Pinned".
-      if (!groups.has(key) && !visible.some((ws) => ws.projectId === project.id && ws.serverId === project.serverId)) {
+      if (!groups.has(key) && !visible.some((ws) => groupKey(ws.serverId, ws.projectId) === key)) {
         groups.set(key, []);
       }
     }
   }
   const found = [...groups.entries()].map(([key, members]): SidebarSection => {
     const first = members[0];
+    const copies = copiesOf.get(key);
+    if (copies) {
+      const named = copies.find((one) => one.customNamed) ?? copies[0]!;
+      return { key, title: named.name, kind: "project", workspaces: members, project: copies[0]!, copies };
+    }
     const serverId = first?.serverId ?? key.split(":")[1]!;
     const id = first?.projectId ?? key.slice(`project:${serverId}:`.length);
     const project = projectOf(serverId, id);

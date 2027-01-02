@@ -191,7 +191,7 @@ function TabStrip() {
               {(panel) => (
                 <ListboxItem
                   value={panel().panelId}
-                  class="flex-row items-center gap-1 rounded-md px-0 py-0 pr-1 hover:bg-ait-hover"
+                  class="flex-row items-center gap-1 rounded-md px-0 py-0 pr-1 hover:bg-foreground/6"
                   classList={{ "bg-ait-selected": panel().panelId === currentId() }}
                 >
                   <ContextMenu>

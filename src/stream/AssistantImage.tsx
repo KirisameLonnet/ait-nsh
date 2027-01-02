@@ -30,11 +30,20 @@ export interface AssistantReplyImageProps {
   readonly inLink?: boolean;
 }
 
+interface ImageDisplayState {
+  readonly phase: "loading" | "ready" | "error";
+  readonly uri: string | null;
+  readonly errorText: string | null;
+}
+
+interface AsyncImageResult extends ImageDisplayState {
+  readonly key: string;
+}
+
 export function AssistantReplyImage(props: AssistantReplyImageProps) {
   const port = AssistantImagePortContext();
-  const phase = signal<"idle" | "loading" | "ready" | "error">("idle");
-  const uri = signal<string | null>(null);
-  const errorText = signal<string | null>(null);
+  const asyncResult = signal<AsyncImageResult | null>(null);
+  const decodeFailedUri = signal<string | null>(null);
   const zoomed = signal(false);
   const retryTick = signal(0);
 
@@ -46,65 +55,86 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
     return `${props.serverId}|${res.cwd}|${res.path}`;
   });
 
-  effect(() => {
+  // Synchronous states (invalid source, direct URL, missing host/port, cache hit) derive purely.
+  const syncState = computed<ImageDisplayState | null>(() => {
     void retryTick();
     const res = resolved();
     if (!res) {
-      uri.set(null);
-      errorText.set("Image unavailable");
-      phase.set("error");
-      return;
+      return { phase: "error", uri: null, errorText: "Image unavailable" };
     }
     if (res.kind === "direct") {
-      uri.set(res.uri);
-      errorText.set(null);
-      phase.set("ready");
-      return;
+      return { phase: "ready", uri: res.uri, errorText: null };
     }
-
     if (!props.serverId || !port) {
-      uri.set(null);
-      errorText.set("Host unavailable to load local image");
-      phase.set("error");
-      return;
+      return { phase: "error", uri: null, errorText: "Host unavailable to load local image" };
     }
-
     const key = cacheKey();
     if (key) {
       const hit = getCachedImageDataUri(key);
       if (hit) {
-        uri.set(hit);
-        errorText.set(null);
-        phase.set("ready");
-        return;
+        return { phase: "ready", uri: hit, errorText: null };
       }
     }
+    return null;
+  });
+
+  const activeRequestKey = computed(() => {
+    if (syncState() !== null) return null;
+    const key = cacheKey();
+    return key ? `${key}|${retryTick()}` : null;
+  });
+
+  // Only triggers an async Host RPC fetch when `syncState()` is null; writes happen off-effect.
+  effect(() => {
+    const reqKey = activeRequestKey();
+    if (!reqKey) return;
+    const res = resolved();
+    const serverId = props.serverId;
+    const key = cacheKey();
+    if (!res || res.kind !== "file_rpc" || !serverId || !port) return;
 
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      phase.set("loading");
-      errorText.set(null);
+      asyncResult.set({ key: reqKey, phase: "loading", uri: null, errorText: null });
       port
-        .readImage(props.serverId!, res.cwd, res.path)
+        .readImage(serverId, res.cwd, res.path)
         .then((file) => {
           if (cancelled) return;
           const dataUri = toImageDataUri(file.bytes, file.mimeType);
           if (key) setCachedImageDataUri(key, dataUri);
-          uri.set(dataUri);
-          phase.set("ready");
+          asyncResult.set({ key: reqKey, phase: "ready", uri: dataUri, errorText: null });
         })
         .catch((cause: unknown) => {
           if (cancelled) return;
-          uri.set(null);
-          errorText.set(cause instanceof Error ? cause.message : "Failed to load image");
-          phase.set("error");
+          asyncResult.set({
+            key: reqKey,
+            phase: "error",
+            uri: null,
+            errorText: cause instanceof Error ? cause.message : "Failed to load image",
+          });
         });
     });
 
     return () => {
       cancelled = true;
     };
+  });
+
+  const display = computed<ImageDisplayState>(() => {
+    const sync = syncState();
+    const base: ImageDisplayState = sync
+      ? sync
+      : (() => {
+          const reqKey = activeRequestKey();
+          const asyncVal = asyncResult();
+          if (reqKey && asyncVal && asyncVal.key === reqKey) return asyncVal;
+          return { phase: "loading", uri: null, errorText: null };
+        })();
+    if (base.phase === "ready" && base.uri && decodeFailedUri() === base.uri) {
+      return { phase: "error", uri: null, errorText: "Failed to decode image" };
+    }
+    return base;
   });
 
   const altLabel = () => props.alt || props.title || "Image";
@@ -114,11 +144,11 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
   return (
     <View class="my-2">
       <If
-        when={phase() === "ready" ? uri() : null}
+        when={display().phase === "ready" ? display().uri : null}
         else={
           <View class="flex-row items-center gap-2.5 rounded-lg bg-muted/40 px-3 py-2.5">
             <If
-              when={phase() === "error"}
+              when={display().phase === "error"}
               else={
                 <>
                   <Spinner diameter={14} tint={token("muted-foreground")} />
@@ -129,7 +159,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
               <View class="min-w-0 flex-1 gap-0.5">
                 <Text class="truncate text-xs font-medium text-foreground">{altLabel()}</Text>
                 <Text class="truncate text-xs text-destructive">
-                  {errorText() ?? "Failed to load image"}
+                  {display().errorText ?? "Failed to load image"}
                 </Text>
               </View>
               <If when={resolved()?.kind === "file_rpc" && Boolean(port) && Boolean(props.serverId)}>
@@ -139,6 +169,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
                   onPress={() => {
                     const key = cacheKey();
                     if (key) deleteCachedImageDataUri(key);
+                    decodeFailedUri.set(null);
                     retryTick.update((n) => n + 1);
                   }}
                 >
@@ -160,11 +191,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
               <Image
                 src={srcUri()}
                 style={{ width: thumbWidth(), height: thumbHeight(), objectFit: "contain" }}
-                onError={() => {
-                  uri.set(null);
-                  errorText.set("Failed to decode image");
-                  phase.set("error");
-                }}
+                onError={() => decodeFailedUri.set(srcUri())}
               />
             </View>
             <ImageViewer

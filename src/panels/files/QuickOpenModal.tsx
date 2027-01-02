@@ -1,9 +1,9 @@
 // The command center: the active workspace's files, workspaces, agents and registered commands, or
 // only files ("search files"). Mount it once in the app shell; `shell/commands.ts` binds its keys.
-import { computed, resource, signal, View } from "nsh";
+import { computed, platform, resource, signal, Text, View } from "nsh";
 
 import { AitStoreContext, CommandRegistryContext, DaemonClientContext, resolvePreferredZone } from "@/contracts";
-import { Command, type CommandItem, Dialog, DialogContent } from "@/ui";
+import { Command, type CommandEntry, type CommandItem, CommandRow, Dialog, DialogContent, ProjectIcon } from "@/ui";
 
 import { baseName, dirName } from "./path";
 
@@ -99,6 +99,38 @@ export function QuickOpenModal() {
     }
   };
 
+  const renderRow = (entry: CommandEntry) => {
+    if (entry.id.startsWith("workspace:")) {
+      const workspaceId = entry.id.slice("workspace:".length);
+      const workspace = store.workspaces().find((item) => item.id === workspaceId);
+      const project = workspace
+        ? store.projects(workspace.serverId).find((p) => p.id === workspace.projectId)
+        : undefined;
+      if (workspace && project && !project.superGroup) {
+        return (
+          <View
+            class="flex-row items-center gap-2.5 px-2.5"
+            style={{ minHeight: platform.desktop ? 32 : 44 }}
+          >
+            <ProjectIcon
+              serverId={project.serverId}
+              projectId={project.id}
+              name={project.name}
+              rootPath={project.rootPath}
+              iconRevision={project.iconRevision}
+              customIconRevision={project.customIconRevision}
+              size={16}
+            />
+            <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">
+              {entry.label}
+            </Text>
+          </View>
+        );
+      }
+    }
+    return <CommandRow entry={entry} />;
+  };
+
   return (
     <Dialog open={openSig()} onOpenChange={(open) => openSig.set(open)}>
       <DialogContent
@@ -122,6 +154,7 @@ export function QuickOpenModal() {
             separatorClass="bg-transparent"
             separatorStyle={{ height: 12, marginVertical: 0, backgroundColor: "transparent" }}
             items={items()}
+            renderItem={renderRow}
             query={query()}
             onQueryChange={(event) => query.set(event.query)}
             filterable={false}

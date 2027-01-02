@@ -86,12 +86,21 @@ describe("assistant image helpers and port", () => {
 });
 
 describe("AssistantReplyImage", () => {
-  test("renders thumbnail, shows failure placeholder, and retries flaky load", async () => {
+  test("renders direct, cached, and rpc images, shows sync/async errors, and retries flaky load", async () => {
     const app = await open("./assistant-image.fixture.tsx", OPEN);
     await app.waitFor("label:Zoom OK chart");
+    await app.waitFor("label:Zoom Direct chart");
     await app.waitFor("Image file not found");
     await app.waitFor("Temporary read failure");
+    await app.waitFor("Image unavailable");
+    await app.waitFor("Host unavailable to load local image");
     expect(app.texts().join("\n")).toContain("s1|/repo|assets/ok.png");
+
+    await app.press("Mount cached");
+    await app.waitFor("label:Zoom Cached OK chart");
+    // Cache hit must not trigger a second readImage RPC for assets/ok.png.
+    const callsText = app.texts().find((t) => t.startsWith("calls:")) ?? "";
+    expect(callsText.split("s1|/repo|assets/ok.png").length - 1).toBe(1);
 
     await app.press("Retry >> nth=1");
     await app.waitFor("label:Zoom Flaky chart");

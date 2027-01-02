@@ -39,23 +39,38 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
 
   const sharing = SharingPortContext();
   /** How many shares the Host lists; `null` while it has not said. */
-  const shared = signal<number | null>(null);
   const online = computed(() => store.hostSnapshot(props.serverId)?.status === "online");
-  let reading = 0;
-  effect(() => {
-    outgoingSharesVersion();
+  const sharedKey = computed(() => {
+    const version = outgoingSharesVersion();
     const serverId = props.serverId;
-    const seq = ++reading;
-    shared.set(null);
-    if (!sharing || !online() || isGuestHost(host())) return;
+    if (!sharing || !online() || isGuestHost(host())) return null;
+    return `${serverId}|${version}`;
+  });
+  const sharedResult = signal<{ readonly key: string; readonly count: number } | null>(null);
+  const shared = computed(() => {
+    const key = sharedKey();
+    const res = sharedResult();
+    return key && res?.key === key ? res.count : null;
+  });
+  effect(() => {
+    const key = sharedKey();
+    if (!key || !sharing) return;
+    const serverId = props.serverId;
+    let cancelled = false;
     void sharing.listShares(serverId).then(
       (listed) => {
-        if (seq === reading) {
-          shared.set(listed.shares.filter((one) => one.state !== "revoked").length);
+        if (!cancelled) {
+          sharedResult.set({
+            key,
+            count: listed.shares.filter((one) => one.state !== "revoked").length,
+          });
         }
       },
       () => {}, // Unread is not zero: nothing is shown.
     );
+    return () => {
+      cancelled = true;
+    };
   });
 
   const daemon = useLocalDaemon();

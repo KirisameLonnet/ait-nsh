@@ -56,7 +56,7 @@ describe("createProjectCreatePort", () => {
 });
 
 describe("NewProjectModes views", () => {
-  test("lists GitHub search results and renders clone and directory inputs", async () => {
+  test("lists GitHub search results, clones a repo, and renders directory inputs", async () => {
     const app = await open("./project-create.fixture.tsx", { width: 800, height: 900, platform: "linux" });
     await app.waitFor("example/ait-demo");
     await app.waitFor("private");
@@ -64,6 +64,11 @@ describe("NewProjectModes views", () => {
     await app.waitFor("Parent directory");
     await app.waitFor("Directory name");
     await app.waitFor("Create");
+
+    await app.press("example/ait-demo");
+    await app.type("label:Clone destination directory", "/repos");
+    await app.press("Clone");
+    await app.waitUntil(() => app.texts("label:result").join("\n").includes("cloned:/repos/ait-demo"));
     app.dispose();
   });
 });

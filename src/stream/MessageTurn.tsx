@@ -902,11 +902,13 @@ function AssistantMessageView(props: {
         />
       </If>
 
+      {/* While it is still being written, the one line under the conversation speaks for the turn. */}
+      <If when={!props.item.streaming}>
       <TurnFooter
         agentId={props.agentId}
         turnId={props.item.turnId}
         markdown={props.item.markdown}
-        streaming={props.item.streaming}
+        streaming={false}
         startedAt={props.item.createdAt}
         elapsedMs={props.item.elapsedMs}
         completedAt={props.item.completedAt}
@@ -914,6 +916,7 @@ function AssistantMessageView(props: {
         waitingApproval={props.waitingApproval}
         onOpenTarget={props.onOpenTarget}
       />
+      </If>
     </ReadingCanvas>
   );
 }

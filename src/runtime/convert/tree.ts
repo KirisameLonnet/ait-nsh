@@ -152,13 +152,18 @@ const SUPER_PROJECT_KEY = "ait-super-workspace";
 
 export function toProject(view: ProjectView): ProjectDescriptor {
   const wire = obj(view.wire);
+  const superGroup = view.projectId === SUPER_PROJECT_KEY || wire.projectKey === SUPER_PROJECT_KEY;
   return {
     id: view.key,
     serverId: view.serverId,
     name: view.name,
     rootPath: view.rootPath,
     git: wire.projectKind === "git",
-    superGroup: view.projectId === SUPER_PROJECT_KEY || wire.projectKey === SUPER_PROJECT_KEY,
+    superGroup,
+    projectKey: superGroup ? SUPER_PROJECT_KEY : str(wire.projectKey),
+    customNamed: str(wire.projectCustomName) != null,
+    iconRevision: str(wire.projectIconRevision),
+    customIconRevision: str(wire.projectCustomIconRevision) ?? null,
   };
 }
 

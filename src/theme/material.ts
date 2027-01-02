@@ -601,16 +601,17 @@ export function buildMaterialThemePreset(input: {
 // ============================================================================
 
 /**
- * Returns the three Material You swatch wedge colors for a seed/variant/contrast:
+ * Returns the three Material You swatch wedge colors for a seed and a variant:
  * top half = primary, bottom-left = secondaryContainer, bottom-right = tertiary.
+ * Always at standard contrast: a swatch is there to tell hues apart, and a higher contrast darkens
+ * (or lightens) every one of them towards the same color.
  */
 export function materialSwatchColors(
   seedHex: string,
   variant: MaterialVariant,
-  contrast: MaterialContrast,
   isDark: boolean,
 ): MaterialSwatchColors {
-  const scheme = createMaterialScheme(seedHex, variant, isDark, contrast);
+  const scheme = createMaterialScheme(seedHex, variant, isDark, "standard");
   return {
     primary: hexFromArgb(MDC.primary.getArgb(scheme)),
     secondary: hexFromArgb(MDC.secondaryContainer.getArgb(scheme)),

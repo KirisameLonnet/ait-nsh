@@ -118,4 +118,21 @@ describe("ProjectSettingsSection view", () => {
     await app.waitUntil(() => app.texts().some((t) => t.includes("write:/tmp/demo:100")));
     app.dispose();
   });
+
+  test("ProjectEditDialog resets unsaved edits when closed and reopened", async () => {
+    const app = await open("project-settings.fixture.tsx", { width: 900, height: 1400, platform: "linux" });
+    await app.waitFor("label:Edit project");
+    await app.press("label:Edit project");
+    await app.waitFor("label:Project name");
+    expect(app.value("label:Project name")).toBe("");
+    await app.type("label:Project name", "demo-edited");
+    expect(app.value("label:Project name")).toBe("demo-edited");
+    await app.press("Cancel");
+    await app.waitUntil(() => !app.shows("label:Project name"));
+
+    await app.press("label:Edit project");
+    await app.waitFor("label:Project name");
+    expect(app.value("label:Project name")).toBe("");
+    app.dispose();
+  });
 });
