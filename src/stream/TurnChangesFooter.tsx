@@ -101,7 +101,9 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
         class={
           isMobileLayout()
             ? "rounded-2xl bg-muted/35 overflow-hidden"
-            : "rounded-(--radius) bg-muted/35 overflow-hidden"
+            : expandedSig()
+              ? "rounded-(--radius) bg-muted/45 overflow-hidden"
+              : "overflow-hidden"
         }
       >
         <View
@@ -110,10 +112,18 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
           class={
             isMobileLayout()
               ? "min-h-[44px] flex-row items-center justify-between gap-3 px-4 py-3 active:opacity-80"
-              : "flex-row items-center justify-between gap-3 px-3 py-2 active:opacity-80"
+              : expandedSig()
+                ? "flex-row items-center justify-between gap-3 px-3 py-2 hover:bg-ait-hover active:opacity-80"
+                : "self-start flex-row items-center gap-2.5 rounded-md py-1.5 pr-2 hover:bg-ait-hover active:opacity-80"
           }
         >
-          <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
+          <View
+            class={
+              isMobileLayout() || expandedSig()
+                ? "flex-row items-center gap-2.5 flex-1 min-w-0"
+                : "flex-row items-center gap-2.5"
+            }
+          >
             <Icon
               icon={FileDiffIcon}
               size={13}
@@ -137,7 +147,13 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
         </View>
 
         <If when={expandedSig()}>
-          <View class="border-t border-border/60 px-2 py-1.5 gap-0.5">
+          <View
+            class={
+              isMobileLayout()
+                ? "border-t border-border/60 px-2 py-1.5 gap-0.5"
+                : "px-2 pt-0.5 pb-2 gap-0.5"
+            }
+          >
             <Each of={props.changes.files} key={(f) => f.path}>
               {(file) => (
                 <View

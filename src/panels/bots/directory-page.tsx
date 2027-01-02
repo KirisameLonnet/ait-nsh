@@ -177,8 +177,8 @@ export function BotDirectory(props: { onNavigate?: () => void }) {
             </If>
             <If when={loading()} else={
               <If when={rows().length === 0 && unreachable() === 0}>
-                <View class="gap-1 rounded-lg border border-border bg-card p-4">
-                  <Text class="text-sm text-foreground">{copy.directory.empty}</Text>
+                <View class="items-center gap-1.5 py-16">
+                  <Text class="text-sm font-medium text-foreground">{copy.directory.empty}</Text>
                   <Hint text={copy.directory.emptyDescription} />
                 </View>
               </If>

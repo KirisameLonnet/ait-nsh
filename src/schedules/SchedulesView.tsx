@@ -26,7 +26,6 @@ import {
   ScrollEdgeFade,
   SegmentedControl,
   SegmentedControlItem,
-  Separator,
   Spinner,
   SpringPress,
 } from "@/ui";
@@ -212,7 +211,7 @@ function ScheduleDetailPanel(props: {
         </Button>
       </View>
 
-      <View class="gap-3 rounded-lg border border-border bg-card p-5">
+      <View class="gap-4 rounded-lg bg-muted/50 p-5">
         <View class="flex-row flex-wrap items-start justify-between gap-3">
           <View class="min-w-0 flex-1 gap-1">
             <View class="flex-row flex-wrap items-center gap-2">
@@ -275,9 +274,7 @@ function ScheduleDetailPanel(props: {
           )}
         </If>
 
-        <Separator />
-
-        <View class="gap-1.5">
+        <View class="gap-1.5 pt-1">
           <Text class="text-xs font-medium text-muted-foreground">Prompt</Text>
           <Text class="text-sm text-foreground">{current().prompt}</Text>
         </View>
@@ -310,7 +307,7 @@ function ScheduleDetailPanel(props: {
         </If>
 
         <If when={loadingSig() && sortedRuns().length === 0}>
-          <View class="flex-row items-center gap-2 rounded-lg border border-border bg-card p-6">
+          <View class="flex-row items-center gap-2 py-6">
             <Spinner tint={token("muted-foreground")} />
             <Text class="text-xs text-muted-foreground">Loading run history…</Text>
           </View>
@@ -320,7 +317,7 @@ function ScheduleDetailPanel(props: {
           when={sortedRuns().length > 0}
           else={
             <If when={!loadingSig() && !errorSig()}>
-              <View class="rounded-lg border border-border bg-card p-6">
+              <View class="py-6">
                 <Text class="text-xs text-muted-foreground">This schedule has not run yet.</Text>
               </View>
             </If>
@@ -347,7 +344,7 @@ function ScheduleDetailPanel(props: {
                 );
 
                 return (
-                  <View class="gap-2.5 rounded-lg border border-border bg-card p-4">
+                  <View class="gap-2.5 rounded-lg bg-muted/50 p-4">
                     <SpringPress
                       compact
                       accessibilityLabel={`Toggle run ${run().id} details`}
@@ -613,15 +610,15 @@ export function SchedulesView(props: SchedulesViewProps) {
                 </View>
 
                 {/* Built-in Templates Strip */}
-                <View class="gap-2">
+                <View class="gap-2.5">
                   <Text class="text-xs font-medium text-muted-foreground">Templates</Text>
-                  <View class="flex-row flex-wrap gap-2">
+                  <View class="flex-row flex-wrap gap-2.5">
                     <Each of={SCHEDULE_TEMPLATES} key={(t) => t.id}>
                       {(tpl) => (
                         <SpringPress
                           compact
                           onPress={() => openNewSchedule(tpl().id)}
-                          class="w-48 gap-1 rounded-lg border border-ait-divider bg-card p-3.5 hover:bg-ait-hover active:bg-ait-hover"
+                          class="w-48 gap-1 rounded-lg bg-muted/55 p-3.5 hover:bg-ait-hover active:bg-ait-hover"
                         >
                           <Text class="line-clamp-1 text-xs font-semibold text-foreground">
                             {tpl().name}
@@ -635,10 +632,8 @@ export function SchedulesView(props: SchedulesViewProps) {
                   </View>
                 </View>
 
-                <Separator />
-
                 {/* Active / Ended Filter */}
-                <View class="flex-row items-center justify-between gap-3">
+                <View class="flex-row items-center justify-between gap-3 pt-2">
                   <SegmentedControl
                     size="sm"
                     value={filterSig()}
@@ -666,14 +661,14 @@ export function SchedulesView(props: SchedulesViewProps) {
 
                 {/* Loading / Error / Offline / Empty / List */}
                 <If when={loadState().status === "loading" && allHostSchedules().length === 0}>
-                  <View class="flex-row items-center justify-center gap-2 rounded-lg border border-border bg-card p-8">
+                  <View class="flex-row items-center justify-center gap-2 py-12">
                     <Spinner tint={token("muted-foreground")} />
                     <Text class="text-sm text-muted-foreground">Loading schedules…</Text>
                   </View>
                 </If>
 
                 <If when={loadState().status === "error" && allHostSchedules().length === 0}>
-                  <View class="items-center gap-3 rounded-lg border border-destructive bg-card p-8">
+                  <View class="items-center gap-3 py-12">
                     <Text class="text-sm font-medium text-destructive">Unable to load schedules</Text>
                     <If when={loadState().error}>
                       {(msg) => <Text class="text-xs text-muted-foreground">{msg()}</Text>}
@@ -685,7 +680,7 @@ export function SchedulesView(props: SchedulesViewProps) {
                 </If>
 
                 <If when={loadState().status === "offline" && allHostSchedules().length === 0}>
-                  <View class="items-center gap-2 rounded-lg border border-border bg-card p-8">
+                  <View class="items-center gap-2 py-12">
                     <Text class="text-sm font-medium text-foreground">Host offline</Text>
                     <Text class="text-xs text-muted-foreground">
                       Connect to this host to view schedules.
@@ -703,7 +698,7 @@ export function SchedulesView(props: SchedulesViewProps) {
                   <If
                     when={filteredSchedules().length > 0}
                     else={
-                      <View class="items-center gap-3 rounded-lg border border-border bg-card p-8">
+                      <View class="items-center gap-3 py-12">
                         <Text class="text-sm font-medium text-foreground">
                           {filterSig() === "active" ? "No active schedules" : "No ended schedules"}
                         </Text>
@@ -730,7 +725,7 @@ export function SchedulesView(props: SchedulesViewProps) {
                               <View class="gap-2">
                                 <Each of={group().entries} key={(s) => s.id}>
                                   {(entry) => (
-                                    <View class="gap-3 rounded-lg border border-border bg-card p-5">
+                                    <View class="gap-3 rounded-lg bg-muted/50 p-5">
                                       <View class="flex-row items-start justify-between gap-3">
                                         <View class="min-w-0 flex-1 gap-1">
                                           <View class="flex-row flex-wrap items-center gap-2">

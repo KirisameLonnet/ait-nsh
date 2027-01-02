@@ -395,7 +395,7 @@ function ProjectSettingsDetail(props: {
             {(err) => {
               const copy = () => readFailureCopy(err().kind, err().error);
               return (
-                <View class="gap-3 rounded-lg border border-destructive/40 bg-card p-4">
+                <View class="gap-3 rounded-lg bg-muted p-4">
                   <Text class="text-sm font-semibold text-destructive">{copy().title}</Text>
                   <Text class="text-xs text-muted-foreground">{copy().description}</Text>
                   <View class="flex-row justify-start">
@@ -839,7 +839,7 @@ function ProjectConfigForm(props: {
 
         <View class={isNarrow() ? "gap-4 rounded-lg border border-border bg-card p-4" : "gap-4"}>
           <If when={props.hasUncommittedWorktreeSetupChanges}>
-            <View class="gap-1 rounded-md border border-warning/40 bg-muted p-3">
+            <View class="gap-1 rounded-md bg-muted p-3">
               <Text class="text-xs font-semibold text-foreground">Commit ait.json changes</Text>
               <Text class="text-xs text-muted-foreground">
                 New worktrees use the setup script from the base branch you select.
@@ -977,7 +977,7 @@ function ProjectConfigForm(props: {
 
       {/* Write error callouts */}
       <If when={writeError()?.kind === "stale"}>
-        <View class="gap-3 rounded-lg border border-destructive/40 bg-card p-4">
+        <View class="gap-3 rounded-lg bg-muted p-4">
           <Text class="text-sm font-semibold text-destructive">Config changed on disk</Text>
           <Text class="text-xs text-muted-foreground">
             Reload to fetch the latest ait.json before saving.
@@ -994,7 +994,7 @@ function ProjectConfigForm(props: {
       </If>
 
       <If when={writeError()?.kind === "unknown"}>
-        <View class="gap-3 rounded-lg border border-destructive/40 bg-card p-4">
+        <View class="gap-3 rounded-lg bg-muted p-4">
           <Text class="text-sm font-semibold text-destructive">Save outcome unknown</Text>
           <Text class="text-xs text-muted-foreground">{writeError()?.message}</Text>
           <View class="flex-row gap-2">
@@ -1009,7 +1009,7 @@ function ProjectConfigForm(props: {
       </If>
 
       <If when={writeError()?.kind === "failed"}>
-        <View class="gap-3 rounded-lg border border-destructive/40 bg-card p-4">
+        <View class="gap-3 rounded-lg bg-muted p-4">
           <Text class="text-sm font-semibold text-destructive">Couldn't save ait.json</Text>
           <Text class="text-xs text-muted-foreground">
             {writeError()?.message ?? "Try again, or reload the latest version from disk."}

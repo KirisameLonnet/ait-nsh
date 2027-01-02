@@ -419,7 +419,7 @@ fn footer(response: &[&Item], running: bool, projection: &Projection<'_>) -> Opt
 fn infer_turn_outcome(response: &[&Item]) -> TurnOutcome {
     for item in response.iter().rev() {
         match &item.body {
-            TimelineBody::Thought { .. } => continue,
+            TimelineBody::Thought { .. } => {}
             TimelineBody::Error { .. } => return TurnOutcome::Failed,
             TimelineBody::Notification { level, .. } if level == "error" => {
                 return TurnOutcome::Failed;

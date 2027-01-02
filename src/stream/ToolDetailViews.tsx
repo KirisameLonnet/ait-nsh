@@ -181,10 +181,26 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                 <CodeBlock
                   size="sm"
                   variant={failed ? "destructive" : "default"}
-                  class={isMobileLayout() && props.hideHeader ? "border-0 bg-ait-card-header" : undefined}
+                  class={
+                    isMobileLayout()
+                      ? props.hideHeader
+                        ? "border-0 bg-ait-card-header"
+                        : undefined
+                      : failed
+                        ? "border-0"
+                        : "border-0 bg-muted"
+                  }
+                  style={isMobileLayout() ? undefined : { borderWidth: 0 }}
                 >
                   <CodeBlockHeader
-                    class={isMobileLayout() && props.hideHeader ? "border-b-0 bg-transparent" : undefined}
+                    class={
+                      isMobileLayout()
+                        ? props.hideHeader
+                          ? "border-b-0 bg-transparent"
+                          : undefined
+                        : "border-b-0 bg-foreground/4 px-3"
+                    }
+                    style={isMobileLayout() ? undefined : { borderBottomWidth: 0 }}
                   >
                     <CodeBlockTitle>{`$ ${d.command}`}</CodeBlockTitle>
                     <CodeBlockActions>

@@ -2,7 +2,6 @@
 import { batch, computed, effect, openUrl, Scroll, signal, Text, token, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 
-import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -14,11 +13,13 @@ import { errorMessage, ExternalLinkIcon, isReadOnly, RefreshIcon, ToolAction } f
 import {
   Badge,
   Button,
+  createScrollEdgeBounds,
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  ScrollEdgeFade,
   SegmentedControl,
   SegmentedControlItem,
   Spinner,
@@ -286,11 +287,12 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
     const st = displayState();
     return st === "open" || st === "draft";
   };
+  const overviewScroll = createScrollEdgeBounds();
 
   return (
     <View class="min-h-0 flex-1 flex-col bg-background">
       <If when={displayUrl() || prStatus()}>
-        <View class={`gap-2 ${desktopLine("border-b border-border")} px-4 py-3`}>
+        <View class="gap-2 px-4 py-3">
           <View class="flex-row items-center gap-3">
             <View class={`size-5 rounded-full border-2 ${checks().ring}`} />
             <View class="min-w-0 flex-1 gap-0.5">
@@ -359,8 +361,13 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
           />
         }
       >
-        <Scroll class="flex-1">
-          <View class="gap-5 p-4">
+        <View class="relative min-h-0 flex-1">
+        <Scroll
+          class="flex-1"
+          onScroll={overviewScroll.onScroll}
+          onLayout={overviewScroll.onLayout}
+        >
+          <View class="gap-5 p-4" onLayout={overviewScroll.onContentLayout}>
             <If when={loadingStatus() && !prStatus()}>
               <View class="items-center justify-center py-8">
                 <Spinner tint={token("muted-foreground")} />
@@ -369,7 +376,7 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
 
             <If when={statusError()}>
               {(msg) => (
-                <View class="gap-2 rounded-lg border border-destructive/40 bg-card p-4">
+                <View class="gap-2 rounded-lg bg-muted p-4">
                   <Text class="text-xs text-destructive">{msg()}</Text>
                   <View class="flex-row">
                     <Button size="sm" variant="outline" onPress={() => void loadStatus(false)}>
@@ -381,7 +388,7 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
             </If>
 
             <If when={!loadingStatus() && !statusError() && !prStatus()}>
-              <View class="gap-2 rounded-lg border border-border bg-card p-5">
+              <View class="gap-1.5 py-4">
                 <Text class="text-sm font-medium text-foreground">No pull request yet</Text>
                 <Text class="text-xs text-muted-foreground">
                   Create a pull request from the Git actions menu to track checks and comments here.
@@ -449,15 +456,13 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
                         <Text class="text-xs text-muted-foreground">No checks reported.</Text>
                       }
                     >
-                      <View class="rounded-lg border border-border bg-card">
+                      <View class="gap-1">
                         <Each of={status().checks} key={(c) => `${c.checkRunId ?? c.name}`}>
-                          {(check, index) => (
+                          {(check) => (
                             <View
                               role="button"
                               onPress={() => void openCheckDetails(check())}
-                              class={`flex-row items-center gap-2.5 px-3 py-2.5 active:bg-muted ${
-                                index() > 0 ? "border-t border-border" : ""
-                              }`}
+                              class="flex-row items-center gap-2.5 rounded-lg px-3 py-2.5 hover:bg-ait-hover active:bg-muted"
                             >
                               <View class={`size-2 rounded-full ${checkDotClass(check().status)}`} />
                               <View class="min-w-0 flex-1">
@@ -509,7 +514,7 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
                       <View class="gap-2">
                         <Each of={timeline()} key={(item) => item.id}>
                           {(item) => (
-                            <View class="gap-1.5 rounded-lg border border-border bg-card p-3">
+                            <View class="gap-1.5 rounded-lg bg-muted p-3">
                               <View class="flex-row items-center justify-between gap-2">
                                 <View class="min-w-0 flex-1 flex-row items-center gap-2">
                                   <Text class="truncate text-xs font-semibold text-foreground">
@@ -553,6 +558,9 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
             </If>
           </View>
         </Scroll>
+        <ScrollEdgeFade edge="top" floating active={!overviewScroll.atTop()} />
+        <ScrollEdgeFade edge="bottom" floating active={!overviewScroll.atBottom()} />
+        </View>
       </If>
 
       {/* Check details dialog */}

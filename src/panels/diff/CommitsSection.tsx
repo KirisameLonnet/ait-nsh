@@ -88,7 +88,7 @@ export function CommitsSection(props: {
 
   return (
     <If when={git}>
-      <View class="border-t border-border bg-background">
+      <View class="bg-background pt-2">
         <View
           role="button"
           accessibilityState={{ expanded: !collapsed() }}

@@ -365,7 +365,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
                 <If when={runError()}>
                   {(msg) => (
-                    <View class="gap-2 rounded-lg border border-destructive/40 bg-card p-3">
+                    <View class="gap-2 rounded-lg bg-muted p-3">
                       <Text class="text-xs text-destructive">{msg()}</Text>
                       <If when={runOutcomeUnknown()}>
                         <View class="flex-row">
@@ -380,7 +380,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
                 <If when={error()}>
                   {(msg) => (
-                    <View class="gap-2 rounded-lg border border-destructive/40 bg-card p-3">
+                    <View class="gap-2 rounded-lg bg-muted p-3">
                       <Text class="text-xs text-destructive">{msg()}</Text>
                       <View class="flex-row">
                         <Button size="sm" variant="outline" onPress={() => void loadSetup()}>
@@ -393,7 +393,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
                 <If when={snapshot()?.status === "blocked" && snapshot()?.blockedSource ? snapshot()!.blockedSource : null}>
                   {(source) => (
-                    <View class="gap-2 rounded-lg border border-warning/40 bg-card p-4">
+                    <View class="gap-2 rounded-lg bg-muted p-4">
                       <Text class="text-sm font-semibold text-foreground">Setup was not run</Text>
                       <Text class="text-xs text-muted-foreground">
                         {`This PR comes from ${source().headRepository}, a different repository. Its setup and scripts could run code you have not reviewed.`}
@@ -419,7 +419,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                 <If when={!isWaiting() && snapshot() && snapshot()?.status !== "blocked" ? snapshot() : null}>
                   {(snap) => (
                     <If when={commands().length > 0 || standaloneLog() || snap().error}>
-                      <View class="gap-2 rounded-lg border border-border bg-card p-4">
+                      <View class="gap-3">
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class={`text-sm font-medium ${statusToneClass(snap().status)}`}>
                             {statusLabel(snap().status)}
@@ -432,7 +432,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                         </View>
 
                         <If when={commands().length > 0}>
-                          <View class="gap-2 pt-1">
+                          <View class="gap-2">
                             <Each of={commands()} key={(c) => `${c.index}:${c.command}`}>
                               {(cmd) => {
                                 const hasError = () => cmd().status === "failed" && Boolean(snap().error);
@@ -450,14 +450,14 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                                 const showDetail = () =>
                                   expandedIndices().has(cmd().index) || isAutoExpanded();
                                 return (
-                                  <View class="rounded-md border border-border bg-background">
+                                  <View class="rounded-lg bg-muted">
                                     <View
                                       role="button"
                                       accessibilityState={{ expanded: showDetail() }}
                                       onPress={() => {
                                         if (isExpandable()) toggleCommand(cmd().index, isAutoExpanded());
                                       }}
-                                      class="flex-row items-center justify-between gap-2 px-3 py-2 active:bg-muted"
+                                      class="flex-row items-center justify-between gap-2 px-3 py-2.5 active:bg-ait-hover"
                                     >
                                       <If
                                         when={cmd().status === "running"}
@@ -488,7 +488,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                                       />
                                     </View>
                                     <If when={showDetail()}>
-                                      <View class="gap-2 border-t border-border bg-muted p-3">
+                                      <View class="gap-2 px-3 pt-1 pb-3">
                                         <Scroll class="max-h-[400px]">
                                           <Text
                                             class={`font-mono text-xs ${hasLog() ? "text-foreground" : "text-muted-foreground"}`}
@@ -544,11 +544,9 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                 </If>
 
                 <If when={hasNoCommands() && snapshot()?.status !== "blocked"}>
-                  <View class="rounded-lg border border-border bg-card p-4">
-                    <Text class="text-xs text-muted-foreground">
-                      No setup commands ran for this workspace.
-                    </Text>
-                  </View>
+                  <Text class="py-2 text-xs text-muted-foreground">
+                    No setup commands ran for this workspace.
+                  </Text>
                 </If>
               </View>
 
@@ -578,7 +576,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
                 <If when={wtError()}>
                   {(msg) => (
-                    <View class="gap-2 rounded-lg border border-destructive/40 bg-card p-3">
+                    <View class="gap-2 rounded-lg bg-muted p-3">
                       <Text class="text-xs text-destructive">{msg()}</Text>
                       <If when={wtOutcomeUnknown()}>
                         <View class="flex-row">
@@ -602,14 +600,10 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
                 </If>
 
                 <If when={worktrees().length > 0}>
-                  <View class="rounded-lg border border-border bg-card">
+                  <View class="gap-1">
                     <Each of={worktrees()} key={(w) => w.worktreePath}>
-                      {(wt, index) => (
-                        <View
-                          class={`flex-row items-center justify-between gap-3 px-4 py-3 ${
-                            index() > 0 ? "border-t border-border" : ""
-                          }`}
-                        >
+                      {(wt) => (
+                        <View class="flex-row items-center justify-between gap-3 rounded-lg px-3 py-2.5 hover:bg-ait-hover">
                           <View class="min-w-0 flex-1 gap-0.5">
                             <Text class="truncate text-xs font-medium text-foreground">
                               {wt().branchName ?? wt().worktreePath}

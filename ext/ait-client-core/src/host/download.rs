@@ -53,6 +53,11 @@ pub(crate) fn artifact_target(
         .map_err(|_| CoreError::invalid_input("Invalid host download URL."))?;
     url.query_pairs_mut().append_pair("token", token);
     let auth_header = secret.map(|token| format!("Bearer {}", token.expose()));
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "positive and finite here, and the cast saturates"
+    )]
     let expected_size = if expected_size.is_finite() && expected_size > 0.0 {
         expected_size.round() as u64
     } else {
@@ -172,7 +177,7 @@ pub(crate) fn download_to_dir<F>(
 where
     F: FnMut(TransferProgress),
 {
-    use std::io::{Read, Write};
+    use std::io::Write;
 
     if cancelled.load(Ordering::Relaxed) {
         return Err(cancelled_err());
@@ -220,46 +225,14 @@ where
 
         let mut file = std::fs::File::create(&part_path)
             .map_err(|_| io_err("Could not create the temporary download file."))?;
-        let mut reader = response.body_mut().as_reader();
-        let mut buffer = [0u8; CHUNK_BYTES];
-        let mut written: u64 = 0;
-        let mut last_reported: u64 = 0;
-        let total = if target.expected_size > 0 {
-            target.expected_size as f64
-        } else {
-            0.0
-        };
-
-        loop {
-            if cancelled.load(Ordering::Relaxed) {
-                return Err(cancelled_err());
-            }
-            let read = reader.read(&mut buffer).map_err(|_| {
-                if cancelled.load(Ordering::Relaxed) {
-                    cancelled_err()
-                } else {
-                    io_err("Interrupted while downloading the exported timeline.")
-                }
-            })?;
-            if read == 0 {
-                break;
-            }
-            written = written.saturating_add(read as u64);
-            if written > TIMELINE_EXPORT_MAX_BYTES {
-                return Err(CoreError::invalid_input(
-                    "Export exceeds the 16 MiB limit. Nothing was truncated.",
-                ));
-            }
-            file.write_all(&buffer[..read])
-                .map_err(|_| io_err("Could not write the downloaded file."))?;
-            if written.saturating_sub(last_reported) >= PROGRESS_STEP_BYTES {
-                last_reported = written;
-                on_progress(TransferProgress {
-                    done: written as f64,
-                    total: total.max(written as f64),
-                });
-            }
-        }
+        let total = target.expected_size;
+        let written = copy_body(
+            response.body_mut().as_reader(),
+            &mut file,
+            total,
+            cancelled,
+            &mut on_progress,
+        )?;
 
         if cancelled.load(Ordering::Relaxed) {
             return Err(cancelled_err());
@@ -273,12 +246,12 @@ where
         std::fs::rename(&part_path, &final_path)
             .map_err(|_| io_err("Could not save the downloaded file."))?;
         on_progress(TransferProgress {
-            done: written as f64,
-            total: total.max(written as f64),
+            done: byte_count(written),
+            total: byte_count(total.max(written)),
         });
         Ok(DownloadedArtifact {
             path: final_path.to_string_lossy().into_owned(),
-            size: written as f64,
+            size: byte_count(written),
         })
     })();
 
@@ -286,6 +259,65 @@ where
         cleanup_part();
     }
     result
+}
+
+/// Copies the response body to `file` in chunks and returns the number of bytes written.
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_body<F>(
+    mut reader: impl std::io::Read,
+    file: &mut std::fs::File,
+    total: u64,
+    cancelled: &AtomicBool,
+    on_progress: &mut F,
+) -> Result<u64, CoreError>
+where
+    F: FnMut(TransferProgress),
+{
+    use std::io::Write;
+
+    let mut buffer = vec![0u8; CHUNK_BYTES];
+    let mut written: u64 = 0;
+    let mut last_reported: u64 = 0;
+    loop {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(cancelled_err());
+        }
+        let read = reader.read(&mut buffer).map_err(|_| {
+            if cancelled.load(Ordering::Relaxed) {
+                cancelled_err()
+            } else {
+                io_err("Interrupted while downloading the exported timeline.")
+            }
+        })?;
+        if read == 0 {
+            return Ok(written);
+        }
+        written = written.saturating_add(read as u64);
+        if written > TIMELINE_EXPORT_MAX_BYTES {
+            return Err(CoreError::invalid_input(
+                "Export exceeds the 16 MiB limit. Nothing was truncated.",
+            ));
+        }
+        file.write_all(&buffer[..read])
+            .map_err(|_| io_err("Could not write the downloaded file."))?;
+        if written.saturating_sub(last_reported) >= PROGRESS_STEP_BYTES {
+            last_reported = written;
+            on_progress(TransferProgress {
+                done: byte_count(written),
+                total: byte_count(total.max(written)),
+            });
+        }
+    }
+}
+
+/// A byte count as the UI receives it.
+#[cfg(not(target_arch = "wasm32"))]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the 16 MiB limit keeps counts far below 2^53"
+)]
+fn byte_count(bytes: u64) -> f64 {
+    bytes as f64
 }
 
 #[cfg(not(target_arch = "wasm32"))]

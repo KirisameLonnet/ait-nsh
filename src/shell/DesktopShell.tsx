@@ -700,7 +700,9 @@ function DockWorkspace(props: {
         const buttons = () => (
           <>
             <If when={center()}>
-              <NewTabMenu anchorPanelId={tab.panel} />
+              <View class="h-[32px] self-end items-center justify-center">
+                <NewTabMenu anchorPanelId={tab.panel} />
+              </View>
             </If>
             <View class="h-full min-w-6 flex-1" />
             <If when={center()}>
