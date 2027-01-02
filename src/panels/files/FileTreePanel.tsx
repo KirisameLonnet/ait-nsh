@@ -36,6 +36,7 @@ import {
   MenuTrigger,
   MessageSquarePlusIcon,
   PencilIcon,
+  FileTypeIcon,
   ScrollEdgeFade,
   Trash2Icon,
   Tree,
@@ -48,9 +49,7 @@ import { composerTarget } from "./composer";
 import {
   ChevronRightIcon,
   EllipsisIcon,
-  FileIcon,
   FilePlusIcon,
-  FolderIcon,
   FolderPlusIcon,
   RefreshIcon,
 } from "./icons";
@@ -330,10 +329,15 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     const folder = () => row.entry.folder;
     const Content = () => (
       <View testID={`file:${id}`} class="flex-row items-center gap-2 px-2.5 py-1.5" style={{ paddingLeft: 10 + row.entry.depth * 16 }}>
-        <View class={`size-3.5 group-aria-expanded:rotate-90 ${folder() ? "" : "opacity-0"}`}>
-          <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
-        </View>
-        <Icon icon={folder() ? FolderIcon : FileIcon} size={15} tint={token("muted-foreground")} />
+        {/* One column for both, as in the original: a folder's chevron, a file's type. */}
+        <If
+          when={folder()}
+          else={<FileTypeIcon name={id === NEW_ID ? draftName() : row.entry.label} size={15} />}
+        >
+          <View class="size-[15px] items-center justify-center group-aria-expanded:rotate-90">
+            <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
+          </View>
+        </If>
         <If
           when={isEditing()}
           else={<Text class="min-w-0 flex-1 truncate text-sm text-foreground">{row.entry.label}</Text>}

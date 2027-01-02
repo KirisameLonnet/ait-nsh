@@ -86,6 +86,7 @@ export * from "./surface-frame";
 export * from "./lib/haptics";
 export * from "./lib/measure";
 export * from "./lib/press-stretch";
+export * from "./file-type-icon";
 export * from "./provider-icon";
 export * from "./project-icon";
 export * from "./capsule";
