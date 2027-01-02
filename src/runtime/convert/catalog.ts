@@ -34,6 +34,9 @@ export function toProviders(result: unknown, configResult?: unknown): ProviderDe
     // the persisted `providers.<id>.enabled` override.
     const override = obj(configured[id]).enabled;
     const enabled = typeof override === "boolean" ? override : entry.enabled !== false;
+    const shownModels = list(obj(configured[id]).shownModels)
+      .map(str)
+      .filter((value): value is string => value !== undefined);
     const status = str(entry.status);
     const source = str(entry.source);
     return {
@@ -45,12 +48,28 @@ export function toProviders(result: unknown, configResult?: unknown): ProviderDe
       loading: enabled && status === "loading",
       authState: "unknown",
       errorMessage: str(entry.error),
+      ...(shownModels.length > 0 ? { shownModels } : {}),
       models: list(entry.models).map((rawModel) => {
         const model = obj(rawModel);
+        const metadata = obj(model.metadata);
+        const connectionId = str(metadata.connectionId);
+        const connectionName = str(metadata.connectionName);
+        const remoteModelId = str(metadata.remoteModelId);
+        const aliases = list(model.aliases)
+          .map(str)
+          .filter((value): value is string => value !== undefined);
         return {
           id: str(model.id) ?? "",
           providerId: id,
           label: str(model.label) ?? str(model.id) ?? "",
+          ...(str(model.description) ? { description: str(model.description) } : {}),
+          ...(aliases.length > 0 ? { aliases } : {}),
+          ...(model.isDefault === true ? { isDefault: true } : {}),
+          ...(model.isSelectable === false ? { isSelectable: false } : {}),
+          ...(str(model.defaultThinkingOptionId) ? { defaultThinkingOptionId: str(model.defaultThinkingOptionId) } : {}),
+          ...(id === "ait-agent" && connectionId && connectionName && remoteModelId
+            ? { connection: { id: connectionId, name: connectionName, remoteModelId } }
+            : {}),
           contextWindow: num(model.contextWindowMaxTokens),
           thinkingOptions: list(model.thinkingOptions).map((one) => ({
             id: str(obj(one).id) ?? "",

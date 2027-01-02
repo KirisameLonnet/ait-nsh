@@ -5,6 +5,8 @@ import type { AgentView, HostView, ProjectView, WorkspaceView } from "ait-client
 import type {
   Agent,
   AgentFeature,
+  AgentOrchestrationConfiguration,
+  AgentOrchestrationModelFact,
   AgentStatus,
   HostEndpoint,
   HostFeatureFlags,
@@ -284,12 +286,30 @@ function toQuotaFailure(wire: Record<string, unknown>): QuotaFailureInfo | undef
   };
 }
 
+function toOrchestrationModelFact(raw: unknown): AgentOrchestrationModelFact | undefined {
+  const one = obj(raw);
+  const id = str(one.id);
+  if (!id) return undefined;
+  const label = str(one.label);
+  return label ? { id, label } : { id };
+}
+
+function toOrchestrationConfig(wire: Record<string, unknown>): AgentOrchestrationConfiguration | undefined {
+  const raw = obj(obj(obj(wire.runtimeInfo).extra).orchestration);
+  const cfg = obj(raw.configuration);
+  const planner = toOrchestrationModelFact(cfg.planner);
+  const executor = toOrchestrationModelFact(cfg.executor);
+  if (!planner && !executor) return undefined;
+  return { ...(planner ? { planner } : {}), ...(executor ? { executor } : {}) };
+}
+
 export function toAgent(view: AgentView, subagents: readonly SubagentSummary[] = []): Agent {
   const wire = obj(view.wire);
   const features = list(wire.features) as AgentFeature[];
   const used = view.usage?.contextUsedTokens;
   const max = view.usage?.contextMaxTokens;
   const fast = features.find((one) => one.id === "fast_mode");
+  const orchestrationConfig = toOrchestrationConfig(wire);
   return {
     id: view.key,
     serverId: view.serverId,
@@ -300,6 +320,7 @@ export function toAgent(view: AgentView, subagents: readonly SubagentSummary[] =
     providerId: view.provider,
     modelId: view.model ?? "",
     modelLocked: isModelLocked(view),
+    ...(orchestrationConfig ? { orchestrationConfig } : {}),
     thinkingOptionId: view.thinkingOptionId ?? undefined,
     modeId: view.modeId ?? "",
     fastMode: fast?.type === "toggle" ? fast.value : undefined,

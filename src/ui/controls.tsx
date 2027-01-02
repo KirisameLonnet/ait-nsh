@@ -390,15 +390,21 @@ export function Input(props: InputProps) {
  * deepens a step. The caret and the fill say where typing goes.
  */
 export function SearchInput(props: Omit<InputProps, "variant" | "multiline">) {
-  const [own, rest] = split(props, ["focusStyle"]);
+  const [own, rest] = split(props, ["focusStyle", "focusVisibleStyle"]);
+  const noRing = () => ({
+    borderWidth: 0,
+    borderColor: "transparent",
+    outlineWidth: 0,
+    outlineColor: "transparent",
+    boxShadow: "none",
+    backgroundColor: token("ait-selected"),
+  });
   return (
     <Input
       {...rest}
       variant="soft"
-      focusStyle={[
-        { borderColor: "transparent", boxShadow: "none", backgroundColor: token("ait-selected") },
-        own.focusStyle ?? null,
-      ]}
+      focusStyle={[noRing(), own.focusStyle ?? null]}
+      focusVisibleStyle={[noRing(), own.focusVisibleStyle ?? null]}
     />
   );
 }

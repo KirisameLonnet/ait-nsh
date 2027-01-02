@@ -293,7 +293,8 @@ export interface DaemonClientPort {
   terminals(workspaceId: string): WorkspaceTerminals;
   runWorkspaceScript(workspaceId: string, scriptId: string, action: "start" | "stop" | "restart"): Promise<void>;
 
-  // Usage & Schedules
+  // Usage, Providers & Schedules
+  refreshProvider?(serverId: string, providerId: string): Promise<void>;
   refreshUsage(serverId: string, providerId?: string): Promise<void>;
   saveSchedule(entry: ScheduleEntry): Promise<ScheduleEntry>;
   deleteSchedule(serverId: string, scheduleId: string): Promise<void>;

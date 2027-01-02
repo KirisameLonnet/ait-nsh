@@ -7,6 +7,7 @@ import {
   type ScheduleEntry,
   type ScheduleTemplateId,
 } from "@/contracts";
+import { ModelSelector } from "@/composer";
 import { HostPicker } from "@/hosts";
 import {
   Badge,
@@ -649,16 +650,8 @@ export function ScheduleFormSheet(props: ScheduleFormSheetProps) {
   );
 
   const providersForServer = computed(() => store.providers(serverIdSig()));
-
-  const modelsForProvider = computed(() => {
-    const prov = providersForServer().find((p) => p.id === providerIdSig());
-    return prov?.models ?? [];
-  });
-
-  const thinkingOptionsForModel = computed(() => {
-    const model = modelsForProvider().find((m) => m.id === modelIdSig());
-    return model?.thinkingOptions ?? [];
-  });
+  const profilesForServer = computed(() => store.agentProfiles(serverIdSig()));
+  const presetsForServer = computed(() => store.modelPresets(serverIdSig()));
 
   const availableModes = computed(() => {
     const base = store.agentModes();
@@ -946,88 +939,66 @@ export function ScheduleFormSheet(props: ScheduleFormSheetProps) {
       </View>
 
       <If when={isNewAgentTarget()}>
-        <View class="gap-2.5">
-          <View class="flex-row gap-2.5">
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">Provider</Text>
-              <Select
-                value={providerIdSig() || null}
-                onValueChange={(pid) => {
-                  const nextPid = pid ?? "";
-                  providerIdSig.set(nextPid);
-                  const prov = providersForServer().find((p) => p.id === nextPid);
-                  modelIdSig.set(prov?.models[0]?.id ?? "");
+        <View class="flex-row gap-2.5">
+          <View class="flex-1 gap-1.5">
+            <Text class="text-xs font-medium text-muted-foreground">Model</Text>
+            <ModelSelector
+              triggerVariant="field"
+              placeholder="Default model"
+              accessibilityLabel="Schedule model"
+              providers={providersForServer()}
+              selectedProviderId={providerIdSig()}
+              selectedModelId={modelIdSig()}
+              thinkingOptionId={thinkingIdSig() || undefined}
+              profiles={profilesForServer()}
+              presets={presetsForServer()}
+              canSwitchProvider
+              onSelectModel={(pid, mid, model) => {
+                providerIdSig.set(pid);
+                modelIdSig.set(mid);
+                const opts = model?.thinkingOptions ?? [];
+                if (!opts.some((opt) => opt.id === thinkingIdSig())) {
                   thinkingIdSig.set("");
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Default provider" />
-                </SelectTrigger>
-                <SelectContent>
-                  <Each of={providersForServer()} key={(p) => p.id}>
-                    {(prov) => <SelectItem value={prov().id}>{prov().name}</SelectItem>}
-                  </Each>
-                </SelectContent>
-              </Select>
-            </View>
-
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">Model</Text>
-              <Select
-                value={modelIdSig() || null}
-                onValueChange={(mid) => {
-                  modelIdSig.set(mid ?? "");
-                  thinkingIdSig.set("");
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Default model" />
-                </SelectTrigger>
-                <SelectContent>
-                  <Each of={modelsForProvider()} key={(m) => m.id}>
-                    {(model) => <SelectItem value={model().id}>{model().label}</SelectItem>}
-                  </Each>
-                </SelectContent>
-              </Select>
-            </View>
+                }
+              }}
+              onSelectThinking={(tid) => thinkingIdSig.set(tid)}
+              onApplyProfile={(profile) => {
+                const targetProv = providersForServer().find((p) => p.id === profile.providerId);
+                providerIdSig.set(profile.providerId);
+                modelIdSig.set(profile.modelId ?? targetProv?.models[0]?.id ?? "");
+                thinkingIdSig.set(profile.thinkingOptionId ?? "");
+                if (profile.modeId) modeIdSig.set(profile.modeId);
+              }}
+              onApplyPreset={(preset) => {
+                providerIdSig.set(preset.providerId);
+                modelIdSig.set(preset.modelId);
+                thinkingIdSig.set(preset.thinkingOptionId ?? "");
+              }}
+              onRetryProvider={(pid) => {
+                const sid = serverIdSig();
+                if (!sid) return;
+                void client.refreshProvider?.(sid, pid).catch(() => undefined);
+                void store.reloadResource?.("providers", sid);
+              }}
+            />
           </View>
 
-          <View class="flex-row gap-2.5">
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">Thinking</Text>
-              <Select
-                value={thinkingIdSig() || "__default__"}
-                onValueChange={(val) => thinkingIdSig.set(!val || val === "__default__" ? "" : val)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Default" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__default__">Default</SelectItem>
-                  <Each of={thinkingOptionsForModel()} key={(opt) => opt.id}>
-                    {(opt) => <SelectItem value={opt().id}>{opt().label}</SelectItem>}
-                  </Each>
-                </SelectContent>
-              </Select>
-            </View>
-
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">Mode</Text>
-              <Select
-                value={modeIdSig() || "__default__"}
-                onValueChange={(val) => modeIdSig.set(!val || val === "__default__" ? "" : val)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Default mode" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__default__">Default mode</SelectItem>
-                  <Each of={availableModes()} key={(m) => m.id}>
-                    {(mode) => <SelectItem value={mode().id}>{mode().label}</SelectItem>}
-                  </Each>
-                </SelectContent>
-              </Select>
-            </View>
+          <View class="flex-1 gap-1.5">
+            <Text class="text-xs font-medium text-muted-foreground">Mode</Text>
+            <Select
+              value={modeIdSig() || "__default__"}
+              onValueChange={(val) => modeIdSig.set(!val || val === "__default__" ? "" : val)}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Default mode" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__default__">Default mode</SelectItem>
+                <Each of={availableModes()} key={(m) => m.id}>
+                  {(mode) => <SelectItem value={mode().id}>{mode().label}</SelectItem>}
+                </Each>
+              </SelectContent>
+            </Select>
           </View>
         </View>
       </If>
