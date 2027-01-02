@@ -126,6 +126,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
   });
   props.onMotionProbe?.(motion);
   const isOpen = computed(() => motion.effectiveOpen());
+  const summaryOverflowed = signal(false);
   const nowSig = signal(Date.now());
   let runningStartMs: number | null =
     props.tool.status === "running"
@@ -175,6 +176,16 @@ export function ToolCallRow(props: ToolCallRowProps) {
     // In Compact mode keep file basenames short and omit long command/query summaries.
     if (m.filePath) return basenameOf(m.filePath);
     return undefined;
+  });
+
+  const pathTruncated = computed(() => {
+    const fp = model().filePath;
+    if (!fp) return false;
+    const summary = visibleSummary();
+    if (!summary) return true;
+    if (summary.endsWith("…")) return true;
+    if (!props.dense && fp.includes("/")) return true;
+    return summaryOverflowed();
   });
 
   const liveElapsed = computed(() => {
@@ -296,6 +307,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
                 tool={props.tool}
                 model={model()}
                 agentId={props.agentId}
+                pathTruncated={pathTruncated()}
                 onOpenTarget={props.onOpenTarget}
               />
             </View>
@@ -331,6 +343,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
                 running={isRunning()}
                 hovered={hovered()}
                 expanded={isOpen()}
+                onSummaryOverflowChange={(overflows) => summaryOverflowed.set(overflows)}
               />
               <If when={metaLabel().length > 0}>
                 <Text

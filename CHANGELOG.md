@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- File reads show the original line numbers. Short edits and writes take less space, and expanding a
+  clipped file path shows the full path. Pull request checks align with the workspace title.
+
 - New conversations show the selected provider's permission modes and send the chosen mode with the
   first message. Switching providers clears the previous permission choice.
 - The model picker gives model names and versions their own line. Thinking options wrap on smaller

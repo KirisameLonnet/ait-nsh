@@ -92,6 +92,24 @@ describe("Tool expanded cards & rail alignment", () => {
       await app.waitFor("src/stream/tools/registry.ts");
       await app.waitFor("L1–L12");
       await app.waitFor("src/stream/tools/new-helper.ts");
+      await app.waitFor("id:row-write-card >> text:+3");
+      // When the header row fits the full path, embedded cards omit the duplicate file path.
+      expect(app.layout("id:row-read-card >> text:src/stream/tools/registry.ts")).toBeNull();
+      expect(app.layout("id:row-write-card >> text:src/stream/tools/new-helper.ts")).toBeNull();
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test("embedded Read card reveals the full file path when the header row truncates it", async () => {
+    const app = await open("./tool-cards.fixture.tsx", {
+      width: 240,
+      height: 2600,
+      platform: "linux",
+    });
+    try {
+      await app.waitFor("id:row-read-card >> text:src/stream/tools/registry.ts");
+      await app.waitFor("id:row-read-card >> text:L1–L12");
     } finally {
       app.dispose();
     }

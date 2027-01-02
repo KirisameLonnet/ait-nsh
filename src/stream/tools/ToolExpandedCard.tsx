@@ -48,6 +48,7 @@ export function ToolExpandedCard(props: ToolCardRenderProps) {
         onOpenTarget={props.onOpenTarget}
         maxHeight={360}
         embedded
+        pathTruncated={props.pathTruncated}
       />
     </ToolCardShell>
   );

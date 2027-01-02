@@ -54,6 +54,7 @@ export interface ToolCardRenderProps {
   readonly tool: ToolCallStreamItem;
   readonly model: ToolCallRowModel;
   readonly agentId: string;
+  readonly pathTruncated?: boolean;
   readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
   readonly testID?: string;
 }
