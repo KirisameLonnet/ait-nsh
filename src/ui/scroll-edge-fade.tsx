@@ -15,6 +15,7 @@ import { isMobileLayout } from "@/theme/design-tokens";
 import {
   DESKTOP_PANE_EDGE_FADE,
   edgeVeilGradient,
+  overlayBackdropSurface,
   type ScrollEdge,
   scrollEdgeFade,
   SUPPORTS_MASK_IMAGE,
@@ -130,7 +131,12 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const active = () => props.active !== false && !masked();
   const band = () => inset() + scrollEdgeRun(spec().extension, props.viewport);
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
-  const surface = () => String(token(props.surfaceToken ?? "background"));
+  // A menu has its own tint; the `popover` color over it would show as a lighter block. Phone sheets
+  // are painted with `popover` itself.
+  const surface = () =>
+    props.surfaceToken === "popover" && !mobile()
+      ? String(overlayBackdropSurface().style.backgroundColor)
+      : String(token(props.surfaceToken ?? "background"));
 
   const veilOptions = () => {
     if (!overlaid()) return { peakAlpha: 0.72, midAlpha: 0.25, midStop: 45 };

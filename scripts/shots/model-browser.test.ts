@@ -3,8 +3,9 @@
 
 import { describe, open, test } from "nsh/test";
 
+import { SHOTS_DIR } from "./out.generated";
+
 const FIXTURE = "../../src/composer/model-browser.fixture.tsx";
-const OUT_DIR = "/home/KirisameLonnet/Developers/ait-nsh/worktrees/notes/shots/0102/model-browser";
 const DESKTOP = { width: 900, height: 680 };
 const MOBILE = { width: 390, height: 820 };
 const SCHEMES = ["dark", "light"] as const;
@@ -20,7 +21,7 @@ async function snap(
     await prepare(app);
     for (const scheme of SCHEMES) {
       await app.setColorScheme(scheme);
-      await app.screenshot(`${OUT_DIR}/${name}-${scheme}.png`);
+      await app.screenshot(`${SHOTS_DIR}/model-${name}-${scheme}.png`);
     }
   } finally {
     app.dispose();

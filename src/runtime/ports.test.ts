@@ -23,6 +23,7 @@ describe("action port", () => {
     const of = (method: string) => sent.filter((one) => one.method === method).map((one) => one.params);
     expect(of("agent.update.request")).toEqual([{ agentId: "a1", name: "Name" }]);
     expect(of("agent.side_question.cancel.request")).toEqual([{ agentId: "a1", recordId: "r1" }]);
+    expect(of("provider.snapshot.refresh.request")).toEqual([{ providers: ["codex"] }]);
     expect(of("workspace.notepad.get.request")).toEqual([{ workspaceId: "w1" }]);
     expect(of("checkout.branch.suggestions.request")).toEqual([{ cwd: "/repo", query: "ma", limit: 5 }]);
     expect(of("directory.suggestions.request")).toContainEqual({

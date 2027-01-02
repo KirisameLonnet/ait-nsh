@@ -3,7 +3,7 @@
 // and optional footer sections inside one translucent menu.
 
 import type { JSX } from "nsh";
-import { colorScheme, computed, signal, Text, token, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 
 import type {
   AgentOrchestrationConfiguration,
@@ -21,10 +21,9 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Toggle,
-  ToggleGroup,
 } from "@/ui";
 
+import { CapsuleChoice } from "./CapsuleChoice";
 import { shortModelName } from "./logic";
 import {
   buildBrowserProviders,
@@ -294,42 +293,17 @@ export function ModelSelector(props: ModelSelectorProps) {
             <If when={props.onSelectThinking && thinkingOptions().length > 0}>
               <View class="gap-1.5 pt-1" testID="agent-thinking-selector">
                 <Text class="px-2 text-xs font-medium text-muted-foreground">Thinking</Text>
-                <ToggleGroup
-                  inset={false}
-                  class="w-full rounded-full bg-foreground/6 p-0.5"
-                  style={{ borderWidth: 0 }}
+                <CapsuleChoice
+                  options={thinkingOptions()}
+                  value={effectiveThinkingId() ?? undefined}
                   disabled={thinkingDisabled()}
                   accessibilityLabel="Thinking level"
-                  value={effectiveThinkingId() ? [effectiveThinkingId()!] : []}
-                  onValueChange={(next) => {
-                    const picked = next[0];
-                    if (picked) {
-                      handleSelectThinking(picked);
-                    } else if (awaitingThinking()) {
-                      close();
-                    }
+                  optionTestID={(id) => `agent-thinking-option-${id}`}
+                  onPick={(id) => {
+                    if (id) handleSelectThinking(id);
+                    else if (awaitingThinking()) close();
                   }}
-                >
-                  <Each of={thinkingOptions()} key={(o) => o.id}>
-                    {(option) => (
-                      <Toggle
-                        value={option().id}
-                        variant="ghost"
-                        size="sm"
-                        testID={`agent-thinking-option-${option().id}`}
-                        style={{ borderWidth: 0 }}
-                        pressedStyle={{
-                          backgroundColor:
-                            colorScheme() === "dark" ? token("ait-selected") : token("background"),
-                          boxShadow: "none",
-                        }}
-                        class="grow rounded-full border-transparent px-1.5 text-muted-foreground hover:bg-foreground/6 aria-pressed:text-foreground"
-                      >
-                        {option().label}
-                      </Toggle>
-                    )}
-                  </Each>
-                </ToggleGroup>
+                />
               </View>
             </If>
 

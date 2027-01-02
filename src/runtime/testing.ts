@@ -476,6 +476,7 @@ export async function exerciseDaemon(client: DaemonClientPort): Promise<Set<stri
   await port.terminals(w).create();
   await port.runWorkspaceScript(w, "dev", "restart");
   await port.refreshUsage("s1", "codex");
+  await port.refreshProvider?.("s1", "codex");
   await port.saveSchedule(schedule);
   await port.saveSchedule({
     ...schedule,

@@ -30,8 +30,6 @@ import {
   MenuRadioItem,
   MenuTrigger,
   OverflowText,
-  SegmentedControl,
-  SegmentedControlItem,
   Sheet,
   SheetContent,
   SheetHeader,
@@ -41,6 +39,7 @@ import {
 
 import { AgentFeaturePage, AgentFeatureRows, type AgentFeaturesProps } from "./AgentFeatures";
 import { ChevronDownIcon, LockIcon, modeIcon, ZapIcon } from "./icons";
+import { CapsuleChoice } from "./CapsuleChoice";
 import { pickThinking, shortModelName } from "./logic";
 import {
   buildBrowserProviders,
@@ -416,17 +415,12 @@ export function AgentControls(props: AgentControlsProps) {
             <Icon icon={ZapIcon} size={12} tint={token("muted-foreground")} />
             <Text class="text-xs font-medium text-muted-foreground">Speed</Text>
           </View>
-          <SegmentedControl
-            size="sm"
-            fill
-            accessibilityLabel="Response speed"
+          <CapsuleChoice
+            options={speedOptions()}
             value={speed()}
-            onValueChange={(value) => void pickSpeed(value)}
-          >
-            <Each of={speedOptions()} key={(opt) => opt.id}>
-              {(opt) => <SegmentedControlItem value={opt().id}>{opt().label}</SegmentedControlItem>}
-            </Each>
-          </SegmentedControl>
+            accessibilityLabel="Response speed"
+            onPick={(id) => id && void pickSpeed(id)}
+          />
         </View>
       </If>
 
@@ -645,23 +639,13 @@ export function AgentControls(props: AgentControlsProps) {
       <If when={model()?.thinkingOptions?.length}>
         <View class="gap-1.5">
           <Text class="px-2 text-xs font-medium text-muted-foreground">Thinking</Text>
-          <SegmentedControl
-            size="sm"
-            fill
-            class="w-full"
+          <CapsuleChoice
+            options={model()?.thinkingOptions ?? []}
+            value={choice().thinkingOptionId ?? model()?.thinkingOptions?.[0]?.id}
             disabled={Boolean(activePresetId())}
             accessibilityLabel="Thinking level"
-            value={choice().thinkingOptionId ?? model()?.thinkingOptions?.[0]?.id ?? null}
-            onValueChange={(value) => void apply({ ...choice(), thinkingOptionId: value })}
-          >
-            <Each of={model()?.thinkingOptions ?? []} key={(o) => o.id}>
-              {(option) => (
-                <SegmentedControlItem value={option().id} class="grow px-1.5">
-                  {option().label}
-                </SegmentedControlItem>
-              )}
-            </Each>
-          </SegmentedControl>
+            onPick={(id) => id && void apply({ ...choice(), thinkingOptionId: id })}
+          />
         </View>
       </If>
 
