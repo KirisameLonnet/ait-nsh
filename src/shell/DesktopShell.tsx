@@ -76,6 +76,7 @@ import {
   defaultSessionKey,
   enforceAllowedZones,
   filterLayoutToPanels,
+  isInDefaultTabGroup,
   keepDockOpenState,
   keepRequestedDockSize,
   pickedPanel,
@@ -1380,6 +1381,11 @@ function DockWorkspace(props: {
                         }
                         onSplitRight={() => shell.splitPane("right", tab.panel)}
                         onSplitDown={() => shell.splitPane("down", tab.panel)}
+                        onClosePane={
+                          !isInDefaultTabGroup(layout(), tab.panel)
+                            ? () => shell.closePane(tab.panel)
+                            : undefined
+                        }
                       />
                     </>
                   }

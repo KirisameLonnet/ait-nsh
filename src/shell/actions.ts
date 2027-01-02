@@ -5,6 +5,7 @@ import { batch, context, windowSize } from "nsh";
 import {
   type AitStorePort,
   type DaemonClientPort,
+  type InteractionPort,
   isAppTarget,
   type OpenWorkspacePanel,
   type PanelHostZone,
@@ -14,7 +15,7 @@ import {
   workspaceTabTargetKey,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { clearDraftText, hasDraftText } from "@/composer";
+import { clearDraftText, hasDraftAttachments, hasDraftText } from "@/composer";
 import { notify } from "@/notifications";
 import { isGitWorkspace } from "@/panels/diff";
 import { isReadOnly } from "@/panels/files";
@@ -149,11 +150,16 @@ export function sessionKeyForPanel(panel: OpenWorkspacePanel): string | null {
   return null;
 }
 
-/** True when a draft tab has neither unsent text nor composer attachments. */
-export function isEmptyDraftPanel(store: AitStorePort, panel: OpenWorkspacePanel): boolean {
+/** True when a draft tab has neither unsent text nor composer attachments (live or persisted). */
+export function isEmptyDraftPanel(
+  store: AitStorePort,
+  panel: OpenWorkspacePanel,
+  interaction?: InteractionPort | null,
+): boolean {
   if (panel.target.kind !== "draft") return false;
   const draftId = panel.target.draftId;
-  if (hasDraftText(draftId)) return false;
+  if (interaction?.hasDraftContent?.(panel.serverId, draftId)) return false;
+  if (hasDraftText(draftId) || hasDraftAttachments(draftId)) return false;
   return store.composerAttachments(draftId, panel.serverId).length === 0;
 }
 
@@ -215,6 +221,7 @@ export function createShellActions(
   daemon: DaemonClientPort,
   registry: PanelRegistryPort,
   mode: () => ShellMode,
+  interaction?: InteractionPort | null,
 ): ShellActions {
   const activeScope = () => {
     const workspaceId = store.activeWorkspaceId();
@@ -227,7 +234,7 @@ export function createShellActions(
   };
   const centerPanels = () => {
     const scope = activeScope();
-    const center = panels().filter((p) => p.zone === "center");
+    const center = panels().filter((p) => p.zone === "center" || sessionKeyForPanel(p) != null);
     return scope ? applyTabOrder(center, savedTabOrder(scope.workspaceId, scope.serverId)) : center;
   };
   const currentPanel = () => {
@@ -354,8 +361,32 @@ export function createShellActions(
 
     const panelId = `panel-${workspaceTabTargetKey(target)}`;
     const alreadyOpen = existingPanels.some((p) => p.panelId === panelId);
+    const isSessionTarget = target.kind === "agent" || target.kind === "draft";
 
     batch(() => {
+      // Opening a session that is already open selects it where it is instead of moving/duplicating it.
+      if (alreadyOpen && isSessionTarget) {
+        setAnchorPanelId(null);
+        store.selectWorkspacePanel(workspaceId, panelId, serverId);
+        rememberActivePanel(workspaceId, panelId, serverId);
+        if (mode() === "desktop") {
+          const current = getDockLayout(workspaceId, serverId);
+          if (current) {
+            const nextPanels = store.openPanels(workspaceId, serverId);
+            const sessionKey = sessionKeyResolverFor(nextPanels);
+            const updated = reconcileLayout(current, nextPanels, {
+              activeId: panelId,
+              reveal: true,
+              sessionKey,
+            });
+            if (updated !== current) {
+              setDockLayout(workspaceId, updated, serverId, { userEdit: true });
+            }
+          }
+        }
+        return;
+      }
+
       if (validAnchor) {
         setAnchorPanelId(validAnchor.panelId, workspaceId, serverId);
       } else {
@@ -415,7 +446,7 @@ export function createShellActions(
     const byId = new Map(panels.map((p) => [p.panelId, p]));
     return (panelId: string): boolean => {
       const found = byId.get(panelId);
-      return found ? isEmptyDraftPanel(store, found) : false;
+      return found ? isEmptyDraftPanel(store, found, interaction) : false;
     };
   };
 
@@ -461,7 +492,10 @@ export function createShellActions(
     }
   };
 
-  const closeNow = (list: readonly OpenWorkspacePanel[]) => {
+  const closeNow = (
+    list: readonly OpenWorkspacePanel[],
+    options?: { readonly closingPane?: boolean },
+  ) => {
     if (list.length === 0) return;
 
     if (mode() === "desktop") {
@@ -517,7 +551,7 @@ export function createShellActions(
               workspaceId,
               {
                 initialized: true,
-                emptyOpen: !relocatedAny,
+                emptyOpen: !relocatedAny && options?.closingPane !== true,
                 size: base.right?.size ?? DEFAULT_RIGHT_DOCK_SIZE,
               },
               serverId,
@@ -758,16 +792,18 @@ export function createShellActions(
       if (!targetId) return;
       const wsPanels = store.openPanels(scope.workspaceId, scope.serverId);
       const saved = getDockLayout(scope.workspaceId, scope.serverId);
+      if (saved && isInDefaultTabGroup(saved, targetId)) return;
       const group = saved ? groupOf(saved, targetId) : undefined;
       const groupPanels = group
         ? group.panels.flatMap((id) => wsPanels.find((p) => p.panelId === id) ?? [])
         : wsPanels.filter((p) => p.panelId === targetId);
       if (groupPanels.length === 0) return;
+      restoreZoomedPane(scope.workspaceId, scope.serverId);
       const closable = groupPanels.filter((p) => registry.get(p.target.kind)?.closable !== false);
       const asks = (p: OpenWorkspacePanel) =>
         isArchivingWorkingRootAgent(store, p, mode()) || endingTerminal(store, p) !== undefined;
       if (closable.some(asks)) setCloseConfirm(closable);
-      else closeNow(closable);
+      else closeNow(closable, { closingPane: true });
     },
     toggleSidebar() {
       if (mode() === "compact") {
