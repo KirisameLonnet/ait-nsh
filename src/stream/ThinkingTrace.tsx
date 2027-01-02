@@ -1,14 +1,15 @@
-import { computed, horizontalSizeClass, Scroll, signal, token, View } from "nsh";
+import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
 
 import {
   AitStoreContext,
   type PanelHostZone,
-  type StreamItem,
   type ToolCallStatus,
   type ToolDetailDensity,
+  type WorkDetailLevel,
   type WorkspaceTabTarget,
 } from "@/contracts";
 import {
+  ExternalLinkIcon,
   IconButton,
   OverflowText,
   TextView,
@@ -22,8 +23,31 @@ import {
   TraceLine,
   TraceTitle,
   type TraceStatus,
-  ExternalLinkIcon,
 } from "@/ui";
+
+import { createToolSheetState, ToolDetailBody, ToolDetailSheet } from "./ToolDetailViews";
+import {
+  effectiveAutoExpandReasoning,
+  extractReasoningFirstLine,
+  formatDurationMs,
+  formatToolTitle,
+  projectWorkGroup,
+  resolveEffectiveWorkDetailLevel,
+  summarizeToolCallsOverview,
+  type ProcessStreamItem,
+  type ThoughtDisplayMode,
+  type ThoughtStreamItem,
+  type ToolCallStreamItem,
+  type TurnActivityState,
+  type WorkDetailExpansionStore,
+} from "./work-details";
+
+export {
+  formatDurationMs,
+  summarizeToolCallsOverview,
+  type ThoughtStreamItem,
+  type ToolCallStreamItem,
+};
 
 function toolFilePath(item: ToolCallStreamItem): string | null {
   const d = item.detail;
@@ -31,21 +55,6 @@ function toolFilePath(item: ToolCallStreamItem): string | null {
     return d.path || null;
   }
   return null;
-}
-
-import { createToolSheetState, ToolDetailBody, ToolDetailSheet } from "./ToolDetailViews";
-
-export type ThoughtStreamItem = Extract<StreamItem, { kind: "thought" }>;
-export type ToolCallStreamItem = Extract<StreamItem, { kind: "tool_call" }>;
-
-export function formatDurationMs(ms?: number): string {
-  if (ms == null || !Number.isFinite(ms) || ms < 0) return "";
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const secs = ms / 1000;
-  if (secs < 60) return `${secs.toFixed(1)}s`;
-  const mins = Math.floor(secs / 60);
-  const rem = Math.round(secs % 60);
-  return `${mins}m ${rem}s`;
 }
 
 function mapTraceStatus(status: ToolCallStatus): TraceStatus | undefined {
@@ -61,260 +70,256 @@ function mapTraceStatus(status: ToolCallStatus): TraceStatus | undefined {
   }
 }
 
-function basenameOf(path: string): string {
-  const parts = path.split("/");
-  return parts[parts.length - 1] || path;
-}
-
-function quietToolTitle(item: ToolCallStreamItem, dense: boolean): string {
-  if (dense && item.summary && item.summary.trim().length > 0) return item.summary;
-  const d = item.detail;
-  switch (d.kind) {
-    case "shell":
-      return dense ? `Ran ${d.command}` : "Ran command";
-    case "edit":
-      return `Edited ${basenameOf(d.path)}`;
-    case "write":
-      return `Wrote ${basenameOf(d.path)}`;
-    case "read":
-      return `Read ${basenameOf(d.path)}`;
-    case "search":
-      return dense ? `Searched ${d.query}` : "Searched workspace";
-    case "fetch":
-      return "Fetched URL";
-    case "sub_agent":
-      return d.title || "Sub-agent";
-    case "worktree_setup":
-      return d.step || "Setup worktree";
-    case "plain_text":
-      return d.label ?? item.toolName;
-    case "unknown":
-      return d.rawName || item.toolName;
-  }
-}
-
-/**
- * Computes the quiet single-line summary for `overview` density:
- * e.g. `"Edited 2 files · Ran 3 commands · Read 4 files"`.
- */
-export function summarizeToolCallsOverview(tools: readonly ToolCallStreamItem[]): string {
-  let edited = 0;
-  let ran = 0;
-  let read = 0;
-  let searched = 0;
-  let fetched = 0;
-  let subagents = 0;
-  let other = 0;
-
-  for (const t of tools) {
-    switch (t.detail.kind) {
-      case "edit":
-      case "write":
-        edited++;
-        break;
-      case "shell":
-        ran++;
-        break;
-      case "read":
-        read++;
-        break;
-      case "search":
-        searched++;
-        break;
-      case "fetch":
-        fetched++;
-        break;
-      case "sub_agent":
-        subagents++;
-        break;
-      default:
-        other++;
-        break;
-    }
-  }
-
+function toolMeta(tool: ToolCallStreamItem): string {
   const parts: string[] = [];
-  if (edited > 0) parts.push(`Edited ${edited} ${edited === 1 ? "file" : "files"}`);
-  if (ran > 0) parts.push(`Ran ${ran} ${ran === 1 ? "command" : "commands"}`);
-  if (read > 0) parts.push(`Read ${read} ${read === 1 ? "file" : "files"}`);
-  if (searched > 0) parts.push(`Searched ${searched} ${searched === 1 ? "query" : "queries"}`);
-  if (fetched > 0) parts.push(`Fetched ${fetched} ${fetched === 1 ? "URL" : "URLs"}`);
-  if (subagents > 0) parts.push(`${subagents} ${subagents === 1 ? "sub-agent" : "sub-agents"}`);
-  if (other > 0) parts.push(`${other} ${other === 1 ? "step" : "steps"}`);
-
-  return parts.length > 0 ? parts.join(" · ") : `${tools.length} tool calls`;
+  if (tool.source === "orchestrator") parts.push("orchestrator");
+  const dur = formatDurationMs(tool.durationMs);
+  if (dur) parts.push(dur);
+  return parts.join(" · ");
 }
 
-export interface ThinkingGroupProps {
-  readonly thoughts: readonly ThoughtStreamItem[];
+function thoughtTitle(thought: ThoughtStreamItem): string {
+  if (thought.streaming) return "Thinking...";
+  const dur = formatDurationMs(thought.elapsedMs);
+  return dur ? `Thought for ${dur}` : "Thought";
 }
 
-/**
- * Merges all `thought` items within a single Turn into one collapsible `<TraceCollapsible>`.
- * Honors `settings().autoExpandReasoning` by default while allowing manual expand/collapse.
- */
-export function ThinkingGroup(props: ThinkingGroupProps) {
-  const store = AitStoreContext();
-  const manualOpenSig = signal<boolean | null>(null);
-
-  const isStreaming = computed(() => props.thoughts.some((t) => t.streaming));
-  const combinedText = computed(() =>
-    props.thoughts
-      .map((t) => t.text.trim())
-      .filter((t) => t.length > 0)
-      .join("\n\n"),
-  );
-  const totalElapsedMs = computed(() => {
-    let total = 0;
-    let hasAny = false;
-    for (const t of props.thoughts) {
-      if (t.elapsedMs != null) {
-        total += t.elapsedMs;
-        hasAny = true;
+function filterVisibleProcessItems(
+  items: readonly ProcessStreamItem[],
+  pendingPlanIds: ReadonlySet<string>,
+): readonly ProcessStreamItem[] {
+  let changed = false;
+  const out: ProcessStreamItem[] = [];
+  for (const item of items) {
+    if (item.kind === "thought") {
+      if (!item.streaming && item.text.trim().length === 0) {
+        changed = true;
+        continue;
       }
+      out.push(item);
+      continue;
     }
-    return hasAny ? total : undefined;
-  });
-
-  const isOpen = computed(() => {
-    const manual = manualOpenSig();
-    if (manual !== null) return manual;
-    return store.settings().autoExpandReasoning;
-  });
-
-  const headerTitle = computed(() => {
-    if (isStreaming()) return "Thinking...";
-    const dur = formatDurationMs(totalElapsedMs());
-    return dur ? `Thought for ${dur}` : "Thought";
-  });
-
-  return (
-    <If when={props.thoughts.length > 0}>
-      <View>
-        <Trace>
-          <TraceCollapsible
-            open={isOpen()}
-            onOpenChange={(open) => manualOpenSig.set(open)}
-          >
-            <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
-              <TraceLine
-                status={isStreaming() ? "running" : undefined}
-                style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-              >
-                <If when={isStreaming()}>
-                  <TraceIcon />
-                </If>
-                <TraceTitle
-                  class="text-sm text-muted-foreground"
-                  style={{ fontSize: 14, lineHeight: 20 }}
-                >
-                  {headerTitle()}
-                </TraceTitle>
-                <If when={props.thoughts.length > 1}>
-                  <TraceDescription
-                    class="text-muted-foreground"
-                    style={{ fontSize: 13, lineHeight: 20 }}
-                  >
-                    {`${props.thoughts.length}`}
-                  </TraceDescription>
-                </If>
-              </TraceLine>
-            </TraceCollapsibleTrigger>
-            <TraceCollapsibleContent>
-              <View class="pl-3 pt-1.5 pb-1">
-                <TextView
-                  markdown={combinedText()}
-                  selectable
-                  options={{ streaming: isStreaming() }}
-                  class="text-xs text-muted-foreground"
-                />
-              </View>
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
-        </Trace>
-      </View>
-    </If>
-  );
+    if (item.pendingPlanPermissionId && pendingPlanIds.has(item.pendingPlanPermissionId)) {
+      changed = true;
+      continue;
+    }
+    out.push(item);
+  }
+  return changed ? out : items;
 }
 
-export interface ToolCallGroupProps {
+// ============================================================================
+// Unified WorkGroup (all 4 work-detail modes)
+// ============================================================================
+
+export interface WorkGroupProps {
+  readonly groupId: string;
   readonly agentId: string;
-  readonly tools: readonly ToolCallStreamItem[];
-  readonly density?: ToolDetailDensity;
+  readonly items: readonly ProcessStreamItem[];
+  readonly closedByFollowingItem: boolean;
+  readonly turnState?: TurnActivityState;
+  readonly detailLevel?: WorkDetailLevel;
+  readonly expansionStore?: WorkDetailExpansionStore;
   readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
 }
 
 /**
- * Renders a group of `tool_call` items using `shadcn-nsh` `<Trace>`:
- * - Automatically filters out pending plan calls currently owned by `PlanCard` in `pendingPermissions`.
- * - `overview` density folds adjacent calls into one quiet summary line (`Edited N files · Ran M commands · Read K files`).
- * - `detailed` density lists each tool row directly.
- * - Desktop expands inline (capped at `400pt` internal scroll); compact mobile opens `<ToolDetailSheet>`.
+ * Renders a contiguous sequence of `thought` and `tool_call` items within one turn according to
+ * the active `WorkDetailLevel` (Compact / Standard / Detailed / Verbose):
+ * - Preserves manual expand/collapse per group and per item across mode switches.
+ * - Keeps errors, pending approvals, and active questions visible in every mode.
+ * - Never rebuilds timeline rows when switching modes.
  */
-export function ToolCallGroup(props: ToolCallGroupProps) {
+export function WorkGroup(props: WorkGroupProps) {
   const store = AitStoreContext();
   const sheet = createToolSheetState();
-  const overviewOpenSig = signal(false);
+  const localGroupOpenSig = signal<boolean | null>(null);
+  const localItemOpenMap = new Map<string, ReturnType<typeof signal<boolean | null>>>();
 
-  const visibleTools = computed(() => {
+  const groupOpenSig = () =>
+    props.expansionStore ? props.expansionStore.groupSignal(props.groupId) : localGroupOpenSig;
+
+  const itemOpenSig = (itemId: string) => {
+    if (props.expansionStore) return props.expansionStore.itemSignal(itemId);
+    let sig = localItemOpenMap.get(itemId);
+    if (!sig) {
+      sig = signal<boolean | null>(null);
+      localItemOpenMap.set(itemId, sig);
+    }
+    return sig;
+  };
+
+  const isCompact = computed(() => horizontalSizeClass() === "compact");
+
+  const level = computed<WorkDetailLevel>(
+    () =>
+      props.detailLevel ??
+      resolveEffectiveWorkDetailLevel(props.agentId, store.settings().toolDetailDensity),
+  );
+
+  const visibleItems = computed(() => {
     const pendingPlanIds = new Set(
       store
         .pendingPermissions(props.agentId)
         .filter((p) => p.kind === "plan")
         .map((p) => p.id),
     );
-    if (pendingPlanIds.size === 0) return props.tools;
-    return props.tools.filter(
-      (t) =>
-        !t.pendingPlanPermissionId ||
-        !pendingPlanIds.has(t.pendingPlanPermissionId),
-    );
+    return filterVisibleProcessItems(props.items, pendingPlanIds);
   });
 
-  const density = computed<ToolDetailDensity>(
-    () => props.density ?? store.settings().toolDetailDensity,
+  const resolvedTurnState = computed<TurnActivityState>(
+    () =>
+      props.turnState ?? {
+        turnId: props.items[0]?.turnId ?? "",
+        isActive: props.items.some((item) =>
+          item.kind === "thought"
+            ? item.streaming
+            : item.status === "running" || item.status === "pending",
+        ),
+        isCompleted: !props.items.some((item) =>
+          item.kind === "thought"
+            ? item.streaming
+            : item.status === "running" || item.status === "pending",
+        ),
+        hasError: props.items.some((item) => item.kind === "tool_call" && item.status === "error"),
+        waitingApproval: props.items.some(
+          (item) => item.kind === "tool_call" && item.status === "pending",
+        ),
+      },
   );
 
-  const isCompact = computed(() => horizontalSizeClass() === "compact");
+  const projection = computed(() =>
+    projectWorkGroup({
+      items: visibleItems(),
+      level: level(),
+      turnState: resolvedTurnState(),
+      closedByFollowingItem: props.closedByFollowingItem,
+      autoExpandReasoning: store.settings().autoExpandReasoning,
+      manualGroupOpen: groupOpenSig()(),
+    }),
+  );
 
-  const groupStatus = computed<TraceStatus | undefined>(() => {
-    const list = visibleTools();
-    if (list.some((t) => t.status === "running")) return "running";
-    if (list.some((t) => t.status === "error")) return "error";
-    if (list.every((t) => t.status === "pending")) return "pending";
-    return undefined;
+  const combinedThoughtText = computed(() =>
+    visibleItems()
+      .filter((item): item is ThoughtStreamItem => item.kind === "thought")
+      .map((t) => t.text.trim())
+      .filter((t) => t.length > 0)
+      .join("\n\n"),
+  );
+
+  const thoughtCount = computed(
+    () => visibleItems().filter((item) => item.kind === "thought").length,
+  );
+
+  const isAnyThoughtStreaming = computed(() =>
+    visibleItems().some((item) => item.kind === "thought" && item.streaming),
+  );
+
+  const singleTool = computed<ToolCallStreamItem | null>(() => {
+    const items = visibleItems();
+    if (items.length === 1 && items[0]!.kind === "tool_call") {
+      return items[0]!;
+    }
+    return null;
   });
 
-  const summaryText = computed(() => summarizeToolCallsOverview(visibleTools()));
-
-  const totalDurationText = computed(() => {
-    let sum = 0;
-    let any = false;
-    for (const t of visibleTools()) {
-      if (t.durationMs != null) {
-        sum += t.durationMs;
-        any = true;
+  const combinedHeaderText = computed(() => {
+    const p = projection();
+    if (p.headerLiveDetail) {
+      if (p.isSingleTool) return p.headerLiveDetail;
+      return `${p.headerTitle} · ${p.headerLiveDetail}`;
+    }
+    if (p.isSingleTool) {
+      const only = singleTool();
+      if (only && (only.status === "error" || only.status === "pending")) {
+        return formatToolTitle(only, true);
       }
     }
-    return any ? formatDurationMs(sum) : "";
+    return p.headerTitle;
   });
 
-  function renderToolRow(tool: () => ToolCallStreamItem) {
-    const dur = () => formatDurationMs(tool().durationMs);
-    const title = () => quietToolTitle(tool(), density() === "detailed");
-    const meta = () => {
-      const parts: string[] = [];
-      if (tool().source === "orchestrator") parts.push("orchestrator");
-      const d = dur();
-      if (d) parts.push(d);
-      return parts.join(" · ");
+  function renderThoughtRow(
+    thought: () => ThoughtStreamItem,
+    displayMode: () => ThoughtDisplayMode,
+  ) {
+    const openSig = () => itemOpenSig(thought().id);
+    const isOpen = () => {
+      const manual = openSig()();
+      if (manual !== null) return manual;
+      return displayMode() === "expanded_full";
+    };
+    const preview = () => {
+      if (isOpen() || displayMode() !== "collapsed_preview") return null;
+      return extractReasoningFirstLine(thought().text);
+    };
+
+    return (
+      <TraceCollapsible open={isOpen()} onOpenChange={(open) => openSig().set(open)}>
+        <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
+          <TraceLine
+            status={thought().streaming ? "running" : undefined}
+            style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+          >
+            <If when={thought().streaming}>
+              <TraceIcon />
+            </If>
+            <TraceTitle
+              class="text-sm text-muted-foreground"
+              style={{ fontSize: 14, lineHeight: 20 }}
+            >
+              {thoughtTitle(thought())}
+            </TraceTitle>
+            <If when={preview() != null}>
+              <TraceDescription
+                class="min-w-0 flex-1 truncate text-muted-foreground/80"
+                style={{ fontSize: 13, lineHeight: 20 }}
+              >
+                {preview() ?? ""}
+              </TraceDescription>
+            </If>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent>
+          <View class="pl-3 pt-1.5 pb-1">
+            <TextView
+              markdown={thought().text.trim()}
+              selectable
+              options={{ streaming: thought().streaming }}
+              class="text-xs text-muted-foreground"
+            />
+          </View>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    );
+  }
+
+  function renderToolRow(
+    tool: () => ToolCallStreamItem,
+    opts?: {
+      readonly titleOverride?: () => string;
+      readonly dense?: () => boolean;
+      readonly controlledOpen?: () => boolean;
+      readonly onOpenChange?: (open: boolean) => void;
+    },
+  ) {
+    const dense = () => (opts?.dense ? opts.dense() : projection().denseToolTitles);
+    const title = () =>
+      opts?.titleOverride ? opts.titleOverride() : formatToolTitle(tool(), dense());
+    const compactLabelTitle = () => formatToolTitle(tool(), false);
+    const meta = () => toolMeta(tool());
+    const openSig = () => itemOpenSig(tool().id);
+    const isOpen = () =>
+      opts?.controlledOpen ? opts.controlledOpen() : (openSig()() ?? false);
+    const setOpen = (open: boolean) => {
+      if (opts?.onOpenChange) opts.onOpenChange(open);
+      else openSig().set(open);
     };
 
     return (
       <If
         when={isCompact()}
         else={
-          <TraceCollapsible>
+          <TraceCollapsible open={isOpen()} onOpenChange={setOpen}>
             <View class="flex-row items-center gap-1">
               <View class="min-w-0 flex-1">
                 <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
@@ -384,7 +389,7 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
           status={mapTraceStatus(tool().status)}
           hitSlop={4}
           style={{ minHeight: 32, paddingVertical: 4 }}
-          accessibilityLabel={`Inspect ${title()}${tool().status === "running" ? ", running" : ""}`}
+          accessibilityLabel={`Inspect ${compactLabelTitle()}${tool().status === "running" ? ", running" : ""}`}
           onPress={() => sheet.open(title(), tool().detail, meta() || undefined)}
         >
           <If when={tool().status === "running"}>
@@ -417,66 +422,189 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
     );
   }
 
+  function renderItemRow(item: () => ProcessStreamItem) {
+    return (
+      <If
+        when={item().kind === "thought"}
+        else={renderToolRow(() => item() as ToolCallStreamItem)}
+      >
+        {renderThoughtRow(
+          () => item() as ThoughtStreamItem,
+          () => projection().thoughtDisplay,
+        )}
+      </If>
+    );
+  }
+
   return (
-    <If when={visibleTools().length > 0}>
+    <If when={visibleItems().length > 0}>
       <View class="gap-1">
         <If
-          when={density() === "overview" && visibleTools().length > 1}
+          when={projection().presentation === "flat"}
           else={
-            <Trace>
-              <Each of={visibleTools()} key={(t) => t.id}>
-                {(tool) => renderToolRow(tool)}
-              </Each>
-            </Trace>
+            <If
+              when={projection().isThoughtOnly}
+              else={
+                <If
+                  when={projection().isSingleTool && singleTool() != null}
+                  else={
+                    <View class="gap-0.5">
+                      <Trace>
+                        <TraceCollapsible
+                          open={projection().groupExpanded}
+                          onOpenChange={(open) => groupOpenSig().set(open)}
+                        >
+                          <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
+                            <TraceLine
+                              status={projection().status}
+                              style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+                            >
+                              <If when={projection().status === "running"}>
+                                <TraceIcon />
+                              </If>
+                              <OverflowText
+                                text={combinedHeaderText()}
+                                align="start"
+                                shrink
+                                trigger="hover"
+                                class={
+                                  projection().status === "error"
+                                    ? "text-sm text-destructive"
+                                    : "text-sm text-muted-foreground"
+                                }
+                                style={{ fontSize: 14, lineHeight: 20 }}
+                                fadeWidth={20}
+                                surfaceToken="background"
+                              />
+                              <If when={projection().durationLabel.length > 0}>
+                                <TraceDescription
+                                  class="text-muted-foreground"
+                                  style={{ fontSize: 13, lineHeight: 20 }}
+                                >
+                                  {projection().durationLabel}
+                                </TraceDescription>
+                              </If>
+                            </TraceLine>
+                          </TraceCollapsibleTrigger>
+                          <TraceCollapsibleContent>
+                            <View class="pl-3 pt-1 gap-0.5">
+                              <If
+                                when={isCompact()}
+                                else={
+                                  <Scroll style={{ maxHeight: 400 }}>
+                                    <Trace>
+                                      <Each of={visibleItems()} key={(item) => item.id}>
+                                        {(item) => renderItemRow(item)}
+                                      </Each>
+                                    </Trace>
+                                  </Scroll>
+                                }
+                              >
+                                <Trace>
+                                  <Each of={visibleItems()} key={(item) => item.id}>
+                                    {(item) => renderItemRow(item)}
+                                  </Each>
+                                </Trace>
+                              </If>
+                            </View>
+                          </TraceCollapsibleContent>
+                        </TraceCollapsible>
+                      </Trace>
+
+                      <If
+                        when={
+                          !projection().groupExpanded &&
+                          projection().headerReasoningPreview != null
+                        }
+                      >
+                        <Text class="truncate pl-3 text-xs text-muted-foreground/80">
+                          {projection().headerReasoningPreview ?? ""}
+                        </Text>
+                      </If>
+
+                      {/* Errors, waiting approvals, and questions stay visible even when collapsed. */}
+                      <If when={projection().surfacedItems.length > 0}>
+                        <View class="pl-3">
+                          <Trace>
+                            <Each of={projection().surfacedItems} key={(t) => t.id}>
+                              {(tool) =>
+                                renderToolRow(tool, {
+                                  dense: () => true,
+                                })
+                              }
+                            </Each>
+                          </Trace>
+                        </View>
+                      </If>
+                    </View>
+                  }
+                >
+                  <Trace>
+                    {renderToolRow(() => singleTool()!, {
+                      titleOverride: () => combinedHeaderText(),
+                      controlledOpen: () => projection().groupExpanded,
+                      onOpenChange: (open) => groupOpenSig().set(open),
+                    })}
+                  </Trace>
+                </If>
+              }
+            >
+              <Trace>
+                <TraceCollapsible
+                  open={projection().groupExpanded}
+                  onOpenChange={(open) => groupOpenSig().set(open)}
+                >
+                  <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
+                    <TraceLine
+                      status={projection().status}
+                      style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+                    >
+                      <If when={isAnyThoughtStreaming()}>
+                        <TraceIcon />
+                      </If>
+                      <TraceTitle
+                        class="text-sm text-muted-foreground"
+                        style={{ fontSize: 14, lineHeight: 20 }}
+                      >
+                        {projection().headerTitle}
+                      </TraceTitle>
+                      <If when={thoughtCount() > 1}>
+                        <TraceDescription
+                          class="text-muted-foreground"
+                          style={{ fontSize: 13, lineHeight: 20 }}
+                        >
+                          {`${thoughtCount()}`}
+                        </TraceDescription>
+                      </If>
+                      <If when={projection().headerReasoningPreview != null}>
+                        <TraceDescription
+                          class="min-w-0 flex-1 truncate text-muted-foreground/80"
+                          style={{ fontSize: 13, lineHeight: 20 }}
+                        >
+                          {projection().headerReasoningPreview ?? ""}
+                        </TraceDescription>
+                      </If>
+                    </TraceLine>
+                  </TraceCollapsibleTrigger>
+                  <TraceCollapsibleContent>
+                    <View class="pl-3 pt-1.5 pb-1">
+                      <TextView
+                        markdown={combinedThoughtText()}
+                        selectable
+                        options={{ streaming: isAnyThoughtStreaming() }}
+                        class="text-xs text-muted-foreground"
+                      />
+                    </View>
+                  </TraceCollapsibleContent>
+                </TraceCollapsible>
+              </Trace>
+            </If>
           }
         >
           <Trace>
-            <TraceCollapsible
-              open={overviewOpenSig()}
-              onOpenChange={(open) => overviewOpenSig.set(open)}
-            >
-              <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
-                <TraceLine
-                  status={groupStatus()}
-                  style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-                >
-                  <If when={groupStatus() === "running"}>
-                    <TraceIcon />
-                  </If>
-                  <OverflowText
-                    text={summaryText()}
-                    align="start"
-                    shrink
-                    trigger="hover"
-                    class={
-                      groupStatus() === "error"
-                        ? "text-sm text-destructive"
-                        : "text-sm text-muted-foreground"
-                    }
-                    style={{ fontSize: 14, lineHeight: 20 }}
-                    fadeWidth={20}
-                    surfaceToken="background"
-                  />
-                  <If when={totalDurationText().length > 0}>
-                    <TraceDescription
-                      class="text-muted-foreground"
-                      style={{ fontSize: 13, lineHeight: 20 }}
-                    >
-                      {totalDurationText()}
-                    </TraceDescription>
-                  </If>
-                </TraceLine>
-              </TraceCollapsibleTrigger>
-              <TraceCollapsibleContent>
-                <View class="pl-3 pt-1 gap-0.5">
-                  <Trace>
-                    <Each of={visibleTools()} key={(t) => t.id}>
-                      {(tool) => renderToolRow(tool)}
-                    </Each>
-                  </Trace>
-                </View>
-              </TraceCollapsibleContent>
-            </TraceCollapsible>
+            <Each of={visibleItems()} key={(item) => item.id}>
+              {(item) => renderItemRow(item)}
+            </Each>
           </Trace>
         </If>
 
@@ -493,5 +621,127 @@ export function ToolCallGroup(props: ToolCallGroupProps) {
         />
       </View>
     </If>
+  );
+}
+
+// ============================================================================
+// Compatibility Wrappers (ThinkingGroup & ToolCallGroup)
+// ============================================================================
+
+export interface ThinkingGroupProps {
+  readonly thoughts: readonly ThoughtStreamItem[];
+  readonly agentId?: string;
+}
+
+export function ThinkingGroup(props: ThinkingGroupProps) {
+  const store = AitStoreContext();
+  const level = computed(() =>
+    resolveEffectiveWorkDetailLevel(props.agentId, store.settings().toolDetailDensity),
+  );
+  const expandSig = signal<boolean | null>(null);
+  const isStreaming = computed(() => props.thoughts.some((t) => t.streaming));
+  const combinedText = computed(() =>
+    props.thoughts
+      .map((t) => t.text.trim())
+      .filter((t) => t.length > 0)
+      .join("\n\n"),
+  );
+  const totalElapsedMs = computed(() => {
+    let total = 0;
+    let hasAny = false;
+    for (const t of props.thoughts) {
+      if (t.elapsedMs != null) {
+        total += t.elapsedMs;
+        hasAny = true;
+      }
+    }
+    return hasAny ? total : undefined;
+  });
+  const isOpen = computed(() => {
+    const manual = expandSig();
+    if (manual !== null) return manual;
+    return effectiveAutoExpandReasoning(level(), store.settings().autoExpandReasoning);
+  });
+  const preview = computed(() => {
+    if (isOpen() || level() === "compact") return null;
+    return extractReasoningFirstLine(combinedText());
+  });
+  const headerTitle = computed(() => {
+    if (isStreaming()) return "Thinking...";
+    const dur = formatDurationMs(totalElapsedMs());
+    return dur ? `Thought for ${dur}` : "Thought";
+  });
+
+  return (
+    <If when={props.thoughts.length > 0}>
+      <View>
+        <Trace>
+          <TraceCollapsible open={isOpen()} onOpenChange={(open) => expandSig.set(open)}>
+            <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
+              <TraceLine
+                status={isStreaming() ? "running" : undefined}
+                style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+              >
+                <If when={isStreaming()}>
+                  <TraceIcon />
+                </If>
+                <TraceTitle
+                  class="text-sm text-muted-foreground"
+                  style={{ fontSize: 14, lineHeight: 20 }}
+                >
+                  {headerTitle()}
+                </TraceTitle>
+                <If when={props.thoughts.length > 1}>
+                  <TraceDescription
+                    class="text-muted-foreground"
+                    style={{ fontSize: 13, lineHeight: 20 }}
+                  >
+                    {`${props.thoughts.length}`}
+                  </TraceDescription>
+                </If>
+                <If when={preview() != null}>
+                  <TraceDescription
+                    class="min-w-0 flex-1 truncate text-muted-foreground/80"
+                    style={{ fontSize: 13, lineHeight: 20 }}
+                  >
+                    {preview() ?? ""}
+                  </TraceDescription>
+                </If>
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <View class="pl-3 pt-1.5 pb-1">
+                <TextView
+                  markdown={combinedText()}
+                  selectable
+                  options={{ streaming: isStreaming() }}
+                  class="text-xs text-muted-foreground"
+                />
+              </View>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        </Trace>
+      </View>
+    </If>
+  );
+}
+
+export interface ToolCallGroupProps {
+  readonly agentId: string;
+  readonly tools: readonly ToolCallStreamItem[];
+  readonly density?: ToolDetailDensity;
+  readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
+}
+
+export function ToolCallGroup(props: ToolCallGroupProps) {
+  return (
+    <WorkGroup
+      groupId={`tool-group-${props.tools[0]?.turnId ?? ""}-${props.tools[0]?.id ?? ""}`}
+      agentId={props.agentId}
+      items={props.tools}
+      closedByFollowingItem={false}
+      detailLevel={props.density}
+      onOpenTarget={props.onOpenTarget}
+    />
   );
 }

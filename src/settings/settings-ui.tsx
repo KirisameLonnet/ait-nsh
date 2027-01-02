@@ -49,9 +49,14 @@ export function SettingsPageBody(props: { readonly class?: string; readonly chil
 }
 
 /** A group of rows: one quiet tint without a frame and without dividers. */
-export function SettingsCard(props: { readonly class?: string; readonly children: JSX.Element }) {
+export function SettingsCard(props: {
+  readonly testID?: string;
+  readonly class?: string;
+  readonly children: JSX.Element;
+}) {
   return (
     <View
+      testID={props.testID}
       class={`rounded-2xl ${isNarrow() ? "bg-muted" : "bg-ait-card-header"} ${props.class ?? ""}`.trim()}
     >
       {props.children}

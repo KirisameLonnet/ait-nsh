@@ -1067,7 +1067,55 @@ export interface UsageReport {
   readonly history: readonly UsageHistoryPoint[];
 }
 
-export type ToolDetailDensity = "overview" | "detailed";
+export const WORK_DETAIL_LEVELS = ["compact", "standard", "detailed", "verbose"] as const;
+
+export type WorkDetailLevel = (typeof WORK_DETAIL_LEVELS)[number];
+
+/** Alias preserved for existing settings storage (`AppSettings.toolDetailDensity`). */
+export type ToolDetailDensity = WorkDetailLevel;
+
+export const DEFAULT_WORK_DETAIL_LEVEL: WorkDetailLevel = "standard";
+
+export const WORK_DETAIL_LABELS: Readonly<Record<WorkDetailLevel, string>> = {
+  compact: "Compact",
+  standard: "Standard",
+  detailed: "Detailed",
+  verbose: "Verbose",
+};
+
+export const WORK_DETAIL_DESCRIPTIONS: Readonly<Record<WorkDetailLevel, string>> = {
+  compact: "Category summary only, collapsed",
+  standard: "Summary with live step and reasoning preview",
+  detailed: "Flat while running, collapsed when done",
+  verbose: "Always expanded with full reasoning",
+};
+
+/** Verbose treats "Always expand reasoning" as enabled without duplicating the switch. */
+export function effectiveAutoExpandReasoning(
+  level: WorkDetailLevel,
+  autoExpandReasoning: boolean,
+): boolean {
+  return level === "verbose" || autoExpandReasoning;
+}
+
+/**
+ * Normalizes a persisted or incoming work detail setting:
+ * - `"compact" | "standard" | "detailed" | "verbose"` pass through unchanged
+ * - legacy `"overview"` migrates to `"standard"`
+ * - any other value falls back to `"standard"`
+ */
+export function normalizeWorkDetailLevel(value: unknown): WorkDetailLevel {
+  if (
+    value === "compact" ||
+    value === "standard" ||
+    value === "detailed" ||
+    value === "verbose"
+  ) {
+    return value;
+  }
+  if (value === "overview") return "standard";
+  return DEFAULT_WORK_DETAIL_LEVEL;
+}
 
 export type StatusBarUsageMode = "auto" | "percent" | "meter" | "both";
 

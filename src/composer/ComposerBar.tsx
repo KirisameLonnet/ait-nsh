@@ -111,6 +111,8 @@ export interface ComposerBarProps extends ViewProps {
   onAgentCreated?: (agentId: string) => void;
   /** A message was sent from this composer. */
   onSent?: () => void;
+  /** The height of the message box alone, without the capsules and notices above it. */
+  onBoxHeight?: (height: number) => void;
   /** Without it the dictation and realtime voice buttons are hidden. */
   voice?: VoiceControlsPort;
   /** `/exit`; defaults to closing the workspace's active panel. */
@@ -141,6 +143,7 @@ export function ComposerBar(props: ComposerBarProps) {
     "draftSeed",
     "clearDraftSeed",
     "onSent",
+    "onBoxHeight",
     "openBtw",
     "onAgentCreated",
     "voice",
@@ -653,6 +656,7 @@ export function ComposerBar(props: ComposerBarProps) {
 
       <FloatingChrome
         chromeRole="composer"
+        onLayout={(event) => own.onBoxHeight?.(Math.round(event.bounds.size.height))}
         class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 rounded-2xl p-2"}
       >
         <If

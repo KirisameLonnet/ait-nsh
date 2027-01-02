@@ -748,6 +748,11 @@ function DockWorkspace(props: {
                       />
                     </If>
                     <TabBarOverflowMenu
+                      agentId={
+                        byId(tab.panel)?.target.kind === "agent"
+                          ? (byId(tab.panel)!.target as { kind: "agent"; agentId: string }).agentId
+                          : undefined
+                      }
                       onSplitRight={() => shell.splitPane("right", tab.panel)}
                       onSplitDown={() => shell.splitPane("down", tab.panel)}
                     />

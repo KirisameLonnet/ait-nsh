@@ -58,9 +58,15 @@ import {
   formatDurationMs,
   ThinkingGroup,
   ToolCallGroup,
-  type ThoughtStreamItem,
-  type ToolCallStreamItem,
+  WorkGroup,
 } from "./ThinkingTrace";
+import {
+  groupStreamItemsToRows,
+  type TimelineRow,
+  type TurnActivityState,
+  type WorkDetailExpansionStore,
+  type WorkDetailLevel,
+} from "./work-details";
 import { formatClockTime, TurnChangesCard, TurnFooter } from "./TurnChangesFooter";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { QuotaFailureNotice } from "./QuotaResumeCard";
@@ -73,64 +79,7 @@ import { buildQuoteAttachment, fenceCode, fitsInQuote } from "./selection-quote"
 // Timeline Grouping & Search Helpers
 // ============================================================================
 
-export type TimelineRow =
-  | { readonly id: string; readonly turnId: string; readonly kind: "thought_group"; readonly thoughts: readonly ThoughtStreamItem[] }
-  | { readonly id: string; readonly turnId: string; readonly kind: "tool_group"; readonly tools: readonly ToolCallStreamItem[] }
-  | { readonly id: string; readonly turnId: string; readonly kind: "item"; readonly item: StreamItem };
-
-/**
- * Groups consecutive `thought` items within the same `turnId` into a single `thought_group`,
- * and consecutive `tool_call` items within the same `turnId` into a `tool_group` (for overview folding).
- */
-export function groupStreamItemsToRows(items: readonly StreamItem[]): readonly TimelineRow[] {
-  const rows: TimelineRow[] = [];
-
-  for (const item of items) {
-    const prev = rows[rows.length - 1];
-    if (item.kind === "thought") {
-      if (prev && prev.kind === "thought_group" && prev.turnId === item.turnId) {
-        rows[rows.length - 1] = {
-          ...prev,
-          thoughts: [...prev.thoughts, item],
-        };
-      } else {
-        rows.push({
-          id: `thought-group-${item.turnId}-${item.id}`,
-          turnId: item.turnId,
-          kind: "thought_group",
-          thoughts: [item],
-        });
-      }
-      continue;
-    }
-
-    if (item.kind === "tool_call") {
-      if (prev && prev.kind === "tool_group" && prev.turnId === item.turnId) {
-        rows[rows.length - 1] = {
-          ...prev,
-          tools: [...prev.tools, item],
-        };
-      } else {
-        rows.push({
-          id: `tool-group-${item.turnId}-${item.id}`,
-          turnId: item.turnId,
-          kind: "tool_group",
-          tools: [item],
-        });
-      }
-      continue;
-    }
-
-    rows.push({
-      id: item.id,
-      turnId: item.turnId,
-      kind: "item",
-      item,
-    });
-  }
-
-  return rows;
-}
+export { groupStreamItemsToRows, type TimelineRow };
 
 /** Finds all case-insensitive UTF-16 ranges of `query` inside `text`. */
 export function findSearchRanges(text: string, query: string): TextViewRange[] {
@@ -489,6 +438,9 @@ function UserAttachmentStrip(props: {
 export interface MessageTurnRowProps {
   readonly agentId: string;
   readonly row: TimelineRow;
+  readonly turnState?: TurnActivityState;
+  readonly detailLevel?: WorkDetailLevel;
+  readonly expansionStore?: WorkDetailExpansionStore;
   readonly searchQuery?: string;
   readonly activeSearchMatchIndex?: number | null;
   readonly waitingApproval?: boolean;
@@ -1286,14 +1238,16 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
     >
       {(() => {
         const row = props.row;
-        if (row.kind === "thought_group") {
-          return <ThinkingGroup thoughts={row.thoughts} />;
-        }
-        if (row.kind === "tool_group") {
+        if (row.kind === "work_group") {
           return (
-            <ToolCallGroup
+            <WorkGroup
+              groupId={row.id}
               agentId={props.agentId}
-              tools={row.tools}
+              items={row.items}
+              closedByFollowingItem={row.closedByFollowingItem}
+              turnState={props.turnState}
+              detailLevel={props.detailLevel}
+              expansionStore={props.expansionStore}
               onOpenTarget={props.onOpenTarget}
             />
           );

@@ -78,6 +78,8 @@ function renderBoundComposer(
       clearDraftSeed={slot.clearDraftSeed}
       openBtw={slot.openBtw}
       onAgentCreated={slot.onAgentCreated}
+      onSent={slot.onSent}
+      onBoxHeight={slot.onBoxHeight}
       voice={voice}
       onPickBrowserElement={() => {
         const targetId = slot.agentId ?? slot.draftId;
