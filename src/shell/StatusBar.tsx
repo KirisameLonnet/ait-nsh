@@ -268,7 +268,7 @@ function memoryPercent(metrics: HostSystemMetrics | undefined): number | null {
   return (metrics.memoryUsedBytes / metrics.memoryTotalBytes) * 100;
 }
 
-export function StatusBar() {
+export function StatusBar(props?: { readonly sidebarOpen?: boolean }) {
   const shell = useShell();
   const { store } = shell;
   restoreStatusBarItems();
@@ -636,7 +636,7 @@ export function StatusBar() {
 
           {/* The sidebar's footer shows the same quota; the bar takes over while it is hidden. */}
           <If when={shows("usage") && pinned().length > 0}>
-            <StatusBarQuotaMotion visible={!sidebarVisible()}>
+            <StatusBarQuotaMotion visible={!(props?.sidebarOpen ?? sidebarVisible())}>
               <View class="flex-row items-center gap-1.5">
                 <Each of={pinned()} key={(entry) => entry.key}>
                   {(entry) => (

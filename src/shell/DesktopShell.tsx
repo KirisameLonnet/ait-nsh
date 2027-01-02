@@ -9,7 +9,6 @@ import {
   type DockAreaRef,
   type DockNode,
 } from "nsh/base";
-import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel, type PanelHostZone } from "@/contracts";
 import { OpenInEditorButton } from "@/desktop/OpenInEditorButton";
@@ -194,11 +193,18 @@ export function DesktopShell() {
 
   const paneGap = () => windowChrome.metrics().outerPaneGap;
   const closedNavWidth = signal(0);
-  const closedNavMaxWidth = computed(() => titleBar().left + 8 + 28 + 4 + STRIP_PATH_WIDTH + 16);
+  const closedNavMaxWidth = computed(
+    () =>
+      Math.max(0, windowChrome.metrics().trafficLightsLeft - paneGap()) +
+      8 +
+      28 +
+      4 +
+      STRIP_PATH_WIDTH +
+      16,
+  );
   const closedPrefixWidth = computed(() => {
     const measured = closedNavWidth();
-    const raw = measured > 0 ? measured : Math.min(resolvedSidebarIdeal(), closedNavMaxWidth());
-    return Math.max(0, raw - paneGap());
+    return measured > 0 ? measured : Math.min(resolvedSidebarIdeal(), closedNavMaxWidth());
   });
 
   return (
@@ -290,7 +296,7 @@ export function DesktopShell() {
                   paddingLeft: sidebarShown() ? 0 : paneGap(),
                 }}
               >
-                <SettingsPage />
+                <SettingsPage paneCornerStyle={windowChrome.paneCornerStyle()} />
               </View>
             </If>
 
@@ -317,7 +323,10 @@ export function DesktopShell() {
                     <If
                       when={appPanel(store)}
                       else={
-                        <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
+                        <If
+                          when={workspaceScopes().length > 0}
+                          else={<NoWorkspace paneCornerStyle={windowChrome.paneCornerStyle()} />}
+                        >
                           <Each of={workspaceScopes()} key={(scope) => scope.key}>
                             {(scope) => (
                               <DockWorkspace
@@ -327,7 +336,9 @@ export function DesktopShell() {
                                 closedPrefixWidth={closedPrefixWidth()}
                                 explorerOpen={explorerOpenDesktop() && canExplorerDockFit(detailWidth())}
                                 detailWidth={detailWidth()}
+                                paneGap={paneGap()}
                                 paneRadius={windowChrome.metrics().paneRadius}
+                                captionRight={windowChrome.metrics().captionRight}
                                 paneCornerStyle={windowChrome.paneCornerStyle()}
                               />
                             )}
@@ -353,7 +364,7 @@ export function DesktopShell() {
                 </If>
               </View>
               <If when={!focus()}>
-                <StatusBar />
+                <StatusBar sidebarOpen={sidebarShown()} />
               </If>
             </View>
           </View>
@@ -367,6 +378,8 @@ export function DesktopShell() {
         tabbed={tabbed()}
         settingsOpen={settingsOpen()}
         topBarHeight={windowChrome.metrics().topBarHeight}
+        paneGap={paneGap()}
+        trafficLightsLeft={windowChrome.metrics().trafficLightsLeft}
         closedMaxWidth={closedNavMaxWidth()}
         onClosedWidthMeasure={(w) => {
           if (untracked(closedNavWidth) !== w) closedNavWidth.set(w);
@@ -382,14 +395,16 @@ export function DesktopShell() {
   );
 }
 
-export function NoWorkspace() {
+export function NoWorkspace(props?: { readonly paneCornerStyle?: import("nsh").ViewStyle }) {
   return (
     <View
       class="min-h-0 flex-1 overflow-hidden bg-background"
-      style={{
-        borderRadius: DESKTOP_TOKENS.windowPaneRadius,
-        ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
-      }}
+      style={
+        props?.paneCornerStyle ?? {
+          borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+          ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+        }
+      }
     >
       <HomeScreen />
     </View>
@@ -493,6 +508,8 @@ function RightEmptyDock(props: {
   serverId: string;
   workspaceId: string;
   width: number;
+  paneGap: number;
+  paneCornerStyle: import("nsh").ViewStyle;
 }) {
   const shell = useShell();
   const kinds = () => defaultRightKindsForWorkspace(shell.store, props.workspaceId, props.serverId);
@@ -512,7 +529,7 @@ function RightEmptyDock(props: {
       class="min-h-0 shrink-0 flex-col bg-transparent"
       style={{
         width: props.width,
-        marginLeft: DESKTOP_TOKENS.windowPaneGap,
+        marginLeft: props.paneGap,
       }}
     >
       <TitleBar class="relative h-10 items-center gap-1 pr-1 pl-1">
@@ -531,10 +548,7 @@ function RightEmptyDock(props: {
       </TitleBar>
       <View
         class="min-h-0 flex-1 items-center justify-center gap-3 overflow-hidden bg-background px-5"
-        style={{
-          borderRadius: DESKTOP_TOKENS.windowPaneRadius,
-          ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
-        }}
+        style={props.paneCornerStyle}
       >
         <Text class="text-xs text-muted-foreground">No side tabs open</Text>
         <View class="w-full max-w-[200px] gap-1.5">
@@ -568,7 +582,9 @@ function DockWorkspace(props: {
   closedPrefixWidth: number;
   explorerOpen: boolean;
   detailWidth: number;
+  paneGap: number;
   paneRadius: number;
+  captionRight: number;
   paneCornerStyle: import("nsh").ViewStyle;
 }) {
   const shell = useShell();
@@ -787,13 +803,12 @@ function DockWorkspace(props: {
     const shown = group?.panels[group.activeIndex ?? 0];
     const width = shown ? widths().get(shown) : undefined;
     if (!group || !width) return null;
-    const chrome = titleBar();
     const gKey = group.panels[0] ?? panelId;
     const reserve =
       STRIP_RESERVE +
       (tools().get(gKey) ?? TOOLS_WIDTH) +
       (addButtons().get(gKey) ?? NEW_TAB_WIDTH) +
-      (rightmost(panelId) ? chrome.right : 0) +
+      (rightmost(panelId) ? props.captionRight : 0) +
       (leftmost(panelId) && props.sidebarCollapsed ? props.closedPrefixWidth : 0);
     // Neighbours share the room of their feet.
     const shared = (group.panels.length - 1) * FOOT;
@@ -869,6 +884,9 @@ function DockWorkspace(props: {
                 compact={false}
                 layout={dockMotion.effectiveLayout()}
                 onLayoutChange={(event) => onLayoutChange(event.layout)}
+                onZoomChange={(event) => {
+                  if (event.panel == null) zoom.syncExternalUnzoom();
+                }}
                 panels={panels().map((p) => ({
                   id: p.panelId,
                   closable: shell.registry.get(p.target.kind)?.closable !== false,
@@ -906,7 +924,7 @@ function DockWorkspace(props: {
                       ]}
                       onTouchStartCapture={() => focusPanel(panel.id)}
                       onLayout={(event) => {
-                        zoom.notePanelLayout(panel.id, null, event.bounds);
+                        zoom.notePanelLayout(panel.id, null, event.bounds, edgeGap(panel.id));
                         const width = Math.round(event.bounds.size.width);
                         if (width > 0 && untracked(widths).get(panel.id) !== width) {
                           widths.set(new Map(untracked(widths)).set(panel.id, width));
@@ -1146,11 +1164,13 @@ function DockWorkspace(props: {
           );
         }}
       </DockMotionFrame>
-      <RightEmptyDockMotion open={rightEmptyShown()} width={rightEmptyWidth()}>
+      <RightEmptyDockMotion open={rightEmptyShown()} width={rightEmptyWidth()} paneGap={props.paneGap}>
         <RightEmptyDock
           serverId={serverId}
           workspaceId={workspaceId}
           width={rightEmptyWidth()}
+          paneGap={props.paneGap}
+          paneCornerStyle={props.paneCornerStyle}
         />
       </RightEmptyDockMotion>
     </View>

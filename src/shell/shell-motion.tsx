@@ -12,12 +12,10 @@ import type {
   Bounds,
   CompositeAnimation,
   JSX,
-  StyleProp,
   ViewRef,
   ViewStyle,
 } from "nsh";
 import {
-  Animated,
   batch,
   cleanup,
   computed,
@@ -36,9 +34,8 @@ import {
   animateFade,
   animateSpring,
   animateViewLayout,
-  layoutPhase,
+  layoutSettleDuration,
   MOTION,
-  motionDuration,
   sampleLayoutProgress,
   transitionStyle,
 } from "@/ui/motion";
@@ -56,6 +53,8 @@ export interface MotionScrubState {
   readonly bottomDock?: number;
   /** Progress in [0, 1] for pane zoom state (0 = source rect, 1 = maximized). */
   readonly paneZoom?: number;
+  /** Progress in [0, 1] for window fullscreen state (0 = windowed, 1 = fullscreen). */
+  readonly windowFullscreen?: number;
 }
 
 const motionScrubSig = signal<MotionScrubState | null>(null);
@@ -172,7 +171,27 @@ export function useWindowChromeMotion(rootRef: () => ViewRef | undefined) {
     if (override?.titleBar !== undefined) return override.titleBar;
     return titleBar();
   });
-  const metrics = computed(() => resolveWindowChromeMetrics(mode(), area()));
+  const metrics = computed<WindowChromeMetrics>(() => {
+    const base = resolveWindowChromeMetrics(mode(), area());
+    const scrub = motionScrubSig()?.windowFullscreen;
+    if (scrub === undefined) return base;
+    const f = Math.max(0, Math.min(1, scrub));
+    const windowedTop = Math.max(WINDOWED_TITLE_BAR_HEIGHT, area().height);
+    const fullTop = FULLSCREEN_TITLE_BAR_HEIGHT;
+    return {
+      isFullScreen: f >= 0.5,
+      topBarHeight: Math.round(windowedTop + (fullTop - windowedTop) * f),
+      outerPaneGap: Math.round(
+        DESKTOP_TOKENS.windowPaneGap + (FULLSCREEN_PANE_GAP - DESKTOP_TOKENS.windowPaneGap) * f,
+      ),
+      paneRadius: Math.round(
+        DESKTOP_TOKENS.windowPaneRadius +
+          (FULLSCREEN_PANE_RADIUS - DESKTOP_TOKENS.windowPaneRadius) * f,
+      ),
+      trafficLightsLeft: Math.round(area().left * (1 - f)),
+      captionRight: Math.round(area().right * (1 - f)),
+    };
+  });
   const progress = createAnimatedValue(untracked(() => (metrics().isFullScreen ? 1 : 0)));
   activeProbe.windowFullscreenProgress = progress;
   cleanup(() => {
@@ -294,7 +313,7 @@ export function DesktopSidebarSplit(props: DesktopSidebarSplitProps) {
         } else {
           closeTimer = setTimeout(() => {
             if (gen === currentGen) settledClosed.set(true);
-          }, motionDuration("layout", "exit", false));
+          }, layoutSettleDuration("exit", false));
         }
       }
     });
@@ -404,6 +423,8 @@ export interface DesktopTopNavProps {
   readonly tabbed: boolean;
   readonly settingsOpen: boolean;
   readonly topBarHeight: number;
+  readonly paneGap: number;
+  readonly trafficLightsLeft: number;
   readonly closedMaxWidth: number;
   readonly leading: JSX.Element;
   readonly onClosedWidthMeasure?: (width: number) => void;
@@ -423,6 +444,12 @@ export function DesktopTopNav(props: DesktopTopNavProps) {
     const scrub = motionScrubSig()?.sidebar;
     if (scrub !== undefined) return Math.max(0, Math.min(1, scrub));
     return props.sidebarShown || props.settingsOpen ? 1 : 0;
+  });
+
+  const targetLeft = computed(() => {
+    if (!props.tabbed) return 0;
+    const f = openFrac();
+    return Math.round(props.paneGap * (1 - f));
   });
 
   const targetHeight = computed(() => {
@@ -452,7 +479,7 @@ export function DesktopTopNav(props: DesktopTopNavProps) {
   });
 
   effect(() => {
-    const key = `${props.sidebarShown}:${props.settingsOpen}:${props.tabbed}:${props.topBarHeight}`;
+    const key = `${props.sidebarShown}:${props.settingsOpen}:${props.tabbed}:${props.topBarHeight}:${props.paneGap}:${props.trafficLightsLeft}`;
     if (!initialized) {
       initialized = true;
       lastKey = key;
@@ -473,7 +500,7 @@ export function DesktopTopNav(props: DesktopTopNavProps) {
       style={{
         position: "absolute",
         top: 0,
-        left: 0,
+        left: targetLeft(),
         zIndex: 30,
         maxWidth: targetMaxWidth(),
         ...(props.sidebarShown || props.settingsOpen ? { width: targetMaxWidth() } : {}),
@@ -495,7 +522,23 @@ export function DesktopTopNav(props: DesktopTopNavProps) {
           backgroundColor: "transparent",
         }}
       >
-        <View class="min-w-0 flex-1 flex-row items-center">{props.leading}</View>
+        <View
+          class="min-w-0 shrink flex-row items-center"
+          onLayout={(event) => {
+            // Measure natural leading width even while sidebar is open so frame 0 of the very
+            // first sidebar close reserves the exact prefix width with zero mid-flight jump.
+            if (props.sidebarShown && !props.settingsOpen && props.tabbed) {
+              const contentW = Math.ceil(event.bounds.size.width);
+              if (contentW > 0) {
+                const inset = Math.max(0, props.trafficLightsLeft - props.paneGap);
+                const estimatedClosed = Math.min(props.closedMaxWidth, inset + 8 + contentW + 16);
+                props.onClosedWidthMeasure?.(estimatedClosed);
+              }
+            }
+          }}
+        >
+          {props.leading}
+        </View>
       </TitleBar>
     </View>
   );
@@ -563,6 +606,7 @@ export function StatusBarQuotaMotion(props: {
   readonly children?: JSX.Element;
 }) {
   let wrapRef: ViewRef | undefined;
+  const naturalWidth = signal(0);
   const opacity = createAnimatedValue(untracked(() => (props.visible ? 1 : 0)));
   activeProbe.quotaOpacity = opacity;
   cleanup(() => {
@@ -590,16 +634,34 @@ export function StatusBarQuotaMotion(props: {
     });
   });
 
+  effect(() => {
+    const scrub = motionScrubSig()?.sidebar;
+    if (scrub === undefined) return;
+    const quotaFrac = 1 - Math.max(0, Math.min(1, scrub));
+    opacity.set(quotaFrac);
+  });
+
   cleanup(() => runningAnim?.stop());
 
-  const shown = computed(() => {
+  const scrubFrac = computed(() => {
     const scrub = motionScrubSig()?.sidebar;
-    if (scrub !== undefined) {
-      const quotaFrac = 1 - Math.max(0, Math.min(1, scrub));
-      opacity.set(quotaFrac);
-      return quotaFrac > 0.01;
+    if (scrub === undefined) return null;
+    return 1 - Math.max(0, Math.min(1, scrub));
+  });
+
+  const shown = computed(() => {
+    const frac = scrubFrac();
+    return frac !== null ? frac > 0.01 : props.visible;
+  });
+
+  const widthStyle = computed<ViewStyle>(() => {
+    const frac = scrubFrac();
+    if (frac !== null) {
+      const nat = naturalWidth();
+      if (nat > 0) return { width: Math.round(nat * frac) };
+      return frac > 0.01 ? {} : { width: 0 };
     }
-    return props.visible;
+    return props.visible ? {} : { width: 0 };
   });
 
   return (
@@ -612,11 +674,19 @@ export function StatusBarQuotaMotion(props: {
       class="shrink-0 flex-row items-center overflow-hidden"
       style={{
         opacity,
-        ...(shown() ? {} : { width: 0 }),
+        ...widthStyle(),
         pointerEvents: shown() ? "auto" : "none",
       }}
     >
-      {props.children}
+      <View
+        class="shrink-0 flex-row items-center"
+        onLayout={(event) => {
+          const w = Math.ceil(event.bounds.size.width);
+          if (w > 0 && untracked(naturalWidth) !== w) naturalWidth.set(w);
+        }}
+      >
+        {props.children}
+      </View>
     </View>
   );
 }
@@ -718,6 +788,17 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
     bottomProgAnim?.stop();
   });
 
+  const baseW = () => (measuredW() > 0 ? measuredW() : props.containerWidth);
+  const baseH = () => (measuredH() > 0 ? measuredH() : props.containerHeight);
+  const clampedRightCloseWidth = (rawW: number) => {
+    const bw = baseW();
+    return bw > 0 ? Math.max(0, Math.min(rawW, Math.max(0, bw - 200))) : rawW;
+  };
+  const clampedBottomCloseHeight = (rawH: number) => {
+    const bh = baseH();
+    return bh > 0 ? Math.max(0, Math.min(rawH, Math.max(0, bh - 120))) : rawH;
+  };
+
   effect(() => {
     const open = wantRightOpen();
     if (!rightInit) {
@@ -728,7 +809,7 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
     if (open === lastRightOpen) return;
     lastRightOpen = open;
     const gen = ++rightGen;
-    const w = untracked(rightSize);
+    const w = untracked(() => clampedRightCloseWidth(rightSize()));
     const hasRegion = untracked(() => props.layout.right != null);
     untracked(() => {
       clearRightTimer();
@@ -748,19 +829,21 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
           rightEnterSlideX.set(w);
           rightSlideAnim = animateSpring(rightEnterSlideX, 0, "enter");
         } else {
-          rightEnterSlideX.set(0);
+          rightSlideAnim = animateSpring(rightEnterSlideX, 0, "enter");
         }
         rightProgAnim = animateSpring(rightProgress, 1, "enter");
       } else {
-        rightEnterSlideX.set(0);
-        if (hasRegion && (measuredW() > 0 || props.containerWidth > 0)) {
+        // Animate any residual opening translateX -> 0 on the same exit spring as innerRef's
+        // expansion (0 -> w), so total offset s + (w - s) * p(t) moves monotonically with zero snap.
+        rightSlideAnim = animateSpring(rightEnterSlideX, 0, "exit");
+        if (hasRegion && w > 0 && baseW() > 0) {
           animateViewLayout(innerRef, "layout", "exit");
           closingRightWidth.set(w);
           rightTimer = setTimeout(() => {
             if (rightGen === gen) {
               closingRightWidth.set(0);
             }
-          }, motionDuration("layout", "exit", false));
+          }, layoutSettleDuration("exit", false));
         }
         rightProgAnim = animateSpring(rightProgress, 0, "exit");
       }
@@ -777,7 +860,7 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
     if (open === lastBottomOpen) return;
     lastBottomOpen = open;
     const gen = ++bottomGen;
-    const h = untracked(bottomSize);
+    const h = untracked(() => clampedBottomCloseHeight(bottomSize()));
     const hasRegion = untracked(() => props.layout.bottom != null);
     untracked(() => {
       clearBottomTimer();
@@ -797,19 +880,19 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
           bottomEnterSlideY.set(h);
           bottomSlideAnim = animateSpring(bottomEnterSlideY, 0, "enter");
         } else {
-          bottomEnterSlideY.set(0);
+          bottomSlideAnim = animateSpring(bottomEnterSlideY, 0, "enter");
         }
         bottomProgAnim = animateSpring(bottomProgress, 1, "enter");
       } else {
-        bottomEnterSlideY.set(0);
-        if (hasRegion && (measuredH() > 0 || props.containerHeight > 0)) {
+        bottomSlideAnim = animateSpring(bottomEnterSlideY, 0, "exit");
+        if (hasRegion && h > 0 && baseH() > 0) {
           animateViewLayout(innerRef, "layout", "exit");
           closingBottomHeight.set(h);
           bottomTimer = setTimeout(() => {
             if (bottomGen === gen) {
               closingBottomHeight.set(0);
             }
-          }, motionDuration("layout", "exit", false));
+          }, layoutSettleDuration("exit", false));
         }
         bottomProgAnim = animateSpring(bottomProgress, 0, "exit");
       }
@@ -819,7 +902,7 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
   const extraW = computed(() => {
     const scrub = motionScrubSig()?.rightDock;
     if (scrub !== undefined && props.layout.right != null) {
-      return Math.round(rightSize() * (1 - Math.max(0, Math.min(1, scrub))));
+      return Math.round(clampedRightCloseWidth(rightSize()) * (1 - Math.max(0, Math.min(1, scrub))));
     }
     return closingRightWidth();
   });
@@ -827,7 +910,7 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
   const extraH = computed(() => {
     const scrub = motionScrubSig()?.bottomDock;
     if (scrub !== undefined && props.layout.bottom != null) {
-      return Math.round(bottomSize() * (1 - Math.max(0, Math.min(1, scrub))));
+      return Math.round(clampedBottomCloseHeight(bottomSize()) * (1 - Math.max(0, Math.min(1, scrub))));
     }
     return closingBottomHeight();
   });
@@ -850,15 +933,13 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
     };
   });
 
-  const baseW = () => (measuredW() > 0 ? measuredW() : props.containerWidth);
-  const baseH = () => (measuredH() > 0 ? measuredH() : props.containerHeight);
-
   const innerStyle = computed<ViewStyle>(() => {
     const ew = extraW();
     const eh = extraH();
     return {
-      ...(ew > 0 && baseW() > 0 ? { width: baseW() + ew } : { flex: 1 }),
-      ...(eh > 0 && baseH() > 0 ? { height: baseH() + eh } : { height: "100%" }),
+      flexShrink: 0,
+      width: ew > 0 && baseW() > 0 ? baseW() + ew : "100%",
+      height: eh > 0 && baseH() > 0 ? baseH() + eh : "100%",
     };
   });
 
@@ -900,6 +981,7 @@ export function DockMotionFrame(props: DockMotionFrameProps) {
 export function RightEmptyDockMotion(props: {
   readonly open: boolean;
   readonly width: number;
+  readonly paneGap?: number;
   readonly children: JSX.Element;
 }) {
   let boxRef: ViewRef | undefined;
@@ -938,7 +1020,7 @@ export function RightEmptyDockMotion(props: {
       } else {
         timer = setTimeout(() => {
           if (gen === currentGen) mounted.set(false);
-        }, motionDuration("layout", "exit", false));
+        }, layoutSettleDuration("exit", false));
       }
     });
   });
@@ -951,7 +1033,7 @@ export function RightEmptyDockMotion(props: {
       accessibilityElementsHidden={!props.open}
       class="min-h-0 shrink-0 flex-row overflow-hidden"
       style={{
-        width: props.open ? props.width + DESKTOP_TOKENS.windowPaneGap : 0,
+        width: props.open ? props.width + (props.paneGap ?? DESKTOP_TOKENS.windowPaneGap) : 0,
         pointerEvents: props.open ? "auto" : "none",
       }}
     >
@@ -986,7 +1068,7 @@ export interface PaneZoomMotionController {
   /** Record which numeric DockArea group currently owns `panelId`. */
   notePanelGroup(panelId: string, groupId: number): void;
   /** Record a panel's relative frame on layout (fallback when async measure hasn't run yet). */
-  notePanelLayout(panelId: string, groupId: number | null, bounds: Bounds): void;
+  notePanelLayout(panelId: string, groupId: number | null, bounds: Bounds, edgeGap?: number): void;
   /** Record the `DockArea` host ref and size. */
   setAreaRef(node: DockAreaRef | undefined): void;
   setAreaSize(size: { readonly width: number; readonly height: number }): void;
@@ -994,6 +1076,8 @@ export interface PaneZoomMotionController {
   toggle(group: number, activePanelId?: string): void;
   /** Immediate synchronous restore (used before splitting a maximized pane). */
   restoreImmediate(): void;
+  /** Syncs controller state when `DockArea` externally exits zoom (e.g. closing the zoomed pane). */
+  syncExternalUnzoom(): void;
   /** Native animated `groupStyle` for `DockArea` (identity transform when not zooming). */
   readonly groupStyle: () => ViewStyle;
   /** Sibling pane backdrop rectangles fading out/in behind the growing/shrinking zoomed pane. */
@@ -1043,6 +1127,7 @@ export function createPaneZoomMotion(): PaneZoomMotionController {
   let areaRef: DockAreaRef | undefined;
   const panelRefs = new Map<string, ViewRef>();
   const cachedRects = new Map<string, PaneRect>();
+  const panelEdgeGaps = new Map<string, number>();
   const panelToGroup = new Map<string, number>();
   let areaSize = { width: 0, height: 0 };
 
@@ -1099,12 +1184,13 @@ export function createPaneZoomMotion(): PaneZoomMotionController {
       for (const [panelId, ref] of panelRefs) {
         void ref.measure().then((m) => {
           if (!m) return;
-          const relX = m.pagePosition.x - areaMeasure.pagePosition.x;
+          const gap = panelEdgeGaps.get(panelId) ?? 0;
+          const relX = Math.max(0, m.pagePosition.x - areaMeasure.pagePosition.x - gap);
           const relY = Math.max(0, m.pagePosition.y - areaMeasure.pagePosition.y - TAB_BAR_HEIGHT);
           cachedRects.set(panelId, {
             x: relX,
             y: relY,
-            width: m.bounds.size.width,
+            width: m.bounds.size.width + gap,
             height: m.bounds.size.height + TAB_BAR_HEIGHT,
           });
         });
@@ -1156,6 +1242,22 @@ export function createPaneZoomMotion(): PaneZoomMotionController {
     }
   };
 
+  const syncExternalUnzoom = () => {
+    if (untracked(dockZoomed) == null && untracked(logicalZoomed) == null) return;
+    gen += 1;
+    clearTimer();
+    stopAnims();
+    progress.set(1);
+    otherOpacity.set(0);
+    reducedOpacity.set(1);
+    batch(() => {
+      logicalZoomed.set(null);
+      dockZoomed.set(null);
+      activeSource.set(null);
+      backdropRects.set([]);
+    });
+  };
+
   const toggle = (group: number, activePanelId?: string) => {
     const currentLogical = untracked(logicalZoomed);
     const currentDock = untracked(dockZoomed);
@@ -1200,10 +1302,10 @@ export function createPaneZoomMotion(): PaneZoomMotionController {
       zoomAnim = animateSpring(progress, 1, "enter");
       otherAnim = animateFade(otherOpacity, 0, "quick", "exit");
       settleTimer = setTimeout(() => {
-        if (gen === currentGen) {
+        if (gen === currentGen && untracked(motionScrubSig)?.paneZoom === undefined) {
           backdropRects.set([]);
         }
-      }, motionDuration("layout", "enter", false));
+      }, layoutSettleDuration("enter", false));
       return;
     }
 
@@ -1227,7 +1329,7 @@ export function createPaneZoomMotion(): PaneZoomMotionController {
       progress.set(1);
       otherOpacity.set(0);
       areaRef?.toggleZoom(group);
-    }, motionDuration("layout", "exit", false));
+    }, layoutSettleDuration("exit", false));
   };
 
   // Apply deterministic scrub if active (visual verification harness only).
@@ -1287,14 +1389,15 @@ export function createPaneZoomMotion(): PaneZoomMotionController {
     notePanelGroup(panelId, groupId) {
       panelToGroup.set(panelId, groupId);
     },
-    notePanelLayout(panelId, groupId, bounds) {
+    notePanelLayout(panelId, groupId, bounds, edgeGap = 0) {
       if (groupId != null) panelToGroup.set(panelId, groupId);
+      panelEdgeGaps.set(panelId, edgeGap);
       if (untracked(dockZoomed) == null) {
         if (!cachedRects.has(panelId) && bounds.size.width > 0 && bounds.size.height > 0) {
           cachedRects.set(panelId, {
-            x: bounds.origin.x,
+            x: Math.max(0, bounds.origin.x - edgeGap),
             y: Math.max(0, bounds.origin.y - TAB_BAR_HEIGHT),
-            width: bounds.size.width,
+            width: bounds.size.width + edgeGap,
             height: bounds.size.height + TAB_BAR_HEIGHT,
           });
         }
@@ -1315,6 +1418,7 @@ export function createPaneZoomMotion(): PaneZoomMotionController {
     },
     toggle,
     restoreImmediate,
+    syncExternalUnzoom,
     groupStyle,
     backdropItems: backdropRects,
     otherOpacity,

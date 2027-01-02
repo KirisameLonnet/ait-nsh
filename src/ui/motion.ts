@@ -31,8 +31,13 @@ export interface MotionTimingSpec {
 }
 
 export interface LayoutMotionSpec {
-  /** Nominal settle durations in ms (used for cleanup timers and progress sampling). */
+  /** Nominal perceived durations in ms (used for progress sampling and docs). */
   readonly duration: Readonly<Record<MotionDirection, number>>;
+  /**
+   * Settle durations in ms where the critically damped spring is >99.6% complete (<1px delta),
+   * used for post-animation cleanup (unmounting/hiding) so there is never an end-snap.
+   */
+  readonly settleDuration: Readonly<Record<MotionDirection, number>>;
   /**
    * Critically damped springs (ζ = damping / (2 * sqrt(stiffness * mass)) >= 1.0):
    * zero overshoot, exit faster than enter, velocity carried smoothly on mid-flight reversal.
@@ -68,10 +73,11 @@ export const MOTION = Object.freeze({
 
   layout: Object.freeze({
     duration: Object.freeze({ enter: 300, exit: 240 }),
+    settleDuration: Object.freeze({ enter: 360, exit: 300 }),
     spring: Object.freeze({
-      // ζ = 42 / (2 * sqrt(440)) = 1.001 (critically damped, zero overshoot, ~300ms settle)
+      // ζ = 42 / (2 * sqrt(440)) = 1.001 (critically damped, zero overshoot, ~300ms perceived)
       enter: Object.freeze({ stiffness: 440, damping: 42, mass: 1 }),
-      // ζ = 52 / (2 * sqrt(660)) = 1.012 (critically damped, zero overshoot, ~240ms settle)
+      // ζ = 52 / (2 * sqrt(660)) = 1.012 (critically damped, zero overshoot, ~240ms perceived)
       exit: Object.freeze({ stiffness: 660, damping: 52, mass: 1 }),
     }),
     bezier: Object.freeze([0.2, 0, 0, 1] as const),
@@ -90,7 +96,7 @@ export function springDampingRatio(spec: SpringSpec): number {
   return spec.damping / (2 * Math.sqrt(spec.stiffness * spec.mass));
 }
 
-/** Nominal settle duration (ms) for a tier and direction, respecting `reduceMotion()`. */
+/** Nominal duration (ms) for a tier and direction, respecting `reduceMotion()`. */
 export function motionDuration(
   tier: MotionTier,
   direction: MotionDirection = "enter",
@@ -98,6 +104,15 @@ export function motionDuration(
 ): number {
   if (reduced) return MOTION.reduced.duration;
   return MOTION[tier].duration[direction];
+}
+
+/** Settle duration (ms) where `layout` spring is >99.6% complete (<1px delta). */
+export function layoutSettleDuration(
+  direction: MotionDirection = "enter",
+  reduced = reduceMotion(),
+): number {
+  if (reduced) return MOTION.reduced.duration;
+  return MOTION.layout.settleDuration[direction];
 }
 
 /** Critically damped spring parameters for `layout` transitions. */
