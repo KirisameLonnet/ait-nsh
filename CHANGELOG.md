@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select, copy and quote text across messages, including messages outside the visible area.
+- Workspace panels show a brief reconnecting message and keep the first row visible.
+
 - File reads show the original line numbers. Short edits and writes take less space, and expanding a
   clipped file path shows the full path. Pull request checks align with the workspace title.
 

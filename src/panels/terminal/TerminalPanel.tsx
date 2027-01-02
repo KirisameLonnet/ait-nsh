@@ -12,6 +12,7 @@ import {
   platform,
   signal,
   Text,
+  token,
   untracked,
   View,
 } from "nsh";
@@ -29,6 +30,7 @@ import {
   CopyIcon,
   errorMessage,
   ExternalLinkIcon,
+  formatPanelError,
   isReadOnly,
   SearchIcon,
 } from "@/panels/files";
@@ -45,6 +47,8 @@ import {
   DialogHeader,
   DialogTitle,
   PencilIcon,
+  Spinner,
+  tooltipBubble,
   Trash2Icon,
 } from "@/ui";
 
@@ -301,7 +305,26 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   return (
     <View class="min-h-0 flex-1 flex-col bg-background">
       <If when={failure()}>
-        <Text class="px-3 py-1 text-xs text-destructive">{failure()}</Text>
+        {() => {
+          const err = () => formatPanelError(failure());
+          return (
+            <View
+              tooltip={err().detail ? tooltipBubble(err().detail!) : undefined}
+              class="flex-row items-center gap-1.5 px-3 py-1"
+            >
+              <If when={err().isConnectionIssue}>
+                <Spinner diameter={10} tint={token("muted-foreground")} />
+              </If>
+              <Text
+                class={`min-w-0 flex-1 truncate text-xs ${
+                  err().isConnectionIssue ? "text-muted-foreground" : "text-destructive"
+                }`}
+              >
+                {err().summary}
+              </Text>
+            </View>
+          );
+        }}
       </If>
 
       <View class="relative min-h-0 flex-1 flex-col">

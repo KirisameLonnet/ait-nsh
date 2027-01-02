@@ -1,5 +1,5 @@
 import type { Bounds, JSX } from "nsh";
-import { cleanup, Clipboard, computed, Image, openUrl, Scroll, signal, Text, token, View } from "nsh";
+import { cleanup, Clipboard, computed, Image, openUrl, Scroll, signal, Text, token, untracked, View } from "nsh";
 import type {
   TextViewCodeBlock,
   TextViewLinkPressEvent,
@@ -93,6 +93,7 @@ import { AssistantReplyImage } from "./AssistantImage";
 import { UserMessageImages, type UserImageAttachment } from "./UserMessageImages";
 import { SelectionActionBar } from "./SelectionActionBar";
 import { buildQuoteAttachment, fenceCode, fitsInQuote } from "./selection-quote";
+import { StreamSelectionContext } from "./stream-selection";
 
 // ============================================================================
 // Timeline Grouping & Search Helpers
@@ -225,7 +226,7 @@ function MermaidCodeBlock(props: {
       >
         <CodeBlockHeader
           class={isMobileLayout() ? "bg-transparent" : "border-b-0 bg-foreground/4 px-3"}
-          style={isMobileLayout() ? undefined : { borderBottomWidth: 0 }}
+          style={isMobileLayout() ? { userSelect: "none" } : { borderBottomWidth: 0, userSelect: "none" }}
         >
           <CodeBlockTitle>mermaid</CodeBlockTitle>
           <CodeBlockActions>
@@ -306,7 +307,7 @@ function StreamCodeBlock(props: {
           >
             <CodeBlockHeader
               class={isMobileLayout() ? "bg-transparent px-3" : "border-b-0 bg-foreground/4 px-3"}
-              style={isMobileLayout() ? undefined : { borderBottomWidth: 0 }}
+              style={isMobileLayout() ? { userSelect: "none" } : { borderBottomWidth: 0, userSelect: "none" }}
             >
               <CodeBlockTitle>{props.block.language || "code"}</CodeBlockTitle>
               <CodeBlockActions>
@@ -621,7 +622,7 @@ function UserMessageView(props: {
   const bubbleBody = () => (
     <>
         <If when={headerLabel() || props.item.optimistic}>
-          <View class="flex-row items-center gap-2">
+          <View class="flex-row items-center gap-2" style={{ userSelect: "none" }}>
             <If when={headerLabel()}>
               {(src) => (
                 <Text class="text-xs text-muted-foreground">{src()}</Text>
@@ -643,10 +644,12 @@ function UserMessageView(props: {
         </If>
 
         <If when={otherAttachments().length > 0}>
-          <UserAttachmentStrip
-            attachments={otherAttachments()}
-            onOpenTarget={props.onOpenTarget}
-          />
+          <View style={{ userSelect: "none" }}>
+            <UserAttachmentStrip
+              attachments={otherAttachments()}
+              onOpenTarget={props.onOpenTarget}
+            />
+          </View>
         </If>
 
         <If when={hasText()}>
@@ -819,7 +822,7 @@ function UserMessageView(props: {
       </If>
 
       {/* Quiet icon-driven tail row: short clock, rewind menu icon, copy icon */}
-      <View class={`flex-row items-center ${iconActionGap()}`}>
+      <View class={`flex-row items-center ${iconActionGap()}`} style={{ userSelect: "none" }}>
         <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {formatClockTime(props.item.createdAt)}
         </Text>
@@ -863,6 +866,18 @@ function UserMessageView(props: {
   );
 }
 
+const STREAMING_OPTIONS = { streaming: true } as const;
+const STATIC_OPTIONS = { streaming: false } as const;
+const ASSISTANT_CONTEXT_MENU = [
+  { id: "openLink" },
+  { id: "copyLink" },
+  { id: "quote", label: "Quote" },
+  { id: "copy", label: "Copy" },
+  { id: "copyMessage", label: "Copy message" },
+  { id: "forkTab", label: "Fork in a new tab" },
+  { id: "forkWorkspace", label: "Fork in a new workspace" },
+];
+
 function AssistantMessageView(props: {
   readonly agentId: string;
   readonly item: Extract<StreamItem, { kind: "assistant_message" }>;
@@ -874,6 +889,7 @@ function AssistantMessageView(props: {
 }) {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
+  const streamSelection = StreamSelectionContext();
   const selectedSig = signal("");
   // Where the finished selection is, for its floating bar; none while the drag still extends it.
   const selectionBox = signal<Bounds | null>(null);
@@ -886,6 +902,25 @@ function AssistantMessageView(props: {
     return store.workspaces().find((w) => w.id === ag.workspaceId)?.path;
   });
 
+  const markdownOptions = computed(() =>
+    props.item.streaming ? STREAMING_OPTIONS : STATIC_OPTIONS,
+  );
+  // Hold a streaming message's rendered markdown steady while the user's selection touches it so
+  // NSH's `<TextView>` does not drop or shift the selection; flushes live text once cleared.
+  let frozenMarkdown: string | null = null;
+  const displayMarkdown = computed(() => {
+    const live = props.item.markdown;
+    const locked =
+      props.item.streaming &&
+      streamSelection != null &&
+      (streamSelection.isDragging() || streamSelection.isRowSelected(props.item.id));
+    if (locked) {
+      if (frozenMarkdown === null) frozenMarkdown = live;
+      return frozenMarkdown;
+    }
+    frozenMarkdown = null;
+    return live;
+  });
   const plainText = computed(() => {
     try {
       const doc = TextView.parse(props.item.markdown);
@@ -985,32 +1020,33 @@ function AssistantMessageView(props: {
   return (
     <ReadingCanvas variant="canvas" class="gap-2">
       <View>
-        <StreamingTextReveal streaming={props.item.streaming} markdown={props.item.markdown}>
+        <StreamingTextReveal streaming={props.item.streaming} markdown={displayMarkdown()}>
           <TextView
             ref={textRef}
-            markdown={props.item.markdown}
+            markdown={displayMarkdown()}
             selectable
             links="report"
-            options={{ streaming: props.item.streaming }}
+            options={markdownOptions()}
             styles={assistantTextStyles()}
             searchMatches={searchMatches()}
             currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
-            contextMenu={[
-              { id: "openLink" },
-              { id: "copyLink" },
-              { id: "quote", label: "Quote" },
-              { id: "copy", label: "Copy" },
-              { id: "copyMessage", label: "Copy message" },
-              { id: "forkTab", label: "Fork in a new tab" },
-              { id: "forkWorkspace", label: "Fork in a new workspace" },
-            ]}
+            contextMenu={ASSISTANT_CONTEXT_MENU}
             onSelectionChange={(event) => {
+              if (streamSelection) return;
               selectedSig.set(event.text);
               selectionBox.set(event.dragging || !event.text ? null : (event.bounds ?? null));
             }}
             onContextMenuSelect={(event) => {
               if (event.id === "quote") {
-                handleQuoteSelection();
+                if (streamSelection?.hasSelection()) {
+                  streamSelection.quote();
+                } else {
+                  handleQuoteSelection();
+                }
+              } else if (event.id === "copy") {
+                if (streamSelection?.hasSelection()) {
+                  void streamSelection.copy(false);
+                }
               } else if (event.id === "copyMessage") {
                 void Clipboard.write({ text: props.item.markdown }).catch(() =>
                   Clipboard.writeText(props.item.markdown),
@@ -1056,7 +1092,7 @@ function AssistantMessageView(props: {
             )}
           />
         </StreamingTextReveal>
-        <If when={selectionBox()}>
+        <If when={streamSelection ? null : selectionBox()}>
           {(box) => (
             <SelectionActionBar
               text={selectedSig()}
@@ -1111,7 +1147,7 @@ function TodoListItemView(props: {
           : "rounded-(--radius) bg-muted/60 px-4 py-3 gap-2"
       }
     >
-      <View class="flex-row items-center justify-between gap-2">
+      <View class="flex-row items-center justify-between gap-2" style={{ userSelect: "none" }}>
         <Text class="text-xs font-medium text-foreground">Tasks</Text>
         <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {`${completedCount()}/${props.item.items.length}`}
@@ -1187,7 +1223,7 @@ function NotificationItemView(props: {
               </Text>
             </View>
             <If when={props.item.handoffGroupId}>
-              <Text class="text-xs text-muted-foreground">Handoff</Text>
+              <Text class="text-xs text-muted-foreground" style={{ userSelect: "none" }}>Handoff</Text>
             </If>
           </View>
           <If when={props.item.body}>
@@ -1278,7 +1314,7 @@ function VoiceItemView(props: {
             : "max-w-[80%] rounded-(--radius) bg-muted/60 px-3.5 py-2.5 gap-1.5"
         }
       >
-        <View class="flex-row items-center gap-2">
+        <View class="flex-row items-center gap-2" style={{ userSelect: "none" }}>
           <If
             when={
               props.item.status === "recording" ||
@@ -1330,6 +1366,29 @@ function VoiceItemView(props: {
 export function MessageTurnRow(props: MessageTurnRowProps) {
   const store = AitStoreContext();
   const maxWidth = computed(() => store.settings().readingMaxWidth || 820);
+  // Switch only on the primitive row kind so streaming updates to an existing row flow through
+  // reactive props instead of remounting `<TextView>` and wiping active text selection.
+  const rowKind = computed(() =>
+    props.row.kind === "work_group" ? "work_group" : props.row.item.kind,
+  );
+
+  function stickyWorkGroup(initial: Extract<TimelineRow, { kind: "work_group" }>) {
+    let last = initial;
+    return () => {
+      if (props.row.kind === "work_group") last = props.row;
+      return last;
+    };
+  }
+
+  function stickyItem<K extends StreamItem["kind"]>(initial: Extract<StreamItem, { kind: K }>) {
+    let last = initial;
+    return () => {
+      if (props.row.kind === "item" && props.row.item.kind === initial.kind) {
+        last = props.row.item as Extract<StreamItem, { kind: K }>;
+      }
+      return last;
+    };
+  }
 
   return (
     <View
@@ -1337,14 +1396,17 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
       style={{ maxWidth: maxWidth() }}
     >
       {(() => {
-        const row = props.row;
-        if (row.kind === "work_group") {
+        const kind = rowKind();
+        if (kind === "work_group") {
+          const wg = stickyWorkGroup(
+            untracked(() => props.row) as Extract<TimelineRow, { kind: "work_group" }>,
+          );
           return (
             <WorkGroup
-              groupId={row.id}
+              groupId={wg().id}
               agentId={props.agentId}
-              items={row.items}
-              closedByFollowingItem={row.closedByFollowingItem}
+              items={wg().items}
+              closedByFollowingItem={wg().closedByFollowingItem}
               turnState={props.turnState}
               detailLevel={props.detailLevel}
               expansionStore={props.expansionStore}
@@ -1352,22 +1414,31 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
             />
           );
         }
-        const item = row.item;
-        switch (item.kind) {
-          case "user_message":
+        const initialItem = (
+          untracked(() => props.row) as Extract<TimelineRow, { kind: "item" }>
+        ).item;
+        switch (kind) {
+          case "user_message": {
+            const item = stickyItem<"user_message">(
+              initialItem as Extract<StreamItem, { kind: "user_message" }>,
+            );
             return (
               <UserMessageView
                 agentId={props.agentId}
-                item={item}
+                item={item()}
                 onOpenTarget={props.onOpenTarget}
                 onRestoreDraft={props.onRestoreDraft}
               />
             );
-          case "assistant_message":
+          }
+          case "assistant_message": {
+            const item = stickyItem<"assistant_message">(
+              initialItem as Extract<StreamItem, { kind: "assistant_message" }>,
+            );
             return (
               <AssistantMessageView
                 agentId={props.agentId}
-                item={item}
+                item={item()}
                 searchQuery={props.searchQuery}
                 activeSearchMatchIndex={props.activeSearchMatchIndex}
                 waitingApproval={props.waitingApproval}
@@ -1375,32 +1446,61 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
                 renderMermaidSvg={props.renderMermaidSvg}
               />
             );
-          case "thought":
-            return <ThinkingGroup thoughts={[item]} />;
-          case "tool_call":
+          }
+          case "thought": {
+            const item = stickyItem<"thought">(
+              initialItem as Extract<StreamItem, { kind: "thought" }>,
+            );
+            return <ThinkingGroup thoughts={[item()]} />;
+          }
+          case "tool_call": {
+            const item = stickyItem<"tool_call">(
+              initialItem as Extract<StreamItem, { kind: "tool_call" }>,
+            );
             return (
               <ToolCallGroup
                 agentId={props.agentId}
-                tools={[item]}
+                tools={[item()]}
                 onOpenTarget={props.onOpenTarget}
               />
             );
-          case "todo_list":
-            return <TodoListItemView item={item} />;
-          case "notification":
-            return <NotificationItemView item={item} />;
-          case "compaction":
-            return <CompactionItemView item={item} />;
-          case "turn_changes":
+          }
+          case "todo_list": {
+            const item = stickyItem<"todo_list">(
+              initialItem as Extract<StreamItem, { kind: "todo_list" }>,
+            );
+            return <TodoListItemView item={item()} />;
+          }
+          case "notification": {
+            const item = stickyItem<"notification">(
+              initialItem as Extract<StreamItem, { kind: "notification" }>,
+            );
+            return <NotificationItemView item={item()} />;
+          }
+          case "compaction": {
+            const item = stickyItem<"compaction">(
+              initialItem as Extract<StreamItem, { kind: "compaction" }>,
+            );
+            return <CompactionItemView item={item()} />;
+          }
+          case "turn_changes": {
+            const item = stickyItem<"turn_changes">(
+              initialItem as Extract<StreamItem, { kind: "turn_changes" }>,
+            );
             return (
               <TurnChangesCard
                 agentId={props.agentId}
-                changes={item.changes}
+                changes={item().changes}
                 onOpenTarget={props.onOpenTarget}
               />
             );
-          case "voice":
-            return <VoiceItemView item={item} />;
+          }
+          case "voice": {
+            const item = stickyItem<"voice">(
+              initialItem as Extract<StreamItem, { kind: "voice" }>,
+            );
+            return <VoiceItemView item={item()} />;
+          }
         }
       })()}
     </View>

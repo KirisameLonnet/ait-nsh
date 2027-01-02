@@ -3,8 +3,8 @@ import { computed, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext, DaemonClientContext, type PanelRegistration, type PanelRenderContext } from "@/contracts";
 import { notify } from "@/notifications";
-import { bumpDiffRevision, errorMessage, isReadOnly, RefreshIcon, ToolAction } from "@/panels/files";
-import { Spinner } from "@/ui";
+import { bumpDiffRevision, errorMessage, formatPanelError, isReadOnly, RefreshIcon, ToolAction } from "@/panels/files";
+import { Spinner, tooltipBubble } from "@/ui";
 
 import { ChangedFilesTree } from "./ChangedFilesTree";
 import { CommitsSection } from "./CommitsSection";
@@ -145,7 +145,26 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
         )}
       </If>
       <If when={failure() || data.error()}>
-        <Text class="px-3 py-1 text-xs text-destructive">{failure() || errorMessage(data.error())}</Text>
+        {() => {
+          const err = () => formatPanelError(failure() || data.error());
+          return (
+            <View
+              tooltip={err().detail ? tooltipBubble(err().detail!) : undefined}
+              class="flex-row items-center gap-1.5 px-3 py-1"
+            >
+              <If when={err().isConnectionIssue}>
+                <Spinner diameter={10} tint={token("muted-foreground")} />
+              </If>
+              <Text
+                class={`min-w-0 flex-1 truncate text-xs ${
+                  err().isConnectionIssue ? "text-muted-foreground" : "text-destructive"
+                }`}
+              >
+                {err().summary}
+              </Text>
+            </View>
+          );
+        }}
       </If>
       <If
         when={files().length > 0}

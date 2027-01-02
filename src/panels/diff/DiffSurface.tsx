@@ -21,6 +21,7 @@ import {
   errorMessage,
   ExpandIcon,
   FolderTreeIcon,
+  formatPanelError,
   PlusIcon,
   RefreshIcon,
   ToolAction,
@@ -45,6 +46,7 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
+  tooltipBubble,
 } from "@/ui";
 
 import { ChangedFilesTree } from "./ChangedFilesTree";
@@ -385,21 +387,38 @@ export function DiffSurface(props: DiffSurfaceProps) {
       </If>
 
       <If when={failure() || props.data.error()}>
-        <View class="flex-row items-center gap-2 px-3 py-1.5">
-          <Text class="min-w-0 flex-1 text-xs text-destructive">
-            {failure() || errorMessage(props.data.error())}
-          </Text>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => {
-              failure.set("");
-              props.data.refetch();
-            }}
-          >
-            Retry
-          </Button>
-        </View>
+        {() => {
+          const err = () => formatPanelError(failure() || props.data.error());
+          return (
+            <View class="flex-row items-center gap-2 px-3 py-1.5">
+              <View
+                tooltip={err().detail ? tooltipBubble(err().detail!) : undefined}
+                class="min-w-0 flex-1 flex-row items-center gap-1.5"
+              >
+                <If when={err().isConnectionIssue}>
+                  <Spinner diameter={10} tint={token("muted-foreground")} />
+                </If>
+                <Text
+                  class={`min-w-0 flex-1 truncate text-xs ${
+                    err().isConnectionIssue ? "text-muted-foreground" : "text-destructive"
+                  }`}
+                >
+                  {err().summary}
+                </Text>
+              </View>
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => {
+                  failure.set("");
+                  props.data.refetch();
+                }}
+              >
+                Retry
+              </Button>
+            </View>
+          );
+        }}
       </If>
 
       <If
