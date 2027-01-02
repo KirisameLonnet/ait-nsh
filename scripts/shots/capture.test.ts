@@ -104,7 +104,7 @@ describe("visual shots", () => {
   test("diff", async () => {
     await captureMatrix("diff", SHOWCASE, {
       storage: { "shots.scene": "diff" },
-      ready: "Send 1 review comment",
+      ready: "Send feedback (1)",
     });
   }, 60_000);
 

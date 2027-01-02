@@ -204,7 +204,6 @@ export function DesktopShell() {
                     <LeftSidebar
                       titleBar={() => (
                         <TitleBarChrome
-                          column="sidebar"
                           class="border-b-0 bg-transparent"
                           style={{ backgroundColor: "transparent" }}
                           leading={
@@ -221,7 +220,6 @@ export function DesktopShell() {
                     <SettingsNav
                       titleBar={() => (
                         <TitleBarChrome
-                          column="sidebar"
                           class="border-b-0 bg-transparent"
                           style={{ backgroundColor: "transparent" }}
                           leading={breadcrumb()}
@@ -248,7 +246,6 @@ export function DesktopShell() {
                     else={
                       <If when={!tabbed()}>
                         <TitleBarChrome
-                          column="content"
                           class="border-b-0 bg-transparent"
                           style={{ backgroundColor: "transparent" }}
                           leading={
@@ -262,7 +259,6 @@ export function DesktopShell() {
                     }
                   >
                     <TitleBarChrome
-                      column="content"
                       class="border-b-0 bg-transparent"
                       style={{ backgroundColor: "transparent" }}
                     />

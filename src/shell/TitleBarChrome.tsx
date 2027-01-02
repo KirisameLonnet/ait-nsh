@@ -7,7 +7,6 @@ import { View } from "nsh";
 import { SplitViewHeader } from "@/ui";
 
 export function TitleBarChrome(props: {
-  column: "sidebar" | "content";
   leading?: JSX.Element;
   trailing?: JSX.Element;
   class?: string;
@@ -15,7 +14,10 @@ export function TitleBarChrome(props: {
 }) {
   return (
     <SplitViewHeader
-      column={props.column}
+      // A "content" header wears the system's header material on macOS, which no class or style of
+      // ours can undo: it shows as a lighter strip over the window's one backdrop. Every column
+      // therefore asks for the sidebar's header, which draws nothing of its own.
+      column="sidebar"
       leading={
         // Over the header's own empty title, which would take half of the room.
         <View class="min-w-0 flex-row items-center" style={{ flexGrow: 1000, flexBasis: 0 }}>
