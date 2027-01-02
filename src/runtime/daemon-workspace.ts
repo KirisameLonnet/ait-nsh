@@ -3,7 +3,7 @@
 import type { ForgeSearchItem, ScheduleEntry } from "../contracts/models";
 import type { CreateWorkspacePayload, DaemonClientPort, DiffResult, GitActionKind } from "../contracts/transport";
 import { toSchedule, toScheduleRun } from "./convert/catalog";
-import { toDiffResult, turnDiff } from "./convert/diff";
+import { readTurnSnapshot, snapshotDiff, toDiffResult, turnDiff } from "./convert/diff";
 import type { Context } from "./context";
 import { failure, unsupported } from "./host";
 import { bareId, key } from "./keys";
@@ -364,10 +364,13 @@ export function createWorkspaceActions(
             .agents.filter((one) => one.serverId === serverId && one.workspaceId === place.workspaceId)
             .map((one) => one.key);
       for (const id of agents) {
-        const calls = context
-          .session(id)
-          .timeline()
-          .rows.flatMap((row) => (row.turnId === turnId && row.body.kind === "tool_call" ? [row.body.call] : []));
+        const rows = context.session(id).timeline().rows.filter((row) => row.turnId === turnId);
+        for (const row of rows) {
+          const files = row.body.kind === "plugin" ? readTurnSnapshot(row.body.wire) : undefined;
+          const recorded = files && snapshotDiff(files, path);
+          if (recorded) return recorded;
+        }
+        const calls = rows.flatMap((row) => (row.body.kind === "tool_call" ? [row.body.call] : []));
         if (calls.length > 0) return turnDiff(calls, path);
       }
       return { patch: "", files: [] };

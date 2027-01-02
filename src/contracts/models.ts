@@ -669,13 +669,6 @@ export type StreamItem =
       readonly durationMs: number;
       readonly transcript?: string;
       readonly status: "recording" | "transcribing" | "playing" | "done" | "error";
-    })
-  | (StreamItemBase & {
-      readonly kind: "plugin";
-      readonly pluginId: string;
-      readonly title: string;
-      readonly subtitle?: string;
-      readonly payload: Record<string, unknown>;
     });
 
 // ============================================================================
