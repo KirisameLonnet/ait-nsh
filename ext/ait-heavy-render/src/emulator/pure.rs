@@ -67,8 +67,8 @@ impl Default for StoredCell {
     }
 }
 
-/// The most combining characters one cell keeps.
-const MAX_MARKS: usize = 8;
+/// The most combining characters one cell keeps (covers ZWJ emoji sequences).
+const MAX_MARKS: usize = 16;
 /// The most different hyperlinks one screen history names.
 const MAX_HYPERLINKS: usize = 4096;
 
@@ -549,6 +549,9 @@ impl PureVtEmulator {
     }
 
     fn put_char(&mut self, ch: char) {
+        if self.try_extend_grapheme(ch) {
+            return;
+        }
         let width = char_display_width(ch);
         if width == 0 {
             self.put_mark(ch);
@@ -609,6 +612,70 @@ impl PureVtEmulator {
         } else {
             scr.cursor_col += advance;
         }
+    }
+
+    /// Joins emoji cluster continuations (ZWJ followers, Fitzpatrick skin tones, variation
+    /// selector 16, and the second Regional Indicator of a flag pair) onto the previous cell.
+    fn try_extend_grapheme(&mut self, ch: char) -> bool {
+        let scr = self.active_mut();
+        let row = usize::from(scr.cursor_row);
+        let after = usize::from(scr.cursor_col) + usize::from(scr.pending_wrap);
+        let Some(mut col) = after.checked_sub(1) else {
+            return false;
+        };
+        let Some(line) = scr.lines.get_mut(row) else {
+            return false;
+        };
+        if col >= line.len() {
+            return false;
+        }
+        if line[col].flags.contains(CellFlags::WIDE_TAIL) {
+            col = col.saturating_sub(1);
+        }
+        let prev_ch = line[col].ch;
+        let prev_marks = line[col].marks.as_deref().unwrap_or_default();
+
+        let is_skin_tone = matches!(ch, '\u{1f3fb}'..='\u{1f3ff}');
+        let is_regional = matches!(ch, '\u{1f1e6}'..='\u{1f1ff}');
+        let prev_ends_zwj = prev_marks.ends_with('\u{200d}');
+        let completes_flag =
+            is_regional && matches!(prev_ch, '\u{1f1e6}'..='\u{1f1ff}') && prev_marks.is_empty();
+        let is_vs16 = ch == '\u{fe0f}';
+
+        if !prev_ends_zwj && !is_skin_tone && !completes_flag && !is_vs16 {
+            return false;
+        }
+
+        if prev_marks.chars().count() < MAX_MARKS {
+            let next_marks = format!("{prev_marks}{ch}");
+            line[col].marks = Some(next_marks.into_boxed_str());
+        }
+
+        // Flag pairs and VS16 emoji widen a 1-column leading cell to 2 columns when room exists.
+        if (completes_flag || is_vs16)
+            && !line[col].flags.contains(CellFlags::WIDE)
+            && col + 1 < line.len()
+        {
+            clear_halves(line, col + 1, col + 2);
+            line[col].flags.insert(CellFlags::WIDE);
+            let mut tail = StoredCell {
+                ch: ' ',
+                marks: None,
+                ..line[col].clone()
+            };
+            tail.flags.remove(CellFlags::WIDE);
+            tail.flags.insert(CellFlags::WIDE_TAIL);
+            line[col + 1] = tail;
+            let new_after = col + 2;
+            if new_after >= usize::from(scr.cols) {
+                scr.cursor_col = scr.cols - 1;
+                scr.pending_wrap = true;
+            } else {
+                scr.cursor_col = u16::try_from(new_after).unwrap_or(scr.cols - 1);
+                scr.pending_wrap = false;
+            }
+        }
+        true
     }
 
     /// Joins a zero-width character to the one before the cursor, if there is one.
@@ -1315,6 +1382,7 @@ impl TerminalEmulator for PureVtEmulator {
         let rows = self.rows();
         let viewport_top = self.viewport_top();
         let mut cells = Vec::with_capacity(usize::from(cols) * usize::from(rows));
+        let mut graphemes: Vec<(usize, Box<str>)> = Vec::new();
 
         for row in 0..usize::from(rows) {
             let abs_row = viewport_top + row;
@@ -1326,11 +1394,21 @@ impl TerminalEmulator for PureVtEmulator {
                     if cell.flags.contains(CellFlags::INVERSE) {
                         std::mem::swap(&mut fg, &mut bg);
                     }
+                    let mut flags = cell.flags;
+                    if let Some(marks) = cell.marks.as_deref()
+                        && !marks.is_empty()
+                    {
+                        flags.insert(CellFlags::HAS_GRAPHEME);
+                        let mut cluster = String::with_capacity(cell.ch.len_utf8() + marks.len());
+                        cluster.push(cell.ch);
+                        cluster.push_str(marks);
+                        graphemes.push((cells.len(), cluster.into_boxed_str()));
+                    }
                     cells.push(GridCell {
                         ch: cell.ch,
                         fg,
                         bg,
-                        flags: cell.flags,
+                        flags,
                     });
                 } else {
                     cells.push(GridCell {
@@ -1358,6 +1436,7 @@ impl TerminalEmulator for PureVtEmulator {
             total_lines: self.total_lines(),
             viewport_top,
             cells,
+            graphemes,
             cursor,
             selection: self.selection,
             search_matches: self.search.matches.clone(),

@@ -62,3 +62,92 @@ fn swash_rasterizes_glyphs_when_ghostty_feature_enabled() {
         assert!(atlas.cell_metrics(18.0, 1.35).cell_width >= 8.0);
     }
 }
+
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+#[test]
+fn shapes_composite_emoji_clusters_and_combining_marks() {
+    let mut atlas = GlyphAtlas::new(Some("DejaVuSansMono"));
+
+    // Trigger background fallback lookups (non-blocking), then wait for worker completion.
+    let clusters = [
+        "e\u{0301}",
+        "\u{1f44d}\u{1f3fd}",
+        "\u{1f1e8}\u{1f1f3}",
+        "\u{1f1fa}\u{1f1f8}",
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}",
+        "\u{2764}\u{fe0f}",
+    ];
+    for cluster in clusters {
+        let _ = atlas.get_or_insert_cluster(cluster, 18.0, false, false);
+    }
+    super::fallback::wait_for_idle();
+
+    // Combining mark must rasterize to a non-empty glyph.
+    let accented = atlas
+        .get_or_insert_cluster("e\u{0301}", 18.0, false, false)
+        .expect("combining mark cluster");
+    assert!(accented.width > 0 && accented.height > 0);
+
+    // Every composite emoji cluster must produce a valid cached entry without crashing.
+    let cn_flag = atlas
+        .get_or_insert_cluster("\u{1f1e8}\u{1f1f3}", 18.0, false, false)
+        .expect("CN flag");
+    let us_flag = atlas
+        .get_or_insert_cluster("\u{1f1fa}\u{1f1f8}", 18.0, false, false)
+        .expect("US flag");
+    let skin = atlas
+        .get_or_insert_cluster("\u{1f44d}\u{1f3fd}", 18.0, false, false)
+        .expect("skin tone emoji");
+    let family = atlas
+        .get_or_insert_cluster(
+            "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}",
+            18.0,
+            false,
+            false,
+        )
+        .expect("ZWJ family emoji");
+    let heart = atlas
+        .get_or_insert_cluster("\u{2764}\u{fe0f}", 18.0, false, false)
+        .expect("VS16 heart");
+
+    for entry in [cn_flag, us_flag, skin, family, heart] {
+        assert!(entry.width > 0 && entry.height > 0);
+    }
+    // Distinct clusters get distinct atlas slots.
+    assert_ne!(cn_flag.uv.map(f32::to_bits), us_flag.uv.map(f32::to_bits));
+
+    // When a color emoji font is installed (e.g. Noto Color Emoji), verify color bitmaps are used.
+    if cn_flag.is_color {
+        assert!(us_flag.is_color);
+        assert!(skin.is_color);
+        assert!(family.is_color);
+        assert!(heart.is_color);
+    }
+}
+
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+#[test]
+fn ligature_shaping_handles_fonts_with_and_without_calt() {
+    // Try a known ligature font if installed; otherwise verify graceful no-op on plain mono.
+    let mut atlas = GlyphAtlas::new(Some("FantasqueSansM Nerd Font Mono"));
+    let cw = atlas.cell_metrics(16.0, 1.35).cell_width;
+    if atlas.has_ligatures() {
+        let shaped = atlas.shape_ligature_run("->", 16.0, false, false, cw);
+        assert!(
+            shaped.is_none() || shaped.as_ref().is_some_and(|g| !g.is_empty()),
+            "ligature shaping returns non-empty glyphs when substituted"
+        );
+    } else {
+        assert!(
+            atlas
+                .shape_ligature_run("->", 16.0, false, false, cw)
+                .is_none()
+        );
+    }
+}

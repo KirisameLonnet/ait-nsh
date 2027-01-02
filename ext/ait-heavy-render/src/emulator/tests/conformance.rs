@@ -249,6 +249,25 @@ fn the_screen_reads_as_it_is_drawn() {
 }
 
 #[test]
+fn composite_emoji_and_combining_marks_stay_in_single_cells() {
+    let palette = ResolvedTerminalPalette::default();
+    let sample = "e\u{0301} \u{1f44d}\u{1f3fd}\u{1f1e8}\u{1f1f3}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}!";
+    for mut emulator in engines(COLS, ROWS) {
+        emulator.feed(sample.as_bytes());
+        let snap = emulator.snapshot(&palette, 1);
+        assert_eq!(snap.screen_text().lines().next().unwrap_or(""), sample);
+        assert_eq!(snap.grapheme_at(0), Some("e\u{0301}"));
+        assert_eq!(snap.grapheme_at(2), Some("\u{1f44d}\u{1f3fd}"));
+        assert_eq!(snap.grapheme_at(4), Some("\u{1f1e8}\u{1f1f3}"));
+        assert_eq!(
+            snap.grapheme_at(6),
+            Some("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}")
+        );
+        assert_eq!(snap.cell(8, 0).expect("trailing !").ch, '!');
+    }
+}
+
+#[test]
 fn modes_and_tabs() {
     agreed(b"a\tb\t\tc\r\n\x1b[?25l\x1b7\x1b[5;5Hx\x1b8y\x1b[?25h");
     agreed(b"\x1b[5Gab\x1b[3d c\x1b[2E d\x1b[1F e");

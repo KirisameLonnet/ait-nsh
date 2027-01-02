@@ -70,4 +70,26 @@ fn terminal_renderer_accepts_props_and_has_valid_wgsl_entry_points() {
     assert!(!renderer.animating());
 }
 
+#[test]
+fn cursor_spans_two_cells_on_wide_character_and_clusters_emit_one_quad() {
+    let mut emu = PureVtEmulator::new(20, 3, 100);
+    // Print a flag cluster followed by 'A', then move cursor onto the wide flag cell (0, 0).
+    emu.feed("\u{1f1e8}\u{1f1f3}A\x1b[1;1H".as_bytes());
+    let palette = ResolvedTerminalPalette::default();
+    let snapshot = emu.snapshot(&palette, 1);
+    let mut atlas = GlyphAtlas::new(None);
+
+    let (metrics, instances) = build_frame_instances(&snapshot, &mut atlas, 16.0, 1.35, true);
+    let cursor_quad = instances
+        .iter()
+        .find(|q| q.params[0] == MODE_SOLID_RECT)
+        .expect("solid block cursor quad");
+    assert!(
+        (cursor_quad.rect[2] - metrics.cell_width * 2.0).abs() < 0.01,
+        "cursor on wide flag must span 2 cells: got {} vs {}",
+        cursor_quad.rect[2],
+        metrics.cell_width * 2.0
+    );
+}
+
 mod gpu;

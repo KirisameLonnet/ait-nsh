@@ -10,8 +10,8 @@ use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker, wgpu};
 
 use crate::{
     color::{ResolvedTerminalPalette, rgba8_to_premul_f32, rgba8_to_wgpu_color},
-    emulator::{CellFlags, CursorShape, GridSnapshot},
-    glyph_atlas::{CellMetrics, GlyphAtlas, GlyphKey},
+    emulator::{CellFlags, CursorShape, GridCell, GridSnapshot},
+    glyph_atlas::{CellMetrics, GlyphAtlas, GlyphEntry, GlyphKey},
     session::lookup_bridge,
 };
 
@@ -241,13 +241,23 @@ pub(crate) fn build_frame_instances(
         );
     }
 
-    // 4. Cursor rectangle.
+    // 4. Cursor rectangle (2 cells wide when sitting on a wide glyph).
     let cursor_is_solid_block =
         snapshot.cursor.visible && focused && matches!(snapshot.cursor.shape, CursorShape::Block);
     if snapshot.cursor.visible
         && usize::from(snapshot.cursor.col) < cols
         && usize::from(snapshot.cursor.row) < rows
     {
+        let c_idx = usize::from(snapshot.cursor.row) * cols + usize::from(snapshot.cursor.col);
+        let cursor_w = if snapshot
+            .cells
+            .get(c_idx)
+            .is_some_and(|cell| cell.flags.contains(CellFlags::WIDE))
+        {
+            cw * 2.0
+        } else {
+            cw
+        };
         let cx = f32::from(snapshot.cursor.col) * cw;
         let cy = f32::from(snapshot.cursor.row) * ch;
         let effective_shape = if focused {
@@ -259,21 +269,26 @@ pub(crate) fn build_frame_instances(
             &mut instances,
             cx,
             cy,
-            cw,
+            cursor_w,
             ch,
             effective_shape,
             snapshot.cursor_color,
         );
     }
 
-    // 5. Anti-aliased glyphs and text decorations (underline / strikethrough / hyperlink).
+    // 5. Anti-aliased glyphs (including grapheme clusters & OpenType ligatures) and decorations.
     let stroke = (font_size_px / 14.0).round().max(1.0);
+    let ligatures_enabled = atlas.has_ligatures();
+    let mut run_buf = String::new();
     for row in 0..rows {
         let abs_row = snapshot.viewport_top + row;
         let row_y = (row as f32) * ch;
-        for col in 0..cols {
-            let cell = &snapshot.cells[row * cols + col];
+        let mut col = 0usize;
+        while col < cols {
+            let cell_index = row * cols + col;
+            let cell = &snapshot.cells[cell_index];
             if cell.flags.contains(CellFlags::WIDE_TAIL) || cell.flags.contains(CellFlags::HIDDEN) {
+                col += 1;
                 continue;
             }
             let col_u16 = u16::try_from(col).unwrap_or(u16::MAX);
@@ -284,18 +299,76 @@ pub(crate) fn build_frame_instances(
                 .selection
                 .is_some_and(|sel| sel.contains(abs_row, col_u16));
 
-            let fg = if is_cursor_cell {
-                snapshot.cursor_text
-            } else if is_selected {
-                snapshot.selection_fg.unwrap_or(cell.fg)
-            } else {
-                cell.fg
-            };
+            let fg = resolve_cell_fg(snapshot, cell, is_cursor_cell, is_selected);
             let opacity = if cell.flags.contains(CellFlags::DIM) {
                 0.6
             } else {
                 1.0
             };
+
+            // Try shaping a contiguous same-style ASCII run for programming ligatures.
+            if ligatures_enabled && !is_cursor_cell && is_ligature_run_cell(cell) {
+                let run_end = find_ligature_run_end(
+                    snapshot,
+                    row,
+                    abs_row,
+                    col,
+                    cols,
+                    fg,
+                    is_selected,
+                    cursor_is_solid_block,
+                );
+                if run_end - col >= 2 {
+                    run_buf.clear();
+                    for c in col..run_end {
+                        run_buf.push(snapshot.cells[row * cols + c].ch);
+                    }
+                    if has_ligature_candidate(&run_buf)
+                        && let Some(shaped) = atlas.shape_ligature_run(
+                            &run_buf,
+                            font_size_px,
+                            cell.flags.contains(CellFlags::BOLD),
+                            cell.flags.contains(CellFlags::ITALIC),
+                            cw,
+                        )
+                    {
+                        let run_x = (col as f32) * cw;
+                        for glyph in shaped {
+                            let gx = (run_x + glyph.x_offset + glyph.entry.bearing_x).round();
+                            let gy =
+                                (row_y + metrics.baseline - glyph.y_offset - glyph.entry.bearing_y)
+                                    .round();
+                            instances.push(QuadInstance::glyph(
+                                gx,
+                                gy,
+                                glyph.entry.width as f32,
+                                glyph.entry.height as f32,
+                                glyph.entry.uv,
+                                fg,
+                                glyph.entry.is_color,
+                                opacity,
+                            ));
+                        }
+                        for c in col..run_end {
+                            let c_cell = &snapshot.cells[row * cols + c];
+                            push_cell_decorations(
+                                &mut instances,
+                                (c as f32) * cw,
+                                row_y,
+                                cw,
+                                ch,
+                                metrics.baseline,
+                                stroke,
+                                c_cell.flags,
+                                fg,
+                                opacity,
+                            );
+                        }
+                        col = run_end;
+                        continue;
+                    }
+                }
+            }
 
             let cell_x = (col as f32) * cw;
             let span_w = if cell.flags.contains(CellFlags::WIDE) {
@@ -304,45 +377,209 @@ pub(crate) fn build_frame_instances(
                 cw
             };
 
-            if cell.ch != ' ' && cell.ch != '\0' {
+            let entry = if cell.flags.contains(CellFlags::HAS_GRAPHEME)
+                && let Some(cluster) = snapshot.grapheme_at(cell_index)
+            {
+                atlas.get_or_insert_cluster(
+                    cluster,
+                    font_size_px,
+                    cell.flags.contains(CellFlags::BOLD),
+                    cell.flags.contains(CellFlags::ITALIC),
+                )
+            } else if cell.ch != ' ' && cell.ch != '\0' {
                 let key = GlyphKey::new(
                     cell.ch,
                     font_size_px,
                     cell.flags.contains(CellFlags::BOLD),
                     cell.flags.contains(CellFlags::ITALIC),
                 );
-                if let Some(entry) = atlas.get_or_insert(key, font_size_px)
-                    && entry.width > 0
-                    && entry.height > 0
-                {
-                    let gx = (cell_x + entry.bearing_x).round();
-                    let gy = (row_y + metrics.baseline - entry.bearing_y).round();
-                    instances.push(QuadInstance::glyph(
-                        gx,
-                        gy,
-                        entry.width as f32,
-                        entry.height as f32,
-                        entry.uv,
-                        fg,
-                        entry.is_color,
-                        opacity,
-                    ));
-                }
+                atlas.get_or_insert(key, font_size_px)
+            } else {
+                None
+            };
+
+            if let Some(entry) = entry
+                && entry.width > 0
+                && entry.height > 0
+            {
+                push_glyph_quad(
+                    &mut instances,
+                    cell_x,
+                    row_y,
+                    span_w,
+                    ch,
+                    metrics.baseline,
+                    entry,
+                    fg,
+                    opacity,
+                );
             }
 
-            if cell.flags.contains(CellFlags::UNDERLINE) || cell.flags.contains(CellFlags::HAS_LINK)
-            {
-                let uy = (row_y + metrics.baseline + stroke).min(row_y + ch - stroke);
-                instances.push(QuadInstance::solid(cell_x, uy, span_w, stroke, fg, opacity));
-            }
-            if cell.flags.contains(CellFlags::STRIKETHROUGH) {
-                let sy = (row_y + ch * 0.5).round();
-                instances.push(QuadInstance::solid(cell_x, sy, span_w, stroke, fg, opacity));
-            }
+            push_cell_decorations(
+                &mut instances,
+                cell_x,
+                row_y,
+                span_w,
+                ch,
+                metrics.baseline,
+                stroke,
+                cell.flags,
+                fg,
+                opacity,
+            );
+            col += 1;
         }
     }
 
     (metrics, instances)
+}
+
+fn resolve_cell_fg(
+    snapshot: &GridSnapshot,
+    cell: &GridCell,
+    is_cursor_cell: bool,
+    is_selected: bool,
+) -> [u8; 4] {
+    if is_cursor_cell {
+        snapshot.cursor_text
+    } else if is_selected {
+        snapshot.selection_fg.unwrap_or(cell.fg)
+    } else {
+        cell.fg
+    }
+}
+
+fn is_ligature_run_cell(cell: &GridCell) -> bool {
+    cell.ch.is_ascii_graphic()
+        && !cell.flags.contains(CellFlags::WIDE)
+        && !cell.flags.contains(CellFlags::WIDE_TAIL)
+        && !cell.flags.contains(CellFlags::HAS_GRAPHEME)
+        && !cell.flags.contains(CellFlags::HIDDEN)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "checks style equality across adjacent cells in one row"
+)]
+fn find_ligature_run_end(
+    snapshot: &GridSnapshot,
+    row: usize,
+    abs_row: usize,
+    start_col: usize,
+    cols: usize,
+    fg: [u8; 4],
+    is_selected: bool,
+    cursor_is_solid_block: bool,
+) -> usize {
+    let base = &snapshot.cells[row * cols + start_col];
+    let bold = base.flags.contains(CellFlags::BOLD);
+    let italic = base.flags.contains(CellFlags::ITALIC);
+    let dim = base.flags.contains(CellFlags::DIM);
+
+    let mut end = start_col + 1;
+    while end < cols {
+        let col_u16 = u16::try_from(end).unwrap_or(u16::MAX);
+        if cursor_is_solid_block
+            && snapshot.cursor.col == col_u16
+            && usize::from(snapshot.cursor.row) == row
+        {
+            break;
+        }
+        let next = &snapshot.cells[row * cols + end];
+        let next_sel = snapshot
+            .selection
+            .is_some_and(|sel| sel.contains(abs_row, col_u16));
+        if !is_ligature_run_cell(next)
+            || next_sel != is_selected
+            || resolve_cell_fg(snapshot, next, false, next_sel) != fg
+            || next.flags.contains(CellFlags::BOLD) != bold
+            || next.flags.contains(CellFlags::ITALIC) != italic
+            || next.flags.contains(CellFlags::DIM) != dim
+        {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+/// Fast pre-filter: returns `true` if `run` contains adjacent ASCII punctuation/operators or
+/// classic `f`/`i`/`l` ligature pairs so plain identifiers skip shaping completely.
+fn has_ligature_candidate(run: &str) -> bool {
+    let bytes = run.as_bytes();
+    for pair in bytes.windows(2) {
+        let a = pair[0];
+        let b = pair[1];
+        if a.is_ascii_punctuation() && b.is_ascii_punctuation() {
+            return true;
+        }
+        if a == b'f' && matches!(b, b'f' | b'i' | b'l') {
+            return true;
+        }
+    }
+    false
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper placing one glyph quad inside its cell"
+)]
+fn push_glyph_quad(
+    instances: &mut Vec<QuadInstance>,
+    cell_x: f32,
+    row_y: f32,
+    span_w: f32,
+    ch: f32,
+    baseline: f32,
+    entry: GlyphEntry,
+    fg: [u8; 4],
+    opacity: f32,
+) {
+    let mut gw = entry.width as f32;
+    let mut gh = entry.height as f32;
+    if entry.is_color {
+        // Fit color emoji cleanly within its cell span without overflowing neighboring rows.
+        let scale = (span_w / gw).min(ch / gh).min(1.0);
+        gw *= scale;
+        gh *= scale;
+        let gx = (cell_x + (span_w - gw) * 0.5).round();
+        let gy = (row_y + (ch - gh) * 0.5).round();
+        instances.push(QuadInstance::glyph(
+            gx, gy, gw, gh, entry.uv, fg, true, opacity,
+        ));
+    } else {
+        let gx = (cell_x + entry.bearing_x).round();
+        let gy = (row_y + baseline - entry.bearing_y).round();
+        instances.push(QuadInstance::glyph(
+            gx, gy, gw, gh, entry.uv, fg, false, opacity,
+        ));
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper drawing underline and strikethrough bars"
+)]
+fn push_cell_decorations(
+    instances: &mut Vec<QuadInstance>,
+    cell_x: f32,
+    row_y: f32,
+    span_w: f32,
+    ch: f32,
+    baseline: f32,
+    stroke: f32,
+    flags: CellFlags,
+    fg: [u8; 4],
+    opacity: f32,
+) {
+    if flags.contains(CellFlags::UNDERLINE) || flags.contains(CellFlags::HAS_LINK) {
+        let uy = (row_y + baseline + stroke).min(row_y + ch - stroke);
+        instances.push(QuadInstance::solid(cell_x, uy, span_w, stroke, fg, opacity));
+    }
+    if flags.contains(CellFlags::STRIKETHROUGH) {
+        let sy = (row_y + ch * 0.5).round();
+        instances.push(QuadInstance::solid(cell_x, sy, span_w, stroke, fg, opacity));
+    }
 }
 
 #[allow(
@@ -731,7 +968,9 @@ impl TerminalRenderer {
 
 impl GpuRenderer for TerminalRenderer {
     fn prepare(&mut self, cx: &GpuContext<'_>) {
-        self.waker = Some(cx.waker());
+        let waker = cx.waker();
+        self.atlas.set_waker(waker.clone());
+        self.waker = Some(waker);
         self.bind_waker_to_session();
     }
 

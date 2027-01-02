@@ -5,6 +5,7 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::Arc,
+    time::Duration,
 };
 
 use ait_client_core::bridge::{TerminalChunk, take_terminal_feed};
@@ -30,6 +31,12 @@ use crate::{
 pub(crate) const REASON_BUILT_WITHOUT_GHOSTTY: &str = "built_without_ghostty";
 /// Reason emitted on platforms where native GPU terminal views are not supported (such as Web).
 pub(crate) const REASON_UNSUPPORTED_PLATFORM: &str = "gpu_unsupported_platform";
+/// Quiet period after the last revision before updating the hidden screen-reader text layer.
+const SCREEN_TEXT_SETTLE: Duration = Duration::from_millis(50);
+/// Maximum settle intervals to defer while a screen reader is active (~250ms).
+const SCREEN_TEXT_READER_STEPS: u32 = 5;
+/// Maximum settle intervals to defer during continuous unpaused output (~500ms).
+const SCREEN_TEXT_STREAM_STEPS: u32 = 10;
 
 /// Reports the native rendering capabilities of this build and platform.
 #[must_use]
@@ -67,14 +74,73 @@ pub(crate) fn resolve_engine(
     }
 }
 
+/// Tracks what text of the hidden `input()` sink has already been forwarded to the PTY,
+/// handling IME composition and periodic buffer resets without replaying history.
+#[derive(Debug, Default)]
+struct InputSinkState {
+    sent: String,
+    composing: bool,
+    pending_compose: Option<String>,
+    clearing: bool,
+}
+
+impl InputSinkState {
+    fn on_change(&mut self, text: &str) -> String {
+        if self.composing {
+            self.pending_compose = Some(text.to_owned());
+            return String::new();
+        }
+        self.commit(text)
+    }
+
+    fn on_composition(&mut self, composing: bool) -> String {
+        self.composing = composing;
+        if composing {
+            return String::new();
+        }
+        match self.pending_compose.take() {
+            Some(text) => self.commit(&text),
+            None => String::new(),
+        }
+    }
+
+    fn commit(&mut self, text: &str) -> String {
+        if self.clearing && !text.starts_with(self.sent.as_str()) {
+            self.clearing = false;
+            text.clone_into(&mut self.sent);
+            return String::new();
+        }
+        if text.len() < self.sent.len() && self.sent.starts_with(text) {
+            let removed = self.sent[text.len()..].chars().count();
+            text.clone_into(&mut self.sent);
+            return std::iter::repeat_n('\u{7f}', removed).collect();
+        }
+        let shared: usize = self
+            .sent
+            .chars()
+            .zip(text.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(a, _)| a.len_utf8())
+            .sum();
+        let typed = text[shared..].to_owned();
+        text.clone_into(&mut self.sent);
+        typed
+    }
+}
+
 /// Shared handle held by [`crate::AitTerminalApi`] and the [`AitTerminal`] component tree.
 #[derive(Clone)]
 pub(crate) struct TerminalHandle {
     session: Rc<RefCell<TerminalSession>>,
     active_engine: Signal<TerminalEngine>,
     rev: Signal<u64>,
+    screen_text_rev: Signal<u64>,
+    screen_text_seq: Rc<Cell<u64>>,
+    screen_text_settling: Rc<Cell<bool>>,
+    closed: Rc<Cell<bool>>,
     focused: Signal<bool>,
     sink_ref: ElementRef,
+    sink_state: Rc<RefCell<InputSinkState>>,
     text_term_ref: ComponentRef<BaseTerminal>,
     /// Output that arrived before the `Text` terminal was there.
     backlog: Rc<RefCell<Vec<TerminalChunk>>>,
@@ -100,8 +166,23 @@ impl TerminalHandle {
     /// Sends a symbolic key (`"escape"`, `"tab"`, `"up"`, `"ctrl+c"`, ...) to the PTY.
     pub(crate) fn send_key(&self, key: &str) {
         if self.session.borrow_mut().send_key(key) {
+            if matches!(key, "enter" | "return") {
+                self.clear_input_sink();
+            }
             self.bump_rev();
         }
+    }
+
+    fn clear_input_sink(&self) {
+        let mut state = self.sink_state.borrow_mut();
+        if state.composing || state.sent.is_empty() {
+            return;
+        }
+        let utf16_len = u32::try_from(state.sent.encode_utf16().count()).unwrap_or(u32::MAX);
+        state.clearing = true;
+        drop(state);
+        self.sink_ref.set_selection(0, utf16_len);
+        self.sink_ref.insert_text("");
     }
 
     /// Arms or releases the key bar's Ctrl.
@@ -158,6 +239,48 @@ impl TerminalHandle {
     fn bump_rev(&self) {
         let rev = self.session.borrow().revision();
         self.rev.set(rev);
+        self.schedule_screen_text_sync();
+    }
+
+    fn schedule_screen_text_sync(&self) {
+        if self.active_engine.get_untracked() != TerminalEngine::Gpu || self.closed.get() {
+            return;
+        }
+        let next_seq = self.screen_text_seq.get().wrapping_add(1);
+        self.screen_text_seq.set(next_seq);
+        if self.screen_text_settling.get() {
+            return;
+        }
+        self.screen_text_settling.set(true);
+        let handle = self.clone();
+        spawn(async move {
+            let mut deferred_steps = 0u32;
+            loop {
+                let seen = handle.screen_text_seq.get();
+                timer(SCREEN_TEXT_SETTLE).await;
+                if handle.closed.get() {
+                    handle.screen_text_settling.set(false);
+                    break;
+                }
+                if handle.screen_text_seq.get() == seen {
+                    let rev = handle.session.borrow().revision();
+                    handle.screen_text_rev.set(rev);
+                    handle.screen_text_settling.set(false);
+                    break;
+                }
+                deferred_steps = deferred_steps.saturating_add(1);
+                let cap = if try_os().is_some() && screen_reader() {
+                    SCREEN_TEXT_READER_STEPS
+                } else {
+                    SCREEN_TEXT_STREAM_STEPS
+                };
+                if deferred_steps >= cap {
+                    let rev = handle.session.borrow().revision();
+                    handle.screen_text_rev.set(rev);
+                    deferred_steps = 0;
+                }
+            }
+        });
     }
 
     /// Writes output into the `Text` terminal, keeping it while that is not mounted yet.
@@ -233,6 +356,10 @@ pub(crate) fn build_terminal_view(
     )));
     let active_engine = signal(initial_engine);
     let rev = signal(0u64);
+    let screen_text_rev = signal(0u64);
+    let screen_text_seq = Rc::new(Cell::new(0u64));
+    let screen_text_settling = Rc::new(Cell::new(false));
+    let closed = Rc::new(Cell::new(false));
     let focused = signal(false);
     let sink_ref = element_ref();
     let text_term_ref = component_ref::<BaseTerminal>();
@@ -241,8 +368,13 @@ pub(crate) fn build_terminal_view(
         session: Rc::clone(&session),
         active_engine,
         rev,
+        screen_text_rev,
+        screen_text_seq,
+        screen_text_settling,
+        closed: Rc::clone(&closed),
         focused,
         sink_ref,
+        sink_state: Rc::default(),
         text_term_ref,
         backlog: Rc::default(),
         cx,
@@ -300,7 +432,9 @@ pub(crate) fn build_terminal_view(
         let active_wake: Rc<RefCell<Option<Arc<FeedWakeSignal>>>> = Rc::new(RefCell::new(None));
         let cleanup_wake = Rc::clone(&active_wake);
         let cleanup_session = Rc::clone(&session);
+        let cleanup_closed = Rc::clone(&closed);
         cleanup(move || {
+            cleanup_closed.set(true);
             if let Some(sig) = cleanup_wake.borrow_mut().take() {
                 sig.close();
             }
@@ -434,11 +568,11 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
     let handle_for_error = handle.clone();
 
     let handle_for_sink_change = handle.clone();
+    let handle_for_sink_compose = handle.clone();
+    let handle_for_sink_paste = handle.clone();
+    let handle_for_sink_submit = handle.clone();
     let handle_for_sink_focus = handle.clone();
     let handle_for_sink_blur = handle.clone();
-    let sink_sent = Rc::new(RefCell::new(String::new()));
-    let sink_sent_change = Rc::clone(&sink_sent);
-    let sink_sent_blur = Rc::clone(&sink_sent);
 
     let rev = handle.rev;
     let focused = handle.focused;
@@ -515,9 +649,10 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             }
         })
         // The grid is pixels. Behind it, unseen, is the text it shows, for screen readers.
+        // Updated only after output settles so high-throughput bursts pay zero text layout cost.
         .child(
             text(move || {
-                screen_handle.rev.get();
+                screen_handle.screen_text_rev.get();
                 SharedString::from(screen_handle.session.borrow().screen_text())
             })
             .absolute()
@@ -577,10 +712,11 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             move || !props.read_only.get(),
             move || {
                 let change_handle = handle_for_sink_change.clone();
+                let compose_handle = handle_for_sink_compose.clone();
+                let paste_handle = handle_for_sink_paste.clone();
+                let submit_handle = handle_for_sink_submit.clone();
                 let focus_handle = handle_for_sink_focus.clone();
                 let blur_handle = handle_for_sink_blur.clone();
-                let sent_change = Rc::clone(&sink_sent_change);
-                let sent_blur = Rc::clone(&sink_sent_blur);
                 input()
                     .element_ref(&sink_ref)
                     .absolute()
@@ -588,7 +724,14 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
                     .top(px(0.0))
                     .w(px(1.0))
                     .h(px(1.0))
+                    .pointer_events(PointerEvents::None)
                     .opacity(0.0)
+                    .caret(false)
+                    .auto_correct(false)
+                    .auto_capitalize(AutoCapitalize::None)
+                    .paste_behavior(PasteBehavior::Report)
+                    .submit_behavior(SubmitBehavior::Submit)
+                    .value(String::new())
                     .on_focus(move || {
                         focus_handle.focused.set(true);
                         focus_handle.session.borrow_mut().set_focused(true);
@@ -596,22 +739,31 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
                     .on_blur(move || {
                         blur_handle.focused.set(false);
                         blur_handle.session.borrow_mut().set_focused(false);
-                        sent_blur.borrow_mut().clear();
+                    })
+                    .on_paste(move |event: &PasteEvent| {
+                        paste_handle.paste(&event.text);
+                    })
+                    .on_composition_change(move |comp: &Composition| {
+                        let committed = compose_handle
+                            .sink_state
+                            .borrow_mut()
+                            .on_composition(comp.composing);
+                        if !committed.is_empty() {
+                            compose_handle.typed(&committed);
+                            compose_handle.bump_rev();
+                        }
+                    })
+                    .on_submit(move |_: &str| {
+                        submit_handle.typed("\r");
+                        submit_handle.clear_input_sink();
+                        submit_handle.bump_rev();
                     })
                     .on_change(move |text: &str| {
-                        let mut prev = sent_change.borrow_mut();
-                        let shared: usize = prev
-                            .chars()
-                            .zip(text.chars())
-                            .take_while(|(a, b)| a == b)
-                            .map(|(a, _)| a.len_utf8())
-                            .sum();
-                        let typed = &text[shared..];
+                        let typed = change_handle.sink_state.borrow_mut().on_change(text);
                         if !typed.is_empty() {
-                            change_handle.typed(typed);
+                            change_handle.typed(&typed);
                             change_handle.bump_rev();
                         }
-                        text.clone_into(&mut prev);
                     })
             },
         ));

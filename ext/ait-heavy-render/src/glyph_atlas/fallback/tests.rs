@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{face_for, parse_match};
+use super::{FallbackLookup, lookup, lookup_count, parse_match, prefers_emoji_font, wait_for_idle};
 
 #[test]
 fn reads_the_face_fontconfig_names() {
@@ -18,10 +18,56 @@ fn reads_the_face_fontconfig_names() {
 }
 
 #[test]
-fn a_face_found_has_the_character() {
-    // Hosts without such fonts find nothing, which draws the replacement box.
-    for ch in ['中', '한', '\u{1f600}'] {
-        assert!(face_for(ch).is_none_or(|face| face.has(ch)), "{ch}");
+fn background_lookup_loads_faces_and_negatively_caches_missing_chars() {
+    // Queue lookups asynchronously without blocking.
+    for ch in ['中', '한', '\u{1f600}', '\u{10fffd}'] {
+        let prefer_emoji = prefers_emoji_font(ch);
+        let _ = lookup(ch, prefer_emoji, None);
     }
-    assert!(face_for('\u{10fffd}').is_none());
+    wait_for_idle();
+
+    for ch in ['中', '한', '\u{1f600}'] {
+        let prefer_emoji = prefers_emoji_font(ch);
+        match lookup(ch, prefer_emoji, None) {
+            FallbackLookup::Found(face) => {
+                assert!(face.has(ch), "loaded face must contain {ch:?}");
+                if prefer_emoji {
+                    assert!(
+                        face.is_emoji() || face.has(ch),
+                        "emoji lookup returned a usable face"
+                    );
+                }
+            }
+            FallbackLookup::Missing => {
+                // Hosts without such fonts find nothing and fall back to the replacement box.
+            }
+            FallbackLookup::Pending => panic!("lookup for {ch:?} stayed pending after idle"),
+        }
+    }
+
+    // Missing codepoint must be negatively cached so repeated lookups never re-query.
+    assert!(matches!(
+        lookup('\u{10fffd}', false, None),
+        FallbackLookup::Missing
+    ));
+    let before = lookup_count();
+    for _ in 0..10 {
+        assert!(matches!(
+            lookup('\u{10fffd}', false, None),
+            FallbackLookup::Missing
+        ));
+    }
+    assert_eq!(
+        lookup_count(),
+        before,
+        "negative cache must prevent repeated system lookups"
+    );
+}
+
+#[test]
+fn emoji_preference_distinguishes_pictographs_from_text() {
+    assert!(prefers_emoji_font('\u{1f600}'));
+    assert!(prefers_emoji_font('\u{1f1e8}'));
+    assert!(!prefers_emoji_font('A'));
+    assert!(!prefers_emoji_font('中'));
 }

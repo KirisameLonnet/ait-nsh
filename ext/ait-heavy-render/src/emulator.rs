@@ -52,6 +52,8 @@ impl CellFlags {
     pub(crate) const HAS_LINK: u16 = 1 << 9;
     /// Last cell of a row whose line goes on in the next one (the pure engine's, for reflow).
     pub(crate) const WRAPPED: u16 = 1 << 10;
+    /// Cell has a multi-codepoint grapheme cluster stored in [`GridSnapshot::graphemes`].
+    pub(crate) const HAS_GRAPHEME: u16 = 1 << 11;
 
     /// Empty flag set.
     #[must_use]
@@ -228,6 +230,9 @@ pub(crate) struct GridSnapshot {
     pub(crate) viewport_top: usize,
     /// Flat row-major viewport cells (`usize::from(cols) * usize::from(rows)`).
     pub(crate) cells: Vec<GridCell>,
+    /// Multi-codepoint UTF-8 grapheme clusters for cells with [`CellFlags::HAS_GRAPHEME`],
+    /// sorted by flat cell index. Empty on ordinary single-scalar screens.
+    pub(crate) graphemes: Vec<(usize, Box<str>)>,
     /// Cursor placement in viewport coordinates.
     pub(crate) cursor: CursorSnapshot,
     /// Active selection range, if any.
@@ -271,6 +276,7 @@ impl GridSnapshot {
                 };
                 count
             ],
+            graphemes: Vec::new(),
             cursor: CursorSnapshot {
                 col: 0,
                 row: 0,
@@ -289,26 +295,40 @@ impl GridSnapshot {
         }
     }
 
+    /// Full UTF-8 grapheme cluster text for a multi-codepoint cell at flat index `cell_index`.
+    #[must_use]
+    pub(crate) fn grapheme_at(&self, cell_index: usize) -> Option<&str> {
+        self.graphemes
+            .binary_search_by_key(&cell_index, |(idx, _)| *idx)
+            .ok()
+            .map(|pos| self.graphemes[pos].1.as_ref())
+    }
+
     /// The viewport's text, one line per row, without trailing blanks or concealed characters.
     #[must_use]
     pub(crate) fn screen_text(&self) -> String {
+        let cols = usize::from(self.cols.max(1));
         let mut out = String::with_capacity(self.cells.len());
-        for (index, row) in self.cells.chunks(usize::from(self.cols.max(1))).enumerate() {
-            if index > 0 {
+        for (row_idx, row) in self.cells.chunks(cols).enumerate() {
+            if row_idx > 0 {
                 out.push('\n');
             }
             let start = out.len();
-            out.extend(
-                row.iter()
-                    .filter(|cell| !cell.flags.contains(CellFlags::WIDE_TAIL))
-                    .map(|cell| {
-                        if cell.flags.contains(CellFlags::HIDDEN) {
-                            ' '
-                        } else {
-                            cell.ch
-                        }
-                    }),
-            );
+            let row_base = row_idx * cols;
+            for (col_idx, cell) in row.iter().enumerate() {
+                if cell.flags.contains(CellFlags::WIDE_TAIL) {
+                    continue;
+                }
+                if cell.flags.contains(CellFlags::HIDDEN) {
+                    out.push(' ');
+                } else if cell.flags.contains(CellFlags::HAS_GRAPHEME)
+                    && let Some(cluster) = self.grapheme_at(row_base + col_idx)
+                {
+                    out.push_str(cluster);
+                } else {
+                    out.push(cell.ch);
+                }
+            }
             out.truncate(start + out[start..].trim_end().len());
         }
         out
