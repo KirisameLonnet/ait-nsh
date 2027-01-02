@@ -104,7 +104,7 @@ describe("Quota Windows popover layout & zero-overflow", () => {
 
       // "Show left" sits on the same line as "Quota Windows" and aligns flush with the numbers column.
       // A long model group gives way; which window it is stays whole, left of the number.
-      const windowBox = app.layout("text: · Weekly")!;
+      const windowBox = app.layout("text: · Weekly >> nth=1")!;
       expect(windowBox.width).toBeGreaterThan(40);
       expect(windowBox.x + windowBox.width).toBeLessThanOrEqual(app.layout("text:82% used")!.x);
 
