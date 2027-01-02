@@ -6,13 +6,12 @@ import { effect, token, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 
 import type { OpenWorkspacePanel } from "@/contracts";
-import { SUPPORTS_MASK_IMAGE } from "@/theme/surface-gate";
+import { PANE_ROW } from "@/theme/surface-gate";
 import {
   BellIcon,
   CloseIcon,
   hasProviderIcon,
   Icon,
-  overflowEdgeGradient,
   OverflowText,
   ProviderIcon,
   AgentStatusIcon,
@@ -148,10 +147,14 @@ function TabFoot(props: { side: "left" | "right" }) {
   );
 }
 
+/** Horizontal padding inside the tab body: gives equal >=10pt optical inset on both ends (12pt left icon, 8pt + ~4pt close glyph right). */
+export const TAB_PADDING_LEFT = 12;
+export const TAB_PADDING_RIGHT = 8;
+
 /** Non-text horizontal chrome width of a `ChromeTab` (feet, padding, icon, gaps, and active close button). */
-export function chromeTabChromeWidth(first: boolean, active: boolean, closable: boolean): number {
-  const feet = (first ? 0 : FOOT) + FOOT;
-  const padding = 8; // px-1 (4 + 4); visual breathing room also includes FOOT
+export function chromeTabChromeWidth(flushLeft: boolean, active: boolean, closable: boolean): number {
+  const feet = (flushLeft ? 0 : FOOT) + FOOT;
+  const padding = TAB_PADDING_LEFT + TAB_PADDING_RIGHT;
   const iconAndGap = 14 + 4; // w-3.5 + gap-1
   const closeAndGap = active && closable ? 16 + 4 : 0; // w-4 + gap-1
   const buffer = 2; // prevents 1px subpixel rounding from triggering overflow fade
@@ -166,29 +169,34 @@ export function estimateTabTitleWidth(title: string): number {
 export function ChromeTab(props: {
   panel: OpenWorkspacePanel;
   active: boolean;
-  /** At the pane's own left edge, which it continues straight up. */
+  /** Flush with the pane's own left edge (no prefix before it), which it continues straight up. */
   first: boolean;
   width: number;
   edgeFade?: TabEdgeFade | null;
   tabRef?: (ref: ViewRef) => void;
-  onScrollActivity?: () => void;
+  onActiveReveal?: () => void;
   onNaturalTextWidth?: (width: number) => void;
   onClose?: () => void;
 }) {
   const shell = useShell();
   const title = () => panelTitle(shell, props.panel);
   let rootRef: ViewRef | undefined;
+  let laidOut = false;
+
+  const revealSelf = () => {
+    if (!rootRef || !laidOut) return;
+    rootRef.reveal({ horizontal: "nearest", animated: false });
+    props.onActiveReveal?.();
+  };
 
   // Automatically scroll the active tab into full view (including both bottom feet).
   effect(() => {
     if (props.active) {
-      rootRef?.reveal({ horizontal: "nearest", animated: false });
+      revealSelf();
     }
   });
 
   const fade = () => props.edgeFade ?? null;
-  const useAlphaMask = () => SUPPORTS_MASK_IMAGE && fade()?.maskImage != null;
-  const sidebarBg = () => String(token("ait-sidebar"));
 
   return (
     <View
@@ -197,14 +205,18 @@ export function ChromeTab(props: {
         rootRef = node;
         props.tabRef?.(node);
       }}
+      onLayout={(event) => {
+        const firstLayout = !laidOut && event.bounds.size.width > 0;
+        if (event.bounds.size.width > 0) laidOut = true;
+        if (firstLayout && props.active) revealSelf();
+      }}
       class="relative h-[32px] shrink-0 flex-row items-center"
       style={{
         width: props.width,
         minWidth: props.width,
         flexShrink: 0,
-        ...(useAlphaMask() ? { maskImage: fade()!.maskImage! } : {}),
+        ...(fade()?.maskImage ? { maskImage: fade()!.maskImage! } : {}),
       }}
-      onWheel={props.onScrollActivity}
       onAuxClick={(event) => {
         if (event.button === "middle") props.onClose?.();
       }}
@@ -216,26 +228,36 @@ export function ChromeTab(props: {
         <TabFoot side="right" />
       </If>
       <View
-        style={{ marginLeft: props.first ? 0 : FOOT, marginRight: FOOT }}
-        class={`min-w-0 flex-1 flex-row items-center gap-1 px-1 ${
+        testID={`chrome-tab-body-${props.panel.panelId}`}
+        style={{
+          marginLeft: props.first ? 0 : FOOT,
+          marginRight: FOOT,
+          paddingLeft: TAB_PADDING_LEFT,
+          paddingRight: TAB_PADDING_RIGHT,
+        }}
+        class={`min-w-0 flex-1 flex-row items-center gap-1 ${
           props.active
             ? "h-full rounded-t-[10px] bg-background"
-            : "mb-0.5 h-[28px] rounded-lg hover:bg-foreground/8"
+            : `mb-0.5 h-[28px] rounded-lg ${PANE_ROW.hover}`
         }`}
       >
-        <TabIcon panel={props.panel} active={props.active} />
+        <View testID={`chrome-tab-icon-${props.panel.panelId}`} class="shrink-0">
+          <TabIcon panel={props.panel} active={props.active} />
+        </View>
         <OverflowText
           testID={`tab-title-${props.panel.panelId}`}
           text={title()}
           align="start"
+          bare={!props.active}
           trigger="hover"
           class={`text-[13px] ${props.active ? "text-foreground" : "text-muted-foreground"}`}
           fadeWidth={18}
-          surfaceToken={props.active ? "background" : "ait-sidebar"}
+          surfaceToken="background"
           onNaturalWidth={props.onNaturalTextWidth}
         />
         <If when={props.onClose != null}>
           <BaseButton
+            testID={`chrome-tab-close-${props.panel.panelId}`}
             accessibilityLabel={`Close ${title()}`}
             hitSlop={5}
             class={`h-4 w-4 shrink-0 items-center justify-center rounded-full hover:bg-foreground/12 ${
@@ -244,38 +266,12 @@ export function ChromeTab(props: {
             }`}
             onPress={() => props.onClose?.()}
           >
-            <Icon icon={CloseIcon} size={11} tint={token("muted-foreground")} />
+            <View testID={`chrome-tab-close-icon-${props.panel.panelId}`} class="shrink-0">
+              <Icon icon={CloseIcon} size={12} tint={token("muted-foreground")} />
+            </View>
           </BaseButton>
         </If>
       </View>
-      <If when={!SUPPORTS_MASK_IMAGE && fade()?.fadeLeft}>
-        <View
-          testID={`chrome-tab-${props.panel.panelId}-fade-left`}
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: fade()!.leftFadeWidth,
-            pointerEvents: "none",
-            backgroundImage: overflowEdgeGradient(sidebarBg(), "start"),
-          }}
-        />
-      </If>
-      <If when={!SUPPORTS_MASK_IMAGE && fade()?.fadeRight}>
-        <View
-          testID={`chrome-tab-${props.panel.panelId}-fade-right`}
-          style={{
-            position: "absolute",
-            right: 0,
-            top: 0,
-            bottom: 0,
-            width: fade()!.rightFadeWidth,
-            pointerEvents: "none",
-            backgroundImage: overflowEdgeGradient(sidebarBg(), "end"),
-          }}
-        />
-      </If>
     </View>
   );
 }

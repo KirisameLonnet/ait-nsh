@@ -9,6 +9,10 @@ function summary(app: Awaited<ReturnType<typeof open>>): string {
   return app.texts().find((t) => t.startsWith("scope=")) ?? "";
 }
 
+function stripSummary(app: Awaited<ReturnType<typeof open>>): string {
+  return app.texts().find((t) => t.startsWith("strip=")) ?? "";
+}
+
 describe("WM multi-pane layout", () => {
   test("opens default right tabs (Changes/Files/PR for Git, Files only for non-Git), allows agent in right, three columns, vertical split, and per-group + menu", async () => {
     const app = await open(ENTRY, DESKTOP);
@@ -320,7 +324,7 @@ describe("WM multi-pane layout", () => {
     }
   }, 60_000);
 
-  test("410pt right pane fits Changes / Files / Pull request at natural text width without fade; narrow pane shrinks and fades", async () => {
+  test("wide right pane fits Changes / Files / Pull request at natural text width without fade; narrow pane shrinks and fades", async () => {
     const v2Key = "ait.shell.dockLayout.v2:host-local:wks-foundation";
     const seed = JSON.stringify([
       { serverId: "host-local", workspaceId: "wks-foundation", kind: "changes_tree", zone: "right" },
@@ -347,10 +351,10 @@ describe("WM multi-pane layout", () => {
         rightSize,
       });
 
-    // 1. 410pt right pane: all three tab titles get >= their natural text width with zero fade.
+    // 1. 450pt right pane (accommodating >=10pt equal optical tab insets on all 3 tabs): full natural width, zero fade.
     const wide = await open(ENTRY, {
       ...DESKTOP,
-      storage: { [v2Key]: layoutFor(410), "wm.seedPanels": seed },
+      storage: { [v2Key]: layoutFor(450), "wm.seedPanels": seed },
     });
     try {
       await wide.waitUntil(() =>
@@ -480,11 +484,11 @@ describe("WM multi-pane layout", () => {
       await overflow.waitFor("text:Session Tab 1");
       expect(overflow.texts()).toContain("UI Foundation Bootstrap");
       expect(overflow.texts()).toContain("Session Tab 11");
-      expect(overflow.shows("role:textField")).toBe(true);
+      expect(overflow.shows("label:Search tabs")).toBe(true);
 
       // Select UI Foundation Bootstrap from the picker -> switches active tab cleanly.
       await overflow.press("text:UI Foundation Bootstrap >> nth=1");
-      await overflow.waitUntil(() => !overflow.shows("role:textField"));
+      await overflow.waitUntil(() => !overflow.shows("label:Search tabs"));
 
       // Open All tabs again and close Session Tab 1 via its row close button (in default pane -> closes directly).
       await overflow.press("label:All tabs");
@@ -512,4 +516,180 @@ describe("WM multi-pane layout", () => {
       threeCol.dispose();
     }
   }, 90_000);
+
+  test("tab optical left and right insets are >=10pt, balanced, and identical across first/second and selected/unselected tabs", async () => {
+    const seed = JSON.stringify([
+      {
+        serverId: "host-local",
+        workspaceId: "wks-foundation",
+        kind: "agent",
+        id: "agent-second",
+        title: "Second Session Tab",
+        zone: "center",
+      },
+    ]);
+    const app = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { "wm.seedPanels": seed },
+    });
+    try {
+      await app.waitFor("id:chrome-tab-body-panel-agent:agent-second");
+      // Second tab starts active; check its left/right optical insets.
+      const measureActive = (id: string) => {
+        const body = app.layout(`id:chrome-tab-body-${id}`)!;
+        const icon = app.layout(`id:chrome-tab-icon-${id}`)!;
+        const closeIcon = app.layout(`id:chrome-tab-close-icon-${id}`)!;
+        expect(body).not.toBeNull();
+        expect(icon).not.toBeNull();
+        expect(closeIcon).not.toBeNull();
+        const leftBoxInset = icon.x - body.x;
+        const rightCloseIconBoxInset = body.x + body.width - (closeIcon.x + closeIcon.width);
+        // Provider/kind 14pt icon has ~0.5pt internal margin; Lucide 12pt X has ~2.5pt stroke inset.
+        const leftOptical = leftBoxInset + 0.5;
+        const rightOptical = rightCloseIconBoxInset + 2.5;
+        return { leftBoxInset, rightCloseIconBoxInset, leftOptical, rightOptical };
+      };
+
+      const secondActive = measureActive("panel-agent:agent-second");
+      expect(secondActive.leftBoxInset).toBeGreaterThanOrEqual(10);
+      expect(secondActive.rightCloseIconBoxInset).toBeGreaterThanOrEqual(10);
+      expect(Math.abs(secondActive.leftOptical - secondActive.rightOptical)).toBeLessThanOrEqual(1);
+
+      // Measure first tab's left inset while unselected, then select it and confirm zero shift + identical insets.
+      const firstBodyBefore = app.layout("id:chrome-tab-body-panel-agent-foundation")!;
+      const firstIconBefore = app.layout("id:chrome-tab-icon-panel-agent-foundation")!;
+      const firstUnselectedLeft = firstIconBefore.x - firstBodyBefore.x;
+
+      await app.press("id:chrome-tab-panel-agent-foundation");
+      await app.waitFor("id:chrome-tab-close-icon-panel-agent-foundation");
+
+      const firstActive = measureActive("panel-agent-foundation");
+      expect(firstActive.leftBoxInset).toBe(firstUnselectedLeft);
+      expect(firstActive.leftBoxInset).toBe(secondActive.leftBoxInset);
+      expect(firstActive.rightCloseIconBoxInset).toBe(secondActive.rightCloseIconBoxInset);
+      expect(Math.abs(firstActive.leftOptical - firstActive.rightOptical)).toBeLessThanOrEqual(1);
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
+
+  test("sidebar toggle/breadcrumb stay fixed across sidebar open/closed, maximized pane keeps the same left gap, and strip controls share one center line", async () => {
+    const app = await open(ENTRY, { width: 1440, height: 900, platform: "macos" });
+    try {
+      await app.waitFor("id:dock-pane-panel-agent-foundation");
+      await app.waitFor("label:Toggle sidebar");
+
+      // (a) Record sidebar toggle + breadcrumb positions with sidebar OPEN.
+      const toggleOpen = app.layout("label:Toggle sidebar")!;
+      const crumbOpen = app.layout("label:ait-nsh, NSH UI Foundation")!;
+      expect(toggleOpen).not.toBeNull();
+      expect(crumbOpen).not.toBeNull();
+
+      // Close sidebar -> toggle and breadcrumb stay at the exact same (x, y).
+      await app.press("label:Toggle sidebar");
+      await app.waitUntil(() => !app.shows("text:New workspace"));
+      const toggleClosed = app.layout("label:Toggle sidebar")!;
+      const crumbClosed = app.layout("label:ait-nsh, NSH UI Foundation")!;
+      expect(toggleClosed).not.toBeNull();
+      expect(crumbClosed).not.toBeNull();
+      expect(Math.abs(toggleClosed.x - toggleOpen.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(toggleClosed.y - toggleOpen.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(crumbClosed.x - crumbOpen.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(crumbClosed.y - crumbOpen.y)).toBeLessThanOrEqual(1);
+
+      // Re-open sidebar for (b) and (c).
+      await app.press("label:Toggle sidebar");
+      await app.waitFor("text:New workspace");
+
+      // Split right so we have two >=360pt panes (center left & center right) with inline Maximize buttons.
+      await app.press("label:More actions >> nth=0");
+      await app.waitFor("text:Split pane right");
+      await app.press("text:Split pane right");
+      await app.waitUntil(() => app.count("label:Maximize pane") === 2);
+
+      const leftPane = app.layout("id:dock-pane-panel-agent-foundation")!;
+      const normalMax = app.layout("label:Maximize pane >> nth=0")!;
+      const normalMore = app.layout("label:More actions >> nth=0")!;
+      const normalTitle = app.layout("id:tab-title-panel-agent-foundation")!;
+      const centerY = (box: { y: number; height: number }) => box.y + box.height / 2;
+
+      // (c) Tab title, Maximize, and More share one vertical center line in normal layout.
+      expect(Math.abs(centerY(normalMax) - centerY(normalTitle))).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(centerY(normalMore) - centerY(normalTitle))).toBeLessThanOrEqual(1.5);
+
+      // Maximize the RIGHT (inset) pane -> (b) its left edge matches the leftmost pane (no 8pt extra gap),
+      // and (c) Restore / More keep the exact same vertical center line as normal top row and tab title!
+      await app.press("label:Maximize pane >> nth=1");
+      await app.waitFor("label:Restore pane");
+      const rightDraftPanelId = summary(app).split("center=")[1]?.split("|")[0]?.split(";")[1]?.split(",")[0];
+      expect(rightDraftPanelId).toBeTruthy();
+      const zoomedPane = app.layout(`id:dock-pane-${rightDraftPanelId}`)!;
+      const zoomedRestore = app.layout("label:Restore pane")!;
+      const zoomedMore = app.layout("label:More actions")!;
+      const zoomedTitle = app.layout(`id:tab-title-${rightDraftPanelId}`)!;
+
+      expect(Math.abs(zoomedPane.x - leftPane.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(centerY(zoomedRestore) - centerY(zoomedTitle))).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(centerY(zoomedMore) - centerY(zoomedTitle))).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(centerY(zoomedRestore) - centerY(normalMax))).toBeLessThanOrEqual(1);
+      expect(Math.abs(centerY(zoomedMore) - centerY(normalMore))).toBeLessThanOrEqual(1);
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
+
+  test("scrolled tab strip fades each overflowing end and stops fading once scrolled to that end; top-left corner follows geometry", async () => {
+    const seededTabs = Array.from({ length: 15 }, (_, i) => ({
+      serverId: "host-local",
+      workspaceId: "wks-foundation",
+      kind: "agent" as const,
+      id: `scroll-tab-${i + 1}`,
+      title: `Scroll Tab ${i + 1}`,
+      zone: "center" as const,
+    }));
+    const app = await open(ENTRY, {
+      width: 1000,
+      height: 800,
+      platform: "linux" as const,
+      storage: { "wm.seedPanels": JSON.stringify(seededTabs) },
+    });
+    try {
+      // Initially scrolled to the far right (scroll-tab-15 active): left fades, right does NOT fade.
+      await app.waitUntil(() => stripSummary(app).includes("panel-agent:scroll-tab-15:L1R0:"));
+      const atRight = stripSummary(app);
+      expect(atRight).toContain("L1R0:");
+      expect(atRight).not.toContain(":FL0");
+      expect(atRight).toContain("FR0:");
+
+      // Select the SECOND tab (Scroll Tab 1) from the far right -> reveals flush to the left edge:
+      // more tabs on BOTH sides (L1R1, both ends fade), AND top-left corner becomes square (CSR) by geometry!
+      await app.waitFor("label:All tabs");
+      await app.press("label:All tabs");
+      await app.waitFor("label:Search tabs");
+      await app.press("text:Scroll Tab 1 >> nth=1");
+      await app.waitUntil(() => stripSummary(app).includes("panel-agent:scroll-tab-1:L1R1:"));
+      const atMiddle = stripSummary(app);
+      expect(atMiddle).not.toContain(":FL0");
+      expect(atMiddle).not.toContain("FR0:");
+      expect(atMiddle).toContain(":CSR");
+
+      // Select the very first tab via All tabs -> scrolled to far left: left does NOT fade, right DOES fade, and top-left corner is square (CSR).
+      await app.press("label:All tabs");
+      await app.waitFor("label:Search tabs");
+      await app.press("text:UI Foundation Bootstrap >> nth=1");
+      await app.waitUntil(() => stripSummary(app).includes("panel-agent-foundation:L0R1:"));
+      const atLeft = stripSummary(app);
+      expect(atLeft).toContain("L0R1:");
+      expect(atLeft).toContain(":FL0");
+      expect(atLeft).not.toContain("FR0:");
+      expect(atLeft).toContain(":CSR");
+
+      // Collapse sidebar while first tab is active -> prefix pushes first tab right of cornerRadius -> top-left corner becomes rounded (CRR)!
+      await app.press("label:Toggle sidebar");
+      await app.waitUntil(() => stripSummary(app).includes("panel-agent-foundation:") && stripSummary(app).includes(":CRR"));
+      expect(stripSummary(app)).toContain(":CRR");
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
 });

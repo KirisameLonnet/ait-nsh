@@ -71,6 +71,7 @@ export function TabOverflowPicker(props: {
           autoFocus={searchable()}
           placeholder="Search tabs…"
           accessibilityLabel="All tabs"
+          searchAccessibilityLabel="Search tabs"
           class="bg-transparent shadow-none"
           style={{ backgroundColor: "transparent", borderWidth: 0, boxShadow: "none" }}
           searchBarClass="h-9 border-b-0 px-2.5"

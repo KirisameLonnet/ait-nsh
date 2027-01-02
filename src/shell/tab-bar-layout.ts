@@ -126,71 +126,179 @@ export function isPaneNarrowForEditorButton(paneWidth: number | undefined): bool
   return paneWidth != null && paneWidth > 0 && paneWidth < NARROW_PANE_EDITOR_BUTTON_THRESHOLD;
 }
 
+/** Width of the horizontal opacity fade at each overflowing end of a tab strip. */
+export const TAB_STRIP_FADE_WIDTH = 24;
+
 export interface TabEdgeFade {
   /** Pure-percentage alpha `maskImage` fading overflowing edge(s) to transparent, or null. */
   readonly maskImage: string | null;
   readonly fadeLeft: boolean;
   readonly fadeRight: boolean;
-  /** Width of the visible clipped edge fade on the left (for non-mask fallback). */
-  readonly leftFadeWidth: number;
-  /** Width of the visible clipped edge fade on the right (for non-mask fallback). */
-  readonly rightFadeWidth: number;
+}
+
+export interface TabStripMaskInput {
+  readonly tabLeft: number;
+  readonly tabWidth: number;
+  readonly stripLeft: number;
+  readonly stripRight: number;
+  /** True when the strip has scrolled content beyond its left edge. */
+  readonly hasMoreLeft: boolean;
+  /** True when the strip has scrolled content beyond its right edge. */
+  readonly hasMoreRight: boolean;
+  /** Width in points of the edge fade band. Defaults to `TAB_STRIP_FADE_WIDTH` (24pt). */
+  readonly fadePx?: number;
 }
 
 /**
- * Computes a horizontal alpha mask (pure percentage stops, no `calc()`) for a tab inside a
- * horizontally scrolling tab strip `[stripLeft, stripRight]`.
- * - Tabs completely inside `[stripLeft, stripRight]` receive no mask (preserving sharp feet).
- * - Only the edge(s) extending past the visible scroll boundary fade smoothly to transparent.
+ * Projects a continuous strip-wide horizontal opacity mask onto an individual tab `[tabLeft, tabRight]`.
+ * - Each end fades over `fadePx` points ONLY while there is more content in that direction
+ *   (`hasMoreLeft` / `hasMoreRight`); when scrolled to an end, that end has zero fade.
+ * - Uses pure-percentage alpha stops (`rgba(0,0,0,a) p%`, never `calc()`) so nothing paints a
+ *   solid base color over a translucent or gradient window backdrop.
+ */
+export function computeTabStripMask(input: TabStripMaskInput): TabEdgeFade {
+  const { tabLeft, tabWidth, stripLeft, stripRight, hasMoreLeft, hasMoreRight } = input;
+  const stripSpan = stripRight - stripLeft;
+  if (tabWidth <= 0 || stripSpan <= 0 || (!hasMoreLeft && !hasMoreRight)) {
+    return { maskImage: null, fadeLeft: false, fadeRight: false };
+  }
+  const tabRight = tabLeft + tabWidth;
+  if (tabRight <= stripLeft || tabLeft >= stripRight) {
+    return { maskImage: null, fadeLeft: false, fadeRight: false };
+  }
+
+  const maxFade = Math.max(4, Math.floor(stripSpan * 0.35));
+  const fade = Math.min(input.fadePx ?? TAB_STRIP_FADE_WIDTH, maxFade);
+  const leftEnd = hasMoreLeft ? stripLeft + fade : stripLeft;
+  const rightStart = hasMoreRight ? stripRight - fade : stripRight;
+
+  const overlapsLeft = hasMoreLeft && tabLeft < leftEnd - 0.5;
+  const overlapsRight = hasMoreRight && tabRight > rightStart + 0.5;
+  if (!overlapsLeft && !overlapsRight) {
+    return { maskImage: null, fadeLeft: false, fadeRight: false };
+  }
+
+  const alphaAt = (x: number): number => {
+    let a = 1;
+    if (hasMoreLeft) {
+      if (x <= stripLeft) a = 0;
+      else if (x < leftEnd) a = Math.min(a, (x - stripLeft) / fade);
+    }
+    if (hasMoreRight) {
+      if (x >= stripRight) a = 0;
+      else if (x > rightStart) a = Math.min(a, (stripRight - x) / fade);
+    }
+    return Math.max(0, Math.min(1, a));
+  };
+
+  // Collect all strip ramp breakpoints falling inside [tabLeft, tabRight] plus the tab endpoints.
+  const xs = [tabLeft, tabRight];
+  for (const bp of [stripLeft, leftEnd, rightStart, stripRight]) {
+    if (bp > tabLeft + 0.25 && bp < tabRight - 0.25) xs.push(bp);
+  }
+  xs.sort((a, b) => a - b);
+
+  const colorFor = (a: number): string => {
+    if (a <= 0.001) return "transparent";
+    if (a >= 0.999) return "black";
+    return `rgba(0, 0, 0, ${Math.round(a * 1000) / 1000})`;
+  };
+  const pct = (x: number): number =>
+    Math.round(Math.max(0, Math.min(100, ((x - tabLeft) / tabWidth) * 100)) * 10) / 10;
+
+  const stops: string[] = [];
+  for (const x of xs) {
+    const stop = `${colorFor(alphaAt(x))} ${pct(x)}%`;
+    if (stops[stops.length - 1] !== stop) stops.push(stop);
+  }
+
+  return {
+    maskImage: `linear-gradient(to right, ${stops.join(", ")})`,
+    fadeLeft: overlapsLeft,
+    fadeRight: overlapsRight,
+  };
+}
+
+/**
+ * Convenience wrapper for single-tab clip tests: fades whichever edge(s) of the tab cross
+ * `[stripLeft, stripRight]`.
  */
 export function computeTabEdgeFade(
   tabLeft: number,
   tabWidth: number,
   stripLeft: number,
   stripRight: number,
-  fadePx = 22,
+  fadePx = TAB_STRIP_FADE_WIDTH,
 ): TabEdgeFade {
   if (tabWidth <= 0 || stripRight <= stripLeft) {
-    return { maskImage: null, fadeLeft: false, fadeRight: false, leftFadeWidth: 0, rightFadeWidth: 0 };
+    return { maskImage: null, fadeLeft: false, fadeRight: false };
   }
   const tabRight = tabLeft + tabWidth;
   const tol = 1;
-  const clippedLeft = tabLeft < stripLeft - tol && tabRight > stripLeft + tol;
-  const clippedRight = tabRight > stripRight + tol && tabLeft < stripRight - tol;
-  if (!clippedLeft && !clippedRight) {
-    return { maskImage: null, fadeLeft: false, fadeRight: false, leftFadeWidth: 0, rightFadeWidth: 0 };
+  const hasMoreLeft = tabLeft < stripLeft - tol && tabRight > stripLeft + tol;
+  const hasMoreRight = tabRight > stripRight + tol && tabLeft < stripRight - tol;
+  return computeTabStripMask({
+    tabLeft,
+    tabWidth,
+    stripLeft,
+    stripRight,
+    hasMoreLeft,
+    hasMoreRight,
+    fadePx,
+  });
+}
+
+export interface PaneTopCornersInput {
+  readonly paneLeft: number;
+  readonly paneRight: number;
+  /** Left edge of the active tab (including left foot when present). */
+  readonly activeTabLeft: number;
+  /** Right edge of the active tab (including right foot). */
+  readonly activeTabRight: number;
+  /** Visible left boundary of the tab strip. */
+  readonly stripLeft: number;
+  /** Visible right boundary of the tab strip. */
+  readonly stripRight: number;
+  /** Pane top corner radius (`DESKTOP_TOKENS.windowPaneRadius`, 12pt). */
+  readonly cornerRadius: number;
+}
+
+export interface PaneTopCorners {
+  readonly squareLeft: boolean;
+  readonly squareRight: boolean;
+}
+
+/**
+ * Geometry-driven top corner rounding for a pane beneath a Chrome-style tab strip:
+ * a top corner becomes square whenever the visible selected tab's side sits within `cornerRadius`
+ * of that edge of the pane, eliminating any see-through notch over a translucent window base.
+ */
+export function computePaneTopCorners(input: PaneTopCornersInput): PaneTopCorners {
+  const { paneLeft, paneRight, activeTabLeft, activeTabRight, stripLeft, stripRight, cornerRadius } =
+    input;
+  if (paneRight <= paneLeft || cornerRadius <= 0) {
+    return { squareLeft: false, squareRight: false };
   }
-
-  const pct = (px: number) =>
-    Math.round(Math.max(0, Math.min(100, (px / tabWidth) * 100)) * 10) / 10;
-
-  const visibleLeft = Math.max(tabLeft, stripLeft);
-  const visibleRight = Math.min(tabRight, stripRight);
-  const visibleSpan = Math.max(0, visibleRight - visibleLeft);
-  const run = Math.min(fadePx, Math.max(6, Math.floor(visibleSpan * 0.45)));
-
-  const stops: string[] = [];
-  if (clippedLeft) {
-    const startPct = pct(stripLeft - tabLeft);
-    const endPct = pct(stripLeft - tabLeft + run);
-    stops.push(`transparent 0%`, `transparent ${startPct}%`, `black ${endPct}%`);
-  } else {
-    stops.push(`black 0%`);
+  const visibleLeft = Math.max(activeTabLeft, stripLeft);
+  const visibleRight = Math.min(activeTabRight, stripRight);
+  if (visibleRight <= visibleLeft) {
+    return { squareLeft: false, squareRight: false };
   }
-
-  if (clippedRight) {
-    const startPct = pct(stripRight - tabLeft - run);
-    const endPct = pct(stripRight - tabLeft);
-    stops.push(`black ${startPct}%`, `transparent ${endPct}%`, `transparent 100%`);
-  } else {
-    stops.push(`black 100%`);
-  }
-
   return {
-    maskImage: `linear-gradient(to right, ${stops.join(", ")})`,
-    fadeLeft: clippedLeft,
-    fadeRight: clippedRight,
-    leftFadeWidth: clippedLeft ? run : 0,
-    rightFadeWidth: clippedRight ? run : 0,
+    squareLeft: visibleLeft - paneLeft < cornerRadius,
+    squareRight: paneRight - visibleRight < cornerRadius,
   };
+}
+
+/**
+ * Computes the left padding on the collapsed-sidebar prefix `<TitleBar>` (which starts at `x = paneGap`)
+ * so the sidebar toggle and breadcrumb stay at the exact same `x = chromeLeft + targetInset` as when
+ * the sidebar's own header (at `x = 0`, `paddingLeft = targetInset`) is open.
+ */
+export function computePrefixTitleBarPaddingLeft(
+  chromeLeft: number,
+  paneGap: number,
+  targetInset = 12,
+): number {
+  return Math.max(0, chromeLeft + targetInset - Math.max(paneGap, chromeLeft));
 }
