@@ -36,6 +36,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
   IconButton,
+  PencilIcon,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -235,14 +236,14 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
                 <If when={mayClose() || mayRename()}>
                   <ContextMenuContent>
                     <If when={renamePort != null && mayRename()}>
-                      <ContextMenuItem onSelect={() => renaming.set(one())}>
+                      <ContextMenuItem icon={PencilIcon} onSelect={() => renaming.set(one())}>
                         Rename terminal
                       </ContextMenuItem>
                       <ContextMenuSeparator />
                     </If>
                     <If when={mayClose()}>
-                      <ContextMenuItem onSelect={() => void close(one())}>
-                        Close terminal
+                      <ContextMenuItem icon={CloseIcon} onSelect={() => void close(one())}>
+                        Close
                       </ContextMenuItem>
                     </If>
                   </ContextMenuContent>

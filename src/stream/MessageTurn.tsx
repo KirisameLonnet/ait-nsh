@@ -48,6 +48,9 @@ import {
   toast,
   CopyIcon,
   CheckIcon,
+  FileTextIcon,
+  LayersIcon,
+  MessageSquareIcon,
   Undo2Icon,
 } from "@/ui";
 
@@ -184,6 +187,17 @@ function rewindScopeLabel(scope: RewindScope): string {
       return "Rewind files";
     case "both":
       return "Rewind conversation and files";
+  }
+}
+
+function rewindScopeIcon(scope: RewindScope) {
+  switch (scope) {
+    case "conversation":
+      return MessageSquareIcon;
+    case "files":
+      return FileTextIcon;
+    case "both":
+      return LayersIcon;
   }
 }
 
@@ -574,7 +588,7 @@ function UserMessageView(props: {
             {bubbleBody()}
           </ContextMenuTrigger>
           <ContextMenuContent>
-            <MenuItem onSelect={handleCopy}>
+            <MenuItem icon={CopyIcon} onSelect={handleCopy}>
               {copiedSig() ? "Copied" : "Copy prompt"}
             </MenuItem>
             <If when={rewindScopes().length > 0}>
@@ -583,6 +597,7 @@ function UserMessageView(props: {
               <Each of={rewindScopes()} key={(sc) => sc}>
                 {(scope) => (
                   <MenuItem
+                    icon={rewindScopeIcon(scope())}
                     disabled={rewindingSig()}
                     onSelect={() => {
                       void handleRewind(scope());
@@ -617,6 +632,7 @@ function UserMessageView(props: {
               <Each of={rewindScopes()} key={(s) => s}>
                 {(scope) => (
                   <MenuItem
+                    icon={rewindScopeIcon(scope())}
                     onSelect={() => {
                       void handleRewind(scope());
                     }}
@@ -745,8 +761,8 @@ function AssistantMessageView(props: {
           { id: "quote", label: "Quote" },
           { id: "copy", label: "Copy" },
           { id: "copyMessage", label: "Copy message" },
-          { id: "forkTab", label: "Fork to new tab" },
-          { id: "forkWorkspace", label: "Fork to new workspace" },
+          { id: "forkTab", label: "Fork in a new tab" },
+          { id: "forkWorkspace", label: "Fork in a new workspace" },
         ]}
         onSelectionChange={(event) => selectedSig.set(event.text)}
         onContextMenuSelect={(event) => {

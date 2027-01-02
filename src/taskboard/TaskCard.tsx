@@ -2,6 +2,8 @@ import { computed, signal, Text, token, View } from "nsh";
 
 import { isMobileLayout } from "@/theme";
 import {
+  ArchiveIcon,
+  CheckIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
@@ -9,7 +11,10 @@ import {
   ContextMenuTrigger,
   Icon,
   IconButton,
+  MessageSquareIcon,
   OverflowText,
+  PanelsTopLeftIcon,
+  PowerIcon,
   SpringPress,
 } from "@/ui";
 
@@ -101,10 +106,13 @@ export function TaskCard(props: TaskCardProps) {
           </View>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <ContextMenuItem onSelect={() => props.onOpen(props.task)}>
+          <ContextMenuItem icon={MessageSquareIcon} onSelect={() => props.onOpen(props.task)}>
             Open conversation
           </ContextMenuItem>
-          <ContextMenuItem onSelect={() => props.onOpenWorkspace(props.task)}>
+          <ContextMenuItem
+            icon={PanelsTopLeftIcon}
+            onSelect={() => props.onOpenWorkspace(props.task)}
+          >
             Open workspace
           </ContextMenuItem>
           <If when={allowed().stop || allowed().markRead || allowed().archive}>
@@ -112,6 +120,7 @@ export function TaskCard(props: TaskCardProps) {
           </If>
           <If when={allowed().stop}>
             <ContextMenuItem
+              icon={PowerIcon}
               destructive
               disabled={busy()}
               onSelect={() => void props.operations.run(props.task, "stop")}
@@ -121,6 +130,7 @@ export function TaskCard(props: TaskCardProps) {
           </If>
           <If when={allowed().markRead}>
             <ContextMenuItem
+              icon={CheckIcon}
               disabled={busy()}
               onSelect={() => void props.operations.run(props.task, "markRead")}
             >
@@ -129,6 +139,7 @@ export function TaskCard(props: TaskCardProps) {
           </If>
           <If when={allowed().archive}>
             <ContextMenuItem
+              icon={ArchiveIcon}
               disabled={busy()}
               onSelect={() => void props.operations.run(props.task, "archive")}
             >

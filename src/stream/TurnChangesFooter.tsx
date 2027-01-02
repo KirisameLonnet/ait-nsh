@@ -15,9 +15,7 @@ import {
   iconActionGap,
   Menu,
   MenuContent,
-  MenuGroupLabel,
   MenuItem,
-  MenuSeparator,
   MenuTrigger,
   Spinner,
   tooltipBubble,
@@ -327,23 +325,21 @@ export function TurnFooter(props: TurnFooterProps) {
         />
       </MenuTrigger>
       <MenuContent>
-        <If when={!props.streaming && props.completedAt != null}>
-          <MenuGroupLabel>{`Completed ${formatClockTime(props.completedAt)}`}</MenuGroupLabel>
-          <MenuSeparator />
-        </If>
         <MenuItem
+          icon={SplitIcon}
           onSelect={() => {
             void handleFork(false);
           }}
         >
-          Fork to new tab
+          Fork in a new tab
         </MenuItem>
         <MenuItem
+          icon={SplitIcon}
           onSelect={() => {
             void handleFork(true);
           }}
         >
-          Fork to new workspace
+          Fork in a new workspace
         </MenuItem>
       </MenuContent>
     </Menu>

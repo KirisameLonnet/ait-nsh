@@ -28,19 +28,15 @@ describe("menu label alignment and global control contrast", () => {
     try {
       // 1. Tab context menu: all rows share one text start X.
       await app.press("Open Tab Menu");
-      await app.waitFor("Copy agent ID");
+      await app.waitFor("Copy agent id");
       assertLabelsAligned(app, [
-        "Copy agent ID",
-        "Rename…",
-        "Reload agent",
-        "Find in conversation",
-        "Detailed tool output",
-        "Side question (/btw)",
-        "Export session…",
-        "Zoom pane",
+        "Copy resume command",
+        "Copy agent id",
+        "Rename",
         "Close to the left",
         "Close to the right",
-        "Close others",
+        "Close other tabs",
+        "Reload agent",
         "Close",
       ]);
       await app.keyboard.press("escape");

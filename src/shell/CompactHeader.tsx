@@ -3,11 +3,19 @@
 
 import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 
-import { HostColorDot } from "@/hosts";
-import { copyText, IconChevronDown, IconEllipsis, IconMenu, IconPanelRight } from "@/sidebar";
+import { HostColorDot, mayWrite } from "@/hosts";
+import {
+  copyText,
+  IconChevronDown,
+  IconEllipsis,
+  IconMenu,
+  IconPanelRight,
+  setArchiveTarget,
+  setImportSessionTarget,
+} from "@/sidebar";
 import { COMPACT_BUBBLE } from "@/theme";
 import {
-  BranchIcon,
+  ArchiveIcon,
   Button,
   CalendarClockIcon,
   ContextMenu,
@@ -19,12 +27,14 @@ import {
   GlobeIcon,
   Icon,
   IconButton,
+  ImportIcon,
   Item,
   ItemGroup,
   Menu,
   MenuAnchor,
   MenuContent,
   MenuItem,
+  menuItemGlyph,
   MenuSeparator,
   MenuSub,
   MenuSubContent,
@@ -32,6 +42,7 @@ import {
   OverflowText,
   PlayIcon,
   ScrollEdgeFade,
+  Settings2Icon,
   SettingsIcon,
   Sheet,
   SheetContent,
@@ -49,7 +60,7 @@ import {
 
 import { notepadAvailable, useShell } from "./actions";
 import { panelTitle } from "./PanelHost";
-import { StreamOverflowItems, TabMenuItems } from "./TabMenu";
+import { TabMenuItems } from "./TabMenu";
 import { reorderCenterTabs } from "./tab-order";
 import { explorerOpen, setDrawerOpen, setSwitcherOpen, switcherOpen } from "./state";
 
@@ -212,10 +223,6 @@ function OverflowMenu(props: {
   const shell = useShell();
   const { store, daemon } = shell;
   const workspace = () => store.activeWorkspace();
-  const activeAgentId = () => {
-    const panel = shell.currentPanel();
-    return panel?.target.kind === "agent" ? panel.target.agentId : undefined;
-  };
   const scripts = () => {
     const ws = workspace();
     return ws ? store.workspaceScripts(ws.id) : [];
@@ -236,18 +243,19 @@ function OverflowMenu(props: {
   return (
     <Menu open={props.open} onOpenChange={(open) => props.onOpenChange(open)}>
       <MenuAnchor x={props.anchorX} y={BUBBLE} />
-      <MenuContent align="end" side="bottom" sideOffset={8} collisionPadding={16} minWidth={210}>
-        <If when={activeAgentId()}>
-          {(agentId) => (
-            <>
-              <StreamOverflowItems agentId={agentId()} includeOutline />
-              <MenuSeparator />
-            </>
-          )}
-        </If>
+      <MenuContent align="end" side="bottom" sideOffset={8} collisionPadding={16} minWidth={220}>
         <If when={scripts().length > 0}>
           <MenuSub>
-            <MenuSubTrigger leading={<Icon icon={PlayIcon} size={15} tint={token("muted-foreground")} />}>
+            <MenuSubTrigger
+              leading={
+                <Icon
+                  icon={PlayIcon}
+                  size={menuItemGlyph().size}
+                  tint={menuItemGlyph().tint}
+                  class={menuItemGlyph().class}
+                />
+              }
+            >
               Scripts
             </MenuSubTrigger>
             <MenuSubContent>
@@ -269,10 +277,10 @@ function OverflowMenu(props: {
           icon={GlobeIcon}
           onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}
         >
-          Browser
+          New browser tab
         </MenuItem>
         <MenuItem icon={CalendarClockIcon} onSelect={() => shell.open({ kind: "schedule" })}>
-          Schedules
+          New schedule
         </MenuItem>
         <If when={notepadAvailable(shell.store)}>
           <MenuItem icon={StickyNoteIcon} onSelect={() => shell.open({ kind: "notebook" })}>
@@ -282,14 +290,17 @@ function OverflowMenu(props: {
         <If when={workspace()}>
           {(ws) => (
             <>
-              <MenuSeparator />
-              <MenuItem icon={CopyIcon} onSelect={() => copyText(ws().path, "path")}>
-                Copy path
+              <MenuItem
+                icon={CopyIcon}
+                disabled={!ws().path}
+                onSelect={() => copyText(ws().path, "workspace path")}
+              >
+                Copy workspace path
               </MenuItem>
               <If when={ws().branch}>
                 {(branch) => (
                   <MenuItem
-                    icon={BranchIcon}
+                    icon={CopyIcon}
                     onSelect={() => copyText(branch(), "branch name")}
                   >
                     Copy branch name
@@ -297,10 +308,41 @@ function OverflowMenu(props: {
                 )}
               </If>
               <MenuItem
+                icon={ImportIcon}
+                disabled={!mayWrite(store, ws(), "agent.import.request")}
+                onSelect={() =>
+                  setImportSessionTarget({
+                    serverId: ws().serverId,
+                    workspaceId: ws().id,
+                    cwd: ws().path,
+                  })
+                }
+              >
+                Import session
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
                 icon={SettingsIcon}
+                onSelect={() => {
+                  store.selectWorkspace(ws().serverId, ws().id);
+                  store.openSettings("workspaces", ws().serverId);
+                }}
+              >
+                Workspace settings
+              </MenuItem>
+              <MenuItem
+                icon={Settings2Icon}
                 onSelect={() => shell.open({ kind: "setup", workspaceId: ws().id })}
               >
-                Workspace setup
+                Show setup
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                icon={ArchiveIcon}
+                disabled={!mayWrite(store, ws(), "workspace.archive.request")}
+                onSelect={() => setArchiveTarget(ws())}
+              >
+                Archive workspace
               </MenuItem>
             </>
           )}

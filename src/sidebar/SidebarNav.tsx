@@ -114,6 +114,7 @@ export function SidebarFooter() {
 
   const helpItems = () => (
     <>
+      <MenuGroupLabel>Help</MenuGroupLabel>
       <MenuItem icon={IconKeyboard} onSelect={() => void registry.execute("shell.shortcuts")}>
         Keyboard shortcuts
       </MenuItem>
@@ -213,6 +214,7 @@ export function SidebarFooter() {
               <MenuItem icon={IconImport} onSelect={importSession}>
                 Import session
               </MenuItem>
+              <MenuSeparator />
               {helpItems()}
             </MenuContent>
           </Menu>

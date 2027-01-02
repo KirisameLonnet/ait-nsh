@@ -35,6 +35,7 @@ import {
   type MenuContentProps,
   menuItemGlyph,
   menuItemLabel,
+  menuItemNote,
   menuItemSize,
   MenuItem as BaseMenuItem,
   type MenuItemProps as BaseMenuItemProps,
@@ -778,15 +779,50 @@ export function SelectContent(props: SelectContentProps) {
   );
 }
 
-export type MenuItemProps = BaseMenuItemProps;
+export type MenuItemProps = BaseMenuItemProps & {
+  /** Short muted note shown at the trailing edge of the row (e.g. a 7-char ID). */
+  readonly hint?: string;
+};
 
 export function MenuItem(props: MenuItemProps) {
-  const [own, rest] = split(props, ["style"]);
+  const [own, rest] = split(props, ["style", "hint", "icon", "children"]);
   return (
-    <BaseMenuItem
-      {...rest}
-      style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
-    />
+    <If
+      when={own.hint != null && typeof own.children === "string"}
+      else={
+        <BaseMenuItem
+          {...rest}
+          icon={own.icon}
+          style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+        >
+          {own.children}
+        </BaseMenuItem>
+      }
+    >
+      <BaseMenuItem
+        {...rest}
+        accessibilityLabel={rest.accessibilityLabel ?? (typeof own.children === "string" ? own.children : undefined)}
+        style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
+      >
+        <>
+          <If when={own.icon}>
+            {(ic) => {
+              const glyph = menuItemGlyph({ destructive: rest.destructive });
+              return <Icon icon={ic()} size={glyph.size} tint={glyph.tint} class={glyph.class} />;
+            }}
+          </If>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={menuItemLabel()}>{own.children}</Text>
+          </View>
+          <Text
+            class={menuItemNote({ destructive: rest.destructive }).class}
+            style={[menuItemNote({ destructive: rest.destructive }).style, { marginStart: "auto" }]}
+          >
+            {own.hint}
+          </Text>
+        </>
+      </BaseMenuItem>
+    </If>
   );
 }
 

@@ -50,7 +50,7 @@ mount(() => (
                       Open Tab Menu
                     </MenuTrigger>
                     <MenuContent>
-                      <TabMenuItems panel={agentPanel} siblings={openPanels} onZoom={() => {}} />
+                      <TabMenuItems panel={agentPanel} siblings={openPanels} />
                     </MenuContent>
                   </Menu>
                   <Checkbox testID="ssl-checkbox" checked={false}>
