@@ -5,7 +5,7 @@
 // - generic third-party MCP card with decomposed nested fields
 // - Thought, Compaction, Collapsed Summary, and ToolCallRow aligned on one vertical rail
 
-import { mount, signal, Text, View } from "nsh";
+import { mount, Scroll, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import {
@@ -178,9 +178,77 @@ const screenshotTool: ToolCallStreamItem = {
   },
 };
 
+const shellOkTool: ToolCallStreamItem = {
+  id: "tc-shell-ok",
+  turnId: "t1",
+  createdAt: 1030,
+  kind: "tool_call",
+  source: "agent",
+  toolName: "bash",
+  status: "done",
+  detail: {
+    kind: "shell",
+    command: "npm run check",
+    exitCode: 0,
+    output: "All checks passed cleanly.",
+  },
+};
+
+const shellFailTool: ToolCallStreamItem = {
+  id: "tc-shell-fail",
+  turnId: "t1",
+  createdAt: 1040,
+  kind: "tool_call",
+  source: "agent",
+  toolName: "bash",
+  status: "error",
+  detail: {
+    kind: "shell",
+    command: "npm run lint",
+    exitCode: 2,
+    output: "Found 1 lint issue.",
+  },
+};
+
+const readTool: ToolCallStreamItem = {
+  id: "tc-read",
+  turnId: "t1",
+  createdAt: 1050,
+  kind: "tool_call",
+  source: "agent",
+  toolName: "read",
+  status: "done",
+  detail: {
+    kind: "read",
+    path: "src/stream/tools/registry.ts",
+    lineStart: 1,
+    lineEnd: 12,
+    content: "export const TOOL_COUNT = 10;\n",
+  },
+};
+
+const writeTool: ToolCallStreamItem = {
+  id: "tc-write",
+  turnId: "t1",
+  createdAt: 1060,
+  kind: "tool_call",
+  source: "agent",
+  toolName: "write",
+  status: "done",
+  detail: {
+    kind: "write",
+    path: "src/stream/tools/new-helper.ts",
+    content: "export function hello() {\n  return 'ok';\n}\n",
+  },
+};
+
 const createOpen = signal(true);
 const listOpen = signal(true);
 const shotOpen = signal(true);
+const shellOkOpen = signal(true);
+const shellFailOpen = signal(true);
+const readOpen = signal(true);
+const writeOpen = signal(true);
 
 const handleOpen = (target: WorkspaceTabTarget) => {
   if (target.kind === "agent") {
@@ -202,7 +270,8 @@ mount(() => (
             </View>
 
             {/* Vertical alignment check rail */}
-            <View class="flex-col gap-1" style={{ maxWidth: 680 }}>
+            <Scroll class="min-h-0 flex-1">
+              <View class="flex-col gap-1" style={{ maxWidth: 680 }}>
               <TraceQuietRow
                 testID="align-thought"
                 icon={BrainIcon}
@@ -252,7 +321,44 @@ mount(() => (
                 onOpenChange={(v) => shotOpen.set(v)}
                 onOpenTarget={handleOpen}
               />
-            </View>
+              <ToolCallRow
+                testID="row-shell-ok"
+                tool={shellOkTool}
+                agentId={OWNER_AGENT_ID}
+                dense
+                open={shellOkOpen()}
+                onOpenChange={(v) => shellOkOpen.set(v)}
+                onOpenTarget={handleOpen}
+              />
+              <ToolCallRow
+                testID="row-shell-fail"
+                tool={shellFailTool}
+                agentId={OWNER_AGENT_ID}
+                dense
+                open={shellFailOpen()}
+                onOpenChange={(v) => shellFailOpen.set(v)}
+                onOpenTarget={handleOpen}
+              />
+              <ToolCallRow
+                testID="row-read"
+                tool={readTool}
+                agentId={OWNER_AGENT_ID}
+                dense
+                open={readOpen()}
+                onOpenChange={(v) => readOpen.set(v)}
+                onOpenTarget={handleOpen}
+              />
+              <ToolCallRow
+                testID="row-write"
+                tool={writeTool}
+                agentId={OWNER_AGENT_ID}
+                dense
+                open={writeOpen()}
+                onOpenChange={(v) => writeOpen.set(v)}
+                onOpenTarget={handleOpen}
+              />
+              </View>
+            </Scroll>
           </View>
         </DaemonClientContext.Provider>
       </AitStoreContext.Provider>

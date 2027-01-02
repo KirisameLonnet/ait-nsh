@@ -18,6 +18,7 @@ import {
   CodeBlockTitle,
   DiffView,
   Editor,
+  FileTypeIcon,
   ReadingCanvas,
   Sheet,
   SheetContent,
@@ -26,6 +27,8 @@ import {
   SheetTitle,
   Spinner,
 } from "@/ui";
+
+import { CollapsibleOverflowBox } from "./tools/ToolCardPrimitives";
 
 export interface ToolDetailHandlers {
   readonly agentId?: string;
@@ -38,6 +41,13 @@ export interface ToolDetailBodyProps extends ToolDetailHandlers {
   readonly maxHeight?: number;
   /** Omit redundant header/cwd when an enclosing approval card already renders them. */
   readonly hideHeader?: boolean;
+  /** Render inside an enclosing ToolCardShell without painting a second outer card layer. */
+  readonly embedded?: boolean;
+}
+
+function fileNameOf(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
 }
 
 function inferLanguageFromPath(path: string, explicit?: string): string {
@@ -158,16 +168,15 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
     }
   }
 
-  return (
-    <ReadingCanvas variant="canvas" class="gap-2 rounded-md">
-      {(() => {
+  const renderDetail = () => {
         const d = props.detail;
         switch (d.kind) {
           case "shell": {
             const failed = d.exitCode != null && d.exitCode !== 0;
-            const fullText = d.output ? `$ ${d.command}\n${d.output}` : `$ ${d.command}`;
+            const outputText = (d.output ?? "").replace(/^\n+|\n+$/g, "");
+            const hasOutput = outputText.length > 0;
             return (
-              <View class="gap-1.5">
+              <View class="gap-3" style={{ minWidth: 0 }}>
                 <If when={!props.hideHeader && d.cwd}>
                   {(cwd) => (
                     <Text
@@ -178,68 +187,109 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                     </Text>
                   )}
                 </If>
+                {/* Command block: separate and copyable; exit code shown only when non-zero. */}
                 <CodeBlock
                   size="sm"
                   variant={failed ? "destructive" : "default"}
                   class={
-                    isMobileLayout()
-                      ? props.hideHeader
-                        ? "border-0 bg-ait-card-header"
-                        : undefined
-                      : failed
-                        ? "border-0"
-                        : "border-0 bg-muted"
+                    props.embedded
+                      ? "border-0 bg-background/60"
+                      : isMobileLayout()
+                        ? props.hideHeader
+                          ? "border-0 bg-ait-card-header"
+                          : undefined
+                        : failed
+                          ? "border-0"
+                          : "border-0 bg-muted"
                   }
-                  style={isMobileLayout() ? undefined : { borderWidth: 0 }}
+                  style={isMobileLayout() && !props.embedded ? undefined : { borderWidth: 0 }}
                 >
                   <CodeBlockHeader
-                    class={
-                      isMobileLayout()
-                        ? props.hideHeader
-                          ? "border-b-0 bg-transparent"
-                          : undefined
-                        : "border-b-0 bg-foreground/4 px-3"
-                    }
-                    style={isMobileLayout() ? undefined : { borderBottomWidth: 0 }}
+                    class="border-b-0 bg-transparent px-3"
+                    style={{ borderBottomWidth: 0 }}
                   >
                     <CodeBlockTitle>{`$ ${d.command}`}</CodeBlockTitle>
                     <CodeBlockActions>
-                      <If when={d.exitCode != null}>
-                        <Badge size="sm" tone={failed ? "destructive" : "neutral"}>
+                      <If when={failed}>
+                        <Badge size="sm" tone="destructive">
                           {`exit ${d.exitCode}`}
                         </Badge>
                       </If>
-                      <CodeBlockCopyButton value={fullText} />
+                      <CodeBlockCopyButton value={d.command} />
                     </CodeBlockActions>
                   </CodeBlockHeader>
-                  <If when={d.output && d.output.length > 0}>
-                    <CodeBlockContent wrap style={{ maxHeight: capHeight() }}>
-                      {d.output ?? ""}
-                    </CodeBlockContent>
-                  </If>
                 </CodeBlock>
+                {/* Output block: separate below the command, capped with fade + Show more when embedded. */}
+                <If when={hasOutput}>
+                  <View class="gap-1" style={{ minWidth: 0 }}>
+                    <Text
+                      class="text-xs font-semibold text-foreground/85"
+                      style={{ fontSize: 12, lineHeight: 16 }}
+                    >
+                      Output
+                    </Text>
+                    <If
+                      when={props.embedded}
+                      else={
+                        <CodeBlock
+                          size="sm"
+                          class={isMobileLayout() ? undefined : "border-0 bg-muted"}
+                          style={isMobileLayout() ? undefined : { borderWidth: 0 }}
+                        >
+                          <CodeBlockContent wrap style={{ maxHeight: capHeight() }}>
+                            {outputText}
+                          </CodeBlockContent>
+                        </CodeBlock>
+                      }
+                    >
+                      <CollapsibleOverflowBox
+                        maxHeight={Math.min(capHeight(), 220)}
+                        estimateOverflow={outputText.length > 420 || outputText.split("\n").length > 9}
+                      >
+                        <Text
+                          class="font-mono text-xs text-foreground/90"
+                          style={{ fontSize: 12, lineHeight: 18, userSelect: "text" }}
+                        >
+                          {outputText}
+                        </Text>
+                      </CollapsibleOverflowBox>
+                    </If>
+                  </View>
+                </If>
               </View>
             );
           }
 
           case "edit": {
             const hasPair = d.oldText != null || d.newText != null;
+            const editLineCount = hasPair
+              ? (d.oldText ? d.oldText.split("\n").length : 0) +
+                (d.newText ? d.newText.split("\n").length : 0)
+              : d.patch
+                ? d.patch.split("\n").length
+                : 6;
+            const editHeight = Math.min(
+              capHeight(),
+              Math.max(64, Math.min(260, editLineCount * 22 + 20)),
+            );
             return (
-              <View class="gap-1.5">
-                <View class="flex-row items-center justify-between gap-2">
+              <View class="gap-2" style={{ minWidth: 0 }}>
+                <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
                   <View
                     role="button"
                     onPress={() => openFile(d.path)}
-                    class="flex-1 min-w-0 active:opacity-75"
+                    class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
+                    style={{ cursor: "pointer" }}
                   >
+                    <FileTypeIcon name={fileNameOf(d.path)} size={14} />
                     <Text
-                      class="text-xs font-mono text-primary"
+                      class="min-w-0 flex-1 text-xs font-mono text-primary"
                       style={{ numberOfLines: 1 }}
                     >
                       {d.path}
                     </Text>
                   </View>
-                  <View class="flex-row items-center gap-2">
+                  <View class="shrink-0 flex-row items-center gap-2">
                     <If when={d.additions != null}>
                       <Text class="text-xs font-mono text-success">
                         {`+${d.additions}`}
@@ -252,24 +302,60 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                     </If>
                   </View>
                 </View>
-                <ReadingCanvas variant="canvas" class="rounded-md overflow-hidden">
+                <ReadingCanvas variant="canvas" class="overflow-hidden rounded-lg">
                   <DiffView
                     layout="unified"
                     language={inferLanguageFromPath(d.path)}
                     oldValue={hasPair ? (d.oldText ?? "") : undefined}
                     newValue={hasPair ? (d.newText ?? "") : undefined}
                     patch={!hasPair ? (d.patch ?? "") : undefined}
-                    style={{ height: Math.min(capHeight(), 260) }}
+                    style={{ height: editHeight }}
                   />
                 </ReadingCanvas>
               </View>
             );
           }
 
-          case "write":
+          case "write": {
+            const lineCount = Math.max(1, d.content.split("\n").length);
+            const diffHeight = Math.min(capHeight(), Math.max(96, lineCount * 20 + 24));
+            return (
+              <View class="gap-2" style={{ minWidth: 0 }}>
+                <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
+                  <View
+                    role="button"
+                    onPress={() => openFile(d.path)}
+                    class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
+                    style={{ cursor: "pointer" }}
+                  >
+                    <FileTypeIcon name={fileNameOf(d.path)} size={14} />
+                    <Text
+                      class="min-w-0 flex-1 text-xs font-mono text-primary"
+                      style={{ numberOfLines: 1 }}
+                    >
+                      {d.path}
+                    </Text>
+                  </View>
+                  <Text class="shrink-0 text-xs font-mono text-success">
+                    {`+${lineCount}`}
+                  </Text>
+                </View>
+                <ReadingCanvas variant="canvas" class="overflow-hidden rounded-lg">
+                  <DiffView
+                    layout="unified"
+                    language={inferLanguageFromPath(d.path, d.language)}
+                    oldValue=""
+                    newValue={d.content}
+                    style={{ height: diffHeight }}
+                  />
+                </ReadingCanvas>
+              </View>
+            );
+          }
+
           case "read": {
             const rangeLabel =
-              d.kind === "read" && d.lineStart != null
+              d.lineStart != null
                 ? d.lineEnd != null
                   ? `L${d.lineStart}–L${d.lineEnd}`
                   : `L${d.lineStart}`
@@ -277,21 +363,17 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
             const lineCount = Math.max(1, d.content.split("\n").length);
             const editorHeight = Math.min(capHeight(), Math.max(96, lineCount * 20 + 24));
             return (
-              <View class="gap-1.5">
-                <View class="flex-row items-center justify-between gap-2">
+              <View class="gap-2" style={{ minWidth: 0 }}>
+                <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
                   <View
                     role="button"
-                    onPress={() =>
-                      openFile(
-                        d.path,
-                        d.kind === "read" ? d.lineStart : undefined,
-                        d.kind === "read" ? d.lineEnd : undefined,
-                      )
-                    }
-                    class="flex-1 min-w-0 active:opacity-75"
+                    onPress={() => openFile(d.path, d.lineStart, d.lineEnd)}
+                    class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
+                    style={{ cursor: "pointer" }}
                   >
+                    <FileTypeIcon name={fileNameOf(d.path)} size={14} />
                     <Text
-                      class="text-xs font-mono text-primary"
+                      class="min-w-0 flex-1 text-xs font-mono text-primary"
                       style={{ numberOfLines: 1 }}
                     >
                       {d.path}
@@ -299,13 +381,13 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                   </View>
                   <If when={rangeLabel}>
                     {(range) => (
-                      <Text class="text-xs font-mono text-muted-foreground">
+                      <Text class="shrink-0 text-xs font-mono text-muted-foreground">
                         {range()}
                       </Text>
                     )}
                   </If>
                 </View>
-                <ReadingCanvas variant="canvas" class="rounded-md overflow-hidden">
+                <ReadingCanvas variant="canvas" class="overflow-hidden rounded-lg">
                   <Editor
                     value={d.content}
                     language={inferLanguageFromPath(d.path, d.language)}
@@ -321,19 +403,19 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
 
           case "search": {
             return (
-              <View class="gap-2">
-                <View class="flex-row items-center gap-2">
+              <View class="gap-2" style={{ minWidth: 0 }}>
+                <View class="flex-row items-center gap-2" style={{ minWidth: 0 }}>
                   <Badge size="sm" tone="neutral">
                     {d.mode}
                   </Badge>
                   <Text
-                    class="flex-1 text-xs font-mono text-foreground"
+                    class="min-w-0 flex-1 text-xs font-mono text-foreground"
                     style={{ numberOfLines: 1 }}
                   >
                     {d.query}
                   </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {`${d.matches.length} matches`}
+                  <Text class="shrink-0 text-xs text-muted-foreground">
+                    {`${d.matches.length} ${d.matches.length === 1 ? "match" : "matches"}`}
                   </Text>
                 </View>
                 <If
@@ -342,45 +424,56 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                     <Text class="text-xs text-muted-foreground">No matches found.</Text>
                   }
                 >
-                  <View class="gap-1">
-                    <Each of={d.matches} key={(m, i) => `${m.path ?? m.url ?? "m"}-${m.line ?? i}`}>
-                      {(match) => (
-                        <View
-                          role="button"
-                          onPress={() => {
-                            const m = match();
-                            if (m.path) openFile(m.path, m.line);
-                            else if (m.url) openExternal(m.url);
-                          }}
-                          class="rounded-md px-2.5 py-1.5 bg-muted/50 gap-0.5 active:opacity-80"
-                        >
-                          <View class="flex-row items-center justify-between gap-2">
-                            <Text
-                              class="flex-1 text-xs font-mono text-foreground"
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {match().title ?? match().path ?? match().url ?? "Result"}
-                            </Text>
-                            <If when={match().line != null}>
-                              <Text class="text-xs font-mono text-muted-foreground">
-                                {`:${match().line}`}
-                              </Text>
+                  <CollapsibleOverflowBox
+                    maxHeight={Math.min(capHeight(), 220)}
+                    estimateOverflow={d.matches.length > 7}
+                  >
+                    <View class="gap-1" style={{ minWidth: 0 }}>
+                      <Each of={d.matches} key={(m, i) => `${m.path ?? m.url ?? "m"}-${m.line ?? i}`}>
+                        {(match) => (
+                          <View
+                            role="button"
+                            onPress={() => {
+                              const m = match();
+                              if (m.path) openFile(m.path, m.line);
+                              else if (m.url) openExternal(m.url);
+                            }}
+                            class="gap-0.5 rounded-md px-2 py-1.5 hover:bg-foreground/5 active:opacity-80"
+                            style={{ cursor: "pointer" }}
+                          >
+                            <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
+                              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                                <If when={Boolean(match().path)}>
+                                  <FileTypeIcon name={fileNameOf(match().path!)} size={13} />
+                                </If>
+                                <Text
+                                  class="min-w-0 flex-1 text-xs font-mono text-foreground"
+                                  style={{ numberOfLines: 1 }}
+                                >
+                                  {match().title ?? match().path ?? match().url ?? "Result"}
+                                </Text>
+                              </View>
+                              <If when={match().line != null}>
+                                <Text class="shrink-0 text-xs font-mono text-muted-foreground">
+                                  {`:${match().line}`}
+                                </Text>
+                              </If>
+                            </View>
+                            <If when={match().snippet}>
+                              {(snippet) => (
+                                <Text
+                                  class="text-xs text-muted-foreground"
+                                  style={{ numberOfLines: 2 }}
+                                >
+                                  {snippet()}
+                                </Text>
+                              )}
                             </If>
                           </View>
-                          <If when={match().snippet}>
-                            {(snippet) => (
-                              <Text
-                                class="text-xs text-muted-foreground"
-                                style={{ numberOfLines: 2 }}
-                              >
-                                {snippet()}
-                              </Text>
-                            )}
-                          </If>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
+                        )}
+                      </Each>
+                    </View>
+                  </CollapsibleOverflowBox>
                 </If>
               </View>
             );
@@ -389,12 +482,13 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
           case "fetch": {
             const ok = d.statusCode == null || (d.statusCode >= 200 && d.statusCode < 400);
             return (
-              <View class="gap-2">
-                <View class="flex-row items-center justify-between gap-2">
+              <View class="gap-2" style={{ minWidth: 0 }}>
+                <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
                   <View
                     role="button"
                     onPress={() => openExternal(d.url)}
-                    class="flex-1 min-w-0 active:opacity-75"
+                    class="min-w-0 flex-1 active:opacity-75"
+                    style={{ cursor: "pointer" }}
                   >
                     <Text
                       class="text-xs font-mono text-primary"
@@ -403,7 +497,7 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                       {d.url}
                     </Text>
                   </View>
-                  <View class="flex-row items-center gap-1.5">
+                  <View class="shrink-0 flex-row items-center gap-1.5">
                     <If when={d.statusCode != null}>
                       <Badge size="sm" tone={ok ? "neutral" : "destructive"}>
                         {String(d.statusCode)}
@@ -423,11 +517,28 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                 </View>
                 <If when={d.excerpt}>
                   {(excerpt) => (
-                    <CodeBlock size="sm">
-                      <CodeBlockContent wrap style={{ maxHeight: capHeight() }}>
-                        {excerpt()}
-                      </CodeBlockContent>
-                    </CodeBlock>
+                    <If
+                      when={props.embedded}
+                      else={
+                        <CodeBlock size="sm">
+                          <CodeBlockContent wrap style={{ maxHeight: capHeight() }}>
+                            {excerpt()}
+                          </CodeBlockContent>
+                        </CodeBlock>
+                      }
+                    >
+                      <CollapsibleOverflowBox
+                        maxHeight={Math.min(capHeight(), 200)}
+                        estimateOverflow={excerpt().length > 380 || excerpt().split("\n").length > 8}
+                      >
+                        <Text
+                          class="text-xs text-foreground/90"
+                          style={{ fontSize: 12, lineHeight: 18, userSelect: "text" }}
+                        >
+                          {excerpt()}
+                        </Text>
+                      </CollapsibleOverflowBox>
+                    </If>
                   )}
                 </If>
               </View>
@@ -603,8 +714,21 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
             );
           }
         }
-      })()}
-    </ReadingCanvas>
+  };
+
+  return (
+    <If
+      when={Boolean(props.embedded)}
+      else={
+        <ReadingCanvas variant="canvas" class="gap-2 rounded-md">
+          {renderDetail()}
+        </ReadingCanvas>
+      }
+    >
+      <View class="gap-2" style={{ minWidth: 0 }}>
+        {renderDetail()}
+      </View>
+    </If>
   );
 }
 

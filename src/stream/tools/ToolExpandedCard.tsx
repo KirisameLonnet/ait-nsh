@@ -47,6 +47,7 @@ export function ToolExpandedCard(props: ToolCardRenderProps) {
         agentId={props.agentId}
         onOpenTarget={props.onOpenTarget}
         maxHeight={360}
+        embedded
       />
     </ToolCardShell>
   );

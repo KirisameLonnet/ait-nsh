@@ -16,13 +16,22 @@ describe("workspace hover card dismissal when menus open", () => {
       await app.clock!.runFor(600);
       expect(app.texts()).not.toContain("Worktree");
 
-      // 2. After closing the context menu, hovering over the workspace row opens its hover card normally.
+      // 2. After closing the context menu, hovering over the workspace row opens its hover card normally
+      //    with full title, diff stats, host, branch, directory, and PR details.
       await app.keyboard.press("escape");
       await app.hover("Other Menu");
       await app.clock!.runFor(400);
       await app.hover("id:hover-row >> Hover Target Workspace");
       await app.clock!.runFor(600);
-      expect(app.texts()).toContain("Worktree");
+      const shown = app.texts();
+      expect(shown).toContain("Worktree");
+      expect(shown).toContain("+4.2k");
+      expect(shown).toContain("-80");
+      expect(shown).toContain("feat/hover-card");
+      expect(shown).toContain("turn-checkpoint-browser");
+      expect(shown).toContain("#418 Tool rows and hover card polish");
+      expect(shown).toContain("4 checks passing");
+      expect(app.layout("id:hover-card-workspace-host")).not.toBeNull();
 
       // 3. Opening any menu while the hover card is open immediately dismisses it and blocks re-opening.
       await app.press("Other Menu");

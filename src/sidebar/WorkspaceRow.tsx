@@ -48,13 +48,13 @@ import {
 
 import { IconEllipsis, IconEye, IconPin } from "./icons";
 import {
-  ISOLATION_TITLES,
   type MetaItem,
   metaItems,
   relativeTime,
   STATUS_TITLES,
   workspaceHeading,
 } from "./model";
+import { WorkspaceHoverCardBody } from "./WorkspaceHoverCardBody";
 import {
   copyText,
   detailedRows,
@@ -226,22 +226,13 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
         <View class="min-w-0 flex-1">
           <HoverCard openDelay={500}>
             <HoverCardTrigger>{main()}</HoverCardTrigger>
-            <HoverCardContent side="right" align="start" width={260}>
-              <View class="gap-2">
-                <Text class="text-sm font-medium text-foreground">{heading()}</Text>
-                <Text class="text-xs text-muted-foreground">
-                  {ISOLATION_TITLES[props.workspace.isolation]}
-                  {props.workspace.viewerOnly ? ` · ${readOnlyLabel(store, props.workspace)}` : ""}
-                </Text>
-                <If when={meta().length > 0}>
-                  <View class="gap-1">
-                    <Each of={meta()} key={(item) => item.key}>
-                      {(item) => <MetaValue item={item()} />}
-                    </Each>
-                  </View>
-                </If>
-                <WorkspaceDiffStat workspace={props.workspace} now={props.now} />
-              </View>
+            <HoverCardContent side="right" align="start" width={264}>
+              <WorkspaceHoverCardBody
+                workspace={props.workspace}
+                heading={heading()}
+                now={props.now}
+                readOnlyLabel={props.workspace.viewerOnly ? readOnlyLabel(store, props.workspace) : undefined}
+              />
             </HoverCardContent>
           </HoverCard>
         </View>
