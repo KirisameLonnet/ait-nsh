@@ -13,6 +13,30 @@ export {
 } from "./agent-statistics-port";
 
 export {
+  buildDailyUsageSeries,
+  buildModelBreakdown,
+  chunkGridRows,
+  computeDateTickIndices,
+  computeUsageKpis,
+  type DailyTopModel,
+  type DailyUsageRow,
+  describeUsageProblem,
+  findTightestWindowId,
+  formatShortMonthDay,
+  formatUpdatedTooltip,
+  hasQuotaData,
+  isWindowDepletionAtRisk,
+  maskAccountLabel,
+  type ModelBreakdownRow,
+  partitionUsageReports,
+  usageGridColumns,
+  type UsageRange,
+  type UsageStatusMessage,
+  type UsageSummaryKpis,
+  usageWindowPercentOrNull,
+} from "./usage-model";
+
+export {
   formatCompactNumber,
   formatDurationCountdown,
   formatWindowMetric,

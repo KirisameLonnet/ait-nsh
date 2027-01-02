@@ -1,6 +1,7 @@
 // Fixture for HostMonitor UI tests and screenshots.
 // Covers multi-host switching (Follow workspace / specific host), online live sampling,
-// offline with reconnect, upgrade required, failed refresh with retry, and initial loading.
+// stress/extreme values (long disk paths, >4 disks, 0-byte & worktree bind filtering,
+// 1023.5 GiB memory, 999.9 MiB/s network), offline with reconnect, upgrade, failed, and loading.
 
 import { batch, mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
@@ -22,13 +23,14 @@ import {
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 
 import { createShellActions, ShellContext } from "./actions";
+import { HostMonitorBody } from "./HostMonitor";
 import { registerAllPanels } from "./register-panels";
 import { setSidebarVisible } from "./state";
 import { StatusBar } from "./StatusBar";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 
-type MonitorScenario = "online" | "offline" | "upgrade" | "failed" | "loading";
+type MonitorScenario = "online" | "stress" | "offline" | "upgrade" | "failed" | "loading";
 
 const BASE_TIME = Date.UTC(2027, 0, 2, 13, 0, 0);
 
@@ -68,13 +70,27 @@ function HostMonitorFixture() {
 
   const scenarioSig = signal<MonitorScenario>("online");
   const cleanShotSig = signal(false);
+  const inlineCardWidthSig = signal<number | null>(null);
+  const inlinePickedSig = signal<string | null>(null);
+
   void Storage.getItem("shots.clean").then((v) => {
     if (v === "1") cleanShotSig.set(true);
   });
   void Storage.getItem("shots.scenario").then((v) => {
-    if (v === "online" || v === "offline" || v === "upgrade" || v === "failed" || v === "loading") {
+    if (
+      v === "online" ||
+      v === "stress" ||
+      v === "offline" ||
+      v === "upgrade" ||
+      v === "failed" ||
+      v === "loading"
+    ) {
       scenarioSig.set(v);
     }
+  });
+  void Storage.getItem("shots.inlineWidth").then((v) => {
+    const parsed = v ? Number(v) : NaN;
+    if (Number.isFinite(parsed) && parsed > 0) inlineCardWidthSig.set(parsed);
   });
 
   const tickSig = signal(0);
@@ -111,7 +127,6 @@ function HostMonitorFixture() {
     memBase: 54,
     rxBase: 2.4 * 1024 * 1024,
     txBase: 640 * 1024,
-    gapAt: 14,
   });
   const buildHistory = makeWaveHistory(24, {
     cpuBase: 72,
@@ -130,6 +145,55 @@ function HostMonitorFixture() {
     const offline = s === "offline";
     const loading = s === "loading";
     const upgrade = s === "upgrade";
+
+    if (s === "stress") {
+      const gib = 1024 ** 3;
+      const mib = 1024 ** 2;
+      return {
+        serverId: studioHost.id,
+        status: "online",
+        latencyMs: 128,
+        metrics: {
+          cpuPercent: 99.6,
+          cpuPercentRaw: 99.6,
+          memoryUsedBytes: Math.round(1023.5 * gib),
+          memoryTotalBytes: Math.round(1023.5 * gib),
+          memoryPressurePercent: 94,
+          disks: [
+            { mount: "/", totalBytes: 1000 * gib, availableBytes: 412 * gib },
+            // Zero-capacity & isolated worktree bind mounts that must be filtered out:
+            { mount: "/home/dev/.ait-server-desktop/worktrees/1y2t6fw1/ait", totalBytes: 0, availableBytes: 0 },
+            { mount: "/home/dev/.ait-server-desktop/worktrees/9k3m2p0q/macho-hound", totalBytes: 1000 * gib, availableBytes: 412 * gib },
+            { mount: "/var/bind-duplicate", totalBytes: 1000 * gib, availableBytes: 412 * gib },
+            // 5 genuine distinct volumes including very long mount paths (>4 triggers inner scroll):
+            { mount: "/mnt/nvme-array/production/workspaces/dataset-mirror/archives", totalBytes: 2000 * gib, availableBytes: 760 * gib },
+            { mount: "/Volumes/Studio-External-Storage-2027/projects/build-artifacts", totalBytes: 4000 * gib, availableBytes: 1200 * gib },
+            { mount: "/srv/storage/cluster-node-alpha/shared-cache/models", totalBytes: 8000 * gib, availableBytes: 2400 * gib },
+            { mount: "/mnt/cold-backup/regional-archive/snapshots/2027-q1", totalBytes: 16000 * gib, availableBytes: 6200 * gib },
+            { mount: "/Volumes/Scratch-NVMe-02/render-pipeline/temp-outputs", totalBytes: 512 * gib, availableBytes: 38 * gib },
+          ],
+          netRxBytesPerSec: Math.round(999.9 * mib),
+          netTxBytesPerSec: Math.round(999.9 * mib),
+          platform: "linux",
+          cpuCount: 128,
+          uptimeSeconds: 42 * 86400 + 17 * 3600,
+          sampledAt: bumpedAt,
+          history: studioHistory,
+        },
+        features: {
+          workspaceNotepad: true,
+          hostQueue: true,
+          browserAutomation: true,
+          realtimeVoice: false,
+          dictation: false,
+          schedules: true,
+          terminalProfiles: true,
+          scripts: true,
+          hostStats: true,
+        },
+      };
+    }
+
     return {
       serverId: studioHost.id,
       status: offline ? "offline" : "online",
@@ -273,43 +337,67 @@ function HostMonitorFixture() {
                     <View class="flex-1 flex-col justify-between gap-2 p-2 pb-0">
                       <View class="min-h-0 flex-1 flex-col justify-between rounded-xl bg-background p-4">
                         <If
-                          when={!cleanShotSig()}
+                          when={inlineCardWidthSig() != null}
                           else={
-                            <View class="gap-1.5">
-                              <Text class="text-sm font-medium text-foreground">
-                                Workspace Session
-                              </Text>
-                              <Text class="text-xs text-muted-foreground">
-                                Host monitor preview backdrop
-                              </Text>
-                            </View>
-                          }
-                        >
-                          <View class="flex-row flex-wrap gap-1">
-                            {(["online", "offline", "upgrade", "failed", "loading"] as const).map(
-                              (name) => (
+                            <If
+                              when={!cleanShotSig()}
+                              else={
+                                <View class="gap-1.5">
+                                  <Text class="text-sm font-medium text-foreground">
+                                    Workspace Session
+                                  </Text>
+                                  <Text class="text-xs text-muted-foreground">
+                                    Host monitor preview backdrop
+                                  </Text>
+                                </View>
+                              }
+                            >
+                              <View class="flex-row flex-wrap gap-1">
+                                {(
+                                  [
+                                    "online",
+                                    "stress",
+                                    "offline",
+                                    "upgrade",
+                                    "failed",
+                                    "loading",
+                                  ] as const
+                                ).map((name) => (
+                                  <View
+                                    role="button"
+                                    accessibilityLabel={`scenario ${name}`}
+                                    onPress={() => setScenario(name)}
+                                    class="rounded bg-card px-2 py-1"
+                                  >
+                                    <Text class="text-xs text-foreground">{`scenario ${name}`}</Text>
+                                  </View>
+                                ))}
                                 <View
                                   role="button"
-                                  accessibilityLabel={`scenario ${name}`}
-                                  onPress={() => setScenario(name)}
+                                  accessibilityLabel="tick sample"
+                                  onPress={() => tickSig.update((n) => n + 1)}
                                   class="rounded bg-card px-2 py-1"
                                 >
-                                  <Text class="text-xs text-foreground">{`scenario ${name}`}</Text>
+                                  <Text class="text-xs text-foreground">tick sample</Text>
                                 </View>
-                              ),
-                            )}
-                            <View
-                              role="button"
-                              accessibilityLabel="tick sample"
-                              onPress={() => tickSig.update((n) => n + 1)}
-                              class="rounded bg-card px-2 py-1"
-                            >
-                              <Text class="text-xs text-foreground">tick sample</Text>
-                            </View>
+                              </View>
+                              <Text accessibilityLabel="log" class="text-xs text-muted-foreground">
+                                {logSig().join("|")}
+                              </Text>
+                            </If>
+                          }
+                        >
+                          <View
+                            testID="inline-card-frame"
+                            class="rounded-xl bg-ait-sidebar"
+                            style={{ width: inlineCardWidthSig()!, padding: 14 }}
+                          >
+                            <HostMonitorBody
+                              pickedServerId={inlinePickedSig()}
+                              onSelectServer={(next) => inlinePickedSig.set(next)}
+                              onClose={() => {}}
+                            />
                           </View>
-                          <Text accessibilityLabel="log" class="text-xs text-muted-foreground">
-                            {logSig().join("|")}
-                          </Text>
                         </If>
                       </View>
                     </View>

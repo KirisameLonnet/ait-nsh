@@ -299,7 +299,11 @@ export function createAitStore(deps: StoreDeps) {
       setHostStatsState(serverId, { status: "loading" });
     }
     try {
-      const value = toMetrics(await send(serverId, "daemon.host_stats.request", {}));
+      const existingRing = metricsHistory.get(serverId);
+      const wantHistory = !existingRing || existingRing.length < 2;
+      const value = toMetrics(
+        await send(serverId, "daemon.host_stats.request", wantHistory ? { includeHistory: true } : {}),
+      );
       if (value) {
         const metricsChanged = !sameMetrics(untracked(metrics)[serverId], value);
         const stateChanged = !sameLoadState(untracked(hostStatsStates)[serverId], { status: "ready" });
