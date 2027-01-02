@@ -30,7 +30,14 @@ export function toToolDetail(
   const text = (name: string) => str(d[name]) ?? "";
   switch (d.type) {
     case "shell":
-      return { kind: "shell", command: text("command"), cwd: str(d.cwd), output: str(d.output), exitCode: num(d.exitCode) };
+      return {
+        kind: "shell",
+        command: text("command"),
+        description: str(d.description),
+        cwd: str(d.cwd),
+        output: str(d.output),
+        exitCode: num(d.exitCode),
+      };
     case "edit":
       return {
         kind: "edit",
@@ -71,6 +78,7 @@ export function toToolDetail(
       return {
         kind: "sub_agent",
         subagentId: str(d.childSessionId),
+        subAgentType: str(d.subAgentType),
         title: str(d.description) ?? str(d.subAgentType) ?? "Subagent",
         activities: list(d.actions).map((one) => ({
           tool: str(obj(one).toolName) ?? "",
@@ -82,7 +90,7 @@ export function toToolDetail(
       return { kind: "worktree_setup", step: str(last.command) ?? "", branch: str(d.branchName), output: str(d.log) };
     }
     case "plain_text":
-      return { kind: "plain_text", label: str(d.label), text: text("text") };
+      return { kind: "plain_text", label: str(d.label), icon: str(d.icon), text: text("text") };
     case "plan":
       return { kind: "plain_text", text: text("text") };
     default:

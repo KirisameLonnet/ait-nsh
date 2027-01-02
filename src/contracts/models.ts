@@ -479,6 +479,7 @@ export type ToolCallDetail =
   | {
       readonly kind: "shell";
       readonly command: string;
+      readonly description?: string;
       readonly cwd?: string;
       readonly exitCode?: number;
       readonly output?: string;
@@ -528,6 +529,7 @@ export type ToolCallDetail =
   | {
       readonly kind: "sub_agent";
       readonly subagentId?: string;
+      readonly subAgentType?: string;
       readonly title: string;
       readonly activities: readonly {
         readonly tool: string;
@@ -544,6 +546,7 @@ export type ToolCallDetail =
   | {
       readonly kind: "plain_text";
       readonly label?: string;
+      readonly icon?: string;
       readonly text: string;
     }
   | {

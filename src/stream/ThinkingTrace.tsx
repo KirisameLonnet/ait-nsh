@@ -3,30 +3,24 @@ import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
 import {
   AitStoreContext,
   type PanelHostZone,
-  type ToolCallStatus,
   type ToolDetailDensity,
   type WorkDetailLevel,
   type WorkspaceTabTarget,
 } from "@/contracts";
 import {
-  ExternalLinkIcon,
-  IconButton,
   OverflowText,
   TextView,
   Trace,
-  TraceButton,
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
   TraceDescription,
-  TraceIcon,
   TraceLine,
   TraceTitle,
-  TriangleAlertIcon,
-  type TraceStatus,
 } from "@/ui";
 
-import { createToolSheetState, ToolDetailBody, ToolDetailSheet } from "./ToolDetailViews";
+import { createToolSheetState, ToolDetailSheet } from "./ToolDetailViews";
+import { ToolCallRow } from "./tools";
 import {
   effectiveAutoExpandReasoning,
   extractReasoningFirstLine,
@@ -49,35 +43,6 @@ export {
   type ThoughtStreamItem,
   type ToolCallStreamItem,
 };
-
-function toolFilePath(item: ToolCallStreamItem): string | null {
-  const d = item.detail;
-  if (d.kind === "read" || d.kind === "edit" || d.kind === "write") {
-    return d.path || null;
-  }
-  return null;
-}
-
-function mapTraceStatus(status: ToolCallStatus): TraceStatus | undefined {
-  switch (status) {
-    case "running":
-      return "running";
-    case "pending":
-      return "pending";
-    case "error":
-      return "error";
-    default:
-      return undefined;
-  }
-}
-
-function toolMeta(tool: ToolCallStreamItem): string {
-  const parts: string[] = [];
-  if (tool.source === "orchestrator") parts.push("orchestrator");
-  const dur = formatDurationMs(tool.durationMs);
-  if (dur) parts.push(dur);
-  return parts.join(" · ");
-}
 
 function thoughtTitle(thought: ThoughtStreamItem): string {
   if (thought.streaming) return "Thinking...";
@@ -151,6 +116,29 @@ export function WorkGroup(props: WorkGroupProps) {
   };
 
   const isCompact = computed(() => horizontalSizeClass() === "compact");
+
+  const workspaceCwd = computed(() => {
+    const agent = store.agentById(props.agentId);
+    if (!agent) return undefined;
+    return store.workspaceById(agent.workspaceId)?.path;
+  });
+
+  const resolveAgentTitle = (targetId: string): string | undefined => {
+    const owner = store.agentById(props.agentId);
+    const direct = store.agentById(targetId, owner?.serverId);
+    if (direct?.title) return direct.title;
+    if (owner) {
+      const scoped = store.agentById(`${owner.serverId}/${targetId}`, owner.serverId);
+      if (scoped?.title) return scoped.title;
+      const suffix = `/${targetId}`;
+      for (const candidate of store.agentsForWorkspace(owner.workspaceId, owner.serverId)) {
+        if (candidate.id === targetId || candidate.id.endsWith(suffix)) {
+          if (candidate.title) return candidate.title;
+        }
+      }
+    }
+    return undefined;
+  };
 
   const level = computed<WorkDetailLevel>(
     () =>
@@ -295,17 +283,12 @@ export function WorkGroup(props: WorkGroupProps) {
   function renderToolRow(
     tool: () => ToolCallStreamItem,
     opts?: {
-      readonly titleOverride?: () => string;
       readonly dense?: () => boolean;
       readonly controlledOpen?: () => boolean;
       readonly onOpenChange?: (open: boolean) => void;
     },
   ) {
     const dense = () => (opts?.dense ? opts.dense() : projection().denseToolTitles);
-    const title = () =>
-      opts?.titleOverride ? opts.titleOverride() : formatToolTitle(tool(), dense());
-    const compactLabelTitle = () => formatToolTitle(tool(), false);
-    const meta = () => toolMeta(tool());
     const openSig = () => itemOpenSig(tool().id);
     const isOpen = () =>
       opts?.controlledOpen ? opts.controlledOpen() : (openSig()() ?? false);
@@ -315,101 +298,18 @@ export function WorkGroup(props: WorkGroupProps) {
     };
 
     return (
-      <If
-        when={isCompact()}
-        else={
-          <TraceCollapsible open={isOpen()} onOpenChange={setOpen}>
-            <View class="flex-row items-center gap-1">
-              <View class="min-w-0 flex-1">
-                <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>
-                  <TraceLine
-                    status={mapTraceStatus(tool().status)}
-                    style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-                  >
-                    <If when={tool().status === "error"}>
-                      <TraceIcon icon={TriangleAlertIcon} />
-                    </If>
-                    <OverflowText
-                      text={title()}
-                      align="start"
-                      shrink
-                      trigger="hover"
-                      class="text-sm text-muted-foreground"
-                      style={{ fontSize: 14, lineHeight: 20 }}
-                      fadeWidth={20}
-                      surfaceToken="background"
-                    />
-                    <If when={meta().length > 0}>
-                      <TraceDescription
-                        class="text-muted-foreground"
-                        style={{ fontSize: 13, lineHeight: 20 }}
-                      >
-                        {meta()}
-                      </TraceDescription>
-                    </If>
-                  </TraceLine>
-                </TraceCollapsibleTrigger>
-              </View>
-              <If when={toolFilePath(tool()) && props.onOpenTarget != null}>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  icon={ExternalLinkIcon}
-                  accessibilityLabel="Open file"
-                  onPress={() => {
-                    const path = toolFilePath(tool());
-                    if (path) {
-                      props.onOpenTarget?.({ kind: "file", path }, "center");
-                    }
-                  }}
-                />
-              </If>
-            </View>
-            <TraceCollapsibleContent>
-              <View class="pl-3 pt-1.5 pb-1">
-                <Scroll style={{ maxHeight: 400 }}>
-                  <ToolDetailBody
-                    detail={tool().detail}
-                    agentId={props.agentId}
-                    onOpenTarget={props.onOpenTarget}
-                    maxHeight={360}
-                  />
-                </Scroll>
-              </View>
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
-        }
-      >
-        <TraceButton
-          status={mapTraceStatus(tool().status)}
-          hitSlop={4}
-          style={{ minHeight: 32, paddingVertical: 4 }}
-          accessibilityLabel={`Inspect ${compactLabelTitle()}${tool().status === "running" ? ", running" : ""}`}
-          onPress={() => sheet.open(title(), tool().detail, meta() || undefined)}
-        >
-          <If when={tool().status === "error"}>
-            <TraceIcon icon={TriangleAlertIcon} />
-          </If>
-          <OverflowText
-            text={title()}
-            align="start"
-            shrink
-            trigger="hover"
-            class="text-sm text-muted-foreground"
-            style={{ fontSize: 14, lineHeight: 20 }}
-            fadeWidth={20}
-            surfaceToken="background"
-          />
-          <If when={meta().length > 0}>
-            <TraceDescription
-              class="text-muted-foreground"
-              style={{ fontSize: 13, lineHeight: 20 }}
-            >
-              {meta()}
-            </TraceDescription>
-          </If>
-        </TraceButton>
-      </If>
+      <ToolCallRow
+        tool={tool()}
+        agentId={props.agentId}
+        dense={dense()}
+        open={isOpen()}
+        onOpenChange={setOpen}
+        compact={isCompact()}
+        cwd={workspaceCwd()}
+        resolveAgentTitle={resolveAgentTitle}
+        onOpenTarget={props.onOpenTarget}
+        onInspectCompact={(title, detail, subtitle) => sheet.open(title, detail, subtitle)}
+      />
     );
   }
 
@@ -530,7 +430,6 @@ export function WorkGroup(props: WorkGroupProps) {
                 >
                   <Trace>
                     {renderToolRow(() => singleTool()!, {
-                      titleOverride: () => combinedHeaderText(),
                       controlledOpen: () => projection().groupExpanded,
                       onOpenChange: (open) => groupOpenSig().set(open),
                     })}

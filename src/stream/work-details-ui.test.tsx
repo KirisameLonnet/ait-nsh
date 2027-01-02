@@ -13,7 +13,7 @@ describe("Work details interactive stream behavior", () => {
       await app.waitFor("Edited 2 files, ran 2 commands");
       await app.waitFor("Edited 1 file, ran 1 command · Running npm run verify-port");
       await app.waitFor("Completed auth refactor cleanly.");
-      await app.waitFor("Ran npm run integration");
+      await app.waitFor("npm run integration");
       await app.waitFor("Allow once");
       expect(app.texts().join("\n")).not.toContain("Full completed reasoning body line two");
 
@@ -25,15 +25,15 @@ describe("Work details interactive stream behavior", () => {
       await app.waitFor("Edited 1 file, ran 1 command");
       expect(app.texts().join("\n")).not.toContain("Running npm run verify-port");
       expect(app.texts().join("\n")).not.toContain("Checking test harness environment");
-      expect(app.texts().join("\n")).toContain("Ran npm run integration");
+      expect(app.texts().join("\n")).toContain("npm run integration");
       expect(app.texts().join("\n")).toContain("Allow once");
       expect(app.texts().join("\n")).toContain("Completed auth refactor cleanly.");
 
       // Switch to Detailed: active turn flattens every step; completed turn stays collapsed to 1 line.
       await app.press("Global Detailed");
       await app.waitFor("text:effective:detailed global:detailed");
-      await app.waitFor("Edited harness.ts");
-      await app.waitFor("Ran npm run verify-port");
+      await app.waitFor("src/harness.ts");
+      await app.waitFor("npm run verify-port");
       await app.waitFor("Checking test harness environment");
       expect(app.texts().join("\n")).not.toContain("Live reasoning deep line two");
       // Completed turn remains collapsed to 1 line.
@@ -49,8 +49,8 @@ describe("Work details interactive stream behavior", () => {
       await app.waitUntil(() =>
         app.texts().join("\n").includes("Live reasoning deep line two"),
       );
-      await app.waitFor("Edited auth.ts");
-      await app.waitFor("Edited auth.test.ts");
+      await app.waitFor("src/auth.ts");
+      await app.waitFor("src/auth.test.ts");
     } finally {
       app.dispose();
     }
@@ -61,27 +61,27 @@ describe("Work details interactive stream behavior", () => {
     try {
       await app.press("Global Compact");
       await app.waitFor("Edited 2 files, ran 2 commands");
-      expect(app.texts().join("\n")).not.toContain("Edited auth.ts");
+      expect(app.texts().join("\n")).not.toContain("auth.ts");
 
       // Manually expand the completed group.
       await app.press("Edited 2 files, ran 2 commands");
-      await app.waitFor("Edited auth.ts");
+      await app.waitFor("auth.ts");
 
       // Switch through Standard -> Detailed -> Verbose -> back to Compact; group stays open.
       await app.press("Global Standard");
       await app.waitFor("text:effective:standard global:standard");
-      expect(app.texts().join("\n")).toContain("Edited auth.ts");
+      expect(app.texts().join("\n")).toContain("src/auth.ts");
 
       await app.press("Global Detailed");
       await app.waitFor("text:effective:detailed global:detailed");
-      expect(app.texts().join("\n")).toContain("Edited auth.ts");
+      expect(app.texts().join("\n")).toContain("src/auth.ts");
 
       await app.press("Global Verbose");
       await app.waitFor("text:effective:verbose global:verbose");
 
       await app.press("Global Compact");
       await app.waitFor("text:effective:compact global:compact");
-      expect(app.texts().join("\n")).toContain("Edited auth.ts");
+      expect(app.texts().join("\n")).toContain("auth.ts");
     } finally {
       app.dispose();
     }
@@ -125,7 +125,9 @@ describe("Work details interactive stream behavior", () => {
       await app.waitFor("id:stream-working");
       expect(app.layout("label:Working >> nth=1")).toBeNull();
       const line = app.layout("id:stream-working")!;
-      for (const text of app.texts().filter((one) => one.startsWith("Ran ") || one.startsWith("Thought"))) {
+      for (const text of app.texts().filter(
+        (one) => one === "Shell" || one === "Edit" || one.startsWith("Ran ") || one.startsWith("Thought"),
+      )) {
         const box = app.layout(`text:${text}`);
         if (box) expect(box.y + box.height).toBeLessThanOrEqual(line.y);
       }
@@ -186,11 +188,11 @@ describe("Work details interactive stream behavior", () => {
     try {
       await app.waitFor("Edited 2 files, ran 2 commands");
       await app.waitFor("Ran 1 command, read 1 file");
-      await app.waitFor("Ran npm run integration");
+      await app.waitFor("npm run integration");
 
       const neutralColor = app.spanStyle("text:Edited 2 files, ran 2 commands").color;
       expect(app.spanStyle("text:Ran 1 command, read 1 file").color).toBe(neutralColor);
-      expect(app.spanStyle("text:Ran npm run integration").color).toBe(neutralColor);
+      expect(app.spanStyle("text:Shell").color).toBe(neutralColor);
     } finally {
       app.dispose();
     }
