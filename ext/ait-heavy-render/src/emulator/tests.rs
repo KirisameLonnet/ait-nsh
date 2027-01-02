@@ -159,13 +159,22 @@ fn pure_vt_handles_cursor_movement_dsr_and_split_utf8() {
 #[test]
 fn factory_selects_expected_backend_for_build_features() {
     let emu = create_emulator(80, 24, 1000);
-    #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
     assert_eq!(emu.backend(), EmulatorBackend::Ghostty);
-    #[cfg(not(all(not(target_arch = "wasm32"), feature = "ghostty")))]
+    #[cfg(not(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    )))]
     assert_eq!(emu.backend(), EmulatorBackend::PureRust);
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
 #[test]
 fn ghostty_vt_handles_sgr_osc_links_selection_and_reset() {
     let mut emu =
@@ -174,7 +183,10 @@ fn ghostty_vt_handles_sgr_osc_links_selection_and_reset() {
     assert_common_vt_behavior(&mut emu);
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
 #[test]
 fn ghostty_vt_handles_scrollback_search_and_pty_reply() {
     let mut emu =
@@ -194,6 +206,108 @@ fn ghostty_vt_handles_scrollback_search_and_pty_reply() {
     emu.resize(50, 12);
     assert_eq!(emu.cols(), 50);
     assert_eq!(emu.rows(), 12);
+}
+
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+#[test]
+fn ghostty_vt_handles_truecolor_palette_sync_and_alt_screen() {
+    let mut emu =
+        crate::emulator::ghostty::GhosttyEmulator::new(40, 8, 100).expect("ghostty init failed");
+    let mut palette = ResolvedTerminalPalette::default();
+    emu.feed(b"primary\r\n\x1b[38;2;201;102;53;48;2;10;20;30mT\x1b[0;31mR");
+
+    let snap_before = emu.snapshot(&palette, 1);
+    let tc_cell = snap_before.cell(0, 1).expect("truecolor cell");
+    assert_eq!(tc_cell.fg, [201, 102, 53, 0xff]);
+    assert_eq!(tc_cell.bg, [10, 20, 30, 0xff]);
+    assert_eq!(
+        snap_before.cell(1, 1).expect("ansi red cell").fg,
+        palette.palette_256[1]
+    );
+
+    // Changing only an ANSI palette slot (keeping bg/fg/cursor identical) must sync to libghostty.
+    let updated_red = [0xaa, 0x11, 0x22, 0xff];
+    palette.palette_256[1] = updated_red;
+    let snap_after = emu.snapshot(&palette, 2);
+    assert_eq!(
+        snap_after.cell(1, 1).expect("updated ansi red cell").fg,
+        updated_red
+    );
+
+    // Alternate screen isolates buffer and restores primary screen cleanly.
+    emu.feed(b"\x1b[?1049h\x1b[HALT-ONLY");
+    assert!(emu.modes().alternate_screen);
+    assert!(emu.all_text().contains("ALT-ONLY"));
+    assert!(!emu.all_text().contains("primary"));
+
+    emu.feed(b"\x1b[?1049l");
+    assert!(!emu.modes().alternate_screen);
+    assert!(emu.all_text().contains("primary"));
+    assert!(!emu.all_text().contains("ALT-ONLY"));
+}
+
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+#[test]
+fn ghostty_vt_handles_cjk_wide_chars_mouse_tracking_and_paste_encoding() {
+    let mut emu =
+        crate::emulator::ghostty::GhosttyEmulator::new(20, 6, 100).expect("ghostty init failed");
+    let palette = ResolvedTerminalPalette::default();
+
+    // Split multi-byte CJK UTF-8 ("你好" = E4 BD A0 E5 A5 BD) across chunks and verify wide flags.
+    let text = "你好!";
+    let bytes = text.as_bytes();
+    emu.feed(&bytes[..2]);
+    emu.feed(&bytes[2..]);
+    let snap = emu.snapshot(&palette, 1);
+    assert_eq!(snap.cell(0, 0).expect("cell 0").ch, '你');
+    assert!(
+        snap.cell(0, 0)
+            .expect("cell 0")
+            .flags
+            .contains(CellFlags::WIDE)
+    );
+    assert!(
+        snap.cell(1, 0)
+            .expect("cell 1")
+            .flags
+            .contains(CellFlags::WIDE_TAIL)
+    );
+    assert_eq!(snap.cell(2, 0).expect("cell 2").ch, '好');
+    assert!(
+        snap.cell(2, 0)
+            .expect("cell 2")
+            .flags
+            .contains(CellFlags::WIDE)
+    );
+    assert_eq!(snap.cell(4, 0).expect("cell 4").ch, '!');
+    assert_eq!(emu.line_text(0), "你好!");
+
+    // Selection across wide CJK characters extracts exact text without spacer artifacts.
+    emu.set_selection(Some(SelectionRange {
+        start: GridPoint::new(0, 0),
+        end: GridPoint::new(0, 4),
+    }));
+    assert_eq!(emu.selected_text(), "你好!");
+
+    // Enable/disable SGR mouse tracking mode.
+    assert!(!emu.modes().mouse_tracking);
+    emu.feed(b"\x1b[?1000h\x1b[?1006h");
+    assert!(emu.modes().mouse_tracking);
+    emu.feed(b"\x1b[?1006l\x1b[?1000l");
+    assert!(!emu.modes().mouse_tracking);
+
+    // Bracketed paste through libghostty-vt neutralizes embedded ESC[201~ terminator.
+    let encoded = crate::keys::encode_paste("safe\x1b[201~injected", true);
+    assert!(encoded.starts_with(b"\x1b[200~"));
+    assert!(encoded.ends_with(b"\x1b[201~"));
+    let inner = &encoded[6..encoded.len() - 6];
+    assert!(!inner.windows(6).any(|w| w == b"\x1b[201~"));
 }
 
 mod conformance;

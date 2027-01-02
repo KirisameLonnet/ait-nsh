@@ -8,12 +8,31 @@
 
 use std::collections::HashMap;
 
+use nsh_gpu::GpuWaker;
+
 /// Initial square atlas dimension in texels.
 pub(crate) const INITIAL_ATLAS_SIZE: u32 = 512;
 /// Upper bound for dynamic atlas growth in texels.
 const MAX_ATLAS_SIZE: u32 = 2048;
 /// 1px padding between packed glyphs prevents bilinear bleed.
 const GLYPH_PADDING: u32 = 1;
+/// Upper bound on cached OpenType ligature shaping results.
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+const MAX_LIGATURE_CACHE: usize = 1024;
+
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+mod fallback;
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+mod shaping;
 
 /// Lookup key for a cached glyph in [`GlyphAtlas`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,20 +50,58 @@ pub(crate) struct GlyphKey {
 impl GlyphKey {
     /// Quantizes `size_px` into a cache key.
     #[must_use]
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped into [60.0, 2560.0] before casting to u16"
-    )]
     pub(crate) fn new(ch: char, size_px: f32, bold: bool, italic: bool) -> Self {
-        let size_tenths = (size_px.clamp(6.0, 256.0) * 10.0).round() as u16;
         Self {
             ch,
-            size_tenths,
+            size_tenths: quantize_size(size_px),
             bold,
             italic,
         }
     }
+}
+
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped into [60.0, 2560.0] before casting to u16"
+)]
+fn quantize_size(size_px: f32) -> u16 {
+    (size_px.clamp(6.0, 256.0) * 10.0).round() as u16
+}
+
+/// Lookup key for a cached multi-codepoint grapheme cluster (ZWJ emoji, flags, skin tones,
+/// combining diacritics).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ClusterKey {
+    text: Box<str>,
+    size_tenths: u16,
+    bold: bool,
+    italic: bool,
+}
+
+/// Lookup key for a specific OpenType-shaped glyph ID from the primary monospace font.
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ShapedGlyphKey {
+    glyph_id: u16,
+    size_tenths: u16,
+    bold: bool,
+    italic: bool,
+}
+
+/// One positioned glyph emitted by OpenType ligature shaping for a contiguous text run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ShapedCellGlyph {
+    /// Atlas entry for this shaped glyph.
+    pub(crate) entry: GlyphEntry,
+    /// Horizontal offset from the start of the shaped run in physical pixels.
+    pub(crate) x_offset: f32,
+    /// Vertical offset from the baseline (positive upward) in physical pixels.
+    pub(crate) y_offset: f32,
 }
 
 /// Packed glyph placement and UV rectangle inside the atlas texture.
@@ -93,13 +150,27 @@ impl CellMetrics {
 }
 
 /// Rasterized RGBA8 bitmap returned by a font rasterizer prior to atlas insertion.
-struct RasterizedGlyph {
-    width: u32,
-    height: u32,
-    bearing_x: f32,
-    bearing_y: f32,
-    is_color: bool,
-    rgba: Vec<u8>,
+pub(super) struct RasterizedGlyph {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) bearing_x: f32,
+    pub(super) bearing_y: f32,
+    pub(super) is_color: bool,
+    pub(super) rgba: Vec<u8>,
+}
+
+/// Outcome of attempting to rasterize a glyph or cluster without blocking the render thread.
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
+pub(super) enum RasterOutcome {
+    /// Rasterization succeeded and is ready to pack and cache in the atlas.
+    Ready(RasterizedGlyph),
+    /// A fallback font is loading asynchronously; skip drawing for now and do not cache.
+    Pending,
+    /// No font provides this glyph; caller should pack and cache the fallback replacement box.
+    Missing,
 }
 
 /// Dynamic shelf-packed RGBA8 glyph atlas with CPU shadow buffer for `wgpu` uploads.
@@ -111,11 +182,30 @@ pub(crate) struct GlyphAtlas {
     cursor_y: u32,
     shelf_height: u32,
     entries: HashMap<GlyphKey, GlyphEntry>,
+    cluster_entries: HashMap<ClusterKey, GlyphEntry>,
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
+    shaped_entries: HashMap<ShapedGlyphKey, GlyphEntry>,
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
+    ligature_cache: HashMap<(Box<str>, u16), Option<Vec<shaping::ShapedGlyphPos>>>,
     dirty: bool,
     resized: bool,
     font_family: Option<String>,
-    #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
-    swash_state: SwashFontState,
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
+    waker: Option<GpuWaker>,
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
+    swash_state: shaping::SwashFontState,
 }
 
 impl Default for GlyphAtlas {
@@ -139,11 +229,85 @@ impl GlyphAtlas {
             cursor_y: GLYPH_PADDING,
             shelf_height: 0,
             entries: HashMap::new(),
+            cluster_entries: HashMap::new(),
+            #[cfg(all(
+                all(target_pointer_width = "64", not(target_os = "ios")),
+                feature = "ghostty"
+            ))]
+            shaped_entries: HashMap::new(),
+            #[cfg(all(
+                all(target_pointer_width = "64", not(target_os = "ios")),
+                feature = "ghostty"
+            ))]
+            ligature_cache: HashMap::new(),
             dirty: true,
             resized: true,
             font_family: font_family.map(str::to_owned),
-            #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
-            swash_state: SwashFontState::load(font_family),
+            #[cfg(all(
+                all(target_pointer_width = "64", not(target_os = "ios")),
+                feature = "ghostty"
+            ))]
+            waker: None,
+            #[cfg(all(
+                all(target_pointer_width = "64", not(target_os = "ios")),
+                feature = "ghostty"
+            ))]
+            swash_state: shaping::SwashFontState::load(font_family),
+        }
+    }
+
+    /// Registers the GPU waker used to trigger a redraw when an asynchronous fallback font finishes
+    /// loading in the background.
+    #[cfg_attr(
+        not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )),
+        expect(
+            clippy::unused_self,
+            reason = "async fallback font loading runs only on native ghostty builds"
+        )
+    )]
+    pub(crate) fn set_waker(&mut self, waker: GpuWaker) {
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
+        {
+            self.waker = Some(waker);
+        }
+        #[cfg(not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )))]
+        {
+            let _ = waker;
+        }
+    }
+
+    /// Whether the active primary monospace font advertises OpenType `calt` or `liga` features.
+    #[must_use]
+    #[cfg_attr(
+        not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )),
+        expect(clippy::unused_self, reason = "ligatures require native swash shaping")
+    )]
+    pub(crate) fn has_ligatures(&self) -> bool {
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
+        {
+            self.swash_state.has_ligatures()
+        }
+        #[cfg(not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )))]
+        {
+            false
         }
     }
 
@@ -154,9 +318,13 @@ impl GlyphAtlas {
             return;
         }
         self.font_family = font_family.map(str::to_owned);
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
         {
-            self.swash_state = SwashFontState::load(font_family);
+            self.swash_state = shaping::SwashFontState::load(font_family);
+            self.ligature_cache.clear();
         }
         self.clear();
     }
@@ -164,11 +332,17 @@ impl GlyphAtlas {
     /// Computes physical pixel cell metrics for `font_size_px` and `line_height`.
     #[must_use]
     #[cfg_attr(
-        not(feature = "ghostty"),
+        not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )),
         expect(clippy::unused_self, reason = "the font is loaded only with ghostty")
     )]
     pub(crate) fn cell_metrics(&self, font_size_px: f32, line_height: f32) -> CellMetrics {
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
         {
             if let Some(metrics) = self.swash_state.cell_metrics(font_size_px, line_height) {
                 return metrics;
@@ -178,23 +352,185 @@ impl GlyphAtlas {
     }
 
     /// Looks up or rasterizes and packs `key`, returning its atlas placement.
+    ///
+    /// Returns `None` while an asynchronous fallback font is still loading in the background so
+    /// the caller renders nothing rather than caching a wrong replacement glyph.
     pub(crate) fn get_or_insert(&mut self, key: GlyphKey, font_size_px: f32) -> Option<GlyphEntry> {
         if let Some(&entry) = self.entries.get(&key) {
             return Some(entry);
         }
 
-        let raster = self.rasterize(key, font_size_px)?;
+        let raster = self.rasterize_char(key, font_size_px)?;
+        let entry = self.pack_raster(raster)?;
+        self.entries.insert(key, entry);
+        Some(entry)
+    }
+
+    /// Looks up or shapes, rasterizes, and packs a multi-codepoint grapheme cluster (ZWJ emoji,
+    /// regional indicator flags, skin tone modifiers, VS16 sequences, or combining diacritics).
+    ///
+    /// Returns `None` while an asynchronous fallback font is still loading in the background.
+    pub(crate) fn get_or_insert_cluster(
+        &mut self,
+        cluster: &str,
+        font_size_px: f32,
+        bold: bool,
+        italic: bool,
+    ) -> Option<GlyphEntry> {
+        let key = ClusterKey {
+            text: cluster.into(),
+            size_tenths: quantize_size(font_size_px),
+            bold,
+            italic,
+        };
+        if let Some(&entry) = self.cluster_entries.get(&key) {
+            return Some(entry);
+        }
+
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
+        let raster = match self.swash_state.rasterize_cluster(
+            cluster,
+            font_size_px,
+            bold,
+            italic,
+            self.waker.as_ref(),
+        ) {
+            RasterOutcome::Ready(glyph) => glyph,
+            RasterOutcome::Pending => return None,
+            RasterOutcome::Missing => {
+                let first = cluster.chars().next().unwrap_or(' ');
+                rasterize_fallback_glyph(
+                    GlyphKey::new(first, font_size_px, bold, italic),
+                    font_size_px,
+                )
+            }
+        };
+
+        #[cfg(not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )))]
+        let raster = {
+            let first = cluster.chars().next().unwrap_or(' ');
+            rasterize_fallback_glyph(
+                GlyphKey::new(first, font_size_px, bold, italic),
+                font_size_px,
+            )
+        };
+
+        let entry = self.pack_raster(raster)?;
+        self.cluster_entries.insert(key, entry);
+        Some(entry)
+    }
+
+    /// Shapes a contiguous same-style ASCII run using the primary monospace font's `calt`/`liga`
+    /// OpenType features. Returns `Some(glyphs)` only when shaping actually formed a ligature.
+    #[cfg_attr(
+        not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )),
+        expect(clippy::unused_self, reason = "ligature shaping requires native swash")
+    )]
+    pub(crate) fn shape_ligature_run(
+        &mut self,
+        run: &str,
+        font_size_px: f32,
+        bold: bool,
+        italic: bool,
+        cell_width: f32,
+    ) -> Option<Vec<ShapedCellGlyph>> {
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
+        {
+            if !self.swash_state.has_ligatures() || run.len() < 2 {
+                return None;
+            }
+            let size_tenths = quantize_size(font_size_px);
+            let cache_key = (Box::<str>::from(run), size_tenths);
+            let shaped = if let Some(cached) = self.ligature_cache.get(&cache_key) {
+                cached.clone()
+            } else {
+                let computed = self.swash_state.shape_ligature_run(run, font_size_px);
+                if self.ligature_cache.len() >= MAX_LIGATURE_CACHE {
+                    self.ligature_cache.clear();
+                }
+                self.ligature_cache.insert(cache_key, computed.clone());
+                computed
+            }?;
+
+            let mut out = Vec::with_capacity(shaped.len());
+            for pos in shaped {
+                if let Some(entry) =
+                    self.get_or_insert_shaped_glyph(pos.glyph_id, font_size_px, bold, italic)
+                    && entry.width > 0
+                    && entry.height > 0
+                {
+                    // Anchor each cluster to its exact terminal grid column so long lines never
+                    // drift horizontally from the cell grid.
+                    let x_offset = (pos.cluster_col as f32) * cell_width + pos.x;
+                    out.push(ShapedCellGlyph {
+                        entry,
+                        x_offset,
+                        y_offset: pos.y,
+                    });
+                }
+            }
+            Some(out)
+        }
+        #[cfg(not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )))]
+        {
+            let _ = (run, font_size_px, bold, italic, cell_width);
+            None
+        }
+    }
+
+    #[cfg(all(
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
+    fn get_or_insert_shaped_glyph(
+        &mut self,
+        glyph_id: u16,
+        font_size_px: f32,
+        bold: bool,
+        italic: bool,
+    ) -> Option<GlyphEntry> {
+        let key = ShapedGlyphKey {
+            glyph_id,
+            size_tenths: quantize_size(font_size_px),
+            bold,
+            italic,
+        };
+        if let Some(&entry) = self.shaped_entries.get(&key) {
+            return Some(entry);
+        }
+        let raster =
+            self.swash_state
+                .rasterize_primary_glyph_id(glyph_id, font_size_px, bold, italic)?;
+        let entry = self.pack_raster(raster)?;
+        self.shaped_entries.insert(key, entry);
+        Some(entry)
+    }
+
+    fn pack_raster(&mut self, raster: RasterizedGlyph) -> Option<GlyphEntry> {
         if raster.width == 0 || raster.height == 0 {
-            let empty = GlyphEntry {
+            return Some(GlyphEntry {
                 uv: [0.0; 4],
                 bearing_x: raster.bearing_x,
                 bearing_y: raster.bearing_y,
                 width: 0,
                 height: 0,
                 is_color: raster.is_color,
-            };
-            self.entries.insert(key, empty);
-            return Some(empty);
+            });
         }
 
         let (x, y) = self.allocate_slot(raster.width, raster.height)?;
@@ -215,7 +551,6 @@ impl GlyphAtlas {
             height: raster.height,
             is_color: raster.is_color,
         };
-        self.entries.insert(key, entry);
         self.dirty = true;
         Some(entry)
     }
@@ -257,7 +592,11 @@ impl GlyphAtlas {
     }
 
     /// Whether a real `swash` system font is loaded.
-    #[cfg(all(test, not(target_arch = "wasm32"), feature = "ghostty"))]
+    #[cfg(all(
+        test,
+        all(target_pointer_width = "64", not(target_os = "ios")),
+        feature = "ghostty"
+    ))]
     pub(crate) fn has_swash_font(&self) -> bool {
         self.swash_state.has_font()
     }
@@ -268,6 +607,12 @@ impl GlyphAtlas {
         self.cursor_y = GLYPH_PADDING;
         self.shelf_height = 0;
         self.entries.clear();
+        self.cluster_entries.clear();
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
+        self.shaped_entries.clear();
         self.dirty = true;
     }
 
@@ -339,6 +684,22 @@ impl GlyphAtlas {
             entry.uv[2] *= scale;
             entry.uv[3] *= scale;
         }
+        for entry in self.cluster_entries.values_mut() {
+            entry.uv[0] *= scale;
+            entry.uv[1] *= scale;
+            entry.uv[2] *= scale;
+            entry.uv[3] *= scale;
+        }
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
+        for entry in self.shaped_entries.values_mut() {
+            entry.uv[0] *= scale;
+            entry.uv[1] *= scale;
+            entry.uv[2] *= scale;
+            entry.uv[3] *= scale;
+        }
 
         self.width = new_size;
         self.height = new_size;
@@ -366,217 +727,43 @@ impl GlyphAtlas {
     }
 
     #[cfg_attr(
-        not(feature = "ghostty"),
+        not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )),
         expect(clippy::unused_self, reason = "the font is loaded only with ghostty")
     )]
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "both builds share the optional glyph signature"
+    #[cfg_attr(
+        not(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        )),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "both builds share the optional glyph signature"
+        )
     )]
-    fn rasterize(&mut self, key: GlyphKey, font_size_px: f32) -> Option<RasterizedGlyph> {
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+    fn rasterize_char(&mut self, key: GlyphKey, font_size_px: f32) -> Option<RasterizedGlyph> {
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
         {
-            if let Some(glyph) = self.swash_state.rasterize(key, font_size_px) {
-                return Some(glyph);
+            match self
+                .swash_state
+                .rasterize_char(key, font_size_px, self.waker.as_ref())
+            {
+                RasterOutcome::Ready(glyph) => return Some(glyph),
+                RasterOutcome::Pending => return None,
+                RasterOutcome::Missing => {}
             }
         }
         Some(rasterize_fallback_glyph(key, font_size_px))
     }
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
-struct SwashFontState {
-    font_data: Option<Vec<u8>>,
-    scale_cx: swash::scale::ScaleContext,
-}
-
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
-impl SwashFontState {
-    fn load(preferred_family: Option<&str>) -> Self {
-        let font_data = discover_system_mono_font(preferred_family);
-        Self {
-            font_data,
-            scale_cx: swash::scale::ScaleContext::new(),
-        }
-    }
-
-    #[cfg(test)]
-    fn has_font(&self) -> bool {
-        self.font_data.is_some()
-    }
-
-    fn font_ref(&self) -> Option<swash::FontRef<'_>> {
-        let bytes = self.font_data.as_deref()?;
-        swash::FontRef::from_index(bytes, 0)
-    }
-
-    fn cell_metrics(&self, font_size_px: f32, line_height: f32) -> Option<CellMetrics> {
-        let font = self.font_ref()?;
-        let size = font_size_px.clamp(6.0, 256.0);
-        let lh = line_height.clamp(1.0, 3.0);
-        let metrics = font.metrics(&[]).scale(size);
-        let gid = font.charmap().map('0');
-        let advance = if gid != 0 {
-            font.glyph_metrics(&[]).scale(size).advance_width(gid)
-        } else {
-            metrics.average_width
-        };
-        let cell_width = if advance.is_finite() && advance > 1.0 {
-            advance.round().max(4.0)
-        } else {
-            (size * 0.6).round().max(4.0)
-        };
-        let natural_height = (metrics.ascent + metrics.descent + metrics.leading).max(size);
-        let cell_height = (size * lh).max(natural_height).round().max(8.0);
-        let extra = (cell_height - (metrics.ascent + metrics.descent)).max(0.0);
-        let baseline = (metrics.ascent + extra * 0.5)
-            .clamp(metrics.ascent.min(cell_height), cell_height)
-            .round();
-        Some(CellMetrics {
-            cell_width,
-            cell_height,
-            baseline,
-        })
-    }
-
-    fn rasterize(&mut self, key: GlyphKey, font_size_px: f32) -> Option<RasterizedGlyph> {
-        let bytes = self.font_data.as_deref()?;
-        let font = swash::FontRef::from_index(bytes, 0)?;
-        let glyph_id = font.charmap().map(key.ch);
-        if glyph_id == 0 && key.ch != ' ' {
-            return None;
-        }
-        let size = font_size_px.clamp(6.0, 256.0);
-        let mut scaler = self.scale_cx.builder(font).size(size).hint(true).build();
-        let mut render = swash::scale::Render::new(&[
-            swash::scale::Source::ColorOutline(0),
-            swash::scale::Source::ColorBitmap(swash::scale::StrikeWith::BestFit),
-            swash::scale::Source::Outline,
-        ]);
-        render.format(swash::zeno::Format::Alpha);
-        if key.bold {
-            render.embolden(0.5);
-        }
-        if key.italic {
-            render.transform(Some(swash::zeno::Transform::skew(
-                swash::zeno::Angle::from_degrees(-10.0),
-                swash::zeno::Angle::from_degrees(0.0),
-            )));
-        }
-
-        let image = render.render(&mut scaler, glyph_id)?;
-        let width = image.placement.width;
-        let height = image.placement.height;
-        let bearing_x = image.placement.left as f32;
-        let bearing_y = image.placement.top as f32;
-        let pixel_count = usize::try_from(width * height).unwrap_or(0);
-
-        match image.content {
-            swash::scale::image::Content::Mask => {
-                let mut rgba = Vec::with_capacity(pixel_count * 4);
-                for &alpha in image.data.iter().take(pixel_count) {
-                    rgba.extend_from_slice(&[alpha, alpha, alpha, alpha]);
-                }
-                Some(RasterizedGlyph {
-                    width,
-                    height,
-                    bearing_x,
-                    bearing_y,
-                    is_color: false,
-                    rgba,
-                })
-            }
-            swash::scale::image::Content::Color => {
-                let mut rgba = Vec::with_capacity(pixel_count * 4);
-                for px in image.data.as_chunks::<4>().0.iter().take(pixel_count) {
-                    let a = u16::from(px[3]);
-                    let r = u8::try_from((u16::from(px[0]) * a + 127) / 255).unwrap_or(0);
-                    let g = u8::try_from((u16::from(px[1]) * a + 127) / 255).unwrap_or(0);
-                    let b = u8::try_from((u16::from(px[2]) * a + 127) / 255).unwrap_or(0);
-                    rgba.extend_from_slice(&[r, g, b, px[3]]);
-                }
-                Some(RasterizedGlyph {
-                    width,
-                    height,
-                    bearing_x,
-                    bearing_y,
-                    is_color: true,
-                    rgba,
-                })
-            }
-            swash::scale::image::Content::SubpixelMask => {
-                let mut rgba = Vec::with_capacity(pixel_count * 4);
-                for px in image.data.as_chunks::<4>().0.iter().take(pixel_count) {
-                    let avg =
-                        u8::try_from((u16::from(px[0]) + u16::from(px[1]) + u16::from(px[2])) / 3)
-                            .unwrap_or(0);
-                    rgba.extend_from_slice(&[avg, avg, avg, avg]);
-                }
-                Some(RasterizedGlyph {
-                    width,
-                    height,
-                    bearing_x,
-                    bearing_y,
-                    is_color: false,
-                    rgba,
-                })
-            }
-        }
-    }
-}
-
-#[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
-fn discover_system_mono_font(preferred_family: Option<&str>) -> Option<Vec<u8>> {
-    // 1. Try common OS monospace font files directly (fast, zero subprocess overhead).
-    const CANDIDATES: &[&str] = &[
-        // Linux
-        "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
-        "/usr/share/fonts/TTF/MesloLGLNerdFontMono-Regular.ttf",
-        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
-        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
-        "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
-        "/usr/share/fonts/gnu-free/FreeMono.ttf",
-        "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
-        // macOS
-        "/System/Library/Fonts/SFNSMono.ttf",
-        "/System/Library/Fonts/Menlo.ttc",
-        "/System/Library/Fonts/Monaco.ttf",
-        "/Library/Fonts/Courier New.ttf",
-        // Windows
-        "C:\\Windows\\Fonts\\CascadiaMono.ttf",
-        "C:\\Windows\\Fonts\\consola.ttf",
-        "C:\\Windows\\Fonts\\lucon.ttf",
-    ];
-
-    if let Some(family) = preferred_family {
-        let lower = family.to_ascii_lowercase();
-        for path in CANDIDATES {
-            let file_lower = path.to_ascii_lowercase();
-            if file_lower.contains(&lower)
-                && let Ok(bytes) = std::fs::read(path)
-                && swash::FontRef::from_index(&bytes, 0).is_some()
-            {
-                return Some(bytes);
-            }
-        }
-    }
-
-    for path in CANDIDATES {
-        if let Ok(bytes) = std::fs::read(path)
-            && swash::FontRef::from_index(&bytes, 0).is_some()
-        {
-            return Some(bytes);
-        }
-    }
-
-    None
-}
-
 /// Crisp 5x7 procedural bitmap rasterizer scaled cleanly to `font_size_px`, used when `swash` is
-/// unavailable (default non-ghostty builds, `wasm32`) or when a glyph is missing from the font.
+/// unavailable (non-ghostty builds, iOS, `wasm32`) or when a glyph is missing from the font.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

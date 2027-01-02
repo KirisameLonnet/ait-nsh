@@ -38,6 +38,7 @@ pub(crate) struct GhosttyEmulator {
     last_palette_bg: Option<[u8; 4]>,
     last_palette_fg: Option<[u8; 4]>,
     last_palette_cursor: Option<[u8; 4]>,
+    last_palette_ansi: Option<[[u8; 4]; 16]>,
     selection: Option<SelectionRange>,
     search: SearchState,
 }
@@ -55,6 +56,9 @@ impl GhosttyEmulator {
             rows,
             max_scrollback,
         })?;
+        // Enable Unicode UAX #29 grapheme clustering (mode 2027) so ZWJ emoji, flags, skin
+        // tones, and variation sequences stay in one cell like kitty and Ghostty.
+        let _ = terminal.set_mode(Mode::GRAPHEME_CLUSTER, true);
 
         let pty_events = Rc::clone(&events);
         terminal.on_pty_write(move |_term, data| {
@@ -93,15 +97,18 @@ impl GhosttyEmulator {
             last_palette_bg: None,
             last_palette_fg: None,
             last_palette_cursor: None,
+            last_palette_ansi: None,
             selection: None,
             search: SearchState::default(),
         })
     }
 
     fn sync_palette(&mut self, palette: &ResolvedTerminalPalette) {
+        let ansi_16: [[u8; 4]; 16] = std::array::from_fn(|i| palette.palette_256[i]);
         if self.last_palette_bg == Some(palette.background)
             && self.last_palette_fg == Some(palette.foreground)
             && self.last_palette_cursor == Some(palette.cursor)
+            && self.last_palette_ansi == Some(ansi_16)
         {
             return;
         }
@@ -141,6 +148,7 @@ impl GhosttyEmulator {
         self.last_palette_bg = Some(palette.background);
         self.last_palette_fg = Some(palette.foreground);
         self.last_palette_cursor = Some(palette.cursor);
+        self.last_palette_ansi = Some(ansi_16);
     }
 
     fn viewport_top_row(&self) -> usize {
@@ -190,6 +198,7 @@ impl TerminalEmulator for GhosttyEmulator {
 
     fn reset(&mut self) {
         self.terminal.reset();
+        let _ = self.terminal.set_mode(Mode::GRAPHEME_CLUSTER, true);
         self.selection = None;
         self.search.clear();
     }
@@ -279,6 +288,7 @@ impl TerminalEmulator for GhosttyEmulator {
         };
 
         let mut cells = Vec::with_capacity(usize::from(cols) * usize::from(rows));
+        let mut graphemes: Vec<(usize, Box<str>)> = Vec::new();
         let mut grapheme_buf = String::with_capacity(8);
 
         if let Ok(mut row_iteration) = self.row_iter.update(&snapshot) {
@@ -350,7 +360,13 @@ impl TerminalEmulator for GhosttyEmulator {
 
                         grapheme_buf.clear();
                         let ch = if cell_handle.graphemes_utf8(&mut grapheme_buf).is_ok() {
-                            grapheme_buf.chars().next().unwrap_or(' ')
+                            let mut chars = grapheme_buf.chars();
+                            let first = chars.next().unwrap_or(' ');
+                            if chars.next().is_some() {
+                                flags.insert(CellFlags::HAS_GRAPHEME);
+                                graphemes.push((cells.len(), grapheme_buf.as_str().into()));
+                            }
+                            first
                         } else {
                             ' '
                         };
@@ -380,6 +396,7 @@ impl TerminalEmulator for GhosttyEmulator {
             });
         }
         cells.truncate(expected);
+        graphemes.retain(|(idx, _)| *idx < expected);
 
         GridSnapshot {
             cols,
@@ -387,6 +404,7 @@ impl TerminalEmulator for GhosttyEmulator {
             total_lines,
             viewport_top,
             cells,
+            graphemes,
             cursor,
             selection: self.selection,
             search_matches: self.search.matches.clone(),

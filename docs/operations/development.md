@@ -17,6 +17,25 @@ nsh run                                  # 启动当前平台的应用
 
 `.nsh/` 是生成目录，不编辑也不提交。
 
+## 终端引擎与 Zig
+
+终端默认使用 libghostty，构建时由 Zig 编译，需要 Zig 0.15.2 或更新的 0.15.x，其他版本不行。
+构建脚本在 `ZIG`（设置后只用它）、`PATH` 上的 `zig` 和 `zig-0.15`、Homebrew 的 `zig@0.15` 中
+挑选可用的一个，因此 0.15 可以与别的版本并存。首次构建需要联网拉取 Ghostty 源码和 Zig 依赖。
+
+| 目标                            | 终端引擎     | 开发机另需                                   |
+| ------------------------------- | ------------ | -------------------------------------------- |
+| Linux                           | libghostty   | Zig                                          |
+| macOS                           | libghostty   | Zig、Xcode                                   |
+| Windows                         | libghostty   | Zig                                          |
+| Android `arm64-v8a`、`x86_64`   | libghostty   | Zig、SDK 与 NDK（经 `ANDROID_HOME` 查找）    |
+| Android `armeabi-v7a`           | nsh 文本终端 | SDK 与 NDK                                   |
+| iOS                             | nsh 文本终端 | Xcode                                        |
+| Web                             | nsh 文本终端 | 无                                           |
+
+`nsh check` 和 `nsh test` 会编译本机目标，所以在 Linux、macOS 和 Windows 上开发其他目标也需要 Zig。
+目前只有 Linux 实际验证过。
+
 ## 修改前
 
 ```bash

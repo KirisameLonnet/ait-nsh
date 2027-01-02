@@ -75,6 +75,8 @@
             pkgs.cargo
             pkgs.rustfmt
             pkgs.clippy
+            # libghostty, the terminal engine, builds with Zig 0.15 only
+            pkgs.zig_0_15
             pkgs.git
             pkgs.pkg-config
           ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [

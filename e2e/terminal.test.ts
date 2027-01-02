@@ -23,6 +23,7 @@ describe("terminals against a real daemon", () => {
         throw error;
       }
     };
+    const lines = () => app.texts().flatMap((text) => text.split("\n"));
     const shown = () => app.texts().join("\n");
     const times = (text: string) => shown().split(text).length - 1;
     const see = (text: string) => app.waitUntil(() => shown().includes(text), slow);
@@ -88,12 +89,18 @@ describe("terminals against a real daemon", () => {
       // Far more than a tab shows: the list also builds the lines just outside the view.
       await run('seq 1 400 | sed s/^/row-/');
       await see("row-400");
-      expect(app.texts()).not.toContain("row-2");
+      expect(lines()).not.toContain("row-2");
       await app.wheel("label:Terminal", { y: -50_000 });
-      await app.waitUntil(() => app.texts().includes("row-2"), slow);
-      expect(app.texts()).not.toContain("row-400");
+      await app.waitUntil(() => lines().includes("row-2"), slow);
+      expect(lines()).not.toContain("row-400");
       await app.wheel("label:Terminal", { y: 50_000 });
-      await app.waitUntil(() => app.texts().includes("row-400"), slow);
+      await app.waitUntil(() => lines().includes("row-400"), slow);
+    });
+    await step("a drag selects, and a press lets go", async () => {
+      await app.drag("label:Terminal", { x: 120, y: 60 });
+      await app.press("label:Terminal");
+      await run('echo still""-here');
+      await see("still-here");
     });
     await step("e. after a lost connection the screen is back, once", async () => {
       await run("clear");

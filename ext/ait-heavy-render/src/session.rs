@@ -595,6 +595,14 @@ impl TerminalSession {
         }
     }
 
+    /// The text of the screen as the grid draws it, one line per row.
+    pub(crate) fn screen_text(&self) -> String {
+        self.bridge
+            .lock()
+            .map(|bridge| bridge.snapshot.screen_text())
+            .unwrap_or_default()
+    }
+
     fn publish_snapshot(&mut self) {
         self.revision = self.revision.saturating_add(1);
         let snapshot = Arc::new(self.emulator.snapshot(&self.palette, self.revision));

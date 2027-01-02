@@ -4,3 +4,7 @@
 # Its debug assertions turn layouts it would draw into panics.
 debug-assertions = false
 opt-level = 3
+
+# The copy picks a suitable Zig and always builds the terminal engine optimized (its Cargo.toml).
+[patch.crates-io]
+libghostty-vt-sys = { path = "ext/vendor/libghostty-vt-sys" }

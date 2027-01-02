@@ -12,7 +12,10 @@ const SCROLLBACK: usize = 100;
 fn engines(cols: u16, rows: u16) -> Vec<Box<dyn TerminalEmulator>> {
     vec![
         Box::new(PureVtEmulator::new(cols, rows, SCROLLBACK)),
-        #[cfg(all(not(target_arch = "wasm32"), feature = "ghostty"))]
+        #[cfg(all(
+            all(target_pointer_width = "64", not(target_os = "ios")),
+            feature = "ghostty"
+        ))]
         Box::new(
             crate::emulator::ghostty::GhosttyEmulator::new(cols, rows, SCROLLBACK)
                 .expect("ghostty starts"),
@@ -232,6 +235,35 @@ fn huge_parameters_neither_crash_nor_grow() {
             emulator.scrollback_len()
         );
         assert!(emulator.all_text().ends_with("line 19999"));
+    }
+}
+
+#[test]
+fn the_screen_reads_as_it_is_drawn() {
+    let palette = ResolvedTerminalPalette::default();
+    for mut emulator in engines(COLS, ROWS) {
+        emulator.feed("a中b  \r\n\x1b[8mpw\x1b[28m!\r\n".as_bytes());
+        let text = emulator.snapshot(&palette, 1).screen_text();
+        assert_eq!(text, "a中b\n  !\n\n\n\n");
+    }
+}
+
+#[test]
+fn composite_emoji_and_combining_marks_stay_in_single_cells() {
+    let palette = ResolvedTerminalPalette::default();
+    let sample = "e\u{0301} \u{1f44d}\u{1f3fd}\u{1f1e8}\u{1f1f3}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}!";
+    for mut emulator in engines(COLS, ROWS) {
+        emulator.feed(sample.as_bytes());
+        let snap = emulator.snapshot(&palette, 1);
+        assert_eq!(snap.screen_text().lines().next().unwrap_or(""), sample);
+        assert_eq!(snap.grapheme_at(0), Some("e\u{0301}"));
+        assert_eq!(snap.grapheme_at(2), Some("\u{1f44d}\u{1f3fd}"));
+        assert_eq!(snap.grapheme_at(4), Some("\u{1f1e8}\u{1f1f3}"));
+        assert_eq!(
+            snap.grapheme_at(6),
+            Some("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}")
+        );
+        assert_eq!(snap.cell(8, 0).expect("trailing !").ch, '!');
     }
 }
 
