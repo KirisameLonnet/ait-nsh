@@ -409,6 +409,7 @@ async fn a_guest_lists_directories_without_subscribe_or_sync() {
     .await;
 }
 
+#[expect(clippy::too_many_lines, reason = "one scenario, told in order")]
 #[tokio::test(start_paused = true)]
 async fn a_guest_agent_updates_status_from_turn_stream_events() {
     local(async {
@@ -593,8 +594,7 @@ async fn a_guest_timeline_subscription_narrows_around_a_forbidden_agent() {
         let last = daemon
             .recorded_requests()
             .into_iter()
-            .filter(|req| req.method == "agent.timeline.set_subscription.request")
-            .last()
+            .rfind(|req| req.method == "agent.timeline.set_subscription.request")
             .expect("last subscription");
         assert_eq!(last.params, json!({ "agentIds": ["a-guest"] }));
     })

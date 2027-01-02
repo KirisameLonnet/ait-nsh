@@ -19,7 +19,9 @@ import {
   setNewProjectOpen,
   openNewWorkspace,
 } from "@/sidebar";
+import { isGuestHost } from "@/hosts";
 import { mayWrite } from "@/hosts/shared-prefs";
+import { openShareSheet } from "@/sharing";
 import { getAgentStreamController } from "@/stream";
 import { appearanceMode, setAppearance } from "@/theme";
 import { toast } from "@/ui";
@@ -246,6 +248,27 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
     const panel = shell.focusedPanel();
     return panel?.target.kind === "agent" ? panel.target.agentId : undefined;
   };
+  const activeAgentPanel = () => {
+    const panel = shell.focusedPanel();
+    return panel?.target.kind === "agent"
+      ? { panel, agentId: panel.target.agentId }
+      : undefined;
+  };
+  const activeAgent = () => {
+    const found = activeAgentPanel();
+    return found ? shell.store.agentById(found.agentId, found.panel.serverId) : undefined;
+  };
+  const canShareActiveAgent = () => {
+    const found = activeAgentPanel();
+    const agent = activeAgent();
+    if (!found || !agent) return false;
+    const host = (shell.store.allHosts?.() ?? shell.store.hosts()).find(
+      (h) => h.id === found.panel.serverId,
+    );
+    if (isGuestHost(host)) return false;
+    const ws = shell.store.workspaceById(agent.workspaceId, found.panel.serverId);
+    return ws?.viewerOnly !== true;
+  };
   const activeController = () => getAgentStreamController(activeAgentId());
   const bound = SHORTCUTS.flatMap((row): CommandDescriptor[] => {
     const action = all[row.id];
@@ -346,6 +369,23 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
       category: "agent",
       when: () => activeController() != null,
       run: () => activeController()?.openExport(),
+    },
+    {
+      id: "agent.share",
+      title: "Share agent",
+      category: "agent",
+      when: canShareActiveAgent,
+      run: () => {
+        const found = activeAgentPanel();
+        const agent = activeAgent();
+        if (!found || !agent) return;
+        openShareSheet({
+          serverId: found.panel.serverId,
+          resourceKind: "agent",
+          resourceKey: agent.id,
+          displayName: agent.title,
+        });
+      },
     },
   ];
 }

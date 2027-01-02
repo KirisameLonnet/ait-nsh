@@ -62,7 +62,7 @@ describe("design2 shots", () => {
     try {
       await app.waitFor("label:Fork turn", { timeout: 10_000 });
       await app.press("label:Fork turn");
-      await app.waitFor("Fork to new workspace", { timeout: 5_000 });
+      await app.waitFor("Fork in a new workspace", { timeout: 5_000 });
       await app.keyboard.press("escape");
       await app.press("label:Rewind to this message >> nth=0");
       await app.waitFor("This action cannot be undone", { timeout: 5_000 });

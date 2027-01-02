@@ -253,10 +253,9 @@ async fn sync_timeline_set(
         .request(METHOD, json!({ "agentIds": &ids }), None)
         .await
     {
-        Ok(_) => return,
         Err(error)
             if ids.len() > 1 && matches!(error.code.as_str(), "forbidden" | "agent_not_found") => {}
-        Err(_) => return,
+        Ok(_) | Err(_) => return,
     }
     let mut kept = Vec::new();
     for id in ids {

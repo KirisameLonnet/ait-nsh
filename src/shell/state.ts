@@ -31,6 +31,7 @@ const layoutsSig = signal<Readonly<Record<string, DockAreaLayout>>>({});
 const activePanelsSig = signal<Readonly<Record<string, string | null>>>({});
 const anchorSig = signal<string | null>(null);
 const renameAgentSig = signal<{ id: string; title: string; serverId?: string } | null>(null);
+const renameTerminalSig = signal<{ id: string; title: string; serverId: string } | null>(null);
 const closeConfirmSig = signal<readonly OpenWorkspacePanel[] | null>(null);
 const statusItemsSig = signal<readonly StatusItemId[]>(DEFAULT_STATUS_ITEMS);
 
@@ -57,6 +58,7 @@ export const dockLayouts = () => layoutsSig();
 export const rememberedActivePanels = () => activePanelsSig();
 export const anchorPanelId = () => anchorSig();
 export const renameAgent = () => renameAgentSig();
+export const renameTerminal = () => renameTerminalSig();
 export const closeConfirm = () => closeConfirmSig();
 export const statusItems = () => statusItemsSig();
 
@@ -69,6 +71,9 @@ export const setAnchorPanelId = (panelId: string | null) => anchorSig.set(panelI
 export const setRenameAgent = (
   agent: { id: string; title: string; serverId?: string } | null,
 ) => renameAgentSig.set(agent);
+export const setRenameTerminal = (
+  terminal: { id: string; title: string; serverId: string } | null,
+) => renameTerminalSig.set(terminal);
 export const setCloseConfirm = (panels: readonly OpenWorkspacePanel[] | null) =>
   closeConfirmSig.set(panels);
 

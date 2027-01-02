@@ -5,8 +5,16 @@ import { computed, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { joinPath } from "@/panels/files/path";
-import { Button, Menu, MenuContent, MenuItem, MenuTrigger, toast } from "@/ui";
-import { CheckIcon, ChevronDownIcon } from "@/ui/icons";
+import {
+  Button,
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+  toast,
+} from "@/ui";
+import { ChevronDownIcon } from "@/ui/icons";
 
 import { DesktopOpenerContext } from "./opener";
 import {
@@ -55,16 +63,11 @@ export function OpenInEditorButton(props: { readonly filePath?: string }) {
               accessibilityLabel="Choose editor"
             />
             <MenuContent align="end">
-              <Each of={targets()} key={(one) => one.id}>
-                {(one) => (
-                  <MenuItem
-                    icon={one().id === target().id ? CheckIcon : undefined}
-                    onSelect={() => open(one().id)}
-                  >
-                    {one().label}
-                  </MenuItem>
-                )}
-              </Each>
+              <MenuRadioGroup value={target().id} onValueChange={(id) => open(id)}>
+                <Each of={targets()} key={(one) => one.id}>
+                  {(one) => <MenuRadioItem value={one().id}>{one().label}</MenuRadioItem>}
+                </Each>
+              </MenuRadioGroup>
             </MenuContent>
           </Menu>
         </View>

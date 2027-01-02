@@ -10,6 +10,7 @@ import {
   Tree,
   type TreeEntry,
   type TreeItem,
+  Undo2Icon,
 } from "@/ui";
 
 interface ChangeNode {
@@ -145,13 +146,14 @@ export function ChangedFilesTree(props: ChangedFilesTreeProps) {
           </ContextMenuTrigger>
           <ContextMenuContent>
             <ContextMenuItem
+              icon={Undo2Icon}
               destructive
               onSelect={() => {
                 const current = node();
                 if (current) props.onDiscard?.(current.paths, current.path);
               }}
             >
-              {row.entry.folder ? "Discard folder changes…" : "Discard changes…"}
+              {row.entry.folder ? "Discard folder changes" : "Discard changes"}
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>

@@ -53,13 +53,13 @@ fn downloads_artifact_and_respects_cancel() {
         expected_size: payload.len() as u64,
     };
     let cancelled = Arc::new(AtomicBool::new(false));
-    let mut progress_seen = 0.0;
+    let mut progress_seen = None;
     let saved = download_to_dir(&target, &dir, &cancelled, |p| {
-        progress_seen = p.done;
+        progress_seen = Some(p.done);
     })
     .expect("downloaded");
     assert_eq!(std::fs::read(&saved.path).expect("read"), payload);
-    assert_eq!(progress_seen, payload.len() as f64);
+    assert_eq!(progress_seen, Some(byte_count(payload.len() as u64)));
 
     let pre_cancelled = Arc::new(AtomicBool::new(true));
     let err = download_to_dir(&target, &dir, &pre_cancelled, |_| {}).expect_err("cancelled");

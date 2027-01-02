@@ -5,9 +5,18 @@ import { AitStoreContext, type AitStorePort, type WorkspaceDescriptor } from "@/
 import { HostBadgeChip, isGuestHost, mayWrite } from "@/hosts";
 import { isMobileLayout, PANE_ROW } from "@/theme";
 import {
+  ArchiveIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CircleCheckIcon,
+  CircleIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
+  CopyIcon,
+  ExternalLinkIcon,
+  FolderGit2Icon,
+  FolderOpenIcon,
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
@@ -17,17 +26,23 @@ import {
   MenuCheckboxItem,
   MenuContent,
   MenuItem,
-  MenuSeparator,
+  menuItemGlyph,
   MenuSub,
   MenuSubContent,
   MenuSubTrigger,
   MenuTrigger,
   OverflowText,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  SettingsIcon,
+  Share2Icon,
   Spinner,
   SwipeAction,
   SwipeActions,
   SwipeActionsLeading,
   SwipeActionsTrailing,
+  TagIcon,
 } from "@/ui";
 
 import { IconEllipsis, IconEye, IconPin } from "./icons";
@@ -47,7 +62,6 @@ import {
   openWorkspaceInFileManager,
   openWorkspaceInNewWindow,
   setArchiveTarget,
-  setImportSessionTarget,
   setLabelManagerOpen,
   setMembersTarget,
   setRenameTarget,
@@ -465,40 +479,46 @@ function MetaValue(props: { item: MetaItem }) {
 }
 
 /** The actions shared by the row's context menu and its ellipsis menu. */
-function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort; pinnedList?: readonly WorkspaceDescriptor[] }) {
+export function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitStorePort; pinnedList?: readonly WorkspaceDescriptor[] }) {
   const ws = () => props.workspace;
   const host = () => (props.store.allHosts?.() ?? props.store.hosts()).find((h) => h.id === ws().serverId);
   const isLocalHost = () => host()?.isLocal === true;
   const may = (method: string) => mayWrite(props.store, ws(), method);
+  const subGlyph = () => menuItemGlyph();
 
   return (
     <>
-      <MenuItem onSelect={() => copyText(ws().path, "path")}>Copy path</MenuItem>
+      <MenuItem icon={CopyIcon} onSelect={() => copyText(ws().path, "path")}>
+        Copy path
+      </MenuItem>
       <If when={ws().branch}>
         {(branch) => (
-          <MenuItem onSelect={() => copyText(branch(), "branch name")}>Copy branch name</MenuItem>
+          <MenuItem icon={CopyIcon} onSelect={() => copyText(branch(), "branch name")}>
+            Copy branch name
+          </MenuItem>
         )}
       </If>
-      <If when={desktopAvailable && isLocalHost()}>
-        <MenuItem onSelect={() => void openWorkspaceInFileManager(ws(), isLocalHost())}>
-          Open in file manager
-        </MenuItem>
-      </If>
-      <If when={desktopAvailable}>
-        <MenuItem onSelect={() => openWorkspaceInNewWindow(ws())}>Open in new window</MenuItem>
-      </If>
-      <MenuSeparator />
-      <MenuItem disabled={!may("workspace.title.set.request")} onSelect={() => setRenameTarget(ws())}>
-        Rename…
+      <MenuItem
+        icon={PencilIcon}
+        disabled={!may("workspace.title.set.request")}
+        onSelect={() => setRenameTarget(ws())}
+      >
+        Rename workspace
       </MenuItem>
       <If when={may(ws().unread ? "workspace.mark_unread.request" : "workspace.clear_attention.request")}>
-        <MenuItem onSelect={() => props.store.markWorkspaceRead(ws().id, !ws().unread, ws().serverId)}>
+        <MenuItem
+          icon={ws().unread ? CircleCheckIcon : CircleIcon}
+          onSelect={() => props.store.markWorkspaceRead(ws().id, !ws().unread, ws().serverId)}
+        >
           {ws().unread ? "Mark as read" : "Mark as unread"}
         </MenuItem>
       </If>
       <If when={may("workspace.pin.set.request")}>
-        <MenuItem onSelect={() => props.store.toggleWorkspacePin(ws().id, ws().serverId)}>
-          {ws().pinned ? "Unpin" : "Pin"}
+        <MenuItem
+          icon={ws().pinned ? PinOffIcon : PinIcon}
+          onSelect={() => props.store.toggleWorkspacePin(ws().id, ws().serverId)}
+        >
+          {ws().pinned ? "Unpin" : "Pin to top"}
         </MenuItem>
       </If>
       <If when={props.pinnedList && props.pinnedList.length > 1 ? props.pinnedList : undefined}>
@@ -507,6 +527,7 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
           return (
             <>
               <MenuItem
+                icon={ArrowUpIcon}
                 disabled={idx() <= 0}
                 onSelect={() => {
                   const i = idx();
@@ -516,6 +537,7 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
                 Move up
               </MenuItem>
               <MenuItem
+                icon={ArrowDownIcon}
                 disabled={idx() < 0 || idx() >= list().length - 1}
                 onSelect={() => {
                   const i = idx();
@@ -528,9 +550,39 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
           );
         }}
       </If>
+      <MenuItem
+        icon={SettingsIcon}
+        onSelect={() => {
+          props.store.selectWorkspace(ws().serverId, ws().id);
+          props.store.openSettings("workspaces", ws().serverId);
+        }}
+      >
+        Workspace settings
+      </MenuItem>
+      <If when={ws().members}>
+        <MenuItem icon={FolderGit2Icon} onSelect={() => setMembersTarget(ws())}>
+          Projects…
+        </MenuItem>
+      </If>
+      <If when={!ws().viewerOnly && !isGuestHost(host())}>
+        <MenuItem icon={Share2Icon} onSelect={() => setShareTarget(ws())}>
+          Share…
+        </MenuItem>
+      </If>
       <If when={may("workspace.label.assignment.set.request")}>
         <MenuSub>
-          <MenuSubTrigger>Labels</MenuSubTrigger>
+          <MenuSubTrigger
+            leading={
+              <Icon
+                icon={TagIcon}
+                size={subGlyph().size}
+                tint={subGlyph().tint}
+                class={subGlyph().class}
+              />
+            }
+          >
+            Labels
+          </MenuSubTrigger>
           <MenuSubContent>
             <Each of={effectiveLabels(props.store, ws().serverId)} key={(l) => l.id}>
               {(label) => (
@@ -550,39 +602,25 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
           </MenuSubContent>
         </MenuSub>
       </If>
-      <If when={ws().members}>
-        <MenuItem onSelect={() => setMembersTarget(ws())}>Projects…</MenuItem>
+      <If when={desktopAvailable}>
+        <MenuItem icon={ExternalLinkIcon} onSelect={() => openWorkspaceInNewWindow(ws())}>
+          Open in new window
+        </MenuItem>
       </If>
-      <If when={!ws().viewerOnly && !isGuestHost(host())}>
-        <MenuItem onSelect={() => setShareTarget(ws())}>Share…</MenuItem>
+      <If when={desktopAvailable && isLocalHost()}>
+        <MenuItem
+          icon={FolderOpenIcon}
+          onSelect={() => void openWorkspaceInFileManager(ws(), isLocalHost())}
+        >
+          Open in file manager
+        </MenuItem>
       </If>
       <MenuItem
-        disabled={!may("agent.import.request")}
-        onSelect={() =>
-          setImportSessionTarget({
-            serverId: ws().serverId,
-            workspaceId: ws().id,
-            cwd: ws().path,
-          })
-        }
-      >
-        Import session…
-      </MenuItem>
-      <MenuItem
-        onSelect={() => {
-          props.store.selectWorkspace(ws().serverId, ws().id);
-          props.store.openSettings("workspaces", ws().serverId);
-        }}
-      >
-        Workspace settings
-      </MenuItem>
-      <MenuSeparator />
-      <MenuItem
-        destructive
+        icon={ArchiveIcon}
         disabled={!may("workspace.archive.request")}
         onSelect={() => setArchiveTarget(ws())}
       >
-        Archive…
+        Archive
       </MenuItem>
     </>
   );

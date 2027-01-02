@@ -16,6 +16,7 @@ export const copy = {
     open: "Open the Bot in {{workspace}}",
     openChat: "Open Bot chat",
     openWorkspace: "Open workspace",
+    openSettings: "Bot settings",
     failed: "Workspaces that could not be checked: {{count}}",
     unreachable: "Hosts that could not be reached: {{count}}",
   },

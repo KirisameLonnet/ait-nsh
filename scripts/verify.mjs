@@ -229,10 +229,15 @@ export function planVerification({
 }
 
 function git(args, { allowFailure = false } = {}) {
-  const result = spawnSync("git", args, { cwd: repository, encoding: "utf8" });
+  const result = spawnSync("git", args, {
+    cwd: repository,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (result.status === 0) return result.stdout;
   if (allowFailure) return null;
-  throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
+  const reason = result.error?.message ?? result.stderr.trim();
+  throw new Error(`git ${args.join(" ")} failed: ${reason}`);
 }
 
 const splitPaths = (output) => output.split("\0").filter(Boolean);
