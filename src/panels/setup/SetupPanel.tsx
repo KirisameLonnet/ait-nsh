@@ -1,30 +1,20 @@
-// Workspace setup progress panel (`workspace.setup.*`) and worktree manager (`workspace.worktree.*`).
+// Workspace setup progress panel (`workspace.setup.*`).
 // Matches `vendor/ait/apps/mobile/src/panels/setup-panel.tsx`.
 
 import { batch, cleanup, computed, effect, Scroll, signal, Text, token, View } from "nsh";
-import { AlertDialog } from "nsh/base";
 
 import { AitStoreContext, type PanelRegistration, type PanelRenderContext } from "@/contracts";
 import {
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  SegmentedControl,
-  SegmentedControlItem,
-  Spinner,
-  toast,
-  Icon,
-  CircleCheckIcon,
-  CircleAlertIcon,
-  SquareTerminalIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  Icon,
+  Spinner,
+  SquareTerminalIcon,
+  toast,
 } from "@/ui";
 
 import {
@@ -35,7 +25,6 @@ import {
   type SetupSummary,
   shouldAcceptSetupRevision,
   useWorkspaceSetupPort,
-  type WorktreeEntry,
 } from "./port";
 
 function formatDuration(ms: number | undefined): string {
@@ -115,13 +104,6 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
   const runError = signal<string | null>(null);
   const runOutcomeUnknown = signal(false);
 
-  const worktrees = signal<readonly WorktreeEntry[]>([]);
-  const wtLoading = signal(false);
-  const wtError = signal<string | null>(null);
-  const wtOutcomeUnknown = signal(false);
-  const wtBusy = signal(false);
-  const createOpen = signal(false);
-
   const applySnapshot = (next: SetupSnapshot | null) => {
     const prev = snapshot();
     if (next === null) {
@@ -151,6 +133,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
   const loadSetup = async () => {
     if (!port) return;
+    const targetWorkspaceId = workspaceId();
     const supportsObs = port.host(serverId()).supportsSetupObservation;
     batch(() => {
       loading.set(true);
@@ -159,8 +142,8 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
     try {
       if (supportsObs) {
         const [snap, sum] = await Promise.all([
-          port.setupStatus(workspaceId()),
-          port.setupSummary(workspaceId()),
+          port.setupStatus(targetWorkspaceId),
+          port.setupSummary(targetWorkspaceId),
         ]);
         batch(() => {
           applySnapshot(snap);
@@ -168,7 +151,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
           loading.set(false);
         });
       } else {
-        const snap = await port.setupStatus(workspaceId());
+        const snap = await port.setupStatus(targetWorkspaceId);
         batch(() => {
           applySnapshot(snap);
           loading.set(false);
@@ -182,36 +165,12 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
     }
   };
 
-  const loadWorktrees = async () => {
-    if (!port) return;
-    const ws = workspace();
-    if (!ws) return;
-    batch(() => {
-      wtLoading.set(true);
-      wtError.set(null);
-      wtOutcomeUnknown.set(false);
-    });
-    try {
-      const list = await port.listWorktrees(ws.serverId, { cwd: ws.path });
-      batch(() => {
-        worktrees.set(list);
-        wtLoading.set(false);
-      });
-    } catch (cause) {
-      batch(() => {
-        wtError.set(formatSetupError(cause));
-        wtLoading.set(false);
-      });
-    }
-  };
-
   effect(() => {
     if (!port) return;
     const wsId = workspaceId();
     const supportsObs = port.host(serverId()).supportsSetupObservation;
     queueMicrotask(() => {
       void loadSetup();
-      void loadWorktrees();
     });
     if (!supportsObs) return;
     const stop = port.setupSubscribe(
@@ -226,13 +185,14 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
   const runSetup = async () => {
     if (!port || runningSetup() || runOutcomeUnknown()) return;
+    const targetWorkspaceId = workspaceId();
     batch(() => {
       runningSetup.set(true);
       runError.set(null);
       runOutcomeUnknown.set(false);
     });
     try {
-      const result = await port.setupRun(workspaceId());
+      const result = await port.setupRun(targetWorkspaceId);
       if (result.started) {
         toast.success("Setup started");
       } else {
@@ -273,48 +233,6 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
     });
   };
 
-  const archiveWorktree = async (entry: WorktreeEntry) => {
-    if (!port || wtBusy()) return;
-    const label = entry.branchName ?? entry.worktreePath;
-    const answer = await AlertDialog.show({
-      title: `Archive "${label}"?`,
-      description: `Archive worktree "${label}" (${entry.worktreePath})? Uncommitted changes in that worktree may be removed and active agents inside it may be closed.`,
-      actions: [
-        { id: "cancel", label: "Cancel", role: "cancel" },
-        { id: "archive", label: "Archive", role: "destructive" },
-      ],
-    });
-    if (answer.action !== "archive") return;
-    batch(() => {
-      wtBusy.set(true);
-      wtError.set(null);
-      wtOutcomeUnknown.set(false);
-    });
-    try {
-      await port.archiveWorktree(serverId(), {
-        worktreePath: entry.worktreePath,
-        branchName: entry.branchName ?? undefined,
-        scope: "worktree",
-      });
-      toast.success("Worktree archived");
-      await loadWorktrees();
-    } catch (cause) {
-      const unknown = isSetupUnknownOutcome(cause);
-      const message = formatSetupError(cause);
-      batch(() => {
-        wtError.set(message);
-        wtOutcomeUnknown.set(unknown);
-      });
-      await AlertDialog.show({
-        title: unknown ? "Archive outcome unknown" : "Failed to archive worktree",
-        description: message,
-        actions: [{ id: "ok", label: "OK" }],
-      });
-    } finally {
-      wtBusy.set(false);
-    }
-  };
-
   const commands = computed<readonly SetupCommandSnapshot[]>(() => snapshot()?.commands ?? []);
   const autoExpandIndex = computed(() => resolveAutoExpandIndex(commands()));
   const standaloneLog = computed(() => {
@@ -336,7 +254,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
   return (
     <Scroll class="flex-1 bg-background">
-      <View class="gap-6 p-5">
+      <View class="gap-4 p-4">
         <If
           when={port}
           else={
@@ -345,458 +263,202 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
             </Text>
           }
         >
-          {(activePort) => (
-            <View class="gap-6">
-              {/* Setup Status */}
-              <View class="gap-3">
-                <View class="flex-row items-center justify-between gap-2">
-                  <View class="gap-0.5">
-                    <Text class="text-base font-semibold text-foreground">Workspace setup</Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {!hostState().online
-                        ? "Host is not connected"
-                        : statusLabel(snapshot()?.status ?? summary()?.status)}
-                    </Text>
-                  </View>
-                  <Button size="sm" variant="ghost" disabled={loading()} onPress={() => void loadSetup()}>
-                    Refresh
-                  </Button>
+          <View class="gap-3">
+            <If when={!hostState().online}>
+              <Text class="text-xs text-muted-foreground">Host is not connected</Text>
+            </If>
+
+            <If when={runError()}>
+              {(msg) => (
+                <View class="gap-2 rounded-lg bg-muted p-3">
+                  <Text class="text-xs text-destructive">{msg()}</Text>
+                  <If when={runOutcomeUnknown()}>
+                    <View class="flex-row">
+                      <Button size="sm" variant="outline" onPress={checkSetupStatus}>
+                        Check status
+                      </Button>
+                    </View>
+                  </If>
                 </View>
+              )}
+            </If>
 
-                <If when={runError()}>
-                  {(msg) => (
-                    <View class="gap-2 rounded-lg bg-muted p-3">
-                      <Text class="text-xs text-destructive">{msg()}</Text>
-                      <If when={runOutcomeUnknown()}>
-                        <View class="flex-row">
-                          <Button size="sm" variant="outline" onPress={checkSetupStatus}>
-                            Check status
-                          </Button>
-                        </View>
-                      </If>
-                    </View>
-                  )}
-                </If>
-
-                <If when={error()}>
-                  {(msg) => (
-                    <View class="gap-2 rounded-lg bg-muted p-3">
-                      <Text class="text-xs text-destructive">{msg()}</Text>
-                      <View class="flex-row">
-                        <Button size="sm" variant="outline" onPress={() => void loadSetup()}>
-                          Check status
-                        </Button>
-                      </View>
-                    </View>
-                  )}
-                </If>
-
-                <If when={snapshot()?.status === "blocked" && snapshot()?.blockedSource ? snapshot()!.blockedSource : null}>
-                  {(source) => (
-                    <View class="gap-2 rounded-lg bg-muted p-4">
-                      <Text class="text-sm font-semibold text-foreground">Setup was not run</Text>
-                      <Text class="text-xs text-muted-foreground">
-                        {`This PR comes from ${source().headRepository}, a different repository. Its setup and scripts could run code you have not reviewed.`}
-                      </Text>
-                      <If when={hostState().supportsSetupRun && hostState().online && !runOutcomeUnknown()}>
-                        <View class="flex-row">
-                          <Button size="sm" disabled={runningSetup()} onPress={() => void runSetup()}>
-                            {runningSetup() ? "Starting..." : "Run setup"}
-                          </Button>
-                        </View>
-                      </If>
-                    </View>
-                  )}
-                </If>
-
-                <If when={isWaiting() && snapshot()?.status !== "blocked"}>
-                  <View class="flex-row items-center justify-center gap-2 py-6">
-                    <Spinner tint={token("muted-foreground")} />
-                    <Text class="text-xs text-muted-foreground">Setting up workspace...</Text>
+            <If when={error()}>
+              {(msg) => (
+                <View class="gap-2 rounded-lg bg-muted p-3">
+                  <Text class="text-xs text-destructive">{msg()}</Text>
+                  <View class="flex-row">
+                    <Button size="sm" variant="outline" onPress={() => void loadSetup()}>
+                      Retry
+                    </Button>
                   </View>
-                </If>
+                </View>
+              )}
+            </If>
 
-                <If when={!isWaiting() && snapshot() && snapshot()?.status !== "blocked" ? snapshot() : null}>
-                  {(snap) => (
-                    <If when={commands().length > 0 || standaloneLog() || snap().error}>
-                      <View class="gap-3">
-                        <View class="flex-row items-center justify-between gap-2">
-                          <Text class={`text-sm font-medium ${statusToneClass(snap().status)}`}>
-                            {statusLabel(snap().status)}
-                          </Text>
-                          <If when={snap().branchName}>
-                            <Badge size="sm" variant="outline">
-                              {snap().branchName}
-                            </Badge>
-                          </If>
-                        </View>
+            <If
+              when={snapshot()?.status === "blocked" && snapshot()?.blockedSource ? snapshot()!.blockedSource : null}
+            >
+              {(source) => (
+                <View class="gap-2 rounded-lg bg-muted p-4">
+                  <Text class="text-sm font-semibold text-foreground">Setup was not run</Text>
+                  <Text class="text-xs text-muted-foreground">
+                    {`This PR comes from ${source().headRepository}, a different repository. Its setup and scripts could run code you have not reviewed.`}
+                  </Text>
+                  <If when={hostState().supportsSetupRun && hostState().online && !runOutcomeUnknown()}>
+                    <View class="flex-row">
+                      <Button size="sm" disabled={runningSetup()} onPress={() => void runSetup()}>
+                        {runningSetup() ? "Starting..." : "Run setup"}
+                      </Button>
+                    </View>
+                  </If>
+                </View>
+              )}
+            </If>
 
-                        <If when={commands().length > 0}>
-                          <View class="gap-2">
-                            <Each of={commands()} key={(c) => `${c.index}:${c.command}`}>
-                              {(cmd) => {
-                                const hasError = () => cmd().status === "failed" && Boolean(snap().error);
-                                const rawLog = () =>
-                                  cmd().log.length > 0
-                                    ? cmd().log
-                                    : cmd().index === autoExpandIndex()
-                                      ? snap().log
-                                      : "";
-                                const hasLog = () => rawLog().trim().length > 0;
-                                const isExpandable = () =>
-                                  cmd().status !== "running" || hasLog() || hasError();
-                                const isAutoExpanded = () =>
-                                  cmd().index === autoExpandIndex() && !manuallyCollapsed().has(cmd().index);
-                                const showDetail = () =>
-                                  expandedIndices().has(cmd().index) || isAutoExpanded();
-                                return (
-                                  <View class="rounded-lg bg-muted">
-                                    <View
-                                      role="button"
-                                      accessibilityState={{ expanded: showDetail() }}
-                                      onPress={() => {
-                                        if (isExpandable()) toggleCommand(cmd().index, isAutoExpanded());
-                                      }}
-                                      class="flex-row items-center justify-between gap-2 px-3 py-2.5 active:bg-ait-hover"
-                                    >
-                                      <If
-                                        when={cmd().status === "running"}
-                                        else={
-                                          <View class="w-4 items-center">
-                                            <Icon
-                                              icon={commandIcon(cmd().status).icon}
-                                              size={14}
-                                              tint={token(commandIcon(cmd().status).tint)}
-                                            />
-                                          </View>
-                                        }
-                                      >
-                                        <Spinner size="sm" tint={token("muted-foreground")} />
-                                      </If>
-                                      <Text class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                                        {cmd().command}
-                                      </Text>
-                                      <If when={cmd().durationMs !== undefined}>
-                                        <Text class="text-xs text-muted-foreground">
-                                          {formatDuration(cmd().durationMs)}
-                                        </Text>
-                                      </If>
-                                      <Icon
-                                        icon={showDetail() ? ChevronDownIcon : ChevronRightIcon}
-                                        size={14}
-                                        tint={token("muted-foreground")}
-                                      />
-                                    </View>
-                                    <If when={showDetail()}>
-                                      <View class="gap-2 px-3 pt-1 pb-3">
-                                        <Scroll class="max-h-[400px]">
-                                          <Text
-                                            class={`font-mono text-xs ${hasLog() ? "text-foreground" : "text-muted-foreground"}`}
-                                          >
-                                            {hasLog() ? processCarriageReturns(rawLog()) : "No output"}
-                                          </Text>
-                                        </Scroll>
-                                        <If when={cmd().exitCode !== null}>
-                                          <Text class="text-xs text-muted-foreground">
-                                            {`Exit code: ${cmd().exitCode}`}
-                                          </Text>
-                                        </If>
-                                        <If when={hasError() && snap().error}>
-                                          {(errMsg) => (
-                                            <View class="rounded-md bg-background p-2.5">
-                                              <Text class="text-xs text-destructive">
-                                                {errMsg()}
-                                              </Text>
-                                            </View>
-                                          )}
-                                        </If>
+            <If when={isWaiting() && snapshot()?.status !== "blocked"}>
+              <View class="flex-row items-center justify-center gap-2 py-6">
+                <Spinner tint={token("muted-foreground")} />
+                <Text class="text-xs text-muted-foreground">Setting up workspace...</Text>
+              </View>
+            </If>
+
+            <If when={!isWaiting() && snapshot() && snapshot()?.status !== "blocked" ? snapshot() : null}>
+              {(snap) => (
+                <If when={commands().length > 0 || standaloneLog() || snap().error}>
+                  <View class="gap-3">
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class={`text-sm font-medium ${statusToneClass(snap().status)}`}>
+                        {statusLabel(snap().status)}
+                      </Text>
+                      <If when={snap().branchName}>
+                        <Badge size="sm" variant="outline">
+                          {snap().branchName}
+                        </Badge>
+                      </If>
+                    </View>
+
+                    <If when={commands().length > 0}>
+                      <View class="gap-2">
+                        <Each of={commands()} key={(c) => `${c.index}:${c.command}`}>
+                          {(cmd) => {
+                            const hasError = () => cmd().status === "failed" && Boolean(snap().error);
+                            const rawLog = () =>
+                              cmd().log.length > 0
+                                ? cmd().log
+                                : cmd().index === autoExpandIndex()
+                                  ? snap().log
+                                  : "";
+                            const hasLog = () => rawLog().trim().length > 0;
+                            const isExpandable = () =>
+                              cmd().status !== "running" || hasLog() || hasError();
+                            const isAutoExpanded = () =>
+                              cmd().index === autoExpandIndex() && !manuallyCollapsed().has(cmd().index);
+                            const showDetail = () =>
+                              expandedIndices().has(cmd().index) || isAutoExpanded();
+                            return (
+                              <View class="rounded-lg bg-muted">
+                                <View
+                                  role="button"
+                                  accessibilityState={{ expanded: showDetail() }}
+                                  onPress={() => {
+                                    if (isExpandable()) toggleCommand(cmd().index, isAutoExpanded());
+                                  }}
+                                  class="flex-row items-center justify-between gap-2 px-3 py-2.5 active:bg-ait-hover"
+                                >
+                                  <If
+                                    when={cmd().status === "running"}
+                                    else={
+                                      <View class="w-4 items-center">
+                                        <Icon
+                                          icon={commandIcon(cmd().status).icon}
+                                          size={14}
+                                          tint={token(commandIcon(cmd().status).tint)}
+                                        />
                                       </View>
+                                    }
+                                  >
+                                    <Spinner size="sm" tint={token("muted-foreground")} />
+                                  </If>
+                                  <Text class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                                    {cmd().command}
+                                  </Text>
+                                  <If when={cmd().durationMs !== undefined}>
+                                    <Text class="text-xs text-muted-foreground">
+                                      {formatDuration(cmd().durationMs)}
+                                    </Text>
+                                  </If>
+                                  <Icon
+                                    icon={showDetail() ? ChevronDownIcon : ChevronRightIcon}
+                                    size={14}
+                                    tint={token("muted-foreground")}
+                                  />
+                                </View>
+                                <If when={showDetail()}>
+                                  <View class="gap-2 px-3 pt-1 pb-3">
+                                    <Scroll class="max-h-[400px]">
+                                      <Text
+                                        class={`font-mono text-xs ${hasLog() ? "text-foreground" : "text-muted-foreground"}`}
+                                      >
+                                        {hasLog() ? processCarriageReturns(rawLog()) : "No output"}
+                                      </Text>
+                                    </Scroll>
+                                    <If when={cmd().exitCode !== null}>
+                                      <Text class="text-xs text-muted-foreground">
+                                        {`Exit code: ${cmd().exitCode}`}
+                                      </Text>
+                                    </If>
+                                    <If when={hasError() && snap().error}>
+                                      {(errMsg) => (
+                                        <View class="rounded-md bg-background p-2.5">
+                                          <Text class="text-xs text-destructive">
+                                            {errMsg()}
+                                          </Text>
+                                        </View>
+                                      )}
                                     </If>
                                   </View>
-                                );
-                              }}
-                            </Each>
-                          </View>
-                        </If>
-
-                        <If when={standaloneLog()}>
-                          {(text) => (
-                            <Scroll class="max-h-[400px] rounded-md bg-muted p-3">
-                              <Text class="font-mono text-xs text-foreground">
-                                {text()}
-                              </Text>
-                            </Scroll>
-                          )}
-                        </If>
-
-                        <If when={snap().error && !hasFailedCommand()}>
-                          {(msg) => (
-                            <View class="rounded-md bg-muted p-3">
-                              <Text class="text-xs text-destructive">
-                                {msg()}
-                              </Text>
-                            </View>
-                          )}
-                        </If>
+                                </If>
+                              </View>
+                            );
+                          }}
+                        </Each>
                       </View>
                     </If>
-                  )}
-                </If>
 
-                <If when={hasNoCommands() && snapshot()?.status !== "blocked"}>
-                  <Text class="py-2 text-xs text-muted-foreground">
-                    No setup commands ran for this workspace.
-                  </Text>
-                </If>
-              </View>
+                    <If when={standaloneLog()}>
+                      {(text) => (
+                        <Scroll class="max-h-[400px] rounded-md bg-muted p-3">
+                          <Text class="font-mono text-xs text-foreground">
+                            {text()}
+                          </Text>
+                        </Scroll>
+                      )}
+                    </If>
 
-              {/* Worktrees */}
-              <View class="gap-3">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-base font-semibold text-foreground">Worktrees</Text>
-                  <View class="flex-row items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={wtBusy() || !workspace() || !hostState().online}
-                      onPress={() => createOpen.set(true)}
-                    >
-                      New worktree
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={wtLoading()}
-                      onPress={() => void loadWorktrees()}
-                    >
-                      Refresh
-                    </Button>
-                  </View>
-                </View>
-
-                <If when={wtError()}>
-                  {(msg) => (
-                    <View class="gap-2 rounded-lg bg-muted p-3">
-                      <Text class="text-xs text-destructive">{msg()}</Text>
-                      <If when={wtOutcomeUnknown()}>
-                        <View class="flex-row">
-                          <Button size="sm" variant="outline" onPress={() => void loadWorktrees()}>
-                            Check status
-                          </Button>
-                        </View>
-                      </If>
-                    </View>
-                  )}
-                </If>
-
-                <If when={wtLoading() && worktrees().length === 0}>
-                  <View class="items-center justify-center py-4">
-                    <Spinner tint={token("muted-foreground")} />
-                  </View>
-                </If>
-
-                <If when={!wtLoading() && worktrees().length === 0 && !wtError()}>
-                  <Text class="text-xs text-muted-foreground">No managed worktrees found.</Text>
-                </If>
-
-                <If when={worktrees().length > 0}>
-                  <View class="gap-1">
-                    <Each of={worktrees()} key={(w) => w.worktreePath}>
-                      {(wt) => (
-                        <View class="flex-row items-center justify-between gap-3 rounded-lg px-3 py-2.5 hover:bg-ait-hover">
-                          <View class="min-w-0 flex-1 gap-0.5">
-                            <Text class="truncate text-xs font-medium text-foreground">
-                              {wt().branchName ?? wt().worktreePath}
-                            </Text>
-                            <Text class="truncate font-mono text-xs text-muted-foreground">
-                              {wt().worktreePath}
-                            </Text>
-                          </View>
-                          <If when={wt().head}>
-                            {(sha) => (
-                              <Text class="font-mono text-xs text-muted-foreground">
-                                {sha().slice(0, 7)}
-                              </Text>
-                            )}
-                          </If>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={wtBusy() || !hostState().online}
-                            onPress={() => void archiveWorktree(wt())}
-                          >
-                            Archive
-                          </Button>
+                    <If when={snap().error && !hasFailedCommand()}>
+                      {(msg) => (
+                        <View class="rounded-md bg-muted p-3">
+                          <Text class="text-xs text-destructive">
+                            {msg()}
+                          </Text>
                         </View>
                       )}
-                    </Each>
+                    </If>
                   </View>
                 </If>
-              </View>
+              )}
+            </If>
 
-              <If when={workspace()}>
-                {(ws) => (
-                  <CreateWorktreeDialog
-                    open={createOpen()}
-                    onOpenChange={(open) => createOpen.set(open)}
-                    serverId={ws().serverId}
-                    cwd={ws().path}
-                    projectId={ws().projectId}
-                    port={activePort()}
-                    onCreated={() => void loadWorktrees()}
-                  />
-                )}
-              </If>
-            </View>
-          )}
+            <If when={hasNoCommands() && snapshot()?.status !== "blocked"}>
+              <Text class="py-2 text-xs text-muted-foreground">
+                No setup commands ran for this workspace.
+              </Text>
+            </If>
+          </View>
         </If>
       </View>
     </Scroll>
-  );
-}
-
-function CreateWorktreeDialog(props: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly serverId: string;
-  readonly cwd: string;
-  readonly projectId: string;
-  readonly port: ReturnType<typeof useWorkspaceSetupPort> & object;
-  readonly onCreated: () => void;
-}) {
-  const slug = signal("");
-  const refName = signal("");
-  const action = signal<"branch-off" | "checkout">("branch-off");
-  const creating = signal(false);
-  const error = signal<string | null>(null);
-  const outcomeUnknown = signal(false);
-
-  effect(() => {
-    if (!props.open) return;
-    batch(() => {
-      slug.set("");
-      refName.set("");
-      action.set("branch-off");
-      creating.set(false);
-      error.set(null);
-      outcomeUnknown.set(false);
-    });
-  });
-
-  const submit = async () => {
-    if (creating() || outcomeUnknown()) return;
-    batch(() => {
-      creating.set(true);
-      error.set(null);
-      outcomeUnknown.set(false);
-    });
-    try {
-      const created = await props.port.createWorktree(props.serverId, {
-        cwd: props.cwd,
-        projectId: props.projectId,
-        worktreeSlug: slug().trim() || undefined,
-        refName: refName().trim() || undefined,
-        action: action(),
-      });
-      if (created.setupSkippedReason) {
-        toast("Worktree created", { description: created.setupSkippedReason });
-      } else {
-        toast.success("Worktree created");
-      }
-      props.onCreated();
-      props.onOpenChange(false);
-    } catch (cause) {
-      batch(() => {
-        error.set(formatSetupError(cause));
-        outcomeUnknown.set(isSetupUnknownOutcome(cause));
-      });
-    } finally {
-      creating.set(false);
-    }
-  };
-
-  return (
-    <Dialog
-      open={props.open}
-      onOpenChange={(open) => {
-        if (!creating()) props.onOpenChange(open);
-      }}
-    >
-      <DialogContent width={440}>
-        <DialogHeader>
-          <DialogTitle>New worktree</DialogTitle>
-          <DialogDescription>Create an isolated Git worktree for this project.</DialogDescription>
-        </DialogHeader>
-
-        <View class="gap-3">
-          <View class="gap-1.5">
-            <Text class="text-xs text-muted-foreground">Action</Text>
-            <SegmentedControl
-              value={action()}
-              onValueChange={(value) => {
-                if (value === "branch-off" || value === "checkout") action.set(value);
-              }}
-            >
-              <SegmentedControlItem value="branch-off">Branch off</SegmentedControlItem>
-              <SegmentedControlItem value="checkout">Checkout</SegmentedControlItem>
-            </SegmentedControl>
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs text-muted-foreground">
-              {action() === "branch-off" ? "Base branch or ref (optional)" : "Branch or ref (optional)"}
-            </Text>
-            <Input
-              placeholder="main"
-              accessibilityLabel="Branch or ref"
-              value={refName()}
-              disabled={creating() || outcomeUnknown()}
-              onValueChange={(v) => refName.set(v)}
-            />
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs text-muted-foreground">Worktree slug (optional)</Text>
-            <Input
-              placeholder="feat-example"
-              accessibilityLabel="Worktree slug"
-              value={slug()}
-              disabled={creating() || outcomeUnknown()}
-              onValueChange={(v) => slug.set(v)}
-              onSubmit={() => void submit()}
-            />
-          </View>
-
-          <If when={error()}>
-            {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
-          </If>
-        </View>
-
-        <DialogFooter>
-          <Button variant="ghost" disabled={creating()} onPress={() => props.onOpenChange(false)}>
-            Cancel
-          </Button>
-          <If
-            when={outcomeUnknown()}
-            else={
-              <Button disabled={creating()} onPress={() => void submit()}>
-                {creating() ? "Creating..." : "Create"}
-              </Button>
-            }
-          >
-            <Button
-              variant="outline"
-              onPress={() => {
-                props.onCreated();
-                props.onOpenChange(false);
-              }}
-            >
-              Check status
-            </Button>
-          </If>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

@@ -33,14 +33,33 @@ describe("createPullRequestPort", () => {
 });
 
 describe("PullRequestPanel view", () => {
-  test("renders PR checks, timeline comments, and opens check details", async () => {
+  test("renders PR checks, timeline comments, opens check details, and adds failing checks and comments to chat", async () => {
     const app = await open("./pr.fixture.tsx", { width: 900, height: 900, platform: "linux" });
     await app.waitFor("Add PR panel timeline");
     await app.waitFor("Mark ready");
     await app.waitFor("CI / build");
+    await app.waitFor("CI / lint");
     await app.waitFor("alice");
     await app.waitFor("Please handle empty state.");
     await app.waitFor("bob");
+    // Dynamic tab title reflects PR number; Overview|Diff toggle is removed.
+    await app.waitFor("text:tab:#42");
+    expect(app.shows("text:Overview")).toBe(false);
+
+    // Passing check has no Add to chat button; failing check does.
+    expect(app.shows("Add CI / lint to chat")).toBe(false);
+    await app.press("Add CI / build to chat");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("PR #42 · CI / build")));
+
+    // Single comment Add to chat attaches that comment.
+    await app.press("Add alice comment to chat");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("PR #42 · alice")));
+
+    // Add all to chat attaches remaining timeline items.
+    await app.press("text:Add all to chat");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("PR #42 · bob")));
+
+    // Clicking the check name still opens check details dialog.
     await app.press("CI / build");
     await app.waitFor("Type check failed");
     await app.waitFor("Type mismatch");

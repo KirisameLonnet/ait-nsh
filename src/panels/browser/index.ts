@@ -23,13 +23,16 @@ export {
 
 export {
   BROWSER_VIEWPORT_PRESETS,
+  BrowserElementAnnotationCard,
   BrowserPanel,
   type BrowserPanelProps,
   DEFAULT_BROWSER_URL,
   getBrowserPanelTitle,
   isSupportedBrowserProtocol,
   normalizeBrowserUrl,
+  type PendingBrowserAnnotation,
   resolveAddressInput,
+  setPendingBrowserAnnotation,
 } from "./BrowserPanel";
 
 export {

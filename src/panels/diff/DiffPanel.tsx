@@ -109,16 +109,12 @@ export function CommitDiffPanel(props: { ctx: PanelRenderContext }) {
     sha,
     () => daemon.getCommitDiff(props.ctx.workspaceId, sha()),
   );
-  const compare = computed<ReviewCompareContext>(() => ({
-    mode: "commit",
-    baseRef: sha(),
-    ignoreWhitespace: diffPrefs(props.ctx.workspaceId).ignoreWhitespace,
-  }));
   return (
     <DiffSurface
       ctx={props.ctx}
       data={data}
-      compare={compare()}
+      readOnly
+      toolbarMode="layout-only"
       emptyLabel="This commit changes no files"
     />
   );
@@ -132,17 +128,12 @@ export function TurnFileDiffPanel(props: { ctx: PanelRenderContext }) {
     () => `${turn()?.turnId}|${turn()?.path}`,
     () => daemon.getTurnDiff(props.ctx.workspaceId, turn()?.turnId ?? "", turn()?.path, turn()?.agentId),
   );
-  const compare = computed<ReviewCompareContext>(() => ({
-    mode: "turn",
-    baseRef: turn()?.turnId ?? "",
-    agentId: turn()?.agentId,
-    ignoreWhitespace: diffPrefs(props.ctx.workspaceId).ignoreWhitespace,
-  }));
   return (
     <DiffSurface
       ctx={props.ctx}
       data={data}
-      compare={compare()}
+      readOnly
+      toolbarMode="none"
       emptyLabel="No changes to this file in the turn"
     />
   );

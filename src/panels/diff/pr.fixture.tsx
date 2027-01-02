@@ -1,4 +1,4 @@
-import { mount, View } from "nsh";
+import { mount, Text, View } from "nsh";
 
 import {
   AitStoreContext,
@@ -9,7 +9,7 @@ import {
 } from "@/contracts";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 
-import { PullRequestPanel } from "./PullRequestPanel";
+import { PullRequestPanel, pullRequestPanelRegistration } from "./PullRequestPanel";
 import { type PullRequestPort, PullRequestPortContext } from "./pr-port";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
@@ -49,6 +49,14 @@ const fixturePrPort: PullRequestPort = {
           workflow: "CI",
           duration: "1m 12s",
           checkRunId: 501,
+        },
+        {
+          name: "CI / lint",
+          status: "success",
+          url: "https://github.com/example/repo/actions/runs/2",
+          workflow: "CI",
+          duration: "24s",
+          checkRunId: 502,
         },
       ],
     },
@@ -110,11 +118,19 @@ function PrFixture() {
     closeSelf: () => {},
   };
 
+  const attachments = () => store.composerAttachments("agent-foundation", ws.serverId);
+
   return (
     <AitStoreContext.Provider value={store}>
       <DaemonClientContext.Provider value={daemon}>
         <PullRequestPortContext.Provider value={fixturePrPort}>
           <View class="flex-1 bg-background">
+            <Text accessibilityLabel="pr-tab-title">{`tab:${pullRequestPanelRegistration.title(ctx)}`}</Text>
+            <Text accessibilityLabel="pr-attached">
+              {`attached:${attachments()
+                .map((a) => (a.kind === "quote" ? a.sourceLabel : a.kind))
+                .join("|")}`}
+            </Text>
             <PullRequestPanel ctx={ctx} />
           </View>
         </PullRequestPortContext.Provider>

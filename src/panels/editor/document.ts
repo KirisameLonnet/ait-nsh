@@ -35,6 +35,7 @@ export function createFileDocument(options: FileDocumentOptions) {
   const saved = signal("");
   const info = signal<{ readonly binary: boolean; readonly mimeType?: string }>({ binary: false });
   const conflict = signal<FileConflictState>("none");
+  const diskContent = signal<string | null>(null);
   const saving = signal(false);
   const problem = signal("");
   let revision: string | undefined;
@@ -51,6 +52,7 @@ export function createFileDocument(options: FileDocumentOptions) {
     saved.set(file.content);
     content.set(file.content);
     info.set({ binary: file.binary === true, mimeType: file.mimeType });
+    diskContent.set(null);
     conflict.set("none");
     problem.set("");
     phase.set("ready");
@@ -71,6 +73,7 @@ export function createFileDocument(options: FileDocumentOptions) {
       if (file.revision === kept.revision) schedule();
       else {
         revision = file.revision;
+        diskContent.set(file.content);
         conflict.set("external_modified");
       }
     } catch (error) {
@@ -80,6 +83,7 @@ export function createFileDocument(options: FileDocumentOptions) {
         revision = kept.revision;
         saved.set("");
         content.set(kept.content);
+        diskContent.set(null);
         conflict.set("deleted");
         phase.set("ready");
       } else phase.set("failed");
@@ -89,7 +93,10 @@ export function createFileDocument(options: FileDocumentOptions) {
   const classify = async (error: unknown): Promise<FileConflictState> => {
     problem.set(errorMessage(error));
     try {
-      return (await options.read()).revision === revision ? "save_error" : "external_modified";
+      const latest = await options.read();
+      if (latest.revision === revision) return "save_error";
+      diskContent.set(latest.content);
+      return "external_modified";
     } catch {
       return (await options.exists()) === false ? "deleted" : "save_error";
     }
@@ -103,6 +110,7 @@ export function createFileDocument(options: FileDocumentOptions) {
       const result = await options.write(text, force ? undefined : revision);
       revision = result.revision;
       saved.set(text);
+      diskContent.set(null);
       conflict.set("none");
       problem.set("");
       options.onSaved?.();
@@ -152,8 +160,12 @@ export function createFileDocument(options: FileDocumentOptions) {
     }
     // A save that ran meanwhile makes this read stale.
     if (inFlight || revision !== before || file.revision === revision) return;
-    if (dirty()) conflict.set("external_modified");
-    else adopt(file);
+    if (dirty()) {
+      diskContent.set(file.content);
+      conflict.set("external_modified");
+    } else {
+      adopt(file);
+    }
   };
 
   /** Flushes unsaved text as the editor goes away, keeping what cannot be written. */
@@ -170,7 +182,21 @@ export function createFileDocument(options: FileDocumentOptions) {
     else void save().then(keep);
   };
 
-  return { phase, content, info, conflict, saving, problem, dirty, load, edit, save, checkExternal, dispose };
+  return {
+    phase,
+    content,
+    diskContent,
+    info,
+    conflict,
+    saving,
+    problem,
+    dirty,
+    load,
+    edit,
+    save,
+    checkExternal,
+    dispose,
+  };
 }
 
 export type FileDocument = ReturnType<typeof createFileDocument>;

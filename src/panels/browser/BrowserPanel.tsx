@@ -72,6 +72,7 @@ import {
   AgentCursor,
   type AgentCursorState,
   type BrowserConsoleLogEntry,
+  type BrowserPickedElement,
   buildClearSessionStorageScript,
   buildElementPickerCancelScript,
   buildElementPickerScript,
@@ -491,6 +492,94 @@ export interface BrowserPanelProps {
   readonly resident?: boolean;
 }
 
+export interface PendingBrowserAnnotation {
+  readonly picked: BrowserPickedElement;
+  readonly targetId: string;
+  readonly serverId: string;
+  readonly comment: string;
+}
+
+const pendingAnnotationsSig = signal<Readonly<Record<string, PendingBrowserAnnotation>>>({});
+
+export function setPendingBrowserAnnotation(
+  browserId: string,
+  next: PendingBrowserAnnotation | null,
+): void {
+  pendingAnnotationsSig.update((prev) => {
+    if (next == null) {
+      if (!(browserId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[browserId];
+      return copy;
+    }
+    return { ...prev, [browserId]: next };
+  });
+}
+
+export function BrowserElementAnnotationCard(props: {
+  readonly selection: BrowserPickedElement;
+  readonly value: string;
+  readonly onValueChange: (value: string) => void;
+  readonly onSubmit: () => void;
+  readonly onCancel: () => void;
+}) {
+  const elementSummary = () => {
+    const tag = `<${props.selection.tagName.toLowerCase()}>`;
+    const excerpt = props.selection.textExcerpt?.trim().replace(/\s+/g, " ");
+    if (excerpt) {
+      const clipped = excerpt.length > 60 ? `${excerpt.slice(0, 60)}…` : excerpt;
+      return `${tag} · ${clipped}`;
+    }
+    return props.selection.selector ? `${tag} · ${props.selection.selector}` : tag;
+  };
+
+  return (
+    <SpringReveal
+      from="up"
+      distance={6}
+      class="absolute right-4 bottom-4 left-4 z-20 items-center"
+    >
+      <View
+        testID="browser-annotation-card"
+        class="w-full max-w-[440px] gap-2.5 rounded-xl border border-border bg-popover p-3.5 shadow-lg"
+      >
+        <View class="flex-row items-center justify-between gap-2">
+          <Text class="text-sm font-medium text-foreground">Annotate element</Text>
+          <IconButton
+            size="sm"
+            variant="ghost"
+            icon={XIcon}
+            accessibilityLabel="Cancel"
+            onPress={props.onCancel}
+          />
+        </View>
+        <Text class="line-clamp-1 font-mono text-xs text-muted-foreground">
+          {elementSummary()}
+        </Text>
+        <Input
+          multiline
+          grow={6}
+          autoFocus
+          value={props.value}
+          onValueChange={props.onValueChange}
+          onSubmit={props.onSubmit}
+          submitBehavior="submit"
+          placeholder="Message to the agent about this element…"
+          accessibilityLabel="Message to the agent about this element…"
+        />
+        <View class="flex-row justify-end gap-2">
+          <Button size="sm" variant="ghost" onPress={props.onCancel}>
+            Cancel
+          </Button>
+          <Button size="sm" onPress={props.onSubmit}>
+            Attach
+          </Button>
+        </View>
+      </View>
+    </SpringReveal>
+  );
+}
+
 export function BrowserPanel(props: BrowserPanelProps) {
   const store = AitStoreContext();
 
@@ -699,6 +788,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
       if (inspectingSig()) {
         stopElementPicker();
       }
+      setPendingBrowserAnnotation(props.browserId, null);
     });
   }
 
@@ -751,6 +841,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
         inspectingSig.set(false);
         pickerTokenSig.set(null);
       }
+      setPendingBrowserAnnotation(props.browserId, null);
       sessionEpochSig.update((n) => n + 1);
     });
     return cleared;
@@ -860,19 +951,44 @@ export function BrowserPanel(props: BrowserPanelProps) {
     if (msg.kind === "element_selected") {
       if (msg.sessionToken !== pickerTokenSig()) return;
       const targetId = pickTargetIdSig() ?? resolveComposerTargetId();
+      const targetServerId = props.ctx.serverId;
       batch(() => {
         inspectingSig.set(false);
         pickerTokenSig.set(null);
         pickTargetIdSig.set(null);
         pendingPickOnLoadSig.set(false);
+        setPendingBrowserAnnotation(props.browserId, {
+          picked: msg.payload,
+          targetId,
+          serverId: targetServerId,
+          comment: "",
+        });
       });
-      const attachment = toBrowserElementAttachment(msg.payload);
-      store.addComposerAttachment(targetId, attachment, props.ctx.serverId);
-      const label = msg.payload.role
-        ? `<${msg.payload.tagName} · ${msg.payload.role}>`
-        : `<${msg.payload.tagName}>`;
-      toast.success(`Attached ${label} to Composer`);
     }
+  }
+
+  const pendingAnnotation = computed(() => pendingAnnotationsSig()[props.browserId] ?? null);
+
+  function updateAnnotationComment(comment: string): void {
+    const current = pendingAnnotation();
+    if (!current) return;
+    setPendingBrowserAnnotation(props.browserId, { ...current, comment });
+  }
+
+  function submitAnnotation(): void {
+    const current = pendingAnnotation();
+    if (!current) return;
+    setPendingBrowserAnnotation(props.browserId, null);
+    const attachment = toBrowserElementAttachment(current.picked, current.comment);
+    store.addComposerAttachment(current.targetId, attachment, current.serverId);
+    const label = current.picked.role
+      ? `<${current.picked.tagName} · ${current.picked.role}>`
+      : `<${current.picked.tagName}>`;
+    toast.success(`Attached ${label} to Composer`);
+  }
+
+  function cancelAnnotation(): void {
+    setPendingBrowserAnnotation(props.browserId, null);
   }
 
   // React to cross-panel pick requests dispatched by ComposerBar.
@@ -1133,26 +1249,10 @@ export function BrowserPanel(props: BrowserPanelProps) {
             </View>
           </View>
 
-          {/* Right: Pure Icon Actions (Picker + 14 Viewports + Overflow) */}
+          {/* Right: Pure Icon Actions (14 Viewports + Annotate element + Overflow).
+              DevTools and element screenshot buttons are omitted because WebViewRef / ait-browser-bridge
+              do not expose DevTools or screenshot capture capabilities yet. */}
           <View class="flex-row items-center gap-1">
-            <If when={platform.os !== "web"}>
-              <Tooltip>
-                <TooltipTrigger>
-                  <IconButton
-                    size="sm"
-                    variant={inspectingSig() ? "secondary" : "ghost"}
-                    icon={MousePointer2Icon}
-                    class={inspectingSig() ? "text-primary" : undefined}
-                    accessibilityLabel="Pick element"
-                    onPress={toggleElementPicker}
-                  />
-                </TooltipTrigger>
-                <TooltipContent>
-                  {inspectingSig() ? "Cancel pick" : "Pick element"}
-                </TooltipContent>
-              </Tooltip>
-            </If>
-
             {/* 14 Device & Responsive Viewport Presets (Pure Icon Trigger + Tooltip) */}
             <If when={platform.os !== "web"}>
               <Menu>
@@ -1212,7 +1312,27 @@ export function BrowserPanel(props: BrowserPanelProps) {
               </Menu>
             </If>
 
-            {/* Overflow Actions (Incognito, Copy, External Open, Clear Session) */}
+            <If when={platform.os !== "web"}>
+              <Tooltip>
+                <TooltipTrigger>
+                  <IconButton
+                    size="sm"
+                    variant={inspectingSig() ? "secondary" : "ghost"}
+                    icon={MousePointer2Icon}
+                    class={inspectingSig() ? "text-primary" : undefined}
+                    accessibilityLabel={
+                      inspectingSig() ? "Cancel element selector" : "Annotate element"
+                    }
+                    onPress={toggleElementPicker}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>
+                  {inspectingSig() ? "Cancel element selector" : "Annotate element"}
+                </TooltipContent>
+              </Tooltip>
+            </If>
+
+            {/* Overflow Actions (Copy, External Open, Clear Session) */}
             <Menu>
               <MenuTrigger>
                 <IconButton
@@ -1264,25 +1384,6 @@ export function BrowserPanel(props: BrowserPanelProps) {
           <View class="absolute right-0 bottom-0 left-0 h-0.5 bg-primary" />
         </If>
       </View>
-
-      {/* Slim Inspect Mode Bar */}
-      <If when={inspectingSig()}>
-        <SpringReveal
-          from="down"
-          distance={6}
-          class="flex-row items-center justify-between bg-accent px-3 py-1.5"
-        >
-          <View class="flex-row items-center gap-2">
-            <View class="h-1.5 w-1.5 rounded-full bg-primary" />
-            <Text class="text-xs font-medium text-accent-foreground">
-              Click an element to attach · Esc to cancel
-            </Text>
-          </View>
-          <Button variant="ghost" size="sm" onPress={stopElementPicker}>
-            Done
-          </Button>
-        </SpringReveal>
-      </If>
 
       {/* Main Browser Viewport Surface */}
       <If
@@ -1384,6 +1485,19 @@ export function BrowserPanel(props: BrowserPanelProps) {
 
                       {/* Spring-animated virtual Agent cursor overlay */}
                       <AgentCursor cursor={cursorStateSig()} scale={viewportFrame().scale} />
+
+                      {/* Element annotation card shown after picking a DOM element */}
+                      <If when={pendingAnnotation()}>
+                        {(sel) => (
+                          <BrowserElementAnnotationCard
+                            selection={sel().picked}
+                            value={sel().comment}
+                            onValueChange={updateAnnotationComment}
+                            onSubmit={submitAnnotation}
+                            onCancel={cancelAnnotation}
+                          />
+                        )}
+                      </If>
                     </View>
                   </View>
                 }

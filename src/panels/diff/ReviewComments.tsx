@@ -1,10 +1,24 @@
 // Inline code-review comments: the form and cards shown under diff lines, and the floating
 // button that hands the drafts to an agent's composer as one `review` attachment.
-import { signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 
 import type { ReviewCommentDraft } from "@/contracts";
-import { CloseIcon, SendIcon } from "@/panels/files";
-import { Button, IconButton, Input, SpringReveal } from "@/ui";
+import { type ComposerRecipient, SendIcon } from "@/panels/files";
+import {
+  BotIcon,
+  Button,
+  IconButton,
+  Input,
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuTrigger,
+  PencilIcon,
+  SpringReveal,
+  Trash2Icon,
+} from "@/ui";
 
 export interface CommentAnchor {
   readonly path: string;
@@ -14,12 +28,14 @@ export interface CommentAnchor {
 
 export function CommentForm(props: {
   anchor: CommentAnchor;
+  value: string;
+  onValueChange: (value: string) => void;
   onCancel: () => void;
   onSubmit: (body: string) => void;
+  submitLabel?: string;
 }) {
-  const body = signal("");
   const submit = () => {
-    const text = body().trim();
+    const text = props.value.trim();
     if (text) props.onSubmit(text);
   };
   return (
@@ -31,41 +47,89 @@ export function CommentForm(props: {
         multiline
         grow={8}
         autoFocus
-        value={body()}
-        onValueChange={(value) => body.set(value)}
+        value={props.value}
+        onValueChange={props.onValueChange}
         onSubmit={submit}
         submitBehavior="submit"
-        placeholder="Leave a review comment"
+        placeholder="Leave a comment"
         accessibilityLabel="Review comment"
       />
       <View class="flex-row justify-end gap-2">
-        <Button size="sm" variant="ghost" onPress={props.onCancel}>
+        <Button size="sm" variant="ghost" accessibilityLabel="Cancel review comment" onPress={props.onCancel}>
           Cancel
         </Button>
-        <Button size="sm" disabled={!body().trim()} onPress={submit}>
-          Add comment
+        <Button
+          size="sm"
+          disabled={!props.value.trim()}
+          accessibilityLabel="Save review comment"
+          onPress={submit}
+        >
+          {props.submitLabel ?? "Comment"}
         </Button>
       </View>
     </View>
   );
 }
 
-export function CommentCard(props: { draft: ReviewCommentDraft; onRemove: () => void }) {
+export function CommentCard(props: {
+  draft: ReviewCommentDraft;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
   return (
     <View class="flex-row items-start gap-2 bg-muted px-3 py-2">
       <Text class="min-w-0 flex-1 text-sm text-foreground">{props.draft.body}</Text>
-      <IconButton size="sm" icon={CloseIcon} accessibilityLabel="Delete comment" onPress={props.onRemove} />
+      <View class="flex-row items-center gap-1">
+        <IconButton
+          size="sm"
+          icon={PencilIcon}
+          accessibilityLabel="Edit review comment"
+          onPress={props.onEdit}
+        />
+        <IconButton
+          size="sm"
+          icon={Trash2Icon}
+          accessibilityLabel="Delete review comment"
+          onPress={props.onRemove}
+        />
+      </View>
     </View>
   );
 }
 
-export function SendReviewButton(props: { count: number; onSend: () => void }) {
+export function SendReviewButton(props: {
+  count: number;
+  recipients: readonly ComposerRecipient[];
+  onSend: (recipient?: ComposerRecipient) => void;
+}) {
+  const label = () => `Send feedback (${props.count})`;
   return (
     <If when={props.count > 0}>
       <SpringReveal from="up" class="absolute right-4 bottom-4">
-        <Button icon={SendIcon} onPress={props.onSend}>
-          {`Send ${props.count} review ${props.count === 1 ? "comment" : "comments"}`}
-        </Button>
+        <If
+          when={props.recipients.length > 1}
+          else={
+            <Button icon={SendIcon} onPress={() => props.onSend(props.recipients[0])}>
+              {label()}
+            </Button>
+          }
+        >
+          <Menu>
+            <MenuTrigger icon={SendIcon}>{label()}</MenuTrigger>
+            <MenuContent>
+              <MenuGroup>
+                <MenuGroupLabel>Choose an agent</MenuGroupLabel>
+                <Each of={props.recipients} key={(item) => item.composerKey}>
+                  {(item) => (
+                    <MenuItem icon={BotIcon} onSelect={() => props.onSend(item())}>
+                      {item().label}
+                    </MenuItem>
+                  )}
+                </Each>
+              </MenuGroup>
+            </MenuContent>
+          </Menu>
+        </If>
       </SpringReveal>
     </If>
   );

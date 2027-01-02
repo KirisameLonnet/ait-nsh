@@ -1,6 +1,6 @@
 // The workspace notepad: a Markdown file the host keeps outside the checkout, shared by the
 // workspace's agents and people, edited with the same `FileEditor` as any file.
-import { computed, resource, Text, token, View } from "nsh";
+import { computed, horizontalSizeClass, resource, Text, token, View } from "nsh";
 
 import {
   AitStoreContext,
@@ -16,11 +16,11 @@ export function NotebookPanel(props: { ctx: PanelRenderContext }) {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
 
-  const enabled = computed(
-    () =>
-      store.settings().experimentalFeatures &&
-      (store.hostSnapshot(props.ctx.serverId)?.features.workspaceNotepad ?? false),
+  const experimentalOn = computed(() => store.settings().experimentalFeatures);
+  const hostSupports = computed(
+    () => store.hostSnapshot(props.ctx.serverId)?.features.workspaceNotepad ?? false,
   );
+  const enabled = computed(() => experimentalOn() && hostSupports());
   const notepad = resource(
     () => (enabled() ? props.ctx.workspaceId : null),
     async (workspaceId) => {
@@ -35,7 +35,11 @@ export function NotebookPanel(props: { ctx: PanelRenderContext }) {
       else={
         <UnavailablePreview
           title="Notepad is not available"
-          detail="It needs experimental features and a host that supports workspace notepads."
+          detail={
+            !experimentalOn()
+              ? "Enable experimental features to use the workspace notepad."
+              : "Update this host to use the workspace notepad."
+          }
         />
       }
     >
@@ -43,7 +47,15 @@ export function NotebookPanel(props: { ctx: PanelRenderContext }) {
         when={notepad()}
         else={
           <View class="flex-1 items-center justify-center gap-2 bg-background p-6">
-            <If when={notepad.error()} else={<Spinner tint={token("muted-foreground")} />}>
+            <If
+              when={notepad.error()}
+              else={
+                <View class="items-center gap-2">
+                  <Spinner tint={token("muted-foreground")} />
+                  <Text class="text-xs text-muted-foreground">Loading shared workspace notes...</Text>
+                </View>
+              }
+            >
               <Text class="text-center text-sm text-muted-foreground">{errorMessage(notepad.error())}</Text>
               <Button size="sm" variant="ghost" onPress={() => notepad.refetch()}>
                 Retry
@@ -56,6 +68,7 @@ export function NotebookPanel(props: { ctx: PanelRenderContext }) {
           <FileEditor
             workspaceId={found().workspaceId}
             path={found().path}
+            defaultView={horizontalSizeClass() === "compact" ? "preview" : "source"}
             title={<Text class="text-sm text-foreground">Notepad</Text>}
           />
         )}

@@ -29,6 +29,7 @@ export interface TerminalScreenProps {
   /** The next screen is ready before this one goes. */
   readonly onGone: (api: AitTerminalRef | undefined) => void;
   readonly onCtrlUsed: () => void;
+  readonly onTitleChange?: (title: string) => void;
 }
 
 export function TerminalScreen(props: TerminalScreenProps) {
@@ -82,6 +83,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
             focused = true;
           }}
           onCtrlUsed={props.onCtrlUsed}
+          onTitleChange={({ title }) => props.onTitleChange?.(title)}
           onLinkPress={({ url }) => void openUrl(url).catch(() => {})}
         />
       </View>

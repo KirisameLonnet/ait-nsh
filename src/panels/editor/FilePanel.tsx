@@ -10,18 +10,14 @@ import {
 import {
   baseName,
   bumpDiffRevision,
-  CodeIcon,
   dirName,
-  EyeIcon,
   fileKindOf,
   formatBytes,
   FileWatchPortContext,
   isReadOnly,
   languageLabel,
-  SaveIcon,
   SearchIcon,
   ToolAction,
-  WrapIcon,
 } from "@/panels/files";
 import {
   Button,
@@ -37,7 +33,15 @@ import {
 } from "@/ui";
 
 import { createFileDocument, type UnsavedBuffer } from "./document";
-import { FileConflictAlert, HtmlPreview, ImagePreview, MarkdownPreview, UnavailablePreview } from "./FilePreviews";
+import {
+  ConflictDiffDialog,
+  FileConflictAlert,
+  HtmlPreview,
+  ImagePreview,
+  MarkdownPreview,
+  PdfPreview,
+  UnavailablePreview,
+} from "./FilePreviews";
 
 const EXTERNAL_CHECK_MS = 5000;
 
@@ -48,7 +52,9 @@ export interface FileEditorProps {
   /** 1-based line to open at. */
   readonly lineStart?: number;
   readonly lineEnd?: number;
-  /** Shown in the toolbar in place of the path. */
+  /** Initial view when previewable (defaults to preview for non-empty files without lineStart). */
+  readonly defaultView?: "source" | "preview";
+  /** Shown in the toolbar alongside file metadata. */
   readonly title?: JSX.Element;
 }
 
@@ -106,9 +112,15 @@ export function FileEditor(props: FileEditorProps) {
   const search = signal<EditorSearch>({ query: "" });
   const result = signal<EditorSearchResult | null>(null);
   const focused = signal(false);
+  const diffOpen = signal(false);
 
   void doc.load().then(() => {
-    if (previewable && props.lineStart === undefined && doc.content().trim()) view.set("preview");
+    if (!previewable) return;
+    if (props.defaultView) {
+      view.set(props.defaultView);
+    } else if (props.lineStart === undefined && doc.content().trim()) {
+      view.set("preview");
+    }
   });
   effect(() => {
     const ws = store.workspaces().find((item) => item.id === workspaceId);
@@ -168,6 +180,27 @@ export function FileEditor(props: FileEditorProps) {
     return isSvg ? `data:image/svg+xml,${encodeURIComponent(doc.content())}` : "";
   };
 
+  const pdfSource = () => {
+    const file = doc.info();
+    if (kind !== "pdf" || !file.binary || !doc.content()) return "";
+    return `data:${file.mimeType ?? "application/pdf"};base64,${doc.content()}`;
+  };
+
+  const confirmReload = async () => {
+    if (doc.dirty()) {
+      const answer = await AlertDialog.show({
+        title: "Reload from disk?",
+        description: "Your local changes will be lost.",
+        actions: [
+          { id: "cancel", label: "Cancel", role: "cancel" },
+          { id: "reload", label: "Reload", role: "destructive" },
+        ],
+      });
+      if (answer.action !== "reload") return;
+    }
+    await doc.load();
+  };
+
   const Body = () => (
     <If
       when={doc.phase() === "ready"}
@@ -194,10 +227,17 @@ export function FileEditor(props: FileEditorProps) {
                   <If
                     when={kind === "html" && !doc.info().binary}
                     else={
-                      <UnavailablePreview
-                        title="No preview for this file"
-                        detail={`${languageLabel(path)} · ${formatBytes(doc.content().length)}`}
-                      />
+                      <If
+                        when={pdfSource()}
+                        else={
+                          <UnavailablePreview
+                            title="Preview unavailable"
+                            detail={`${languageLabel(path)} · ${formatBytes(doc.content().length)}`}
+                          />
+                        }
+                      >
+                        <PdfPreview src={pdfSource()} />
+                      </If>
                     }
                   >
                     <HtmlPreview html={doc.content()} />
@@ -240,47 +280,57 @@ export function FileEditor(props: FileEditorProps) {
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
     >
-      <View class="min-h-11 flex-row items-center gap-1 px-3 py-2">
+      <View class="min-h-11 flex-row items-center gap-3 px-3 py-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-2">
-          {props.title ?? <Text class="min-w-0 truncate text-sm text-foreground">{path}</Text>}
-          <If when={doc.dirty() || doc.saving()}>
-            <View
-              accessibilityLabel={doc.saving() ? "Saving" : "Unsaved changes"}
-              class={`size-1.5 rounded-full ${doc.saving() ? "bg-muted-foreground" : "bg-warning"}`}
-            />
+          {props.title}
+          <If when={doc.phase() === "ready"}>
+            <Text class="text-xs text-muted-foreground">{formatBytes(doc.content().length)}</Text>
+            <If when={!doc.info().binary}>
+              <Text class="text-xs text-muted-foreground">{`${lineCount()} lines`}</Text>
+            </If>
+            <If when={readOnly()}>
+              <Text class="text-xs text-muted-foreground">Read-only</Text>
+            </If>
           </If>
         </View>
-        <If when={previewable}>
-          <SegmentedControl
-            size="sm"
-            accessibilityLabel="View"
-            value={view()}
-            onValueChange={(value) => view.set(value === "preview" ? "preview" : "source")}
-          >
-            <SegmentedControlItem value="source" icon={CodeIcon} accessibilityLabel="Source" />
-            <SegmentedControlItem value="preview" icon={EyeIcon} accessibilityLabel="Preview" />
-          </SegmentedControl>
-        </If>
-        <If when={editing()}>
-          <View class="flex-row items-center gap-1">
+
+        <View class="flex-row items-center gap-2">
+          <If when={doc.saving()}>
+            <View class="flex-row items-center gap-1.5">
+              <Spinner size="sm" tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">Saving...</Text>
+            </View>
+          </If>
+          <If when={!doc.saving() && doc.conflict() === "save_error"}>
+            <Text class="text-xs text-destructive">Save failed</Text>
+          </If>
+          <If when={!doc.saving() && doc.conflict() !== "save_error" && doc.dirty()}>
+            <View accessibilityLabel="Unsaved changes" class="size-1.5 rounded-full bg-warning" />
+          </If>
+          <If when={editing()}>
+            <Text class="text-xs text-muted-foreground">{`Ln ${caret().line + 1}, Col ${caret().column + 1}`}</Text>
             <ToolAction icon={SearchIcon} label="Find and replace" active={findOpen()} onPress={openFind} />
-            <ToolAction
-              icon={WrapIcon}
-              label="Wrap long lines"
-              active={wrap()}
-              onPress={() => wrap.update((on) => !on)}
-            />
-            <If when={!readOnly()}>
-              <ToolAction icon={SaveIcon} label="Save" disabled={!doc.dirty()} onPress={() => void doc.save()} />
-            </If>
-          </View>
-        </If>
+          </If>
+          <If when={previewable}>
+            <SegmentedControl
+              size="sm"
+              accessibilityLabel="View"
+              value={view()}
+              onValueChange={(value) => view.set(value === "preview" ? "preview" : "source")}
+            >
+              <SegmentedControlItem value="preview">Preview</SegmentedControlItem>
+              <SegmentedControlItem value="source">Source</SegmentedControlItem>
+            </SegmentedControl>
+          </If>
+        </View>
       </View>
 
       <FileConflictAlert
         state={doc.conflict()}
         detail={doc.problem()}
-        onReload={() => void doc.load()}
+        canViewDiff={doc.diskContent() != null}
+        onViewDiff={() => diffOpen.set(true)}
+        onReload={() => void confirmReload()}
         onOverwrite={() => void doc.save(true)}
         onRetry={() => void doc.save()}
       />
@@ -299,14 +349,16 @@ export function FileEditor(props: FileEditorProps) {
         </If>
       </View>
 
-      <If when={editing()}>
-        <View class="flex-row items-center justify-end gap-3 px-3 py-1.5">
-          <Text class="text-xs text-muted-foreground">{readOnly() ? "Read-only" : ""}</Text>
-          <Text class="text-xs text-muted-foreground">{languageLabel(path)}</Text>
-          <Text class="text-xs text-muted-foreground">{`${lineCount()} lines`}</Text>
-          <Text class="text-xs text-muted-foreground">{`Ln ${caret().line + 1}, Col ${caret().column + 1}`}</Text>
-        </View>
-      </If>
+      <ConflictDiffDialog
+        open={diffOpen() && doc.diskContent() != null}
+        path={path}
+        diskContent={doc.diskContent() ?? ""}
+        localContent={doc.content()}
+        fontSize={store.settings().codeFontSize}
+        onOpenChange={(open) => diffOpen.set(open)}
+        onReload={() => void confirmReload()}
+        onKeepMine={() => void doc.save(true)}
+      />
     </ReadingCanvas>
   );
 }

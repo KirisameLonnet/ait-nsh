@@ -196,6 +196,7 @@ type ClientMembers = Pick<
   | "closeSettings"
   | "reviewCommentDrafts"
   | "addReviewCommentDraft"
+  | "updateReviewCommentDraft"
   | "removeReviewCommentDraft"
   | "clearReviewCommentDrafts"
   | "settings"
@@ -400,6 +401,10 @@ export function createClientState(
     reviewCommentDrafts: (workspaceId) => reviews.get(workspaceId),
     addReviewCommentDraft(workspaceId, draft, serverId) {
       reviews.update(workspaceId, (list) => [...list, { ...draft, serverId: draft.serverId ?? serverId }]);
+      saveReviews();
+    },
+    updateReviewCommentDraft(workspaceId, draftId, body) {
+      reviews.update(workspaceId, (list) => list.map((one) => (one.id === draftId ? { ...one, body } : one)));
       saveReviews();
     },
     removeReviewCommentDraft(workspaceId, draftId) {
