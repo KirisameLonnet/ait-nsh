@@ -12,6 +12,10 @@ import {
   AitStoreContext,
   compensateUiFontScale,
   DaemonClientContext,
+  formatOriginLabel,
+  isSystemInputOrigin,
+  parseAitInputEnvelope,
+  summarizeSystemNotice,
   DEFAULT_BODY_FONT_SIZE,
   DEFAULT_CODE_FONT_SIZE,
   DEFAULT_UI_FONT_SIZE,
@@ -515,6 +519,7 @@ function UserMessageView(props: {
   const daemon = DaemonClientContext();
   const copiedSig = signal(false);
   const rewindingSig = signal(false);
+  const noticeExpandedSig = signal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   cleanup(() => {
@@ -545,7 +550,29 @@ function UserMessageView(props: {
   );
   const imageSources = computed(() => props.item.imageSources ?? []);
   const hasImages = computed(() => imageAttachments().length > 0 || imageSources().length > 0);
-  const hasText = computed(() => props.item.text.trim().length > 0);
+  const envelope = computed(() => parseAitInputEnvelope(props.item.text));
+  const displayText = computed(() => envelope()?.text ?? props.item.text);
+  const systemOrigin = computed(() => {
+    const env = envelope();
+    if (env) return env.origin.kind;
+    if (isSystemInputOrigin(props.item.originKind)) return props.item.originKind;
+    if (isSystemInputOrigin(props.item.sourceLabel)) return props.item.sourceLabel;
+    return undefined;
+  });
+  const isSystemNotice = computed(() => systemOrigin() !== undefined);
+  const systemLabel = computed(
+    () =>
+      envelope()?.label ??
+      formatOriginLabel(props.item.originKind) ??
+      formatOriginLabel(props.item.sourceLabel) ??
+      "System notice · Ait",
+  );
+  const systemSummary = computed(() => {
+    const env = envelope();
+    if (env) return { summary: env.summary, hasDetails: env.hasDetails };
+    return summarizeSystemNotice(displayText(), systemLabel());
+  });
+  const hasText = computed(() => displayText().trim().length > 0);
   const voiceTranscriptEntries = computed(() => props.item.voiceTranscript ?? []);
   const hasTranscript = computed(
     () => Boolean(props.item.transcript) || voiceTranscriptEntries().length > 0,
@@ -557,7 +584,9 @@ function UserMessageView(props: {
     if (author.kind === "agent") return `Agent ${author.shortId}`;
     return undefined;
   });
-  const headerLabel = computed(() => props.item.sourceLabel || authorLabel());
+  const headerLabel = computed(
+    () => formatOriginLabel(props.item.sourceLabel) || authorLabel(),
+  );
   const hasTextBubble = computed(
     () =>
       hasText() ||
@@ -567,7 +596,7 @@ function UserMessageView(props: {
   );
 
   function handleCopy() {
-    void Clipboard.writeText(props.item.text).finally(() => {
+    void Clipboard.writeText(displayText()).finally(() => {
       copiedSig.set(true);
       if (timer != null) clearTimeout(timer);
       timer = setTimeout(() => copiedSig.set(false), 1500);
@@ -579,7 +608,7 @@ function UserMessageView(props: {
     rewindingSig.set(true);
     try {
       await daemon.rewindAgent(props.agentId, props.item.turnId || props.item.id, scope);
-      props.onRestoreDraft?.(props.item.text);
+      props.onRestoreDraft?.(displayText());
     } catch (err) {
       toast.error("Failed to rewind agent", {
         description: err instanceof Error ? err.message : String(err),
@@ -626,10 +655,9 @@ function UserMessageView(props: {
             const uiSize = () => store.settings().uiFontSize;
             const isDefault = () =>
               bodySize() === DEFAULT_BODY_FONT_SIZE && uiSize() === DEFAULT_UI_FONT_SIZE;
-            const targetSize = () => userMessageTargetFontSize(bodySize());
+            const pt = () => compensateUiFontScale(userMessageTargetFontSize(bodySize()), uiSize());
             return (
               <Text
-                allowFontScaling={uiSize() === DEFAULT_UI_FONT_SIZE}
                 class={
                   isMobileLayout()
                     ? "text-[15px] leading-[22px] text-foreground"
@@ -640,12 +668,12 @@ function UserMessageView(props: {
                     ? { userSelect: "text" }
                     : {
                         userSelect: "text",
-                        fontSize: targetSize(),
-                        lineHeight: Math.round(targetSize() * (isMobileLayout() ? 1.47 : 1.4)),
+                        fontSize: pt(),
+                        lineHeight: Math.round(pt() * (isMobileLayout() ? 1.47 : 1.4)),
                       }
                 }
               >
-                {props.item.text}
+                {displayText()}
               </Text>
             );
           })()}
@@ -693,6 +721,44 @@ function UserMessageView(props: {
   const imageOnly = () => hasImages() && !hasTextBubble();
 
   return (
+    <If
+      when={!isSystemNotice()}
+      else={
+        <View
+          testID="system-notice-message"
+          class="w-full gap-1.5 rounded-xl bg-muted/50 px-3.5 py-2.5"
+        >
+          <View class="flex-row items-center justify-between gap-2">
+            <Text testID="user-message-origin" class="text-xs font-medium text-muted-foreground">
+              {systemLabel()}
+            </Text>
+            <If when={systemSummary().hasDetails}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => noticeExpandedSig.update((v) => !v)}
+              >
+                {noticeExpandedSig() ? "Hide details" : "Details"}
+              </Button>
+            </If>
+          </View>
+          <Text
+            class="line-clamp-2 text-xs leading-[18px] text-foreground"
+            style={{ userSelect: "text" }}
+          >
+            {systemSummary().summary}
+          </Text>
+          <If when={systemSummary().hasDetails && noticeExpandedSig()}>
+            <Text
+              class="pt-1 text-xs leading-[18px] text-muted-foreground"
+              style={{ userSelect: "text" }}
+            >
+              {displayText()}
+            </Text>
+          </If>
+        </View>
+      }
+    >
     <View class="items-end gap-1.5">
       <If
         when={!imageOnly()}
@@ -793,6 +859,7 @@ function UserMessageView(props: {
         </If>
       </View>
     </View>
+    </If>
   );
 }
 

@@ -82,7 +82,7 @@ const DEFAULT_SIDEBAR_PREFS: SidebarDisplayPrefs = {
   titleSource: "title",
   showBranch: true,
   showProject: false,
-  showHost: false,
+  showHost: true,
   showPr: true,
   showChecks: true,
   showServices: true,
@@ -188,6 +188,9 @@ const SEED_SNAPSHOTS: Record<string, HostRuntimeSnapshot> = {
       terminalProfiles: true,
       scripts: true,
       hostStats: true,
+      providerPresets: true,
+      agentModelPresetSelection: true,
+      agentConfigApply: true,
     },
   },
 };

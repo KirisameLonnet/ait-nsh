@@ -238,18 +238,31 @@ export function NewWorkspaceLaunches() {
           draftConfig.thinkingOptionId ||
           draftConfig.speedOptionId ||
           draftConfig.profileId ||
+          draftConfig.modelPreset ||
           (draftConfig.featureValues && Object.keys(draftConfig.featureValues).length > 0),
       );
       if (trimmed.length > 0 || attachments.length > 0 || hasCustomConfig) {
         try {
+          const resolvedProvider = draftConfig.providerId || providerId || undefined;
+          const modelPreset =
+            draftConfig.modelPreset &&
+            (!resolvedProvider || draftConfig.modelPreset.providerId === resolvedProvider)
+              ? {
+                  name: draftConfig.modelPreset.name,
+                  source: draftConfig.modelPreset.source,
+                  baseFeatureValues: draftConfig.modelPreset.baseFeatureValues,
+                  baseThinkingOptionId: draftConfig.modelPreset.baseThinkingOptionId ?? null,
+                }
+              : undefined;
           const createdAgent = await hostClient.createAgent(workspaceId, {
-            providerId: draftConfig.providerId || providerId || undefined,
+            providerId: resolvedProvider,
             modelId: draftConfig.modelId,
             modeId: draftConfig.modeId,
             thinkingOptionId: draftConfig.thinkingOptionId,
             speedOptionId: draftConfig.speedOptionId,
             featureValues: draftConfig.featureValues,
             profileId: draftConfig.profileId,
+            ...(modelPreset ? { modelPreset } : {}),
             title: trimmed ? (trimmed.length > 48 ? `${trimmed.slice(0, 48)}…` : trimmed) : undefined,
           });
           store.upsertAgent(createdAgent);

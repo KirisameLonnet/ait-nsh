@@ -38,8 +38,15 @@ describe("Tool expanded cards & rail alignment", () => {
       await app.press("id:row-create-card-raw-toggle");
       await app.waitFor("id:row-create-card-raw-body");
 
-      // Long prompt is capped with Show more and expands on click.
+      // Long prompt is capped with Show more and expands on click; Show more & Raw align flush left with Prompt/Details.
       await app.waitFor("id:row-create-card-prompt-toggle");
+      const xPrompt = app.layout("id:row-create-card >> text:Prompt")!.x;
+      const xDetails = app.layout("id:row-create-card >> text:Details")!.x;
+      const xShowMore = app.layout("id:row-create-card-prompt-toggle")!.x;
+      const xRaw = app.layout("id:row-create-card-raw-toggle")!.x;
+      expect(Math.abs(xShowMore - xPrompt)).toBeLessThanOrEqual(1);
+      expect(Math.abs(xRaw - xDetails)).toBeLessThanOrEqual(1);
+
       await app.press("id:row-create-card-prompt-toggle");
       await app.waitFor("Show less");
 
@@ -63,6 +70,28 @@ describe("Tool expanded cards & rail alignment", () => {
       await app.waitFor("text:opened:agent:s1/ag-sub-2");
 
       await app.waitFor("id:row-shot-card-screenshot");
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test("built-in Shell hides exit 0 and shows non-zero exit code; Read and Write render file path & diff/code", async () => {
+    const app = await open("./tool-cards.fixture.tsx", {
+      width: 820,
+      height: 2400,
+      platform: "linux",
+    });
+    try {
+      await app.waitFor("$ npm run check");
+      await app.waitFor("All checks passed cleanly.");
+      await app.waitFor("$ npm run lint");
+      await app.waitFor("exit 2");
+      await app.waitFor("Found 1 lint issue.");
+      expect(app.texts().join("\n")).not.toContain("exit 0");
+
+      await app.waitFor("src/stream/tools/registry.ts");
+      await app.waitFor("L1–L12");
+      await app.waitFor("src/stream/tools/new-helper.ts");
     } finally {
       app.dispose();
     }

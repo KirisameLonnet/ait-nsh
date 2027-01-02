@@ -61,6 +61,7 @@ describe("host settings against a real daemon", () => {
       await app.type("label:Profile command", "sh");
       await app.type("label:Profile arguments", "-l");
       await press("text:Save");
+      await app.waitUntil(() => !app.shows("label:Profile name"), slow);
       await see("Shell E2E");
       await section("Workspaces");
       await section("Terminals");

@@ -79,6 +79,13 @@ export function ProjectHeader(props: {
               rootPath={props.project.rootPath}
               iconRevision={props.project.iconRevision}
               customIconRevision={props.project.customIconRevision}
+              copies={props.copies?.map((copy) => ({
+                serverId: copy.serverId,
+                projectId: copy.id,
+                rootPath: copy.rootPath,
+                iconRevision: copy.iconRevision,
+                customIconRevision: copy.customIconRevision,
+              }))}
               size={isMobileLayout() ? 18 : 16}
             />
           }

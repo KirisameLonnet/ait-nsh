@@ -145,6 +145,8 @@ const SUPPORTED_RASTER_MIME_TYPES = new Set([
   "image/avif",
 ]);
 
+const SVG_MIME_TYPE = "image/svg+xml";
+
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 
 function decodedBase64Bytes(payload: string): number {
@@ -152,31 +154,68 @@ function decodedBase64Bytes(payload: string): number {
   return Math.floor((payload.length * 3) / 4) - padding;
 }
 
+function decodeBase64Utf8(compact: string): string | null {
+  try {
+    const binary = atob(compact);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeSvgMarkup(rawSvg: string): string | null {
+  const trimmed = rawSvg.replace(/^\uFEFF/, "").trim();
+  if (!trimmed || !/<svg[\s>]/i.test(trimmed)) return null;
+  if (/<script[\s>]/i.test(trimmed)) return null;
+  return `data:image/svg+xml,${encodeURIComponent(trimmed)}`;
+}
+
 /**
  * Validates raw `{ data, mimeType }` icon payload from the Host:
- * returns a normalized `data:<mime>;base64,<data>` URI or `null` if unsupported / oversized.
+ * returns a normalized `data:` URI (raster base64 or safe SVG markup) or `null` if unsupported /
+ * oversized.
  */
 export function validateProjectIconPayload(
   icon: { readonly data: string; readonly mimeType: string } | null | undefined,
 ): string | null {
   if (!icon) return null;
   const mime = icon.mimeType.trim().toLowerCase().split(";")[0]?.trim() ?? "";
-  if (!SUPPORTED_RASTER_MIME_TYPES.has(mime)) return null;
   const compact = icon.data.replace(/\s+/g, "");
   if (!compact || compact.length % 4 !== 0 || !BASE64_PATTERN.test(compact)) return null;
   const bytes = decodedBase64Bytes(compact);
   if (bytes <= 0 || bytes > MAX_PROJECT_ICON_BYTES) return null;
+  if (mime === SVG_MIME_TYPE) {
+    const markup = decodeBase64Utf8(compact);
+    return markup ? normalizeSvgMarkup(markup) : null;
+  }
+  if (!SUPPORTED_RASTER_MIME_TYPES.has(mime)) return null;
   return `data:${mime};base64,${compact}`;
 }
 
-/** Validates an already-formatted `data:` URI (rejects SVG, ICO, oversized, or malformed data). */
+/** Validates an already-formatted `data:` URI (supports raster + safe SVG; rejects ICO/oversized/malformed). */
 export function sanitizeProjectIconDataUri(dataUri: string | null | undefined): string | null {
   if (!dataUri) return null;
-  const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUri.trim());
-  if (!match) return null;
-  const [, mimeType, data] = match;
-  if (!mimeType || !data) return null;
-  return validateProjectIconPayload({ mimeType, data });
+  const trimmed = dataUri.trim();
+  const base64Match = /^data:([^;,]+)(?:;[^;,]*)*;base64,(.*)$/is.exec(trimmed);
+  if (base64Match) {
+    const [, mimeType, data] = base64Match;
+    if (!mimeType || !data) return null;
+    return validateProjectIconPayload({ mimeType, data });
+  }
+  const svgMatch = /^data:image\/svg\+xml(?:;[^,]*)?,(.*)$/is.exec(trimmed);
+  if (svgMatch) {
+    const raw = svgMatch[1] ?? "";
+    try {
+      const decoded = decodeURIComponent(raw);
+      if (new TextEncoder().encode(decoded).byteLength > MAX_PROJECT_ICON_BYTES) return null;
+      return normalizeSvgMarkup(decoded);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 // ============================================================================
@@ -297,6 +336,8 @@ export interface ProjectIconProps {
   readonly rootPath?: string;
   readonly iconRevision?: string;
   readonly customIconRevision?: string | null;
+  /** Additional Host copies of a merged repository; checked in order if the primary has no icon. */
+  readonly copies?: readonly ProjectIconLookupTarget[];
   /** Optional explicit override URI (e.g. unsaved local upload preview). */
   readonly overrideUri?: string | null;
   readonly size: number;
@@ -311,14 +352,27 @@ export function ProjectIcon(props: ProjectIconProps) {
   const loader = useProjectIconLoader();
   const dataUri = computed(() => {
     if (props.overrideUri !== undefined) return props.overrideUri;
-    if (!loader || !props.serverId || !props.projectId) return null;
-    return loader.uriFor({
+    if (!loader) return null;
+    const primary: ProjectIconLookupTarget = {
       serverId: props.serverId,
       projectId: props.projectId,
       rootPath: props.rootPath,
       iconRevision: props.iconRevision,
       customIconRevision: props.customIconRevision,
-    });
+    };
+    const candidates =
+      props.copies && props.copies.length > 0
+        ? [
+            ...props.copies.filter((c) => Boolean(c.customIconRevision || c.iconRevision)),
+            ...props.copies.filter((c) => !c.customIconRevision && !c.iconRevision),
+          ]
+        : [primary];
+    for (const target of candidates) {
+      if (!target.serverId || !target.projectId) continue;
+      const uri = loader.uriFor(target);
+      if (uri) return uri;
+    }
+    return null;
   });
 
   return (

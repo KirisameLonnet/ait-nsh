@@ -77,6 +77,9 @@ export function toFeatureFlags(features: readonly string[]): HostFeatureFlags {
     hostStats: has("hostStats"),
     agentTimelineExport: has("agentTimelineExport"),
     agentTimelinePromptIndex: has("agentTimelinePromptIndex"),
+    providerPresets: has("providerPresets"),
+    agentModelPresetSelection: has("agentModelPresetSelection"),
+    agentConfigApply: has("agentConfigApply"),
   };
 }
 
@@ -247,19 +250,28 @@ export function toWorkspace(view: WorkspaceView): WorkspaceDescriptor {
 
 export function toAgentStatus(view: AgentView): AgentStatus {
   if (view.archived) return "archived";
-  if (view.pendingPermissions > 0) return "waiting_permission";
-  if (view.status === "initializing") return "running";
+  const wire = obj(view.wire);
+  const attentionReason = str(wire.attentionReason);
+  if (view.pendingPermissions > 0 || attentionReason === "permission") return "waiting_permission";
+  if (view.status === "error" || attentionReason === "error") return "error";
+  if (view.status === "initializing" || str(obj(wire.turn).phase) === "open") return "running";
   if (view.status === "closed") return "idle";
   return view.status;
 }
 
-export function toSubagent(view: AgentView): SubagentSummary {
+export function toSubagent(
+  view: AgentView,
+  parentOverride?: { readonly serverId: string; readonly agentId: string },
+): SubagentSummary {
+  const parentServerId = parentOverride?.serverId ?? view.serverId;
+  const parentId = parentOverride?.agentId ?? view.parentAgentId ?? "";
   return {
     id: view.key,
-    parentAgentId: key(view.serverId, view.parentAgentId ?? ""),
+    parentAgentId: key(parentServerId, parentId),
     kind: "ait",
     title: view.title ?? "Subagent",
     status: toAgentStatus(view),
+    ...(view.serverId !== parentServerId ? { remoteHostId: view.serverId } : {}),
     updatedAt: view.updatedAtMs,
   };
 }
@@ -311,6 +323,9 @@ export function toAgent(view: AgentView, subagents: readonly SubagentSummary[] =
   const max = view.usage?.contextMaxTokens;
   const fast = features.find((one) => one.id === "fast_mode");
   const orchestrationConfig = toOrchestrationConfig(wire);
+  const modelPresetRevision = num(wire.modelPresetRevision);
+  const hasSelectedModelPreset =
+    typeof wire.hasSelectedModelPreset === "boolean" ? wire.hasSelectedModelPreset : undefined;
   return {
     id: view.key,
     serverId: view.serverId,
@@ -320,6 +335,9 @@ export function toAgent(view: AgentView, subagents: readonly SubagentSummary[] =
     status: toAgentStatus(view),
     providerId: view.provider,
     modelId: view.model ?? "",
+    ...(view.cwd ? { cwd: view.cwd } : {}),
+    ...(modelPresetRevision !== undefined ? { modelPresetRevision } : {}),
+    ...(hasSelectedModelPreset !== undefined ? { hasSelectedModelPreset } : {}),
     modelLocked: isModelLocked(view),
     ...(orchestrationConfig ? { orchestrationConfig } : {}),
     thinkingOptionId: view.thinkingOptionId ?? undefined,

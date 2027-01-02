@@ -1,7 +1,7 @@
 // Desktop sidebar slide, unified top-left nav, status bar quota sync, and title-bar inset motion.
 
 import type { CompositeAnimation, JSX, ViewRef } from "nsh";
-import { cleanup, createAnimatedValue, effect, reduceMotion, signal, untracked, View } from "nsh";
+import { cleanup, createAnimatedValue, effect, linkedSignal, reduceMotion, untracked, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { titleBar } from "nsh/desktop";
 
@@ -29,13 +29,62 @@ export interface DesktopSidebarSplitProps {
   readonly detail: JSX.Element;
 }
 
+function SidebarResizeHandle(props: {
+  readonly width: number;
+  readonly minWidth: number;
+  readonly maxWidth: number;
+  readonly onDragChange: (dragging: boolean) => void;
+  readonly onWidthChange: (width: number) => void;
+}) {
+  let startX = 0;
+  let startW = 0;
+  cleanup(() => props.onDragChange(false));
+
+  return (
+    <View
+      testID="desktop-sidebar-resize-handle"
+      role="adjustable"
+      accessibilityLabel="Resize sidebar"
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        props.onDragChange(true);
+        startX = e.pageX;
+        startW = props.width;
+      }}
+      onResponderMove={(e) => {
+        props.onWidthChange(
+          Math.max(props.minWidth, Math.min(props.maxWidth, Math.round(startW + e.pageX - startX))),
+        );
+      }}
+      onResponderRelease={() => props.onDragChange(false)}
+      onResponderTerminate={() => props.onDragChange(false)}
+      style={{
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        left: props.width - 4,
+        width: 8,
+        zIndex: 25,
+        cursor: "col-resize",
+        backgroundColor: "transparent",
+      }}
+    />
+  );
+}
+
 /** Clipped sidebar slide (`W <-> 0`) with fixed inner width (no per-frame re-wrap) and 1:1 drag resize. */
 export function DesktopSidebarSplit(props: DesktopSidebarSplitProps) {
   let boxRef: ViewRef | undefined;
-  const dragging = signal(false);
-  const settledClosed = signal(untracked(() => !props.open));
-  let startX = 0;
-  let startW = 0;
+  let isDragging = false;
+  let settledInit = false;
+  const settledClosed = linkedSignal(() => {
+    const isOpen = props.open;
+    if (!settledInit) {
+      settledInit = true;
+      return !isOpen;
+    }
+    return !isOpen && reduceMotion();
+  });
   let lastOpen = untracked(() => props.open);
   let gen = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -50,13 +99,12 @@ export function DesktopSidebarSplit(props: DesktopSidebarSplitProps) {
     if (isOpen === lastOpen) return;
     lastOpen = isOpen;
     const id = ++gen;
+    if (!isOpen) isDragging = false;
     untracked(() => {
       clearTimer();
-      if (isOpen) settledClosed.set(false);
-      if (!dragging()) animateViewLayout(boxRef, "layout", isOpen ? "enter" : "exit");
-      if (!isOpen) {
-        if (reduceMotion()) settledClosed.set(true);
-        else timer = setTimeout(() => { if (gen === id) settledClosed.set(true); }, layoutSettleDuration("exit", false));
+      if (!isDragging) animateViewLayout(boxRef, "layout", isOpen ? "enter" : "exit");
+      if (!isOpen && !reduceMotion()) {
+        timer = setTimeout(() => { if (gen === id) settledClosed.set(true); }, layoutSettleDuration("exit", false));
       }
     });
   });
@@ -81,18 +129,12 @@ export function DesktopSidebarSplit(props: DesktopSidebarSplitProps) {
       </View>
 
       <If when={props.open}>
-        <View
-          testID="desktop-sidebar-resize-handle"
-          role="adjustable"
-          accessibilityLabel="Resize sidebar"
-          onStartShouldSetResponder={() => true}
-          onResponderGrant={(e) => { dragging.set(true); startX = e.pageX; startW = props.width; }}
-          onResponderMove={(e) => {
-            props.onWidthChange(Math.max(props.minWidth, Math.min(props.maxWidth, Math.round(startW + e.pageX - startX))));
-          }}
-          onResponderRelease={() => dragging.set(false)}
-          onResponderTerminate={() => dragging.set(false)}
-          style={{ position: "absolute", top: 0, bottom: 0, left: props.width - 4, width: 8, zIndex: 25, cursor: "col-resize", backgroundColor: "transparent" }}
+        <SidebarResizeHandle
+          width={props.width}
+          minWidth={props.minWidth}
+          maxWidth={props.maxWidth}
+          onDragChange={(active) => { isDragging = active; }}
+          onWidthChange={props.onWidthChange}
         />
       </If>
 

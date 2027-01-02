@@ -1,6 +1,10 @@
 import { describe, expect, open, test } from "nsh/test";
 
-import { DEFAULT_STATUS_BAR_ITEMS, mergeStatusBarItems } from "./StatusBar";
+import {
+  DEFAULT_STATUS_BAR_ITEMS,
+  formatStatusBarQuotaTooltip,
+  mergeStatusBarItems,
+} from "./StatusBar";
 
 const ENTRY = "statusbar.fixture.tsx";
 
@@ -23,6 +27,31 @@ describe("status bar config migration", () => {
     expect(merged.sharing).toBe(true);
     expect(merged.context).toBe(false);
     expect(DEFAULT_STATUS_BAR_ITEMS.context).toBe(false);
+  });
+
+  test("formats collapsed status bar quota tooltip with provider, window, usage and reset time", () => {
+    const now = Date.UTC(2027, 0, 2, 12, 0, 0);
+    expect(
+      formatStatusBarQuotaTooltip(
+        {
+          providerName: "Claude",
+          windowLabel: "5h limit",
+          percent: 42,
+          resetsAt: now + 2 * 3_600_000 + 15 * 60_000,
+        },
+        now,
+      ),
+    ).toBe("Claude · 5h limit · 42% · Resets in 2h 15m");
+    expect(
+      formatStatusBarQuotaTooltip(
+        {
+          providerName: "Codex",
+          windowLabel: "Weekly",
+          percent: 18,
+        },
+        now,
+      ),
+    ).toBe("Codex · Weekly · 18%");
   });
 });
 

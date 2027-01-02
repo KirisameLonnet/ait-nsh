@@ -4,7 +4,7 @@ import { applyTimeline, applyTree } from "./bind";
 import { toSchedule, toUsage } from "./convert/catalog";
 import { findTurnDiffInRows, readTurnSnapshot, snapshotDiff, toDiffResult, turnDiff } from "./convert/diff";
 import { toPermission, toStreamState, toToolDetail } from "./convert/stream";
-import { toAgent, toAgentStatus, toFeatureFlags, toMetrics, toWorkspace } from "./convert/tree";
+import { toAgent, toAgentStatus, toFeatureFlags, toMetrics, toSubagent, toWorkspace } from "./convert/tree";
 import { gitRequest } from "./daemon-workspace";
 import { agentView, sampleTree } from "./testing";
 import { computeTurnStates, projectWorkGroup, turnStateFor } from "../stream/work-details";
@@ -326,6 +326,82 @@ describe("conversions", () => {
     });
   });
 
+  test("unwraps <ait-input kind=\"agent_notice\"> and maps origin kind to a human label", () => {
+    const rawEnvelope = row("u-notice", {
+      kind: "user_message",
+      text: '<ait-input kind="agent_notice">\nAgent "Sync" finished.\nAll 5 checks passed.\n</ait-input>',
+      messageId: "m-n1",
+      delivery: "delivered",
+      imageCount: 0,
+      origin: null,
+      rewindModes: [],
+      wire: {},
+    });
+    const parsedOrigin = row("u-origin", {
+      kind: "user_message",
+      text: "Agent \"Sync\" finished.",
+      messageId: "m-n2",
+      delivery: "delivered",
+      imageCount: 0,
+      origin: "agent_notice",
+      rewindModes: [],
+      wire: {},
+    });
+    const state = toStreamState(snapshot([rawEnvelope, parsedOrigin]));
+    expect(state.tail[0]).toMatchObject({
+      kind: "user_message",
+      text: 'Agent "Sync" finished.\nAll 5 checks passed.',
+      sourceLabel: "Agent notice · Ait",
+      originKind: "agent_notice",
+    });
+    expect(state.tail[1]).toMatchObject({
+      kind: "user_message",
+      text: 'Agent "Sync" finished.',
+      sourceLabel: "Agent notice · Ait",
+      originKind: "agent_notice",
+    });
+  });
+
+  test("toAgentStatus honors attentionReason error/permission and toSubagent preserves remoteHostId", () => {
+    const baseView = {
+      key: "linux/sub-1",
+      serverId: "linux",
+      agentId: "sub-1",
+      workspaceId: "ws-1",
+      parentAgentId: null,
+      provider: "claude",
+      model: "sonnet",
+      modeId: "auto",
+      thinkingOptionId: null,
+      cwd: "/tmp",
+      title: "Worker 1",
+      status: "idle" as const,
+      turnStartedAtMs: null,
+      pendingPermissions: 0,
+      queued: 0,
+      requiresAttention: true,
+      archived: false,
+      usage: null,
+      lastError: null,
+      updatedAtMs: 100,
+      wire: {},
+    };
+    expect(toAgentStatus({ ...baseView, wire: { attentionReason: "error" } })).toBe("error");
+    expect(toAgentStatus({ ...baseView, wire: { attentionReason: "permission" } })).toBe("waiting_permission");
+    expect(toAgentStatus({ ...baseView, wire: { turn: { phase: "open" } } })).toBe("running");
+
+    const remoteSub = toSubagent(
+      { ...baseView, wire: { attentionReason: "error" } },
+      { serverId: "mac", agentId: "root-1" },
+    );
+    expect(remoteSub).toMatchObject({
+      id: "linux/sub-1",
+      parentAgentId: "mac/root-1",
+      remoteHostId: "linux",
+      status: "error",
+    });
+  });
+
   test("a permission's actions become options that carry their id", () => {
     const permission = toPermission(
       {
@@ -405,13 +481,38 @@ describe("conversions", () => {
   });
 
   test("host stats convert availableBytes disks and feature flags", () => {
-    expect(toFeatureFlags(["hostStats", "agentTimelinePromptIndex"])).toMatchObject({
+    expect(
+      toFeatureFlags([
+        "hostStats",
+        "agentTimelinePromptIndex",
+        "providerPresets",
+        "agentModelPresetSelection",
+        "agentConfigApply",
+      ]),
+    ).toMatchObject({
       hostStats: true,
       agentTimelinePromptIndex: true,
+      providerPresets: true,
+      agentModelPresetSelection: true,
+      agentConfigApply: true,
     });
     expect(toFeatureFlags([])).toMatchObject({
       hostStats: false,
       agentTimelinePromptIndex: false,
+      providerPresets: false,
+      agentModelPresetSelection: false,
+      agentConfigApply: false,
+    });
+    expect(
+      toAgent({
+        ...agentView,
+        cwd: "/work/demo",
+        wire: { modelPresetRevision: 3, hasSelectedModelPreset: true },
+      }),
+    ).toMatchObject({
+      cwd: "/work/demo",
+      modelPresetRevision: 3,
+      hasSelectedModelPreset: true,
     });
     const metrics = toMetrics({
       platform: "linux",

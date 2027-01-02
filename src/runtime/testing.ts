@@ -262,6 +262,22 @@ const ANSWERS: Record<string, unknown> = {
   },
   "share.task.list.request": { tasks: [] },
   "share.task.submit.request": { id: "task-1" },
+  "agent.config.apply.request": { accepted: true },
+  "agent.model_preset.context.request": {
+    agentId: "a1",
+    provider: "codex",
+    presets: [{ name: "fast", model: "m1", source: "ait", editable: true }],
+    selectedModelPreset: { name: "fast", source: "ait" },
+    selectedAvailable: true,
+    error: null,
+  },
+  "agent.model_preset.select.request": { accepted: true },
+  "provider.presets.list.request": {
+    provider: "codex",
+    presets: [{ name: "fast", model: "m1", source: "ait", editable: true }],
+    error: null,
+  },
+  "provider.presets.save.request": { provider: "codex", saved: "fast", error: null },
 };
 
 /** A core whose Host answers from a table and keeps every request. */
@@ -399,7 +415,18 @@ export async function exerciseDaemon(client: DaemonClientPort): Promise<Set<stri
   const w = "s1/w1";
   const a = "s1/a1";
   port.forServer("s1");
-  await port.createAgent(w, { modelId: "m1", modeId: "auto", speedOptionId: "fast", title: "T" });
+  await port.createAgent(w, {
+    modelId: "m1",
+    modeId: "auto",
+    speedOptionId: "fast",
+    title: "T",
+    modelPreset: {
+      name: "fast",
+      source: "ait",
+      baseFeatureValues: {},
+      baseThinkingOptionId: null,
+    },
+  });
   await port.forkAgent(a, { turnId: "t1" });
   await port.forkAgent(a, { newWorkspace: true });
   await port.renameAgent(a, "Name");
@@ -430,6 +457,11 @@ export async function exerciseDaemon(client: DaemonClientPort): Promise<Set<stri
   await port.setAgentModel(a, "codex", "m2", "high");
   await port.setAgentSpeed(a, "fast");
   await port.setAgentFeature(a, "plan", true);
+  await port.applyAgentConfig?.(a, { modelId: "m2", thinkingOptionId: null });
+  await port.getAgentModelPresetContext?.(a);
+  await port.selectAgentModelPreset?.(a, { name: "fast", source: "ait" });
+  await port.listProviderPresets?.("s1", "codex", "/repo");
+  await port.saveProviderPreset?.("s1", "codex", { name: "fast", model: "m1", thinkingOptionId: "high" }, { cwd: "/repo" });
   await port.listProviderFeatures({ providerId: "codex", cwd: "/repo" });
   await port.startBtw(a, "why?");
   await port.cancelBtw(a, "r1");

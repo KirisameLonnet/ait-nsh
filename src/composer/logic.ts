@@ -39,14 +39,20 @@ export function groupModels(
     .filter((group) => group.models.length > 0);
 }
 
-/** Keeps the current thinking level when the next model also offers it. */
+/** Keeps the current thinking level when the next model also offers it; else uses its default. */
 export function pickThinking(
   model: ProviderModelOption,
   current: string | undefined,
 ): string | undefined {
   const options = model.thinkingOptions ?? [];
   if (!options.length) return undefined;
-  return (options.find((o) => o.id === current) ?? options[0]).id;
+  return (
+    options.find((o) => o.id === current) ??
+    (model.defaultThinkingOptionId
+      ? options.find((o) => o.id === model.defaultThinkingOptionId)
+      : undefined) ??
+    options[0]
+  ).id;
 }
 
 /** The composer shows only this much of a model's name: `"Claude Sonnet 4.6"` -> `"Sonnet 4.6"`. */

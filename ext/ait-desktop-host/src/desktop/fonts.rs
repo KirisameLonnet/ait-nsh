@@ -27,7 +27,7 @@ pub fn list_system_fonts(env: &Environment, home: &Path) -> Vec<SystemFontInfo> 
     }
 
     let mut result: Vec<SystemFontInfo> = families.into_values().collect();
-    result.sort_by(|a, b| a.family.to_lowercase().cmp(&b.family.to_lowercase()));
+    result.sort_by_key(|a| a.family.to_lowercase());
     result
 }
 
@@ -74,7 +74,7 @@ fn is_usable_family_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('.')
         && !name.starts_with('@')
-        && !name.chars().any(|ch| ch.is_control())
+        && !name.chars().any(char::is_control)
 }
 
 fn insert_family(
@@ -225,7 +225,7 @@ fn read_single_sfnt_face<R: Read + Seek>(reader: &mut R, offset: u64) -> Option<
     }
 
     let (name_off, name_len) = name_loc?;
-    if name_len < 6 || name_len > 2 * 1024 * 1024 {
+    if !(6..=2 * 1024 * 1024).contains(&name_len) {
         return None;
     }
     reader.seek(SeekFrom::Start(name_off)).ok()?;
@@ -338,7 +338,9 @@ fn decode_utf16_be(bytes: &[u8]) -> Option<String> {
         return None;
     }
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|chunk| u16::from_be_bytes([chunk[0], chunk[1]]))
         .collect();
     String::from_utf16(&units).ok()

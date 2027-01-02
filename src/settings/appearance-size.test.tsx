@@ -2,11 +2,13 @@ import { describe, expect, open, test } from "nsh/test";
 
 import {
   compensateUiFontScale,
+  computeAutoDisplayScale,
   DEFAULT_BODY_FONT_SIZE,
   DEFAULT_CODE_FONT_SIZE,
   DEFAULT_READING_MAX_WIDTH,
   DEFAULT_UI_DENSITY,
   DEFAULT_UI_FONT_SIZE,
+  evaluateAutoDisplayScale,
   isFontFamilyInstalled,
   MAX_BODY_FONT_SIZE,
   MAX_CODE_FONT_SIZE,
@@ -15,18 +17,20 @@ import {
   MIN_CODE_FONT_SIZE,
   MIN_UI_FONT_SIZE,
   normalizeAppearanceFields,
+  resolveSystemMultipliedFontScale,
   resolveUiFontScale,
   sanitizeFontFamily,
 } from "@/contracts";
 import {
   AIT_DEFAULT_PRESET,
-  applyAppearancePreferences,
+  buildThemeControls,
   buildThemeMetrics,
   compileThemeJson,
   DESKTOP_TOKENS,
   hitSlopFor,
   MOBILE_TOKENS,
   resetAppearancePreferences,
+  resetDisplayScaleState,
   tokensForDensity,
 } from "@/theme";
 
@@ -139,7 +143,217 @@ describe("appearance sizing & font normalization", () => {
     expect(themeVars["font-mono"]).toBe("Fira Code");
     expect(buildThemeMetrics("large")?.height?.pointer?.md).toBe(dLarge.buttonHeight.md);
 
+    // SegmentedControl / tabs draw no border on track or selected plate (fill-only distinction).
+    const controls = buildThemeControls("auto", 1);
+    expect(controls?.tabs?.track?.edge?.color).toBe("none");
+    expect(controls?.tabs?.indicator?.border).toBe("transparent");
+    expect(controls?.tabs?.indicator?.dark?.border).toBe("transparent");
+    expect(controls?.tabs?.indicator?.light?.border).toBe("transparent");
+
     resetAppearancePreferences();
+    resetDisplayScaleState();
+  });
+
+  test("computes Auto display scale from Linux horizontal logical PPI (112 PPI baseline, 0.05 steps)", () => {
+    // Real user screen (Arch + niri): 2560x1440, scale 1, 530x290 mm -> ~122.7 PPI -> 1.10.
+    const userScreen = evaluateAutoDisplayScale({
+      platformOs: "linux",
+      logicalWidth: 2560,
+      logicalHeight: 1440,
+      widthMm: 530,
+      heightMm: 290,
+      scaleFactor: 1,
+      systemFontScale: 1,
+    });
+    expect(userScreen.scale).toBe(1.1);
+    expect(userScreen.reason).toBe("scaled");
+    expect(userScreen.horizontalPpi ?? 0).toBeCloseTo(122.69, 1);
+
+    // 27" 2K (597x336 mm, ~108.9 PPI) -> 1.0 (below 112 baseline).
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 597,
+        heightMm: 336,
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+
+    // 24" 1080p (531x299 mm, ~91.8 PPI) -> 1.0 (never shrinks below 1.0).
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 1920,
+        logicalHeight: 1080,
+        widthMm: 531,
+        heightMm: 299,
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+
+    // 27" 4K at scale 1 (597x336 mm, ~163.4 PPI) -> 1.45.
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 3840,
+        logicalHeight: 2160,
+        widthMm: 597,
+        heightMm: 336,
+        scaleFactor: 1,
+      }),
+    ).toBe(1.45);
+
+    // 27" 4K with OS scale 1.5 (logical 2560x1440) -> 1.0 (no double-scaling).
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 597,
+        heightMm: 336,
+        scaleFactor: 1.5,
+      }),
+    ).toBe(1);
+
+    // Very dense 13" 4K at scale 1 -> clamped at 1.5.
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 3840,
+        logicalHeight: 2160,
+        widthMm: 290,
+        heightMm: 163,
+        scaleFactor: 1,
+      }),
+    ).toBe(1.5);
+
+    // OS text scaling already active (e.g. gtk-xft-dpi 120 = 1.25) -> 1.0 (no stacking).
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 530,
+        heightMm: 290,
+        scaleFactor: 1,
+        systemFontScale: 1.25,
+      }),
+    ).toBe(1);
+
+    // Missing / zero / TV / tiny VM / >15% X-vs-Y PPI discrepancy -> 1.0.
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 0,
+        heightMm: 0,
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 3840,
+        logicalHeight: 2160,
+        widthMm: 1500,
+        heightMm: 850,
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 16,
+        heightMm: 9,
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "linux",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 530,
+        heightMm: 200, // >15% vertical vs horizontal PPI discrepancy
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+
+    // macOS and Windows always return 1.0 (OS manages scaling).
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "macos",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 530,
+        heightMm: 290,
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+    expect(
+      computeAutoDisplayScale({
+        platformOs: "windows",
+        logicalWidth: 2560,
+        logicalHeight: 1440,
+        widthMm: 530,
+        heightMm: 290,
+        scaleFactor: 1,
+      }),
+    ).toBe(1);
+  });
+
+  test("multiplies OS systemFontScale with user text choice and Auto display scale", () => {
+    // At 1.0 combined multiplier, stays on "system" so NSH tracks OS text scaling natively.
+    expect(
+      resolveSystemMultipliedFontScale({
+        uiFontSize: DEFAULT_UI_FONT_SIZE,
+        uiDensity: "auto",
+        autoDisplayScale: 1,
+        systemFontScale: 1.25,
+      }),
+    ).toBe("system");
+
+    // User text override multiplies OS systemFontScale instead of overwriting it.
+    expect(
+      resolveSystemMultipliedFontScale({
+        uiFontSize: 19,
+        uiDensity: "default",
+        autoDisplayScale: 1.1,
+        systemFontScale: 1.25,
+      }),
+    ).toBeCloseTo(1.25 * (19 / 13), 4);
+
+    // Under Auto 1.10 at default text size, scales text by 1.10 alongside controls.
+    expect(
+      resolveSystemMultipliedFontScale({
+        uiFontSize: DEFAULT_UI_FONT_SIZE,
+        uiDensity: "auto",
+        autoDisplayScale: 1.1,
+        systemFontScale: 1,
+      }),
+    ).toBeCloseTo(1.1, 4);
+
+    // Manual tier ("default") is absolute: does not apply Auto 1.10.
+    expect(
+      resolveSystemMultipliedFontScale({
+        uiFontSize: DEFAULT_UI_FONT_SIZE,
+        uiDensity: "default",
+        autoDisplayScale: 1.1,
+        systemFontScale: 1,
+      }),
+    ).toBe("system");
+
+    // Auto 1.10 tokens scale buttons, icons, and rows proportionally above 1.0x baseline.
+    expect(tokensForDensity("desktop", "auto", 1)).toBe(DESKTOP_TOKENS);
+    const auto110 = tokensForDensity("desktop", "auto", 1.1);
+    expect(auto110.buttonHeight.md).toBeGreaterThan(DESKTOP_TOKENS.buttonHeight.md);
+    expect(auto110.iconSize.md).toBeGreaterThan(DESKTOP_TOKENS.iconSize.md);
+    expect(auto110.listRowMinHeight).toBeGreaterThan(DESKTOP_TOKENS.listRowMinHeight);
   });
 });
 
@@ -270,16 +484,46 @@ describe("Appearance font & component size real widget behavior", () => {
           raw.includes('"uiFontSize":13') &&
           raw.includes('"bodyFontSize":21') &&
           raw.includes('"codeFontSize":9') &&
-          raw.includes('"uiDensity":"default"')
+          raw.includes('"uiDensity":"auto"')
         );
       });
 
+      // Auto 1.10 on Linux 2560x1440 (530x290 mm) scales controls AND text uniformly, and shows hint.
+      await app.press("Preset Auto 1.10");
+      await app.waitUntil(() => stateText().includes('"autoDisplayScale":1.1'));
+      await app.waitFor("Using 1.10× for this display");
+      expect(app.layout("id:probe-button-md")!.height).toBeGreaterThan(baseBtn.height);
+      expect(app.layout("id:probe-icon-btn")!.height).toBeGreaterThan(baseIconBtn.height);
+      expect(app.spanStyle("text:Interface sample label").fontSize).toBeGreaterThan(
+        baseUiTextStyle.fontSize,
+      );
+      expect(
+        app.spanStyle("text:Check that message text size stays independent of UI text size.").fontSize,
+      ).toBeGreaterThan(baseUserMsgStyle.fontSize);
+
+      // Moving to 27" 2K (597x336 mm) recalculates Auto back to 1.0 and restores baseline.
+      await app.press("Preset Auto 1.00");
+      await app.waitUntil(() => stateText().includes('"autoDisplayScale":1'));
+      expect(app.layout("id:probe-button-md")?.height).toBe(baseBtn.height);
+      expect(app.spanStyle("text:Interface sample label").fontSize).toBe(baseUiTextStyle.fontSize);
+
+      // OS text scale (1.25) multiplies user choice (19/13) instead of being overwritten.
+      await app.press("Preset Sys125 Ui19");
+      await app.waitUntil(() => stateText().includes('"systemFontScale":1.25'));
+      expect(app.spanStyle("text:Interface sample label").fontSize).toBeCloseTo(
+        baseUiTextStyle.fontSize * 1.25 * (19 / 13),
+        0,
+      );
+
       // Full restore back to defaults matches exact baseline geometry and typography.
       await app.press("Preset Default");
-      await app.waitUntil(() => stateText().includes('"bodyFontSize":14'));
+      await app.waitUntil(
+        () => stateText().includes('"bodyFontSize":14') && stateText().includes('"systemFontScale":1'),
+      );
       expect(app.layout("id:probe-button-md")?.height).toBe(baseBtn.height);
       expect(app.spanStyle("text:Interface sample label").fontSize).toBe(baseUiTextStyle.fontSize);
     } finally {
+      resetDisplayScaleState();
       resetAppearancePreferences();
       app.dispose();
     }

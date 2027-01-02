@@ -146,6 +146,9 @@ const METHODS = [
   "daemon.config.set.request",
   "rules.list.request",
   "provider.snapshot.get.request",
+  "provider.presets.list.request",
+  "provider.presets.save.request",
+  "agent.model_preset.context.request",
   "share.list.request",
   "share.set.request",
   "share.remove.request",
@@ -1003,6 +1006,69 @@ const SUITES = {
       if (claude?.enabled !== false) {
         throw new Error(`expected claude.enabled to be false on the daemon, got ${JSON.stringify(claude)}`);
       }
+    },
+  },
+  presets: {
+    file: "e2e/presets.test.ts",
+    fakeProvider: true,
+    setup: async () => {
+      let turn1Model = null;
+      return {
+        values: {},
+        requests: {
+          "@@verify-turn-1": async () => {
+            const listed = await direct((session) => session.request("agent.list.request", {}));
+            const agent = listed.entries?.[0]?.agent;
+            if (!agent?.id) throw new Error("no agent after turn 1");
+            const ctx = await direct((session) =>
+              session.request("agent.model_preset.context.request", { agentId: agent.id }),
+            );
+            turn1Model = agent.runtimeInfo?.model ?? agent.model ?? null;
+            console.log(
+              `turn 1 daemon state: model=${turn1Model}, hasSelected=${agent.hasSelectedModelPreset}, selected=${JSON.stringify(ctx.selectedModelPreset)}`,
+            );
+            if (ctx.selectedModelPreset?.name !== "Focus" || ctx.selectedModelPreset?.source !== "ait") {
+              throw new Error(`expected selected preset Focus/ait after turn 1, got ${JSON.stringify(ctx)}`);
+            }
+            if (turn1Model !== "sonnet") {
+              throw new Error(`expected turn 1 model to be sonnet, got ${turn1Model}`);
+            }
+          },
+          "@@edit-preset": async () => {
+            const saved = await direct((session) =>
+              session.request("provider.presets.save.request", {
+                provider: "claude",
+                original: "Focus",
+                preset: { name: "Focus", model: "default" },
+              }),
+            );
+            if (saved.error) throw new Error(`provider.presets.save failed: ${saved.error}`);
+            await rename(() => true, "Preset edited");
+            console.log(`edited preset Focus -> default on daemon`);
+          },
+        },
+        verify: async () => {
+          const listed = await direct((session) => session.request("agent.list.request", {}));
+          const agent = listed.entries?.[0]?.agent;
+          if (!agent?.id) throw new Error("no agent at verify");
+          const ctx = await direct((session) =>
+            session.request("agent.model_preset.context.request", { agentId: agent.id }),
+          );
+          const turn2Model = agent.runtimeInfo?.model ?? agent.model ?? null;
+          console.log(
+            `turn 2 daemon state: turn1=${turn1Model}, turn2=${turn2Model}, selected=${JSON.stringify(ctx.selectedModelPreset)}`,
+          );
+          if (turn1Model !== "sonnet") {
+            throw new Error(`expected turn 1 model sonnet, got ${turn1Model}`);
+          }
+          if (turn2Model !== "default") {
+            throw new Error(`expected edited preset to apply model default on turn 2, got ${turn2Model}`);
+          }
+          if (ctx.selectedModelPreset?.name !== "Focus" || ctx.selectedModelPreset?.source !== "ait") {
+            throw new Error(`expected preset Focus/ait to stay selected, got ${JSON.stringify(ctx)}`);
+          }
+        },
+      };
     },
   },
   scroll: {

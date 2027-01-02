@@ -44,7 +44,7 @@ import {
 } from "@/settings";
 import { AppShell, registerAllPanels } from "@/shell";
 import { AgentStreamView, DraftStreamView, ToolDetailBody } from "@/stream";
-import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import { applyAppearancePreferences, BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 import { setDockLayout } from "../../src/shell/state";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
@@ -665,6 +665,7 @@ function createQuestionInteraction(): InteractionPort {
         scroll: scroll ? { serial: ++serial, animated: false } : null,
       });
       return {
+        view: () => snapshot(false),
         request: () => {
           following = true;
           return snapshot(true);
@@ -1033,8 +1034,15 @@ function SceneView(props: { readonly scene: string }) {
 }
 
 const activeScene = signal<string | null>(null);
-void Storage.getItem("shots.scene").then((value) => {
-  activeScene.set(value || (platform.os === "web" ? "blur" : "shell"));
+void Promise.all([
+  Storage.getItem("shots.scene"),
+  Storage.getItem("shots.autoScale"),
+]).then(([sceneVal, scaleRaw]) => {
+  const scale = scaleRaw ? Number(scaleRaw) : Number.NaN;
+  if (Number.isFinite(scale) && scale > 0) {
+    applyAppearancePreferences({ uiDensity: "auto", autoDisplayScale: scale });
+  }
+  activeScene.set(sceneVal || (platform.os === "web" ? "blur" : "shell"));
 });
 
 mount(() => (

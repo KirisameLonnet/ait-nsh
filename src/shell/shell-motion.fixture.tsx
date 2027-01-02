@@ -100,6 +100,21 @@ panels.register({
 });
 
 panels.register({
+  kind: "draft",
+  defaultZone: "center",
+  allowedZones: ["center", "right", "bottom"],
+  title: ({ target }) => (target.kind === "draft" ? `Draft ${target.draftId}` : "New Agent"),
+  render: (ctx) => {
+    noteMount(`draft:${ctx.panelId}`);
+    return (
+      <View testID={`motion-draft-${ctx.panelId}`} class="flex-1 bg-background p-4">
+        <Text class="text-xs text-foreground">{`Draft panel ${ctx.panelId}`}</Text>
+      </View>
+    );
+  },
+});
+
+panels.register({
   kind: "terminal",
   defaultZone: "bottom",
   allowedZones: ["center", "right", "bottom"],
@@ -115,6 +130,15 @@ panels.register({
 });
 
 store.selectWorkspace(HOST_ID, WKS_ID);
+
+let nextDraftSeq = 1;
+function openCenterDraft() {
+  const id = `d${nextDraftSeq++}`;
+  store.openWorkspaceTarget({ kind: "draft", draftId: id }, "center", {
+    serverId: HOST_ID,
+    workspaceId: WKS_ID,
+  });
+}
 
 function toggleBottomDock() {
   const layout = getDockLayout(WKS_ID, HOST_ID);
@@ -144,8 +168,18 @@ mount(() => (
                   <Text testID="motion-state" class="text-[9px] text-muted-foreground">
                     {JSON.stringify({ scrollY: centerScrollY(), mounts: mountCounts() })}
                   </Text>
+                  <View role="button" accessibilityLabel="open-center-tab" onPress={openCenterDraft}>
+                    <Text class="text-[9px]">+Tab</Text>
+                  </View>
                   <View role="button" accessibilityLabel="toggle-bottom-dock" onPress={toggleBottomDock}>
                     <Text class="text-[9px]">Bottom</Text>
+                  </View>
+                  <View
+                    role="button"
+                    accessibilityLabel="toggle-focus-mode"
+                    onPress={() => store.updateSettings({ focusMode: !store.settings().focusMode })}
+                  >
+                    <Text class="text-[9px]">Focus</Text>
                   </View>
                   <View
                     role="button"

@@ -20,6 +20,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   createScrollEdgeBounds,
+  EyeIcon,
   hasProviderIcon,
   Icon,
   menuEdgeMask,
@@ -54,7 +55,16 @@ import {
   type ModelBrowserRow,
   type ModelBrowserView,
   type ModelConnection,
+  type ProviderPresetRow,
 } from "./model-browser-logic";
+import {
+  groupPresetsBySource,
+  PRESET_CONTEXT_UNAVAILABLE,
+  PRESET_OWNER_ONLY,
+  PRESET_REQUIRES_UPGRADE,
+  samePresetIdentity,
+  type ModelPresetIdentity,
+} from "./model-presets";
 
 export interface ModelBrowserController {
   readonly view: () => ModelBrowserView;
@@ -335,7 +345,20 @@ export interface ModelBrowserProps {
   readonly isLoading?: boolean;
   readonly profiles?: readonly AgentProfile[];
   readonly presets?: readonly ModelPreset[];
+  /** Selected preset by full identity `(providerId, source, name)`. */
+  readonly activePreset?: ModelPresetIdentity | null;
+  /** Legacy preset id fallback for callers/fixtures that do not track source identity. */
   readonly activePresetId?: string | null;
+  /** False on hosts that predate `agent.model_preset.select.request`. */
+  readonly presetSelectionSupported?: boolean;
+  /** False while preset selection context is still loading or unknown (hides model checkmark). */
+  readonly presetSelectionKnown?: boolean;
+  /** True when a shared guest cannot inspect presets, yet the host reports one is active. */
+  readonly presetActive?: boolean;
+  /** True when `agent.model_preset.context.request` failed or the selected preset no longer exists. */
+  readonly presetContextUnavailable?: boolean;
+  /** Require an explicit `source` on presets before allowing selection (real Host selection). */
+  readonly requirePresetSource?: boolean;
   readonly presetPermissionDenied?: boolean;
   readonly orchestrationConfig?: AgentOrchestrationConfiguration | null;
   readonly canSwitchProvider?: boolean;
@@ -350,6 +373,7 @@ export interface ModelBrowserProps {
   readonly onApplyProfile?: (profile: AgentProfile) => void;
   readonly onEditProfiles?: () => void;
   readonly onApplyPreset?: (preset: ModelPreset) => void;
+  readonly onEditPreset?: (preset: ModelPreset) => void;
   readonly onRetryProvider?: (providerId: string) => void;
   readonly onOpenProviderSettings?: (providerId: string) => void;
 }
@@ -433,6 +457,35 @@ export function ModelBrowser(props: ModelBrowserProps) {
     return resolveProviderPresetRows(props.presets ?? [], prov, normalizedQuery());
   });
 
+  const duplicatePresetNames = computed(() => {
+    const counts = new Map<string, number>();
+    for (const row of presetRows()) {
+      counts.set(row.preset.name, (counts.get(row.preset.name) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [name, count] of counts) {
+      if (count > 1) dups.add(name);
+    }
+    return dups;
+  });
+
+  const presetGroups = computed(() => groupPresetsBySource(presetRows()));
+
+  const isPresetRowSelected = (row: ProviderPresetRow): boolean => {
+    if (props.presetContextUnavailable || props.presetSelectionKnown === false) return false;
+    if (props.activePreset !== undefined) {
+      return samePresetIdentity(props.activePreset, {
+        providerId: row.preset.providerId,
+        name: row.preset.name,
+        source: row.preset.source,
+      });
+    }
+    if (props.activePresetId) {
+      return props.activePresetId === row.preset.id || props.activePresetId === row.key;
+    }
+    return false;
+  };
+
   const orchestrationRows = computed(() => {
     const pv = providerView();
     if (!pv || normalizedQuery().length > 0 || pv.providerId !== props.selectedProviderId) return [];
@@ -440,7 +493,10 @@ export function ModelBrowser(props: ModelBrowserProps) {
   });
 
   const presetOwnsSelection = () =>
-    Boolean(props.activePresetId) || props.presetPermissionDenied === true;
+    Boolean(props.activePreset && props.activePreset.providerId === props.selectedProviderId) ||
+    Boolean(props.activePresetId) ||
+    props.presetActive === true ||
+    props.presetSelectionKnown === false;
 
   const isRowSelected = (row: ModelBrowserRow) =>
     !presetOwnsSelection() &&
@@ -682,6 +738,167 @@ export function ModelBrowser(props: ModelBrowserProps) {
 
                               <If
                                 when={
+                                  !pv().connection &&
+                                  (props.presetPermissionDenied ||
+                                    props.presetContextUnavailable ||
+                                    presetRows().length > 0)
+                                }
+                              >
+                                <View
+                                  class="gap-0.5 pb-1.5"
+                                  testID={`provider-model-presets-${pv().providerId}`}
+                                >
+                                  <Text class="px-2.5 pt-1 pb-1 text-xs font-medium text-muted-foreground">
+                                    Model presets
+                                  </Text>
+
+                                  <If when={props.presetPermissionDenied}>
+                                    <Text
+                                      testID="preset-permission-denied"
+                                      class="px-2.5 py-1 text-xs text-muted-foreground"
+                                    >
+                                      {PRESET_OWNER_ONLY}
+                                    </Text>
+                                  </If>
+
+                                  <If when={!props.presetPermissionDenied && props.presetContextUnavailable}>
+                                    <Text
+                                      testID="preset-context-unavailable"
+                                      class="px-2.5 py-1 text-xs text-muted-foreground"
+                                    >
+                                      {PRESET_CONTEXT_UNAVAILABLE}
+                                    </Text>
+                                  </If>
+
+                                  <If
+                                    when={
+                                      !props.presetPermissionDenied &&
+                                      props.presetSelectionSupported === false &&
+                                      presetRows().length > 0
+                                    }
+                                  >
+                                    <Text
+                                      testID="preset-requires-upgrade"
+                                      class="px-2.5 py-0.5 text-xs text-muted-foreground"
+                                    >
+                                      {PRESET_REQUIRES_UPGRADE}
+                                    </Text>
+                                  </If>
+
+                                  <Each of={presetGroups().groups} key={(group) => group.source}>
+                                    {(group) => (
+                                      <View class="gap-0.5">
+                                        <If when={presetGroups().showHeaders}>
+                                          <Text
+                                            testID={`preset-source-group-${group().source}`}
+                                            class="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground"
+                                          >
+                                            {group().label}
+                                          </Text>
+                                        </If>
+                                        <Each of={group().items} key={(item) => item.key}>
+                                          {(item) => {
+                                            const selected = () => isPresetRowSelected(item());
+                                            const missingSource = () =>
+                                              props.requirePresetSource === true &&
+                                              !item().preset.source;
+                                            const unsupported = () =>
+                                              props.presetSelectionSupported === false ||
+                                              missingSource();
+                                            const disabled = () =>
+                                              item().unresolved ||
+                                              unsupported() ||
+                                              props.presetPermissionDenied === true;
+                                            const detailText = () =>
+                                              unsupported()
+                                                ? `${item().summary} · ${PRESET_REQUIRES_UPGRADE}`
+                                                : item().summary;
+                                            const rowTestId = () =>
+                                              duplicatePresetNames().has(item().preset.name)
+                                                ? `provider-model-preset-${item().preset.providerId}-${item().preset.source ?? "unknown"}-${item().preset.name}`
+                                                : `provider-model-preset-${item().preset.providerId}-${item().preset.name}`;
+                                            const canEdit = () =>
+                                              item().preset.editable !== false &&
+                                              item().preset.source !== "project";
+                                            return (
+                                              <View class="flex-row items-center gap-0.5">
+                                                <View
+                                                  role="button"
+                                                  testID={rowTestId()}
+                                                  disabled={disabled()}
+                                                  accessibilityLabel={`${item().preset.name}, ${detailText()}`}
+                                                  accessibilityState={{
+                                                    selected: selected(),
+                                                    disabled: disabled(),
+                                                  }}
+                                                  onPress={() => {
+                                                    if (!disabled()) {
+                                                      props.onApplyPreset?.(item().preset);
+                                                    }
+                                                  }}
+                                                  class={`min-w-0 flex-1 ${rowClass(selected())} ${disabled() ? "opacity-50" : ""}`}
+                                                >
+                                                  <View class="w-4 shrink-0 items-center justify-center">
+                                                    <Icon
+                                                      icon={BookmarkIcon}
+                                                      size={13}
+                                                      tint={token(selected() ? "foreground" : "muted-foreground")}
+                                                    />
+                                                  </View>
+                                                  <View class="min-w-0 flex-1 flex-row items-baseline gap-2">
+                                                    <Text class="shrink-0 text-sm text-foreground">
+                                                      {item().preset.name}
+                                                    </Text>
+                                                    <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">
+                                                      {detailText()}
+                                                    </Text>
+                                                  </View>
+                                                  <If when={selected()}>
+                                                    <View class="w-4 shrink-0 items-center justify-center">
+                                                      <Icon
+                                                        icon={CheckIcon}
+                                                        size={13}
+                                                        tint={token("primary")}
+                                                      />
+                                                    </View>
+                                                  </If>
+                                                </View>
+                                                <If when={props.onEditPreset}>
+                                                  <View
+                                                    role="button"
+                                                    testID={`provider-model-preset-edit-${item().preset.providerId}-${item().preset.source ?? "unknown"}-${item().preset.name}`}
+                                                    accessibilityLabel={
+                                                      canEdit()
+                                                        ? `Edit preset ${item().preset.name}`
+                                                        : `View preset ${item().preset.name}`
+                                                    }
+                                                    tooltip={tooltipBubble(
+                                                      canEdit() ? "Edit preset" : "View preset",
+                                                    )}
+                                                    onPress={() =>
+                                                      props.onEditPreset?.(item().preset)
+                                                    }
+                                                    class={`h-7 w-7 shrink-0 items-center justify-center rounded-md ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                                                  >
+                                                    <Icon
+                                                      icon={canEdit() ? PencilIcon : EyeIcon}
+                                                      size={12}
+                                                      tint={token("muted-foreground")}
+                                                    />
+                                                  </View>
+                                                </If>
+                                              </View>
+                                            );
+                                          }}
+                                        </Each>
+                                      </View>
+                                    )}
+                                  </Each>
+                                </View>
+                              </If>
+
+                              <If
+                                when={
                                   normalizedQuery().length === 0 &&
                                   !pv().connection &&
                                   showProfiles() &&
@@ -694,64 +911,6 @@ export function ModelBrowser(props: ModelBrowserProps) {
                                   onApplyProfile={props.onApplyProfile}
                                   onEditProfiles={props.onEditProfiles}
                                 />
-                              </If>
-
-                              <If when={!pv().connection && props.presetPermissionDenied}>
-                                <Text class="px-2.5 py-1.5 text-xs text-muted-foreground">
-                                  Model presets are unavailable for this shared resource.
-                                </Text>
-                              </If>
-
-                              <If when={!pv().connection && presetRows().length > 0}>
-                                <View class="gap-0.5 pb-1.5">
-                                  <Text class="px-2.5 pt-1 pb-1 text-xs font-medium text-muted-foreground">
-                                    Model presets
-                                  </Text>
-                                  <Each of={presetRows()} key={(item) => item.preset.id}>
-                                    {(item) => {
-                                      const selected = () =>
-                                        props.activePresetId === item().preset.id;
-                                      return (
-                                        <View
-                                          role="button"
-                                          testID={`provider-model-preset-${item().preset.providerId}-${item().preset.name}`}
-                                          disabled={item().unresolved}
-                                          accessibilityState={{
-                                            selected: selected(),
-                                            disabled: item().unresolved,
-                                          }}
-                                          onPress={() => {
-                                            if (!item().unresolved) {
-                                              props.onApplyPreset?.(item().preset);
-                                            }
-                                          }}
-                                          class={`${rowClass(selected())} ${item().unresolved ? "opacity-50" : ""}`}
-                                        >
-                                          <View class="w-4 shrink-0 items-center justify-center">
-                                            <Icon
-                                              icon={BookmarkIcon}
-                                              size={13}
-                                              tint={token("muted-foreground")}
-                                            />
-                                          </View>
-                                          <View class="min-w-0 flex-1 flex-row items-baseline gap-2">
-                                            <Text class="shrink-0 text-sm text-foreground">
-                                              {item().preset.name}
-                                            </Text>
-                                            <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">
-                                              {item().modelLabel}
-                                            </Text>
-                                          </View>
-                                          <If when={selected()}>
-                                            <View class="w-4 shrink-0 items-center justify-center">
-                                              <Icon icon={CheckIcon} size={13} tint={token("primary")} />
-                                            </View>
-                                          </If>
-                                        </View>
-                                      );
-                                    }}
-                                  </Each>
-                                </View>
                               </If>
 
                               <If

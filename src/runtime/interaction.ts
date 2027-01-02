@@ -65,14 +65,21 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
       return saved.text.trim().length > 0 || saved.attachments.length > 0;
     },
     async createFromDraft(serverId, draftId, workspaceId, config) {
+      const { modelPreset, ...sessionConfig } = config;
       const composer = draft(serverId, draftId, {
-        cwd: config.cwd,
-        provider: config.provider,
-        model: config.model ?? null,
-        modeId: config.modeId ?? null,
+        cwd: sessionConfig.cwd,
+        provider: sessionConfig.provider,
+        model: sessionConfig.model ?? null,
+        modeId: sessionConfig.modeId ?? null,
       });
-      // `undefined` members are not part of the request.
-      const params = JSON.parse(JSON.stringify({ workspaceId: bareId(workspaceId), config })) as unknown;
+      // `undefined` members are not part of the request; `modelPreset` sits beside `config`.
+      const params = JSON.parse(
+        JSON.stringify({
+          workspaceId: bareId(workspaceId),
+          config: sessionConfig,
+          ...(modelPreset ? { modelPreset } : {}),
+        }),
+      ) as unknown;
       const view = await composer.create(params);
       return key(view.serverId, view.agentId);
     },

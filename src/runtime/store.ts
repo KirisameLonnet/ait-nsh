@@ -419,21 +419,39 @@ export function createAitStore(deps: StoreDeps) {
   });
 
   const agentCache = new WeakMap<AgentView, { children: readonly AgentView[]; agent: Agent }>();
-  const subagentOf = memo(toSubagent);
   const agentById = computed(() => {
     const views = tree().agents;
+    const sharedServers = new Set(
+      hostViews()
+        .filter((host) => host.sharePermission != null)
+        .map((host) => host.serverId),
+    );
     const children = new Map<string, AgentView[]>();
+    const parentOverrideByChild = new Map<string, { readonly serverId: string; readonly agentId: string }>();
     for (const view of views) {
-      if (!view.parentAgentId) continue;
-      const parent = key(view.serverId, view.parentAgentId);
-      children.set(parent, [...(children.get(parent) ?? []), view]);
+      if (view.parentAgentId) {
+        const parent = key(view.serverId, view.parentAgentId);
+        children.set(parent, [...(children.get(parent) ?? []), view]);
+        continue;
+      }
+      if (sharedServers.has(view.serverId)) continue;
+      const remoteParent = obj(obj(view.wire).remoteParent);
+      const remoteServerId = str(remoteParent.serverId);
+      const remoteAgentId = str(remoteParent.agentId);
+      if (remoteServerId && remoteAgentId && !sharedServers.has(remoteServerId)) {
+        const parent = key(remoteServerId, remoteAgentId);
+        children.set(parent, [...(children.get(parent) ?? []), view]);
+        parentOverrideByChild.set(view.key, { serverId: remoteServerId, agentId: remoteAgentId });
+      }
     }
     const out = new Map<string, Agent>(provisionalAgents().map((one) => [one.id, one]));
     for (const view of views) {
       const mine = children.get(view.key) ?? [];
       let hit = agentCache.get(view);
       if (!hit || !same(hit.children, mine)) {
-        const subagents: SubagentSummary[] = mine.map(subagentOf);
+        const subagents: SubagentSummary[] = mine.map((child) =>
+          toSubagent(child, parentOverrideByChild.get(child.key)),
+        );
         hit = { children: mine, agent: toAgent(view, subagents) };
         agentCache.set(view, hit);
       }
@@ -740,9 +758,13 @@ export function createAitStore(deps: StoreDeps) {
     removeModelPreset(presetId, serverId) {
       const sid = currentServer(serverId);
       const all = untracked(() => toModelPresets(config(sid).value()));
-      const removed = all.find((one) => one.id === presetId);
+      const removed = all.find(
+        (one) => one.id === presetId || `${one.providerId}:${one.name}` === presetId,
+      );
       if (!removed) return;
-      const others = all.filter((one) => one.providerId === removed.providerId && one.id !== presetId);
+      const others = all.filter(
+        (one) => one.providerId === removed.providerId && one.id !== removed.id,
+      );
       setConfig(sid, { providers: { [removed.providerId]: { modelPresets: others.map(fromModelPreset) } } });
     },
 

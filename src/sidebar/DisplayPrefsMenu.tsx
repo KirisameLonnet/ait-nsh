@@ -21,7 +21,7 @@ import {
 } from "@/ui";
 
 import { IconChevronLeft, IconChevronRight, IconSliders } from "./icons";
-import { hasActiveFilters } from "./model";
+import { hasActiveFilters, projectFilterOptions, type ProjectFilterOption } from "./model";
 import { ChoiceRow } from "./NewWorkspaceFlow";
 import {
   detailedRows,
@@ -190,14 +190,22 @@ function PrefsPanel(props: { store: AitStorePort }) {
 function FiltersPage(props: { store: AitStorePort; onBack: () => void }) {
   const prefs = () => props.store.sidebarPrefs();
   const update = (patch: Partial<SidebarDisplayPrefs>) => props.store.updateSidebarPrefs(patch);
-  const projects = () => {
+  const projectOptions = () => {
     const host = prefs().hostFilterId;
-    return props.store.projects(host === "all" ? undefined : host);
+    return projectFilterOptions(props.store.projects(host === "all" ? undefined : host));
   };
-  const hostName = (serverId: string) =>
-    props.store.hosts().length > 1
-      ? props.store.hosts().find((h) => h.id === serverId)?.name
-      : undefined;
+  const hostHint = (option: ProjectFilterOption) => {
+    if (props.store.hosts().length <= 1 || prefs().hostFilterId !== "all") return undefined;
+    const names = option.copies
+      .map((copy) => props.store.hosts().find((h) => h.id === copy.serverId)?.name)
+      .filter((name): name is string => Boolean(name));
+    return names.length > 0 ? names.join(" · ") : undefined;
+  };
+  const isProjectSelected = (option: ProjectFilterOption) => {
+    const active = prefs().projectFilterId;
+    if (active === option.id) return true;
+    return option.copies.length === 1 && active === option.project.id;
+  };
   const toggleLabel = (id: string) => {
     const ids = prefs().labelFilterIds;
     update({ labelFilterIds: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] });
@@ -240,29 +248,31 @@ function FiltersPage(props: { store: AitStorePort; onBack: () => void }) {
           selected={prefs().projectFilterId === "all"}
           onPress={() => update({ projectFilterId: "all" })}
         />
-        <Each of={projects()} key={(p) => `${p.serverId}:${p.id}`}>
-          {(project) => (
+        <Each of={projectOptions()} key={(option) => option.id}>
+          {(option) => (
             <ChoiceRow
-              title={project().name}
-              hint={hostName(project().serverId)}
+              title={option().title}
+              hint={hostHint(option())}
               leading={
                 <ProjectIcon
-                  serverId={project().serverId}
-                  projectId={project().id}
-                  name={project().name}
-                  rootPath={project().rootPath}
-                  iconRevision={project().iconRevision}
-                  customIconRevision={project().customIconRevision}
+                  serverId={option().project.serverId}
+                  projectId={option().project.id}
+                  name={option().title}
+                  rootPath={option().project.rootPath}
+                  iconRevision={option().project.iconRevision}
+                  customIconRevision={option().project.customIconRevision}
+                  copies={option().copies.map((copy) => ({
+                    serverId: copy.serverId,
+                    projectId: copy.id,
+                    rootPath: copy.rootPath,
+                    iconRevision: copy.iconRevision,
+                    customIconRevision: copy.customIconRevision,
+                  }))}
                   size={16}
                 />
               }
-              selected={
-                prefs().projectFilterId === project().id &&
-                prefs().hostFilterId === project().serverId
-              }
-              onPress={() =>
-                update({ hostFilterId: project().serverId, projectFilterId: project().id })
-              }
+              selected={isProjectSelected(option())}
+              onPress={() => update({ projectFilterId: option().id })}
             />
           )}
         </Each>

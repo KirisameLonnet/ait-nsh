@@ -249,6 +249,38 @@ pub struct SystemFontInfo {
     pub monospace: bool,
 }
 
+/// Physical dimensions and optional logical geometry for a connected monitor.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MonitorPhysicalInfo {
+    /// 16-hex-digit display ID matching NSH `Display.id`.
+    pub display_id: String,
+    /// Alternative hashed IDs (e.g. EDID model name or HDMI alias) for display matching.
+    pub alt_display_ids: Vec<String>,
+    /// Physical screen width in millimeters (`0` when unknown).
+    pub width_mm: u32,
+    /// Physical screen height in millimeters (`0` when unknown).
+    pub height_mm: u32,
+    /// Optional logical width in pixels reported by the compositor.
+    #[prop(nullable)]
+    pub logical_width: Option<u32>,
+    /// Optional logical height in pixels reported by the compositor.
+    #[prop(nullable)]
+    pub logical_height: Option<u32>,
+    /// Optional compositor scale factor.
+    #[prop(nullable)]
+    pub scale_factor: Option<f64>,
+}
+
+/// System text scale and connected monitor physical dimensions on desktop platforms.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SystemDisplayInfo {
+    /// Live OS text scale (`gtk-xft-dpi / 96` on Linux), or null when unavailable.
+    #[prop(nullable)]
+    pub system_font_scale: Option<f64>,
+    /// Connected monitors with EDID / compositor physical dimensions.
+    pub monitors: Vec<MonitorPhysicalInfo>,
+}
+
 /// This machine's daemon and shell.
 #[module]
 pub struct DesktopHost;
@@ -541,6 +573,22 @@ impl DesktopHost {
         {
             let _ = sys;
             Vec::new()
+        }
+    }
+
+    /// Reads OS text scale and connected monitor physical dimensions on desktop platforms.
+    pub fn read_display_info(sys: System) -> SystemDisplayInfo {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            desktop::HostRuntime::from_system(&sys).read_display_info()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            let _ = sys;
+            SystemDisplayInfo {
+                system_font_scale: None,
+                monitors: Vec::new(),
+            }
         }
     }
 }

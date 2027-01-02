@@ -1,6 +1,5 @@
 import { computed, Scroll, signal, Text, token, View } from "nsh";
 
-import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -9,13 +8,13 @@ import {
   type WorkspaceTabTarget,
 } from "@/contracts";
 import {
-  Badge,
   Button,
   FloatingChrome,
   Input,
   Spinner,
   SpringReveal,
   TextView,
+  WorkingDot,
 } from "@/ui";
 
 export interface BtwSidePanelProps {
@@ -121,7 +120,7 @@ export function BtwSidePanel(props: BtwSidePanelProps) {
           style={{ width: 380, maxWidth: "92%" }}
         >
           {/* Panel header */}
-          <View class={`flex-row items-center justify-between gap-2 ${desktopLine("border-b border-border")} px-3.5 py-2.5`}>
+          <View class="flex-row items-center justify-between gap-2 px-3.5 pt-3 pb-1.5">
             <View class="flex-row items-center gap-2">
               <Text class="text-xs font-semibold text-foreground">/btw</Text>
               <Text class="text-xs text-muted-foreground">Side question</Text>
@@ -139,32 +138,26 @@ export function BtwSidePanel(props: BtwSidePanelProps) {
           <If when={sessions().length > 0}>
             <Scroll
               style={{ maxHeight: 300 }}
-              contentStyle={{ paddingHorizontal: 14, paddingVertical: 10, gap: 12 }}
+              contentStyle={{ paddingHorizontal: 14, paddingVertical: 10, gap: 16 }}
             >
               <Each of={sessions()} key={(s) => s.id}>
                 {(session) => (
-                  <View class="gap-2 border-b border-border pb-3">
-                    <View class="flex-row items-start justify-between gap-2">
-                      <Text
-                        class="flex-1 text-xs font-medium text-foreground"
-                        style={{ numberOfLines: 2 }}
-                      >
+                  <View class="gap-2">
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class="flex-1 line-clamp-2 text-xs font-medium text-foreground">
                         {session().prompt}
                       </Text>
                       <If when={session().streaming}>
-                        <Badge size="sm" tone="info">
-                          Streaming
-                        </Badge>
+                        <WorkingDot size={12} />
                       </If>
                     </View>
 
-                    <If when={session().markdown.length > 0 || session().streaming}>
-                      <View class="rounded-md bg-background px-2.5 py-2">
+                    <If when={session().markdown.length > 0}>
+                      <View class="rounded-lg bg-background/80 px-2.5 py-2">
                         <TextView
                           markdown={session().markdown}
                           selectable
                           options={{ streaming: session().streaming }}
-                          streamingCaret={session().streaming ? true : undefined}
                         />
                       </View>
                     </If>
@@ -189,7 +182,7 @@ export function BtwSidePanel(props: BtwSidePanelProps) {
                       </If>
                       <Button
                         size="sm"
-                        variant="outline"
+                        variant="secondary"
                         pending={promotingIdSig() === session().id}
                         onPress={() => {
                           void handlePromote(session());
@@ -205,7 +198,7 @@ export function BtwSidePanel(props: BtwSidePanelProps) {
           </If>
 
           {/* Quick ask input */}
-          <View class="gap-2 px-3.5 py-2.5">
+          <View class="gap-2 px-3.5 pt-1.5 pb-3">
             <If when={errorSig()}>
               {(err) => <Text class="text-xs text-destructive">{err()}</Text>}
             </If>
