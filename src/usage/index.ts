@@ -59,6 +59,7 @@ export {
   resolveUsageProviderIconId,
   usageTone,
   UsageDetailPopoverBody,
+  UsageProviderMark,
   type PinnedUsageItem,
   type PinnedUsageProviderGroup,
   type PinnedUsageWindowEntry,

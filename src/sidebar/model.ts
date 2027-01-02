@@ -105,10 +105,24 @@ export function applyPinnedOrder(
   return [...placed, ...rest];
 }
 
-export function matchesFilters(ws: WorkspaceDescriptor, prefs: SidebarDisplayPrefs): boolean {
+export interface ProjectFilterOption {
+  /** Filter key written to `SidebarDisplayPrefs.projectFilterId`. */
+  readonly id: string;
+  readonly title: string;
+  /** Representative copy (used for icon rendering). */
+  readonly project: ProjectDescriptor;
+  /** Every Host copy covered by this filter entry (`length > 1` when merged across hosts). */
+  readonly copies: readonly ProjectDescriptor[];
+}
+
+export function matchesFilters(
+  ws: WorkspaceDescriptor,
+  prefs: SidebarDisplayPrefs,
+  projects: readonly ProjectDescriptor[] = [],
+): boolean {
   if (ws.archived) return false;
   if (prefs.hostFilterId !== "all" && ws.serverId !== prefs.hostFilterId) return false;
-  if (prefs.projectFilterId !== "all" && ws.projectId !== prefs.projectFilterId) return false;
+  if (!matchesProjectFilter(ws.serverId, ws.projectId, prefs.projectFilterId, projects)) return false;
   if (ws.labelIds.length === 0) return prefs.includeUnlabelled;
   if (prefs.labelFilterIds.length === 0) return true;
   return ws.labelIds.some((id) => prefs.labelFilterIds.includes(id));
@@ -126,6 +140,9 @@ export function hasActiveFilters(prefs: SidebarDisplayPrefs): boolean {
 const byRecency = (a: WorkspaceDescriptor, b: WorkspaceDescriptor) => b.updatedAt - a.updatedAt;
 
 const placementKey = (serverId: string, id: string) => `project:${serverId}:${id}`;
+
+const mergedProjectFilterId = (projectKey: string) => `key:${projectKey}`;
+const singleProjectFilterId = (serverId: string, id: string) => `${serverId}:${id}`;
 
 /**
  * Copies of one upstream repository on several Hosts are one project, as in the original. A Host
@@ -146,6 +163,60 @@ function mergeCopies(projects: readonly ProjectDescriptor[]): ProjectDescriptor[
     .filter((copies) => copies.length > 1);
 }
 
+/**
+ * Project filter choices using the same upstream-repo merge rule as the sidebar tree so copies of
+ * one repository on multiple Hosts appear as a single entry.
+ */
+export function projectFilterOptions(
+  projects: readonly ProjectDescriptor[],
+): ProjectFilterOption[] {
+  const eligible = projects.filter((project) => !project.superGroup);
+  const mergedByPlacement = new Map<string, readonly ProjectDescriptor[]>();
+  for (const copies of mergeCopies(eligible)) {
+    for (const copy of copies) {
+      mergedByPlacement.set(placementKey(copy.serverId, copy.id), copies);
+    }
+  }
+  const emittedMerged = new Set<string>();
+  const options: ProjectFilterOption[] = [];
+  for (const project of eligible) {
+    const copies = mergedByPlacement.get(placementKey(project.serverId, project.id));
+    if (copies) {
+      const id = mergedProjectFilterId(copies[0]!.projectKey!);
+      if (emittedMerged.has(id)) continue;
+      emittedMerged.add(id);
+      const named = copies.find((one) => one.customNamed) ?? copies[0]!;
+      options.push({ id, title: named.name, project: copies[0]!, copies });
+    } else {
+      options.push({
+        id: singleProjectFilterId(project.serverId, project.id),
+        title: project.name,
+        project,
+        copies: [project],
+      });
+    }
+  }
+  return options;
+}
+
+/** Whether `(serverId, projectId)` matches the active `projectFilterId` (merged, scoped, or legacy). */
+export function matchesProjectFilter(
+  serverId: string,
+  projectId: string,
+  filterId: string,
+  projects: readonly ProjectDescriptor[] = [],
+): boolean {
+  if (filterId === "all") return true;
+  if (filterId === singleProjectFilterId(serverId, projectId) || filterId === projectId) return true;
+  if (!filterId.startsWith("key:")) return false;
+  const targetKey = filterId.slice("key:".length);
+  return mergeCopies(projects).some(
+    (copies) =>
+      copies[0]?.projectKey === targetKey &&
+      copies.some((copy) => copy.serverId === serverId && copy.id === projectId),
+  );
+}
+
 export function buildSections(
   workspaces: readonly WorkspaceDescriptor[],
   projects: readonly ProjectDescriptor[],
@@ -153,7 +224,7 @@ export function buildSections(
   pinnedProjects: ReadonlySet<string> = new Set(),
   pinnedOrder: readonly string[] = [],
 ): SidebarSection[] {
-  const visible = workspaces.filter((ws) => matchesFilters(ws, prefs)).sort(byRecency);
+  const visible = workspaces.filter((ws) => matchesFilters(ws, prefs, projects)).sort(byRecency);
   const sections: SidebarSection[] = [];
 
   const pinned = applyPinnedOrder(
@@ -208,7 +279,7 @@ export function buildSections(
     for (const project of projects) {
       if (project.superGroup) continue;
       if (prefs.hostFilterId !== "all" && project.serverId !== prefs.hostFilterId) continue;
-      if (prefs.projectFilterId !== "all" && project.id !== prefs.projectFilterId) continue;
+      if (!matchesProjectFilter(project.serverId, project.id, prefs.projectFilterId, projects)) continue;
       const key = groupKey(project.serverId, project.id);
       // One that only has pinned workspaces is already on screen under "Pinned".
       if (!groups.has(key) && !visible.some((ws) => groupKey(ws.serverId, ws.projectId) === key)) {
@@ -345,7 +416,7 @@ export function metaItems(
     if (text) items.push({ kind: "text", key: "branch", text });
   }
   if (prefs.showProject) items.push({ kind: "text", key: "project", text: ws.projectName });
-  if (prefs.showHost) {
+  if (prefs.showHost && hosts.length > 1) {
     const host = hosts.find((h) => h.id === ws.serverId);
     if (host) {
       items.push({

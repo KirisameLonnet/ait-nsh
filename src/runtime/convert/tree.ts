@@ -247,19 +247,28 @@ export function toWorkspace(view: WorkspaceView): WorkspaceDescriptor {
 
 export function toAgentStatus(view: AgentView): AgentStatus {
   if (view.archived) return "archived";
-  if (view.pendingPermissions > 0) return "waiting_permission";
-  if (view.status === "initializing") return "running";
+  const wire = obj(view.wire);
+  const attentionReason = str(wire.attentionReason);
+  if (view.pendingPermissions > 0 || attentionReason === "permission") return "waiting_permission";
+  if (view.status === "error" || attentionReason === "error") return "error";
+  if (view.status === "initializing" || str(obj(wire.turn).phase) === "open") return "running";
   if (view.status === "closed") return "idle";
   return view.status;
 }
 
-export function toSubagent(view: AgentView): SubagentSummary {
+export function toSubagent(
+  view: AgentView,
+  parentOverride?: { readonly serverId: string; readonly agentId: string },
+): SubagentSummary {
+  const parentServerId = parentOverride?.serverId ?? view.serverId;
+  const parentId = parentOverride?.agentId ?? view.parentAgentId ?? "";
   return {
     id: view.key,
-    parentAgentId: key(view.serverId, view.parentAgentId ?? ""),
+    parentAgentId: key(parentServerId, parentId),
     kind: "ait",
     title: view.title ?? "Subagent",
     status: toAgentStatus(view),
+    ...(view.serverId !== parentServerId ? { remoteHostId: view.serverId } : {}),
     updatedAt: view.updatedAtMs,
   };
 }

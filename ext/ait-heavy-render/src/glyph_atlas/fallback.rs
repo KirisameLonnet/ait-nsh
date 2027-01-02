@@ -69,21 +69,151 @@ impl Face {
 /// these private codepoints (macOS never does), so the terminal brings its own, as kitty does.
 static SYMBOLS: &[u8] = include_bytes!("../../fonts/SymbolsNerdFontMono-Regular.ttf");
 
-/// The bundled symbol face, when `ch` is one of its private codepoints or power symbols.
-fn symbol_face(ch: char) -> Option<Face> {
+/// Bundled MIT-licensed `SymbolsNerdFontMono-Regular.ttf` face used whenever no installed system
+/// symbol font provides a requested Nerd Font / Powerline / prompt symbol.
+pub(super) fn bundled_symbol_face() -> &'static Face {
     static FACE: OnceLock<Face> = OnceLock::new();
-    if !matches!(
-        ch,
-        '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{ffffd}' | '\u{23fb}'..='\u{23fe}' | '\u{2b58}'
-    ) {
-        return None;
-    }
-    let face = FACE.get_or_init(|| Face {
+    FACE.get_or_init(|| Face {
         index: 0,
         is_emoji: false,
         data: SYMBOLS.into(),
-    });
-    face.has(ch).then(|| face.clone())
+    })
+}
+
+/// Priority rank for a system symbol / Nerd Font / Powerline font file (lower is preferred).
+fn symbol_font_priority(path: &Path) -> Option<u8> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(ext.as_str(), "ttf" | "otf" | "ttc") {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?.to_ascii_lowercase();
+    // Skip bold/italic variants when looking for upright fallback symbols.
+    let styled = name.contains("bold") || name.contains("italic") || name.contains("oblique");
+    let base = if name.contains("symbolsnerd") || name.contains("nerd-font-symbols") {
+        0
+    } else if name.contains("nerdfont") || name.contains("nerd font") || name.contains("powerline") {
+        2
+    } else if name.contains("symbol") || name.contains("dingbat") || name.contains("segmdl2") {
+        4
+    } else {
+        return None;
+    };
+    Some(base + u8::from(styled))
+}
+
+fn collect_symbol_fonts_in_dir(dir: &Path, depth: u8, out: &mut Vec<(u8, PathBuf)>) {
+    if depth == 0 || out.len() >= 64 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if out.len() >= 64 {
+            break;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_symbol_fonts_in_dir(&path, depth - 1, out);
+        } else if let Some(rank) = symbol_font_priority(&path) {
+            out.push((rank, path));
+        }
+    }
+}
+
+/// Lists installed symbol, Nerd Font, and Powerline font files on the current system, sorted by
+/// preference so dedicated symbol faces are tried before general fonts.
+pub(super) fn system_symbol_fonts() -> &'static [PathBuf] {
+    static FONTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(home) = std::env::var("HOME") {
+            let home_path = PathBuf::from(home);
+            #[cfg(target_os = "macos")]
+            dirs.push(home_path.join("Library/Fonts"));
+            #[cfg(target_os = "linux")]
+            {
+                dirs.push(home_path.join(".local/share/fonts"));
+                dirs.push(home_path.join(".fonts"));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            dirs.push(PathBuf::from("/Library/Fonts"));
+            dirs.push(PathBuf::from("/System/Library/Fonts"));
+            dirs.push(PathBuf::from("/System/Library/Fonts/Supplemental"));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            dirs.push(PathBuf::from("/usr/local/share/fonts"));
+            dirs.push(PathBuf::from("/usr/share/fonts"));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+                dirs.push(PathBuf::from(local_app).join("Microsoft\\Windows\\Fonts"));
+            }
+            dirs.push(PathBuf::from("C:\\Windows\\Fonts"));
+        }
+
+        let mut ranked: Vec<(u8, PathBuf)> = Vec::new();
+        for dir in dirs {
+            collect_symbol_fonts_in_dir(&dir, 4, &mut ranked);
+        }
+        ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let mut seen = HashSet::new();
+        ranked
+            .into_iter()
+            .filter_map(|(_, path)| seen.insert(path.clone()).then_some(path))
+            .collect()
+    })
+}
+
+/// Up to a few installed system symbol / Nerd Font faces loaded once for immediate fallback.
+fn loaded_system_symbol_faces() -> &'static [Face] {
+    static FACES: OnceLock<Vec<Face>> = OnceLock::new();
+    FACES.get_or_init(|| {
+        let mut faces = Vec::new();
+        for path in system_symbol_fonts() {
+            if faces.len() >= 4 {
+                break;
+            }
+            if let Some(face) = Face::load(path, 0)
+                && !face.is_emoji
+            {
+                faces.push(face);
+            }
+        }
+        faces
+    })
+}
+
+fn is_prompt_symbol_codepoint(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{e000}'..='\u{f8ff}'
+            | '\u{f0000}'..='\u{ffffd}'
+            | '\u{23fb}'..='\u{23fe}'
+            | '\u{2630}'
+            | '\u{2665}'
+            | '\u{26a1}'
+            | '\u{276c}'..='\u{2771}'
+            | '\u{2b58}'
+    )
+}
+
+/// Resolves a Nerd Font, Powerline, or prompt symbol from installed system symbol fonts first,
+/// automatically falling back to the bundled `SymbolsNerdFontMono-Regular.ttf` when no installed
+/// system symbol font provides `ch`.
+fn symbol_face(ch: char) -> Option<Face> {
+    let bundled = bundled_symbol_face();
+    if !is_prompt_symbol_codepoint(ch) && !bundled.has(ch) {
+        return None;
+    }
+    if let Some(face) = loaded_system_symbol_faces().iter().find(|face| face.has(ch)) {
+        return Some(face.clone());
+    }
+    bundled.has(ch).then(|| bundled.clone())
 }
 
 /// What a font file that did not help covers, kept instead of its many megabytes.
@@ -358,17 +488,22 @@ pub(super) fn lookup_count() -> usize {
     mutex.lock().unwrap_or_else(PoisonError::into_inner).lookups
 }
 
-/// Queries fontconfig for `ch`, preferring the `emoji` family when requested.
+/// Queries fontconfig for `ch`, preferring the `emoji` family when requested and also checking
+/// unconstrained system symbol fonts when no monospace font carries `ch`.
 #[cfg(target_os = "linux")]
 fn candidates(ch: char, prefer_emoji: bool) -> Vec<(PathBuf, usize)> {
     let mut out = Vec::new();
     let families: &[&str] = if prefer_emoji {
-        &["emoji", "monospace"]
+        &["emoji", "monospace", ""]
     } else {
-        &["monospace"]
+        &["monospace", ""]
     };
     for family in families {
-        let pattern = format!("{family}:charset={:x}", u32::from(ch));
+        let pattern = if family.is_empty() {
+            format!(":charset={:x}", u32::from(ch))
+        } else {
+            format!("{family}:charset={:x}", u32::from(ch))
+        };
         if let Some(found) = std::process::Command::new("fc-match")
             .args(["--format", "%{index}\n%{file}", &pattern])
             .output()
@@ -377,6 +512,12 @@ fn candidates(ch: char, prefer_emoji: bool) -> Vec<(PathBuf, usize)> {
             && !out.contains(&found)
         {
             out.push(found);
+        }
+    }
+    for path in system_symbol_fonts() {
+        let entry = (path.clone(), 0);
+        if !out.contains(&entry) {
+            out.push(entry);
         }
     }
     out
@@ -401,32 +542,52 @@ fn candidates(_ch: char, prefer_emoji: bool) -> Vec<(PathBuf, usize)> {
     ];
     const TEXT_FILES: &[&str] = &[
         // macOS
+        "/System/Library/Fonts/Apple Symbols.ttf",
+        "/System/Library/Fonts/ZapfDingbats.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
         "/System/Library/Fonts/AppleSDGothicNeo.ttc",
-        "/System/Library/Fonts/Apple Symbols.ttf",
         // Windows
+        "C:\\Windows\\Fonts\\seguisym.ttf",
+        "C:\\Windows\\Fonts\\segmdl2.ttf",
         "C:\\Windows\\Fonts\\msyh.ttc",
         "C:\\Windows\\Fonts\\msgothic.ttc",
         "C:\\Windows\\Fonts\\malgun.ttf",
-        "C:\\Windows\\Fonts\\seguisym.ttf",
         // Android
         "/system/fonts/NotoSansCJK-Regular.ttc",
         "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
     ];
+    let mut out: Vec<(PathBuf, usize)> = Vec::new();
+    let mut push_unique = |path: PathBuf| {
+        let entry = (path, 0);
+        if !out.contains(&entry) {
+            out.push(entry);
+        }
+    };
     if prefer_emoji {
-        EMOJI_FILES
-            .iter()
-            .chain(TEXT_FILES.iter())
-            .map(|file| (PathBuf::from(file), 0))
-            .collect()
+        for file in EMOJI_FILES {
+            push_unique(PathBuf::from(file));
+        }
+        for path in system_symbol_fonts() {
+            push_unique(path.clone());
+        }
+        for file in TEXT_FILES {
+            push_unique(PathBuf::from(file));
+        }
     } else {
-        TEXT_FILES
-            .iter()
-            .chain(EMOJI_FILES.iter())
-            .map(|file| (PathBuf::from(file), 0))
-            .collect()
+        for path in system_symbol_fonts() {
+            push_unique(path.clone());
+        }
+        for file in TEXT_FILES {
+            push_unique(PathBuf::from(file));
+        }
+        for file in EMOJI_FILES {
+            push_unique(PathBuf::from(file));
+        }
     }
+    out
 }
 
 #[cfg(test)]

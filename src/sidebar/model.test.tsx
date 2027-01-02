@@ -2,7 +2,14 @@ import { describe, expect, test } from "nsh/test";
 
 import type { ProjectDescriptor, SidebarDisplayPrefs, WorkspaceDescriptor } from "@/contracts";
 
-import { archiveWarning, buildSections, flattenSections, matchesFilters } from "./model";
+import {
+  archiveWarning,
+  buildSections,
+  flattenSections,
+  matchesFilters,
+  metaItems,
+  projectFilterOptions,
+} from "./model";
 
 const prefs: SidebarDisplayPrefs = {
   groupMode: "status",
@@ -73,6 +80,24 @@ describe("workspace tree rules", () => {
     expect(twice).toHaveLength(2);
     const local = { projectKey: undefined };
     expect(buildSections([], [copy("linux", "l", local), copy("mac", "m", local)], byProject)).toHaveLength(2);
+
+    // Project filter uses the exact same merge rule and selects across all copies of the repo.
+    const filterChoices = projectFilterOptions(hosts);
+    expect(filterChoices.map((o) => [o.title, o.copies.length])).toEqual([
+      ["Atlas app", 2],
+      ["other", 1],
+    ]);
+    const filtered = buildSections(work, hosts, { ...byProject, projectFilterId: filterChoices[0]!.id });
+    expect(filtered.map((s) => [s.title, s.workspaces.map((w) => w.id)])).toEqual([
+      ["Atlas app", ["on-mac", "on-linux"]],
+    ]);
+    // Adding a specific host filter narrows the merged project to that host only.
+    const filteredOneHost = buildSections(work, hosts, {
+      ...byProject,
+      hostFilterId: "mac",
+      projectFilterId: filterChoices[0]!.id,
+    });
+    expect(filteredOneHost.map((s) => s.workspaces.map((w) => w.id))).toEqual([["on-mac"]]);
   });
 
   test("pinned comes first, then statuses by urgency", () => {
@@ -160,5 +185,22 @@ describe("workspace tree rules", () => {
         workspace("iso", { isolatedSourceDirectory: "/tmp/orig" }),
       ),
     ).toContain("/tmp/orig");
+  });
+
+  test("metaItems emits hostBadge only when multiple hosts exist and showHost is enabled", () => {
+    const localHost = { id: "local", name: "MacBook", isLocal: true, preferredKind: "directSocket" as const, endpoints: [] };
+    const remoteHost = { id: "linux", name: "Linux Box", isLocal: false, preferredKind: "accountRelay" as const, endpoints: [] };
+    const ws = workspace("w1", { serverId: "linux" });
+    const withHost = { ...prefs, showHost: true };
+
+    expect(metaItems(ws, withHost, [remoteHost], []).some((item) => item.kind === "hostBadge")).toBe(false);
+    expect(metaItems(ws, withHost, [localHost, remoteHost], [])).toContainEqual({
+      kind: "hostBadge",
+      key: "host",
+      text: "Linux Box",
+      serverId: "linux",
+      isLocal: false,
+    });
+    expect(metaItems(ws, { ...prefs, showHost: false }, [localHost, remoteHost], []).some((item) => item.kind === "hostBadge")).toBe(false);
   });
 });

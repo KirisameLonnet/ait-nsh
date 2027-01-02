@@ -2,7 +2,7 @@ import type { JSX } from "nsh";
 import { computed, linkedSignal, signal, Text, View } from "nsh";
 
 import type { QueuedMessageItem } from "@/contracts";
-import { AitStoreContext, DaemonClientContext } from "@/contracts";
+import { AitStoreContext, DaemonClientContext, parseAitInputEnvelope } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import {
   AIT_SPRING_SNAPPY,
@@ -54,7 +54,15 @@ export function createQueueDock(props: QueueDockProps): {
   const items = computed(() => (agentKey() ? store.queuedMessages(agentKey()) : []));
   const many = computed(() => items().length > 1);
   const editing = linkedSignal<{ id: string; text: string } | null>(() => (agentKey() ? null : null));
+  const expandedIds = signal<ReadonlySet<string>>(new Set());
   const pendingId = signal<string | null>(null);
+  const toggleExpanded = (id: string) => {
+    expandedIds.update((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
   // A second message arriving must not collapse an editor that is open.
   const shown = () =>
     props.open() === "queue" || editing() !== null || (!many() && props.open() === null);
@@ -119,6 +127,9 @@ export function createQueueDock(props: QueueDockProps): {
           <SpringReveal from="up" distance={6} spring={AIT_SPRING_SNAPPY} class="gap-1.5">
             <Each of={items()} key={(item) => item.id}>
               {(item) => {
+                const envelope = () => parseAitInputEnvelope(item().text);
+                const isExpanded = () => expandedIds().has(item().id);
+                const readableText = () => envelope()?.summary ?? item().text;
                 const body = () => (
                   <View
                     class={
@@ -133,48 +144,104 @@ export function createQueueDock(props: QueueDockProps): {
                         <If
                           when={isMobileLayout()}
                           else={
-                            <View class="flex-row items-center gap-2">
-                              <View class="min-w-0 flex-1">
-                                <Text class="line-clamp-2 text-sm text-foreground">{item().text}</Text>
-                                <If when={item().attachments.length > 0}>
-                                  <Text class="text-xs text-muted-foreground">
-                                    {`${item().attachments.length} attached`}
+                            <View class="gap-1.5">
+                              <View class="flex-row items-center gap-2">
+                                <View class="min-w-0 flex-1 gap-0.5">
+                                  <If when={envelope()}>
+                                    {(env) => (
+                                      <View class="flex-row items-center gap-2">
+                                        <Text class="text-xs font-medium text-muted-foreground">
+                                          {env().label}
+                                        </Text>
+                                        <If when={env().hasDetails}>
+                                          <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onPress={() => toggleExpanded(item().id)}
+                                          >
+                                            {isExpanded() ? "Hide details" : "Details"}
+                                          </Button>
+                                        </If>
+                                      </View>
+                                    )}
+                                  </If>
+                                  <Text
+                                    class={
+                                      envelope()
+                                        ? "line-clamp-2 text-xs text-foreground"
+                                        : "line-clamp-2 text-sm text-foreground"
+                                    }
+                                  >
+                                    {readableText()}
                                   </Text>
+                                  <If when={item().attachments.length > 0}>
+                                    <Text class="text-xs text-muted-foreground">
+                                      {`${item().attachments.length} attached`}
+                                    </Text>
+                                  </If>
+                                </View>
+                                <If when={!envelope()}>
+                                  <IconButton
+                                    size="sm"
+                                    icon={PencilIcon}
+                                    accessibilityLabel="Edit queued message"
+                                    tooltip={tooltipBubble("Edit")}
+                                    onPress={() => editing.set({ id: item().id, text: item().text })}
+                                  />
                                 </If>
+                                <IconButton
+                                  size="sm"
+                                  icon={SteerIcon}
+                                  accessibilityLabel="Send now"
+                                  tooltip={tooltipBubble("Send now")}
+                                  disabled={!running() || pendingId() !== null}
+                                  onPress={() => steer(item())}
+                                />
+                                <IconButton
+                                  size="sm"
+                                  icon={UndoIcon}
+                                  accessibilityLabel="Withdraw to draft"
+                                  tooltip={tooltipBubble("Withdraw")}
+                                  disabled={pendingId() !== null}
+                                  onPress={() => withdraw(item())}
+                                />
                               </View>
-                              <IconButton
-                                size="sm"
-                                icon={PencilIcon}
-                                accessibilityLabel="Edit queued message"
-                                tooltip={tooltipBubble("Edit")}
-                                onPress={() => editing.set({ id: item().id, text: item().text })}
-                              />
-                              <IconButton
-                                size="sm"
-                                icon={SteerIcon}
-                                accessibilityLabel="Send now"
-                                tooltip={tooltipBubble("Send now")}
-                                disabled={!running() || pendingId() !== null}
-                                onPress={() => steer(item())}
-                              />
-                              <IconButton
-                                size="sm"
-                                icon={UndoIcon}
-                                accessibilityLabel="Withdraw to draft"
-                                tooltip={tooltipBubble("Withdraw")}
-                                disabled={pendingId() !== null}
-                                onPress={() => withdraw(item())}
-                              />
+                              <If when={envelope()?.hasDetails && isExpanded()}>
+                                <View class="rounded-lg bg-background/60 px-2.5 py-2">
+                                  <Text class="text-xs text-muted-foreground" style={{ userSelect: "text" }}>
+                                    {envelope()!.text}
+                                  </Text>
+                                </View>
+                              </If>
                             </View>
                           }
                         >
                           <ContextMenu>
                             <ContextMenuTrigger
-                              class="min-h-[44px] justify-center"
-                              accessibilityLabel={`Queued message: ${item().text}`}
-                              onPress={() => editing.set({ id: item().id, text: item().text })}
+                              class="min-h-[44px] justify-center gap-0.5"
+                              accessibilityLabel={
+                                envelope()
+                                  ? `${envelope()!.label}: ${readableText()}`
+                                  : `Queued message: ${item().text}`
+                              }
+                              onPress={() => {
+                                if (envelope()?.hasDetails) toggleExpanded(item().id);
+                                else if (!envelope()) editing.set({ id: item().id, text: item().text });
+                              }}
                             >
-                              <Text class="line-clamp-2 text-sm text-foreground">{item().text}</Text>
+                              <If when={envelope()}>
+                                {(env) => (
+                                  <Text class="text-xs font-medium text-muted-foreground">
+                                    {env().label}
+                                  </Text>
+                                )}
+                              </If>
+                              <Text class="line-clamp-2 text-sm text-foreground">{readableText()}</Text>
+                              <If when={envelope()?.hasDetails && isExpanded()}>
+                                <Text class="pt-1 text-xs text-muted-foreground">
+                                  {envelope()!.text}
+                                </Text>
+                              </If>
                               <If when={item().attachments.length > 0}>
                                 <Text class="text-xs text-muted-foreground">
                                   {`${item().attachments.length} attached`}
@@ -182,12 +249,19 @@ export function createQueueDock(props: QueueDockProps): {
                               </If>
                             </ContextMenuTrigger>
                             <ContextMenuContent>
-                              <MenuItem
-                                icon={PencilIcon}
-                                onSelect={() => editing.set({ id: item().id, text: item().text })}
-                              >
-                                Edit
-                              </MenuItem>
+                              <If when={!envelope()}>
+                                <MenuItem
+                                  icon={PencilIcon}
+                                  onSelect={() => editing.set({ id: item().id, text: item().text })}
+                                >
+                                  Edit
+                                </MenuItem>
+                              </If>
+                              <If when={envelope()?.hasDetails}>
+                                <MenuItem onSelect={() => toggleExpanded(item().id)}>
+                                  {isExpanded() ? "Hide details" : "Show details"}
+                                </MenuItem>
+                              </If>
                               <MenuItem
                                 icon={SteerIcon}
                                 disabled={!running() || pendingId() !== null}

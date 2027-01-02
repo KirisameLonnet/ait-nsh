@@ -2,7 +2,7 @@
 // optional session context ring, and global tasks / usage / app version.
 // Right-clicking toggles individual items without closing the menu and persists to Storage.
 
-import { appInfo, computed, signal, Storage, Text, token, View, windowSize } from "nsh";
+import { appInfo, cleanup, computed, signal, Storage, Text, token, View, windowSize } from "nsh";
 
 import {
   APP_SCOPE,
@@ -34,6 +34,11 @@ import {
   tooltipBubble,
 } from "@/ui";
 import { newWorkspaceOpen } from "@/sidebar";
+import {
+  formatDurationCountdown,
+  UsageProviderMark,
+  usageTone,
+} from "@/usage";
 
 import { useShell } from "./actions";
 import { hostMonitorHistoryFor } from "./host-monitor-model";
@@ -268,6 +273,40 @@ function memoryPercent(metrics: HostSystemMetrics | undefined): number | null {
   return (metrics.memoryUsedBytes / metrics.memoryTotalBytes) * 100;
 }
 
+export interface StatusBarQuotaEntry {
+  readonly key: string;
+  readonly providerId: string;
+  readonly providerName: string;
+  readonly windowLabel: string;
+  readonly percent: number;
+  readonly resetsAt?: number;
+  readonly runsOutAt?: number;
+}
+
+/** Hover tooltip for a collapsed status-bar quota item: provider, window, usage, and reset time. */
+export function formatStatusBarQuotaTooltip(
+  entry: Pick<StatusBarQuotaEntry, "providerName" | "windowLabel" | "percent" | "resetsAt">,
+  nowMs: number,
+): string {
+  const base = `${entry.providerName} · ${entry.windowLabel} · ${entry.percent}%`;
+  if (entry.resetsAt == null) return base;
+  return `${base} · Resets in ${formatDurationCountdown(entry.resetsAt, nowMs)}`;
+}
+
+function statusBarQuotaTint(entry: Pick<StatusBarQuotaEntry, "percent" | "runsOutAt">): string {
+  const tone = usageTone(entry.percent, entry.runsOutAt != null);
+  if (tone === "critical") return token("destructive");
+  if (tone === "warning") return token("warning");
+  return token("muted-foreground");
+}
+
+function statusBarQuotaTone(entry: Pick<StatusBarQuotaEntry, "percent" | "runsOutAt">): "primary" | "warning" | "destructive" {
+  const tone = usageTone(entry.percent, entry.runsOutAt != null);
+  if (tone === "critical") return "destructive";
+  if (tone === "warning") return "warning";
+  return "primary";
+}
+
 export function StatusBar(props?: { readonly sidebarOpen?: boolean }) {
   const shell = useShell();
   const { store } = shell;
@@ -346,7 +385,11 @@ export function StatusBar(props?: { readonly sidebarOpen?: boolean }) {
     return { running, attention, failed: failedCount, total: running + attention + failedCount };
   });
 
-  const pinned = computed(() => {
+  const quotaNow = signal(Date.now());
+  const quotaTick = setInterval(() => quotaNow.set(Date.now()), 60_000);
+  cleanup(() => clearInterval(quotaTick));
+
+  const pinned = computed<readonly StatusBarQuotaEntry[]>(() => {
     const id = serverId();
     if (!id) return [];
     return store.usageReports(id).flatMap((report) =>
@@ -354,7 +397,11 @@ export function StatusBar(props?: { readonly sidebarOpen?: boolean }) {
         .filter((window) => window.pinned)
         .map((window) => ({
           key: `${report.providerId}:${window.id}`,
-          label: `${report.providerName} · ${window.label}`,
+          providerId: report.providerId,
+          providerName: report.providerName,
+          windowLabel: window.label,
+          resetsAt: window.resetsAt,
+          runsOutAt: window.runsOutAt,
           percent: window.limit > 0 ? Math.round((window.used / window.limit) * 100) : 0,
         })),
     );
@@ -639,24 +686,42 @@ export function StatusBar(props?: { readonly sidebarOpen?: boolean }) {
             <StatusBarQuotaMotion visible={!(props?.sidebarOpen ?? sidebarVisible())}>
               <View class="flex-row items-center gap-1.5">
                 <Each of={pinned()} key={(entry) => entry.key}>
-                  {(entry) => (
-                    <View
-                      role="button"
-                      accessibilityLabel={`${entry().label} ${entry().percent}%`}
-                      tooltip={tooltipBubble(`${entry().label} · ${entry().percent}%`)}
-                      onPress={openUsageSettings}
-                      class="min-h-[26px] flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-foreground/6"
-                    >
-                      <If when={usageDrawMode() !== "percent"}>
-                        <View class={usageDrawMode() === "meter" ? "w-12" : "w-7"}>
-                          <Progress value={entry().percent} height={4} />
-                        </View>
-                      </If>
-                      <If when={usageDrawMode() !== "meter"}>
-                        <Text class="text-xs text-muted-foreground">{entry().percent}%</Text>
-                      </If>
-                    </View>
-                  )}
+                  {(entry) => {
+                    const tip = () => formatStatusBarQuotaTooltip(entry(), quotaNow());
+                    return (
+                      <View
+                        role="button"
+                        testID={`statusbar-quota-${entry().providerId}`}
+                        accessibilityLabel={tip()}
+                        tooltip={tooltipBubble(tip())}
+                        onPress={openUsageSettings}
+                        class="min-h-[26px] flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-foreground/6"
+                      >
+                        <UsageProviderMark
+                          providerId={entry().providerId}
+                          size={12}
+                          tint={statusBarQuotaTint(entry())}
+                        />
+                        <If when={usageDrawMode() !== "percent"}>
+                          <View class={usageDrawMode() === "meter" ? "w-12" : "w-7"}>
+                            <Progress
+                              value={entry().percent}
+                              height={4}
+                              tone={() => statusBarQuotaTone(entry())}
+                            />
+                          </View>
+                        </If>
+                        <If when={usageDrawMode() !== "meter"}>
+                          <Text
+                            class="text-xs text-muted-foreground"
+                            style={{ fontVariant: ["tabular-nums"] }}
+                          >
+                            {entry().percent}%
+                          </Text>
+                        </If>
+                      </View>
+                    );
+                  }}
                 </Each>
               </View>
             </StatusBarQuotaMotion>

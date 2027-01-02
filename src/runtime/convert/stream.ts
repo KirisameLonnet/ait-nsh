@@ -3,6 +3,10 @@
 
 import type { PermissionView, TimelineRow, ToolCallView } from "ait-client-core";
 
+import {
+  formatOriginLabel,
+  parseAitInputEnvelope,
+} from "../../contracts/input-envelope";
 import type {
   MessageAuthor,
   PermissionActionOption,
@@ -173,16 +177,20 @@ function convert(row: TimelineRow): StreamItem | null {
       const imageSources = toImageSources(body);
       const voiceTranscript = toVoiceTranscript(body);
       const author = toMessageAuthor(body);
+      const envelope = parseAitInputEnvelope(body.text);
+      const originKind = envelope?.origin.kind ?? body.origin ?? undefined;
+      const sourceLabel = envelope?.label ?? formatOriginLabel(body.origin);
       return {
         ...base,
         kind: "user_message",
-        text: body.text,
+        text: envelope ? envelope.text : body.text,
         clientMessageId: body.messageId ?? undefined,
         optimistic: body.delivery !== "delivered" || undefined,
         ...(imageSources ? { imageSources } : {}),
         ...(voiceTranscript ? { voiceTranscript } : {}),
         ...(author ? { author } : {}),
-        sourceLabel: body.origin ?? undefined,
+        sourceLabel,
+        ...(originKind ? { originKind } : {}),
         rewindScopes: body.rewindModes as RewindScope[],
       };
     }
