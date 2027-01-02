@@ -700,31 +700,24 @@ export function LayoutSettingsPage() {
   const destinations = computed(() => resolvePanelDestinations(store.settings()));
 
   return (
-    <View class="gap-7">
-      <View class="gap-2">
-        <Text class="text-xs font-semibold text-muted-foreground">Open location</Text>
-        <SettingsCard class="px-5 py-2">
-          <Each of={LAYOUT_SOURCES} key={(s) => s.id}>
-            {(src, index) => (
-              <View>
-                <If when={index() > 0}>
-                  <SettingsDivider />
-                </If>
-                <SettingsChoiceRow
-                  title={src().label}
-                  description={src().description}
-                  value={destinations()[src().id]}
-                  options={src().allowExplorer ? PR_OPTIONS : SIDE_OPTIONS}
-                  onChange={(val) =>
-                    updatePanelDestination(store, src().id, val as PanelDestination)
-                  }
-                />
-              </View>
-            )}
-          </Each>
-        </SettingsCard>
-      </View>
-    </View>
+    <SettingsPageBody>
+      <SettingsGroup title="Open location">
+        <Each of={LAYOUT_SOURCES} key={(s) => s.id}>
+          {(src) => (
+            <SettingsChoiceRow
+              title={src().label}
+              description={src().description}
+              wrapDescription
+              value={destinations()[src().id]}
+              options={src().allowExplorer ? PR_OPTIONS : SIDE_OPTIONS}
+              onChange={(val) =>
+                updatePanelDestination(store, src().id, val as PanelDestination)
+              }
+            />
+          )}
+        </Each>
+      </SettingsGroup>
+    </SettingsPageBody>
   );
 }
 
@@ -893,10 +886,10 @@ export function NotificationsSettingsPage() {
 
   const permissionLabel = computed(() => {
     const perm = permissionSig();
-    if (perm === "granted") return "Granted";
-    if (perm === "denied") return "Denied in system settings";
+    if (perm === "granted") return "Desktop notifications are allowed.";
+    if (perm === "denied") return "Denied in system settings.";
     if (perm === "unavailable") return "Unable to read notification permission.";
-    if (perm === "default") return "Permission not requested";
+    if (perm === "default") return "Permission not requested.";
     return "Checking…";
   });
 
@@ -931,181 +924,178 @@ export function NotificationsSettingsPage() {
   };
 
   return (
-    <View class="gap-7">
-      <View class="gap-2">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs font-semibold text-muted-foreground">Notifications</Text>
+    <SettingsPageBody>
+      <SettingsGroup
+        title="Notifications"
+        action={
           <Button
             size="sm"
             variant="ghost"
+            icon={RotateCwIcon}
             disabled={busySig() || refreshingSig()}
             accessibilityLabel="Refresh notification permission"
             onPress={() => {
               void refreshPermission();
             }}
           >
-            <View class="flex-row items-center gap-1.5">
-              <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
-              <Text class="text-xs text-muted-foreground">
-                {refreshingSig() ? "Refreshing..." : "Refresh"}
-              </Text>
-            </View>
+            {refreshingSig() ? "Refreshing..." : "Refresh"}
           </Button>
-        </View>
-
-        <SettingsCard class="px-5 py-2">
-          <SettingsRow
-            title="Show notifications"
-            description="Show desktop notifications when an agent finishes or needs you"
-            trailing={
-              <Switch
-                checked={prefs().enabled}
-                accessibilityLabel="Show notifications"
-                onCheckedChange={(v) => updateNotificationPref(store, { enabled: v })}
-              />
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            title="Notification permission"
-            description={permissionLabel()}
-            trailing={
-              <If
-                when={permissionSig() === "granted"}
-                else={
-                  <If
-                    when={permissionSig() === "denied" && platform.os === "macos"}
-                    else={
-                      <Button
-                        size="sm"
-                        variant={isNarrow() ? "ghost" : "outline"}
-                        disabled={busySig() || refreshingSig() || permissionSig() !== "default"}
-                        onPress={() => {
-                          void handleRequestPermission();
-                        }}
-                      >
-                        {busySig() ? "Requesting..." : "Request"}
-                      </Button>
-                    }
-                  >
-                    <Button
-                      size="sm"
-                      variant={isNarrow() ? "ghost" : "outline"}
-                      onPress={() => {
-                        void openUrl(MACOS_NOTIFICATIONS_SETTINGS_URL);
-                      }}
+        }
+      >
+        <SettingsRow
+          title="Show notifications"
+          description="Show desktop notifications when an agent finishes or needs you."
+          wrapDescription
+          trailing={
+            <Switch
+              checked={prefs().enabled}
+              accessibilityLabel="Show notifications"
+              onCheckedChange={(v) => updateNotificationPref(store, { enabled: v })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Notification permission"
+          description={permissionLabel()}
+          wrapDescription
+          trailing={
+            <If
+              when={permissionSig() === "granted"}
+              else={
+                <If
+                  when={permissionSig() === "denied" && platform.os === "macos"}
+                  else={
+                    <If
+                      when={permissionSig() === "denied" || permissionSig() === "unavailable"}
+                      else={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busySig() || refreshingSig() || permissionSig() !== "default"}
+                          onPress={() => {
+                            void handleRequestPermission();
+                          }}
+                        >
+                          {busySig() ? "Requesting..." : "Request"}
+                        </Button>
+                      }
                     >
-                      Open Settings
-                    </Button>
-                  </If>
-                }
-              >
-                <View class="flex-row items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
-                  <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
-                  <Text class="text-xs text-muted-foreground">Granted</Text>
-                </View>
-              </If>
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            title="Play sound"
-            description="Play a sound when a desktop notification arrives"
-            trailing={
-              <Switch
-                checked={prefs().sound}
-                disabled={!prefs().enabled}
-                accessibilityLabel="Play sound"
-                onCheckedChange={(v) => updateNotificationPref(store, { sound: v })}
-              />
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            title="Test notification"
-            description={testHint()}
-            trailing={
-              <Button
-                size="sm"
-                variant={isNarrow() ? "ghost" : "outline"}
-                disabled={
-                  busySig() ||
-                  refreshingSig() ||
-                  permissionSig() !== "granted" ||
-                  !hasAnyNotificationEnabled(prefs())
-                }
-                onPress={() => {
-                  void handleSendTest();
-                }}
-              >
-                {busySig() ? "Sending..." : "Send"}
-              </Button>
-            }
-          />
-        </SettingsCard>
-      </View>
+                      <Badge size="sm">
+                        {permissionSig() === "denied" ? "Denied" : "Unavailable"}
+                      </Badge>
+                    </If>
+                  }
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => {
+                      void openUrl(MACOS_NOTIFICATIONS_SETTINGS_URL);
+                    }}
+                  >
+                    Open Settings
+                  </Button>
+                </If>
+              }
+            >
+              <Badge size="sm">Granted</Badge>
+            </If>
+          }
+        />
+        <SettingsRow
+          title="Play sound"
+          description="Play a sound when a desktop notification arrives."
+          wrapDescription
+          trailing={
+            <Switch
+              checked={prefs().sound}
+              disabled={!prefs().enabled}
+              accessibilityLabel="Play sound"
+              onCheckedChange={(v) => updateNotificationPref(store, { sound: v })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Test notification"
+          description={testHint()}
+          wrapDescription
+          trailing={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={
+                busySig() ||
+                refreshingSig() ||
+                permissionSig() !== "granted" ||
+                !hasAnyNotificationEnabled(prefs())
+              }
+              onPress={() => {
+                void handleSendTest();
+              }}
+            >
+              {busySig() ? "Sending..." : "Send"}
+            </Button>
+          }
+        />
+      </SettingsGroup>
 
-      <View class="gap-2">
-        <Text class="text-xs font-semibold text-muted-foreground">Events</Text>
-        <SettingsCard class="px-5 py-2">
-          <SettingsRow
-            title="Approval & question prompts"
-            trailing={
-              <Switch
-                checked={prefs().needsInput}
-                disabled={!prefs().enabled}
-                accessibilityLabel="Approval & question prompts"
-                onCheckedChange={(v) => updateNotificationPref(store, { needsInput: v })}
-              />
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            title="Turn completed"
-            trailing={
-              <Switch
-                checked={prefs().completed}
-                disabled={!prefs().enabled}
-                accessibilityLabel="Turn completed"
-                onCheckedChange={(v) => updateNotificationPref(store, { completed: v })}
-              />
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            title="Errors & failures"
-            trailing={
-              <Switch
-                checked={prefs().failed}
-                disabled={!prefs().enabled}
-                accessibilityLabel="Errors & failures"
-                onCheckedChange={(v) => updateNotificationPref(store, { failed: v })}
-              />
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            title="Scheduled runs"
-            trailing={
-              <Switch
-                checked={prefs().scheduleDone}
-                disabled={!prefs().enabled}
-                accessibilityLabel="Scheduled runs"
-                onCheckedChange={(v) => updateNotificationPref(store, { scheduleDone: v })}
-              />
-            }
-          />
-        </SettingsCard>
-      </View>
+      <SettingsGroup title="Events">
+        <SettingsRow
+          title="Approval & question prompts"
+          trailing={
+            <Switch
+              checked={prefs().needsInput}
+              disabled={!prefs().enabled}
+              accessibilityLabel="Approval & question prompts"
+              onCheckedChange={(v) => updateNotificationPref(store, { needsInput: v })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Turn completed"
+          trailing={
+            <Switch
+              checked={prefs().completed}
+              disabled={!prefs().enabled}
+              accessibilityLabel="Turn completed"
+              onCheckedChange={(v) => updateNotificationPref(store, { completed: v })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Errors & failures"
+          trailing={
+            <Switch
+              checked={prefs().failed}
+              disabled={!prefs().enabled}
+              accessibilityLabel="Errors & failures"
+              onCheckedChange={(v) => updateNotificationPref(store, { failed: v })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Scheduled runs"
+          trailing={
+            <Switch
+              checked={prefs().scheduleDone}
+              disabled={!prefs().enabled}
+              accessibilityLabel="Scheduled runs"
+              onCheckedChange={(v) => updateNotificationPref(store, { scheduleDone: v })}
+            />
+          }
+        />
+      </SettingsGroup>
 
       <If when={statusSig()}>
         {(status) => (
-          <Text class={`text-xs ${status().ok ? "text-success" : "text-destructive"}`}>
+          <Text
+            class={`${settingsCardPadX()} text-xs ${status().ok ? "text-success" : "text-destructive"}`}
+          >
             {status().message}
           </Text>
         )}
       </If>
-    </View>
+    </SettingsPageBody>
   );
 }
 
@@ -1137,10 +1127,10 @@ export function PermissionsSettingsPage() {
 
   const notifLabel = computed(() => {
     const perm = notifPermissionSig();
-    if (perm === "granted") return "Granted";
-    if (perm === "denied") return "Denied in system settings";
-    if (perm === "unavailable") return "Unavailable on this build";
-    if (perm === "default") return "Permission not requested";
+    if (perm === "granted") return "Desktop notifications are allowed.";
+    if (perm === "denied") return "Denied in system settings.";
+    if (perm === "unavailable") return "Unavailable on this build.";
+    if (perm === "default") return "Permission not requested.";
     return "Checking…";
   });
 
@@ -1155,80 +1145,78 @@ export function PermissionsSettingsPage() {
   };
 
   return (
-    <View class="gap-7">
-      <View class="gap-2">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs font-semibold text-muted-foreground">Permissions</Text>
+    <SettingsPageBody>
+      <SettingsGroup
+        title="Permissions"
+        action={
           <Button
             size="sm"
             variant="ghost"
+            icon={RotateCwIcon}
             disabled={refreshingSig()}
             accessibilityLabel="Refresh desktop permissions"
             onPress={() => {
               void refreshAll();
             }}
           >
-            <View class="flex-row items-center gap-1.5">
-              <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
-              <Text class="text-xs text-muted-foreground">
-                {refreshingSig() ? "Refreshing..." : "Refresh"}
-              </Text>
-            </View>
+            {refreshingSig() ? "Refreshing..." : "Refresh"}
           </Button>
-        </View>
+        }
+      >
+        <MicrophonePermissionRow refreshVersion={() => refreshVersionSig()} />
 
-        <SettingsCard class="px-5 py-2">
-          <MicrophonePermissionRow refreshVersion={() => refreshVersionSig()} />
-
-          <If when={platform.os === "macos"}>
-            <SettingsDivider />
-            <SettingsRow
-              title="Notifications"
-              description={notifLabel()}
-              trailing={
-                <If
-                  when={notifPermissionSig() === "granted"}
-                  else={
-                    <If
-                      when={notifPermissionSig() === "denied"}
-                      else={
-                        <Button
-                          size="sm"
-                          variant={isNarrow() ? "ghost" : "outline"}
-                          disabled={notifRequestingSig() || notifPermissionSig() !== "default"}
-                          accessibilityLabel="Request notification permission"
-                          onPress={() => {
-                            void requestNotif();
-                          }}
-                        >
-                          {notifRequestingSig() ? "Requesting..." : "Request"}
-                        </Button>
-                      }
-                    >
-                      <Button
-                        size="sm"
-                        variant={isNarrow() ? "ghost" : "outline"}
-                        accessibilityLabel="Open Notifications settings"
-                        onPress={() => {
-                          void openUrl(MACOS_NOTIFICATIONS_SETTINGS_URL);
-                        }}
+        <If when={platform.os === "macos"}>
+          <SettingsRow
+            title="Notifications"
+            description={notifLabel()}
+            wrapDescription
+            trailing={
+              <If
+                when={notifPermissionSig() === "granted"}
+                else={
+                  <If
+                    when={notifPermissionSig() === "denied"}
+                    else={
+                      <If
+                        when={notifPermissionSig() === "unavailable"}
+                        else={
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={notifRequestingSig() || notifPermissionSig() !== "default"}
+                            accessibilityLabel="Request notification permission"
+                            onPress={() => {
+                              void requestNotif();
+                            }}
+                          >
+                            {notifRequestingSig() ? "Requesting..." : "Request"}
+                          </Button>
+                        }
                       >
-                        Open Settings
-                      </Button>
-                    </If>
-                  }
-                >
-                  <View class="flex-row items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
-                    <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
-                    <Text class="text-xs text-muted-foreground">Granted</Text>
-                  </View>
-                </If>
-              }
-            />
-          </If>
-        </SettingsCard>
-      </View>
-    </View>
+                        <Badge size="sm">Unavailable</Badge>
+                      </If>
+                    }
+                  >
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      accessibilityLabel="Open Notifications settings"
+                      onPress={() => {
+                        void openUrl(MACOS_NOTIFICATIONS_SETTINGS_URL);
+                      }}
+                    >
+                      Open Settings
+                    </Button>
+                  </If>
+                }
+              >
+                <Badge size="sm">Granted</Badge>
+              </If>
+            }
+          />
+        </If>
+      </SettingsGroup>
+    </SettingsPageBody>
   );
 }
 

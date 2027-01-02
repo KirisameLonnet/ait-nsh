@@ -354,6 +354,9 @@ pub enum TimelinePhase {
 pub struct TimelineSnapshot {
     /// What the next patch builds on.
     pub revision: f64,
+    /// The host's timeline epoch; null before any page or event names one.
+    #[prop(nullable)]
+    pub epoch: Option<String>,
     /// What it waits for.
     pub phase: TimelinePhase,
     /// The rows, oldest first.
@@ -411,6 +414,9 @@ pub struct TimelinePatch {
     pub base_revision: f64,
     /// The revision after it.
     pub revision: f64,
+    /// The host's timeline epoch; null before any page or event names one.
+    #[prop(nullable)]
+    pub epoch: Option<String>,
     /// The changes, in order.
     pub ops: Vec<TimelineOp>,
     /// What the timeline waits for now.

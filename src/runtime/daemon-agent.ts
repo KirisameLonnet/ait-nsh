@@ -21,6 +21,8 @@ type AgentActions = Pick<
   | "cancelAgent"
   | "rewindAgent"
   | "loadOlderStream"
+  | "listAgentTimelinePrompts"
+  | "jumpToTimelinePrompt"
   | "exportTimeline"
   | "cancelTimelineExport"
   | "listAgentHistory"
@@ -296,6 +298,29 @@ export function createAgentActions(context: Context): AgentActions {
           resolve();
         }
       });
+    },
+    async listAgentTimelinePrompts(agentId) {
+      const [serverId, id] = target(agentId);
+      const answer = await send(serverId, "agent.timeline.list_prompts.request", { agentId: id });
+      const err = str(answer.error);
+      if (err) throw failure("timeline_unavailable", err);
+      const epoch = str(answer.epoch) ?? "";
+      const prompts = list(answer.prompts)
+        .map((raw) => {
+          const entry = obj(raw);
+          const seq = num(entry.seq);
+          if (seq === undefined) return null;
+          return {
+            seq,
+            timestamp: str(entry.timestamp) ?? "",
+            preview: str(entry.preview) ?? "",
+          };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+      return { epoch, prompts };
+    },
+    async jumpToTimelinePrompt(agentId, jumpTarget) {
+      return await session(agentId).revealPrompt(jumpTarget.epoch, jumpTarget.seq);
     },
     async exportTimeline(agentId, options) {
       const [serverId, id] = target(agentId);

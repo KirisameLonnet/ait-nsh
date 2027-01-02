@@ -152,7 +152,12 @@ function toMessageAuthor(
 }
 
 function convert(row: TimelineRow): StreamItem | null {
-  const base = { id: row.id, turnId: row.turnId ?? "", createdAt: row.atMs };
+  const base = {
+    id: row.id,
+    turnId: row.turnId ?? "",
+    createdAt: row.atMs,
+    ...(row.seq != null ? { seq: row.seq } : {}),
+  };
   const body = row.body;
   switch (body.kind) {
     case "user_message": {
@@ -267,6 +272,7 @@ function withFooter(item: StreamItem, footer: TimelineRow): StreamItem {
 
 export function toStreamState(snapshot: {
   rows: readonly TimelineRow[];
+  epoch?: string | null;
   hasOlder: boolean;
   loadingOlder: boolean;
   hasNewer?: boolean;
@@ -292,6 +298,7 @@ export function toStreamState(snapshot: {
   return {
     tail,
     head,
+    epoch: snapshot.epoch ?? null,
     hasOlder: snapshot.hasOlder,
     loadingOlder: snapshot.loadingOlder,
     hasNewer: snapshot.hasNewer,

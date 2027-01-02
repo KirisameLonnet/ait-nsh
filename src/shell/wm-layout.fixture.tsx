@@ -18,6 +18,7 @@ import {
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 
 import { AppShell } from "./AppShell";
+import { getStripGeometrySnapshot } from "./DesktopShell";
 import { registerAllPanels } from "./register-panels";
 import { getDockLayout, resetDockLayoutMemory } from "./state";
 import { tabGroups } from "./dock-layout";
@@ -136,11 +137,34 @@ void Storage.getItem("wm.seedPanels").then((raw) => {
     const items = JSON.parse(raw) as {
       readonly serverId: string;
       readonly workspaceId: string;
-      readonly kind: "draft" | "files" | "changes_tree" | "pull_request";
+      readonly kind: "agent" | "draft" | "files" | "changes_tree" | "pull_request";
       readonly id?: string;
+      readonly title?: string;
       readonly zone?: "center" | "right" | "bottom";
     }[];
     for (const item of items) {
+      if (item.kind === "agent") {
+        const agentId = item.id ?? "seeded-agent";
+        store.upsertAgent({
+          id: agentId,
+          serverId: item.serverId,
+          workspaceId: item.workspaceId,
+          title: item.title ?? agentId,
+          providerId: "claude",
+          modelId: "sonnet",
+          modeId: "default",
+          subagents: [],
+          status: "idle",
+          unread: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        store.openWorkspaceTarget({ kind: "agent", agentId }, item.zone ?? "center", {
+          serverId: item.serverId,
+          workspaceId: item.workspaceId,
+        });
+        continue;
+      }
       const target =
         item.kind === "draft"
           ? ({ kind: "draft", draftId: item.id ?? "restored-draft" } as const)
@@ -173,6 +197,22 @@ function layoutSummary(): string {
   return `scope=${sid}/${ws}|axis=${axis}|center=${centerGroups.join(";")}|right=${rightGroups.join(";")}`;
 }
 
+function stripSummary(): string {
+  const ws = store.activeWorkspaceId();
+  const sid = store.activeServerId();
+  if (!ws || !sid) return "strip=";
+  const geom = getStripGeometrySnapshot(ws, sid);
+  const stripState = geom
+    ? geom.groups
+        .map(
+          (g) =>
+            `${g.activeId ?? ""}:L${g.hasMoreLeft ? 1 : 0}R${g.hasMoreRight ? 1 : 0}:FL${g.fadedLeftIds.length}FR${g.fadedRightIds.length}:C${g.corners?.squareLeft ? "S" : "R"}${g.corners?.squareRight ? "S" : "R"}`,
+        )
+        .join(";")
+    : "";
+  return `strip=${stripState}`;
+}
+
 mount(() => (
   <Window id="main">
     {() => (
@@ -184,13 +224,11 @@ mount(() => (
                 <View class="min-h-0 flex-1">
                   <AppShell />
                 </View>
-                {/* Invisible test readout + quick scope switcher buttons (height 0 / test-only). */}
+                {/* Invisible test readout + quick scope switcher buttons (test-only). */}
                 <View class="flex-row items-center gap-1 px-2 py-0.5">
-                  <Text testID="wm-summary" class="text-[10px] text-muted-foreground">
-                    {layoutSummary()}
-                  </Text>
                   <View
                     role="button"
+                    class="shrink-0"
                     accessibilityLabel="switch-host-a-git"
                     onPress={() => store.selectWorkspace(HOST_A, WKS_SHARED)}
                   >
@@ -198,6 +236,7 @@ mount(() => (
                   </View>
                   <View
                     role="button"
+                    class="shrink-0"
                     accessibilityLabel="switch-host-a-plain"
                     onPress={() => store.selectWorkspace(HOST_A, "wks-plain")}
                   >
@@ -205,11 +244,18 @@ mount(() => (
                   </View>
                   <View
                     role="button"
+                    class="shrink-0"
                     accessibilityLabel="switch-host-b-same-id"
                     onPress={() => store.selectWorkspace(HOST_B, WKS_SHARED)}
                   >
                     <Text class="text-[10px]">B-same</Text>
                   </View>
+                  <Text testID="wm-strip-summary" class="min-w-0 shrink text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {stripSummary()}
+                  </Text>
+                  <Text testID="wm-summary" class="min-w-0 shrink text-[10px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {layoutSummary()}
+                  </Text>
                 </View>
               </View>
             </PanelRegistryContext.Provider>

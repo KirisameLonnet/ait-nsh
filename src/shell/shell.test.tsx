@@ -45,7 +45,8 @@ describe("adaptive shell", () => {
       await app.press("label:More actions >> nth=0");
       await app.waitFor("Split pane right");
       await app.press("Split pane right");
-      await app.waitUntil(() => app.count("label:Maximize pane") === 3);
+      // Splitting restores the maximized pane so all 3 panes show (narrow panes <360pt fold Maximize into More).
+      await app.waitUntil(() => app.count("label:New tab") === 3 && app.count("label:Restore pane") === 0);
       expect(app.count("label:Restore pane")).toBe(0);
     } finally {
       app.dispose();

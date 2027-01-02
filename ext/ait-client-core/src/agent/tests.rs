@@ -1304,3 +1304,128 @@ fn image_only_echo_without_ids_matches_by_image_count() {
     assert_eq!(matched.message_id, "two");
     assert_eq!(outbox.len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn reveal_prompt_fetches_centered_window_and_exposes_epoch() {
+    local(async {
+        let rig = rig(&[]).await;
+        follow(
+            &rig,
+            page("e1", &[user(100, "latest", "u100")], true, false),
+        )
+        .await;
+        rig.agent.flush_timeline_now();
+        assert_eq!(rig.agent.timeline().epoch.as_deref(), Some("e1"));
+
+        // Non-overlapping jump detaches into Revealed with a centered before-window.
+        rig.daemon.push_action(
+            GET,
+            ScriptedAction::Respond(page(
+                "e1",
+                &[user(10, "early", "u10"), user(20, "target", "u20")],
+                true,
+                true,
+            )),
+        );
+        let id = rig
+            .agent
+            .reveal_prompt("e1".to_owned(), 20.0)
+            .await
+            .expect("revealed prompt");
+        assert_eq!(id, "msg:u20");
+        assert_eq!(
+            sent(&rig.daemon, GET)[1],
+            json!({
+                "agentId": "a1",
+                "direction": "before",
+                "cursor": { "epoch": "e1", "seq": 41 },
+                "limit": 40,
+                "projection": "projected",
+                "mergeWindow": true
+            })
+        );
+        assert_eq!(rows(&rig.agent), ["early", "target"]);
+        assert!(rig.agent.timeline().has_newer);
+        assert!(rig.agent.timeline().has_older);
+
+        // Load latest restores the live tail.
+        rig.daemon.push_action(
+            GET,
+            ScriptedAction::Respond(page(
+                "e1",
+                &[user(100, "tail-start", "u100"), user(120, "latest", "u120")],
+                true,
+                false,
+            )),
+        );
+        rig.agent.load_latest().await.expect("latest");
+        rig.agent.flush_timeline_now();
+        assert!(!rig.agent.timeline().has_newer);
+
+        // Contiguous overlapping jump merges without losing the live tail.
+        rig.daemon.push_action(
+            GET,
+            ScriptedAction::Respond(page(
+                "e1",
+                &[user(95, "near", "u95"), user(100, "tail-start", "u100")],
+                true,
+                true,
+            )),
+        );
+        let near_id = rig
+            .agent
+            .reveal_prompt("e1".to_owned(), 95.0)
+            .await
+            .expect("merged prompt");
+        assert_eq!(near_id, "msg:u95");
+        assert_eq!(rows(&rig.agent), ["near", "tail-start", "latest"]);
+        assert!(!rig.agent.timeline().has_newer);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn reveal_prompt_drops_stale_request_when_superseded() {
+    local(async {
+        let rig = rig(&[]).await;
+        follow(
+            &rig,
+            page("e1", &[user(100, "latest", "u100")], true, false),
+        )
+        .await;
+        rig.daemon.push_action(GET, ScriptedAction::Hang);
+        rig.daemon.push_action(
+            GET,
+            ScriptedAction::Respond(page("e1", &[user(50, "second", "u50")], true, true)),
+        );
+
+        let agent_a = Rc::clone(&rig.agent);
+        let first =
+            tokio::task::spawn_local(
+                async move { agent_a.reveal_prompt("e1".to_owned(), 10.0).await },
+            );
+        until("first request sent", || rig.daemon.request_count(GET) == 2).await;
+
+        let second_id = rig
+            .agent
+            .reveal_prompt("e1".to_owned(), 50.0)
+            .await
+            .expect("second wins");
+        assert_eq!(second_id, "msg:u50");
+
+        let first_req = rig
+            .daemon
+            .recorded_requests()
+            .into_iter()
+            .filter(|request| request.method == GET)
+            .nth(1)
+            .expect("first jump request");
+        rig.daemon.respond(
+            &first_req.request_id,
+            page("e1", &[user(10, "first", "u10")], true, true),
+        );
+        assert!(first.await.expect("join").is_err());
+        assert_eq!(rows(&rig.agent), ["second"]);
+    })
+    .await;
+}
