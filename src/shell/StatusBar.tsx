@@ -495,7 +495,7 @@ export function StatusBar() {
                   role="button"
                   accessibilityLabel={scriptsSummary().accessibilityLabel}
                   tooltip={tooltipBubble(scriptsSummary().accessibilityLabel)}
-                  class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-ait-hover"
+                  class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-foreground/6"
                 >
                   <If
                     when={scriptsSummary().hasRunningOrFailed}
@@ -568,7 +568,7 @@ export function StatusBar() {
                   : `${taskCounts().running} running · ${taskCounts().attention} attention · ${taskCounts().failed} failed`,
               )}
               onPress={openTaskBoard}
-              class="min-h-[26px] flex-row items-center gap-2 rounded-md px-1.5 hover:bg-ait-hover"
+              class="min-h-[26px] flex-row items-center gap-2 rounded-md px-1.5 hover:bg-foreground/6"
             >
               <If
                 when={taskCounts().total > 0}
@@ -618,7 +618,7 @@ export function StatusBar() {
             )}
             testID="statusbar-notifications-button"
             onPress={toggleNotifications}
-            class="relative min-h-[26px] min-w-[26px] shrink-0 items-center justify-center rounded-md px-1.5 hover:bg-ait-hover"
+            class="relative min-h-[26px] min-w-[26px] shrink-0 items-center justify-center rounded-md px-1.5 hover:bg-foreground/6"
           >
             <Icon
               icon={BellIcon}
@@ -643,7 +643,7 @@ export function StatusBar() {
                     accessibilityLabel={`${entry().label} ${entry().percent}%`}
                     tooltip={tooltipBubble(`${entry().label} · ${entry().percent}%`)}
                     onPress={openUsageSettings}
-                    class="min-h-[26px] flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-ait-hover"
+                    class="min-h-[26px] flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-foreground/6"
                   >
                     <If when={usageDrawMode() !== "percent"}>
                       <View class={usageDrawMode() === "meter" ? "w-12" : "w-7"}>

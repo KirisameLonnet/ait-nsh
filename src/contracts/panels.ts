@@ -36,6 +36,8 @@ export type WorkspaceTabKind = WorkspaceTabTarget["kind"];
 
 export type PanelHostZone = "center" | "right" | "bottom";
 
+export const ALL_PANEL_ZONES: readonly PanelHostZone[] = ["center", "right", "bottom"];
+
 export interface PanelRenderContext {
   readonly serverId: string;
   readonly workspaceId: string;
@@ -71,6 +73,8 @@ export interface AgentComposerSlotProps {
 export interface PanelRegistration<K extends WorkspaceTabKind = WorkspaceTabKind> {
   readonly kind: K;
   readonly allowedZones: readonly PanelHostZone[];
+  /** Default zone when opened without an explicit request or user destination preference. */
+  readonly defaultZone?: PanelHostZone;
   readonly singleton?: boolean;
   readonly closable?: boolean;
   readonly compactSheet?: { readonly openAsTab: boolean };
@@ -220,11 +224,11 @@ export function resolvePreferredZone(
  * the request (they render a placeholder).
  */
 export function resolvePanelZone(
-  registration: Pick<PanelRegistration, "allowedZones"> | undefined,
+  registration: Pick<PanelRegistration, "allowedZones" | "defaultZone"> | undefined,
   requested: PanelHostZone | undefined,
   preferred?: PanelHostZone,
 ): PanelHostZone {
-  const wanted = requested ?? preferred ?? "center";
+  const wanted = requested ?? preferred ?? registration?.defaultZone ?? "center";
   if (!registration || registration.allowedZones.length === 0) return wanted;
   return registration.allowedZones.includes(wanted) ? wanted : registration.allowedZones[0]!;
 }

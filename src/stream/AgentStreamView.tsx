@@ -34,7 +34,7 @@ import {
   type WorkspaceTabTarget,
 } from "@/contracts";
 import { setImportSessionTarget } from "@/sidebar";
-import { COMPACT_BUBBLE, compactHeaderInset } from "@/theme";
+import { COMPACT_BUBBLE, compactHeaderInset, DESKTOP_TOKENS } from "@/theme";
 import {
   AIT_SPRING_SNAPPY,
   Badge,
@@ -77,6 +77,7 @@ import {
   XIcon,
 } from "@/ui";
 
+import { TurnFooter } from "./TurnChangesFooter";
 import {
   findSearchRanges,
   groupStreamItemsToRows,
@@ -266,7 +267,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   // Floating Mod+F find bar (top-right overlay, zero permanent vertical footprint)
   const findOpenSig = signal(false);
   const findQuerySig = signal("");
-  const activeHitIndexSig = signal(0);
+  const rawHitIndexSig = signal(0);
   let findInputRef: InputRef | undefined;
 
   // Faint edge turn outline rail (hover-expand on desktop, sheet on mobile) + /btw + export
@@ -308,6 +309,15 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     return [...s.tail, ...s.head];
   });
 
+  /** At work, and not waiting for the person. */
+  const working = () => agent()?.status === "running" && pendingPerms().length === 0;
+  const turnStartedAt = computed(() => {
+    const items = allItems();
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i]!.kind === "user_message") return items[i]!.createdAt;
+    }
+    return items[0]?.createdAt ?? Date.now();
+  });
   const turnStates = computed(() =>
     computeTurnStates(allItems(), {
       agentStatus: agent()?.status,
@@ -333,21 +343,17 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     return hits;
   });
 
-  // Clamp active hit index whenever hits change
-  effect(() => {
+  const activeHitIndex = computed(() => {
     const len = searchHits().length;
-    if (len === 0) {
-      activeHitIndexSig.set(0);
-    } else if (activeHitIndexSig() >= len) {
-      activeHitIndexSig.set(0);
-    }
+    if (len === 0) return 0;
+    const raw = rawHitIndexSig();
+    return raw < 0 || raw >= len ? 0 : raw;
   });
 
   const activeHit = computed<SearchHit | null>(() => {
     const hits = searchHits();
     if (hits.length === 0) return null;
-    const idx = Math.max(0, Math.min(activeHitIndexSig(), hits.length - 1));
-    return hits[idx] ?? null;
+    return hits[activeHitIndex()] ?? null;
   });
 
   // Outline entries derived from user prompts
@@ -553,8 +559,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   function stepSearch(delta: 1 | -1) {
     const hits = searchHits();
     if (hits.length === 0) return;
-    const nextIdx = (activeHitIndexSig() + delta + hits.length) % hits.length;
-    activeHitIndexSig.set(nextIdx);
+    const nextIdx = (activeHitIndex() + delta + hits.length) % hits.length;
+    rawHitIndexSig.set(nextIdx);
     const hit = hits[nextIdx];
     if (hit) showRow(hit.rowId, 0.5);
   }
@@ -633,7 +639,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                   value={findQuerySig()}
                   onValueChange={(v) => {
                     findQuerySig.set(v);
-                    activeHitIndexSig.set(0);
+                    rawHitIndexSig.set(0);
                   }}
                   onSubmit={() => stepSearch(1)}
                   placeholder="Find..."
@@ -647,7 +653,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                   ? ""
                   : searchHits().length === 0
                     ? "0"
-                    : `${activeHitIndexSig() + 1}/${searchHits().length}`}
+                    : `${activeHitIndex() + 1}/${searchHits().length}`}
               </Text>
               <IconButton
                 size="sm"
@@ -1001,6 +1007,23 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                 }}
                 renderMermaidSvg={props.renderMermaidSvg}
               />
+              {/* The conversation's one sign of work, always under the last thing in it. */}
+              <If when={working() && index() === rows().length - 1}>
+                <View
+                  testID="stream-working"
+                  class="w-full self-center pt-3"
+                  style={{ maxWidth: store.settings().readingMaxWidth || 820 }}
+                >
+                  <TurnFooter
+                    agentId={props.agentId}
+                    turnId={row().turnId}
+                    markdown=""
+                    streaming
+                    startedAt={turnStartedAt()}
+                    onOpenTarget={openTarget}
+                  />
+                </View>
+              </If>
             </View>
           )}
         </List>
@@ -1229,7 +1252,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     const box = composerBoxSig();
     return scrollEdgeInset(bottomHeightSig(), box > 0 ? box + trayPadding() : 0, cards);
   };
-  const trayPadding = () => (isCompact() ? safeArea().bottom + 12 : 12);
+  const trayPadding = () => (isCompact() ? safeArea().bottom + 12 : DESKTOP_TOKENS.composerInset);
 
   const hasBottomTray = () =>
     isArchived() ||
@@ -1249,8 +1272,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             left: 0,
             right: 0,
             bottom: 0,
-            paddingHorizontal: isCompact() ? 16 : 20,
-            paddingBottom: isCompact() ? safeArea().bottom + 12 : 12,
+            paddingHorizontal: isCompact() ? 16 : DESKTOP_TOKENS.composerInset,
+            paddingBottom: trayPadding(),
             zIndex: 20,
             pointerEvents: "box-none",
           }}
@@ -1416,7 +1439,7 @@ export function DraftStreamView(props: DraftStreamViewProps) {
       class={
         horizontalSizeClass() === "compact"
           ? "flex-1 flex-col justify-between px-4 pb-4"
-          : "flex-1 flex-col justify-between p-6"
+          : "flex-1 flex-col justify-between p-4"
       }
       style={horizontalSizeClass() === "compact" ? { paddingTop: compactHeaderInset() + 8 } : undefined}
     >
@@ -1767,7 +1790,7 @@ export function createStreamPanelRegistrations(
 } {
   const agentReg: PanelRegistration<"agent"> = {
     kind: "agent",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     compactSheet: { openAsTab: true },
     title: (ctx: PanelRenderContext) => {
@@ -1793,7 +1816,7 @@ export function createStreamPanelRegistrations(
 
   const draftReg: PanelRegistration<"draft"> = {
     kind: "draft",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     title: () => "New Agent",
     render: (ctx: PanelRenderContext) => {
@@ -1812,7 +1835,7 @@ export function createStreamPanelRegistrations(
 
   const newTabReg: PanelRegistration<"new_tab"> = {
     kind: "new_tab",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     title: () => "New Tab",
     render: (ctx: PanelRenderContext) => (
@@ -1827,7 +1850,7 @@ export function createStreamPanelRegistrations(
 
   const providerSubagentReg: PanelRegistration<"provider_subagent"> = {
     kind: "provider_subagent",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     compactSheet: { openAsTab: true },
     title: (ctx: PanelRenderContext) => {

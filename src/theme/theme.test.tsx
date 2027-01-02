@@ -403,7 +403,9 @@ describe("dual-form-factor design tokens", () => {
     expect(DESKTOP_TOKENS.buttonHeight.md).toBe(28);
     expect(DESKTOP_TOKENS.listRowMinHeight).toBe(32);
     expect(DESKTOP_TOKENS.toolbarGap).toBe(4);
-    expect(DESKTOP_TOKENS.composerRadius).toBe(14);
+    expect(DESKTOP_TOKENS.composerRadius).toBe(16);
+    // Close to the pane's edge its corners would have to be concentric with the pane's.
+    expect(DESKTOP_TOKENS.composerInset).toBeGreaterThanOrEqual(DESKTOP_TOKENS.windowPaneRadius);
     expect(DESKTOP_TOKENS.dialogRadius).toBe(16);
 
     // Hit-slop padding reaches minimum target for compact visual controls.

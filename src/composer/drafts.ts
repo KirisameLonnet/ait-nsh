@@ -10,7 +10,23 @@ const dictationOwnerSig = signal<string | null>(null);
 const realtimeOwnerSig = signal<string | null>(null);
 const sourcesSig = signal<Readonly<Record<string, ComposerAttachment>>>({});
 const pickedFiles = new Map<string, File>();
+const draftTexts = new Map<string, string>();
 let sequence = 0;
+
+/** Records the latest unsent text of a draft tab (used by layout close rules to detect empty drafts). */
+export function setDraftText(draftId: string, text: string): void {
+  if (text.trim().length > 0) draftTexts.set(draftId, text);
+  else draftTexts.delete(draftId);
+}
+
+/** True when `draftId` has non-whitespace unsent text. */
+export function hasDraftText(draftId: string): boolean {
+  return (draftTexts.get(draftId)?.trim().length ?? 0) > 0;
+}
+
+export function clearDraftText(draftId: string): void {
+  draftTexts.delete(draftId);
+}
 
 /** The UI's attachment behind an attachment of the core. */
 export function attachmentSource(coreId: string): ComposerAttachment | undefined {

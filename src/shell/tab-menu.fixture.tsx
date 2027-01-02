@@ -26,7 +26,22 @@ const store = createMockAitStore();
 const daemon = createMockDaemonClient();
 const commands = createCommandRegistry();
 const panels = createPanelRegistry();
-const shell = createShellActions(store, daemon, panels, () => "desktop");
+panels.register({
+  kind: "setup",
+  title: () => "Pinned Setup",
+  allowedZones: ["center", "right", "bottom"],
+  closable: false,
+  render: () => <View />,
+});
+const closedIds = signal<string[]>([]);
+const baseShell = createShellActions(store, daemon, panels, () => "desktop");
+const shell = {
+  ...baseShell,
+  requestClose(list: readonly OpenWorkspacePanel[]) {
+    closedIds.update((prev) => [...prev, ...list.map((p) => p.panelId)]);
+    baseShell.requestClose(list);
+  },
+};
 
 const ws = store.activeWorkspace()!;
 const serverId = ws.serverId;
@@ -72,12 +87,20 @@ const otherPanel: OpenWorkspacePanel = {
   zone: "center",
   target: { kind: "browser", browserId: "browser-1" },
 };
+const pinnedPanel: OpenWorkspacePanel = {
+  panelId: "panel-pinned",
+  serverId,
+  workspaceId,
+  zone: "center",
+  target: { kind: "setup", workspaceId },
+};
 const siblings: readonly OpenWorkspacePanel[] = [
   agentPanel,
   terminalPanel,
   filePanel,
   otherPanel,
 ];
+const pinnedSiblings: readonly OpenWorkspacePanel[] = [pinnedPanel, otherPanel];
 
 const lastSplit = signal("none");
 
@@ -134,6 +157,22 @@ function FixtureBody() {
             <TabMenuItems panel={otherPanel} siblings={siblings} />
           </MenuContent>
         </Menu>
+        <Menu>
+          <MenuTrigger variant="secondary" size="sm">
+            Open Pinned Menu
+          </MenuTrigger>
+          <MenuContent>
+            <TabMenuItems panel={pinnedPanel} siblings={pinnedSiblings} />
+          </MenuContent>
+        </Menu>
+        <Menu>
+          <MenuTrigger variant="secondary" size="sm">
+            Open Next To Pinned Menu
+          </MenuTrigger>
+          <MenuContent>
+            <TabMenuItems panel={otherPanel} siblings={pinnedSiblings} />
+          </MenuContent>
+        </Menu>
         <NewTabMenu />
         <Menu>
           <MenuTrigger variant="secondary" size="sm">
@@ -149,6 +188,7 @@ function FixtureBody() {
         />
       </View>
       <Text testID="last-split">{`split:${lastSplit()}`}</Text>
+      <Text testID="closed-ids">{`closed:${closedIds().join(",")}`}</Text>
     </View>
   );
 }

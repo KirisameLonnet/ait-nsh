@@ -20,6 +20,7 @@ import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 import { Toaster } from "@/ui";
 
 import { AgentStreamView } from "./AgentStreamView";
+import { getAgentStreamController } from "./stream-actions";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 
@@ -83,6 +84,8 @@ const controls: readonly [string, () => void][] = [
   ["read", () => stream.set(ready)],
   ["offline", () => status.set("offline")],
   ["online", () => status.set("online")],
+  ["find", () => getAgentStreamController("s1/a1")?.openFind()],
+  ["shrink", () => stream.set({ tail: [message(139)], head: [], hasOlder: false, phase: "ready" })],
 ];
 
 mount(() => (

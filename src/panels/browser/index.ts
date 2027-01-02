@@ -4,7 +4,7 @@ import { getBrowserPanelTitle, renderBrowserPanel } from "./BrowserPanel";
 
 export const browserPanelRegistration: PanelRegistration<"browser"> = {
   kind: "browser",
-  allowedZones: ["center", "right"],
+  allowedZones: ["center", "right", "bottom"],
   closable: true,
   compactSheet: { openAsTab: true },
   title(ctx) {

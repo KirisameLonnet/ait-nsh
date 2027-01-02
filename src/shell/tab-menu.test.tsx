@@ -21,13 +21,16 @@ describe("tab context menu and pane overflow menu parity", () => {
       platform: "macos",
     });
     try {
-      // 1. Agent tab: 8 items + 7-char agent id hint, no extra non-upstream actions.
+      // 1. Agent tab: copy/rename + WM placement + close + reload, with 7-char agent id hint.
       await app.press("Open Agent Menu");
       await app.waitFor("Copy resume command");
       assertOrder(app, [
         "Copy resume command",
         "Copy agent id",
         "Rename",
+        "Move to side",
+        "Split right",
+        "Split down",
         "Close to the left",
         "Close to the right",
         "Close other tabs",
@@ -47,12 +50,15 @@ describe("tab context menu and pane overflow menu parity", () => {
       }
       await app.keyboard.press("escape");
 
-      // 2. Terminal tab: Copy terminal id (7-char hint) + Rename + close actions.
+      // 2. Terminal tab: Copy terminal id (7-char hint) + Rename + WM placement + close actions.
       await app.press("Open Terminal Menu");
       await app.waitFor("Copy terminal id");
       assertOrder(app, [
         "Copy terminal id",
         "Rename",
+        "Move to side",
+        "Split right",
+        "Split down",
         "Close to the left",
         "Close to the right",
         "Close other tabs",
@@ -74,12 +80,15 @@ describe("tab context menu and pane overflow menu parity", () => {
       expect(app.texts()).not.toContain("Rename");
       await app.keyboard.press("escape");
 
-      // 3. File tab: Copy path + Copy relative path + close actions (no Rename / Reload).
+      // 3. File tab: Copy path + Copy relative path + WM placement + close actions (no Rename / Reload).
       await app.press("Open File Menu");
       await app.waitFor("Copy relative path");
       assertOrder(app, [
         "Copy path",
         "Copy relative path",
+        "Move to side",
+        "Split right",
+        "Split down",
         "Close to the left",
         "Close to the right",
         "Close other tabs",
@@ -89,10 +98,13 @@ describe("tab context menu and pane overflow menu parity", () => {
       expect(app.texts()).not.toContain("Reload agent");
       await app.keyboard.press("escape");
 
-      // 4. Other tab (browser): only the 4 close items.
+      // 4. Other tab (browser): WM placement + 4 close items.
       await app.press("Open Other Menu");
       await app.waitFor("Close other tabs");
       assertOrder(app, [
+        "Move to side",
+        "Split right",
+        "Split down",
         "Close to the left",
         "Close to the right",
         "Close other tabs",
@@ -113,10 +125,19 @@ describe("tab context menu and pane overflow menu parity", () => {
       await app.press("Split pane right");
       await app.waitFor("text:split:right");
 
-      // 6. New tab menu: upstream order + no Task Board.
+      // 6. New tab menu: includes Pull request for Git workspaces, no Task Board.
       await app.press("label:New tab");
       await app.waitFor("Agent");
-      assertOrder(app, ["Agent", "Bot", "Terminal", "Changes", "Files", "Browser", "Setup"]);
+      assertOrder(app, [
+        "Agent",
+        "Bot",
+        "Terminal",
+        "Changes",
+        "Files",
+        "Pull request",
+        "Browser",
+        "Setup",
+      ]);
       expect(app.texts()).not.toContain("Task Board");
       await app.keyboard.press("escape");
 
@@ -133,6 +154,39 @@ describe("tab context menu and pane overflow menu parity", () => {
       ]);
       expect(app.texts()).not.toContain("Import session…");
       expect(app.texts()).not.toContain("Archive…");
+      await app.keyboard.press("escape");
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test("disables non-executable menu items for non-closable tabs and unavailable actions", async () => {
+    const app = await open("./tab-menu.fixture.tsx", {
+      width: 900,
+      height: 700,
+      platform: "macos",
+    });
+    try {
+      // Non-closable tab: Close is disabled in the menu tree.
+      await app.press("Open Pinned Menu");
+      await app.waitFor("Close");
+      await expect(app.press("Close")).rejects.toThrow(/is disabled/);
+      expect(app.texts()).toContain("closed:");
+      await app.keyboard.press("escape");
+
+      // Tab whose only left/other sibling is non-closable: Close to the left & Close other tabs
+      // are disabled, while Close on this closable tab remains enabled and works.
+      await app.press("Open Next To Pinned Menu");
+      await app.waitFor("Close to the left");
+      await expect(app.press("Close to the left")).rejects.toThrow(/is disabled/);
+      await expect(app.press("Close other tabs")).rejects.toThrow(/is disabled/);
+      await app.press("Close");
+      await app.waitFor("text:closed:panel-browser");
+
+      // Agent without resumeCommand: Copy resume command is disabled.
+      await app.press("Open Agent Menu");
+      await app.waitFor("Copy resume command");
+      await expect(app.press("Copy resume command")).rejects.toThrow(/is disabled/);
       await app.keyboard.press("escape");
     } finally {
       app.dispose();

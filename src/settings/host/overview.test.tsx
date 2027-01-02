@@ -53,4 +53,15 @@ describe("host overview", () => {
     await logged('removeHost "s2"');
     app.dispose();
   });
+
+  test("ConnectionsPage updates shared count badge cleanly when switching hosts", async () => {
+    const { app } = await start("ready", null);
+    await app.press("text:direct connections");
+    await app.waitFor("1 shared");
+    await app.press("text:switch host");
+    await app.waitUntil(() => !app.texts().includes("1 shared"));
+    await app.press("text:switch host");
+    await app.waitFor("1 shared");
+    app.dispose();
+  });
 });

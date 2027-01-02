@@ -101,7 +101,7 @@ function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
     return hasProviderIcon(id) ? id : undefined;
   };
   return (
-    <View class="h-4 w-4 shrink-0 items-center justify-center">
+    <View class="h-3.5 w-3.5 shrink-0 items-center justify-center">
       <AgentStatusIcon status={agent()?.status} unread={agent()?.unread && !props.active}>
         <If
           when={branded()}
@@ -145,12 +145,28 @@ function TabFoot(props: { side: "left" | "right" }) {
   );
 }
 
+/** Non-text horizontal chrome width of a `ChromeTab` (feet, padding, icon, gaps, and active close button). */
+export function chromeTabChromeWidth(first: boolean, active: boolean, closable: boolean): number {
+  const feet = (first ? 0 : FOOT) + FOOT;
+  const padding = 8; // px-1 (4 + 4); visual breathing room also includes FOOT
+  const iconAndGap = 14 + 4; // w-3.5 + gap-1
+  const closeAndGap = active && closable ? 16 + 4 : 0; // w-4 + gap-1
+  const buffer = 2; // prevents 1px subpixel rounding from triggering overflow fade
+  return feet + padding + iconAndGap + closeAndGap + buffer;
+}
+
+/** Fallback single-line width estimate used before `OverflowText` reports its measured text width. */
+export function estimateTabTitleWidth(title: string): number {
+  return Math.ceil(title.length * 7.5 + 4);
+}
+
 export function ChromeTab(props: {
   panel: OpenWorkspacePanel;
   active: boolean;
   /** At the pane's own left edge, which it continues straight up. */
   first: boolean;
   width: number;
+  onNaturalTextWidth?: (width: number) => void;
   onClose?: () => void;
 }) {
   const shell = useShell();
@@ -172,7 +188,7 @@ export function ChromeTab(props: {
       </If>
       <View
         style={{ marginLeft: props.first ? 0 : FOOT, marginRight: FOOT }}
-        class={`min-w-0 flex-1 flex-row items-center gap-1.5 pr-1.5 pl-2.5 ${
+        class={`min-w-0 flex-1 flex-row items-center gap-1 px-1 ${
           props.active
             ? "h-full rounded-t-[10px] bg-background"
             : "mb-0.5 h-[28px] rounded-lg hover:bg-foreground/8"
@@ -180,18 +196,20 @@ export function ChromeTab(props: {
       >
         <TabIcon panel={props.panel} active={props.active} />
         <OverflowText
+          testID={`tab-title-${props.panel.panelId}`}
           text={title()}
           align="start"
           trigger="hover"
           class={`text-[13px] ${props.active ? "text-foreground" : "text-muted-foreground"}`}
           fadeWidth={18}
           surfaceToken={props.active ? "background" : "ait-sidebar"}
+          onNaturalWidth={props.onNaturalTextWidth}
         />
         <If when={props.onClose != null}>
           <BaseButton
             accessibilityLabel={`Close ${title()}`}
             hitSlop={5}
-            class={`h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full hover:bg-foreground/12 ${
+            class={`h-4 w-4 shrink-0 items-center justify-center rounded-full hover:bg-foreground/12 ${
               // An inactive tab's title has the button's room until the pointer is on the tab.
               props.active ? "" : "hidden group-hover:flex"
             }`}

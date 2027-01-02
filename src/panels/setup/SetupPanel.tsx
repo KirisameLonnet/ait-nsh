@@ -464,7 +464,7 @@ export function SetupPanel(props: { readonly ctx: PanelRenderContext }) {
 
 export const setupPanelRegistration: PanelRegistration<"setup"> = {
   kind: "setup",
-  allowedZones: ["center", "right"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   compactSheet: { openAsTab: true },

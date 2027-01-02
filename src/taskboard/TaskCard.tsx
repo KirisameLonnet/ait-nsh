@@ -1,5 +1,6 @@
 import { computed, signal, Text, token, View } from "nsh";
 
+import { AitStoreContext } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import {
   ArchiveIcon,
@@ -15,6 +16,7 @@ import {
   OverflowText,
   PanelsTopLeftIcon,
   PowerIcon,
+  ProjectIcon,
   SpringPress,
 } from "@/ui";
 
@@ -51,11 +53,22 @@ export interface TaskCardProps {
  * it in one press. Pending approvals are shown whole, never summarized.
  */
 export function TaskCard(props: TaskCardProps) {
+  const store = AitStoreContext();
   const expanded = signal(false);
   const descendants = computed(() => taskDescendants(props.task));
   const allowed = computed(() => taskActions(props.task, props.online));
   const busy = () => props.operations.pending(props.task.key) != null;
   const runtime = () => taskRuntime(props.task);
+  const project = computed(() => {
+    const ws = store.workspaceById(props.task.workspaceId, props.task.serverId);
+    const list = store.projects(props.task.serverId);
+    if (ws) {
+      const byWs = list.find((p) => p.id === ws.projectId);
+      if (byWs && !byWs.superGroup) return byWs;
+    }
+    const byName = list.find((p) => !p.superGroup && p.name === props.task.projectName);
+    return byName ?? null;
+  });
   const hostLine = () =>
     [
       props.task.hostLabel,
@@ -97,7 +110,24 @@ export function TaskCard(props: TaskCardProps) {
               surfaceToken={isMobileLayout() ? "card" : "ait-card-header"}
             />
           </View>
-          <Text class="truncate text-xs text-muted-foreground">{taskPlace(props.task)}</Text>
+          <View class="min-w-0 flex-row items-center gap-1.5">
+            <If when={project()}>
+              {(proj) => (
+                <ProjectIcon
+                  serverId={proj().serverId}
+                  projectId={proj().id}
+                  name={proj().name}
+                  rootPath={proj().rootPath}
+                  iconRevision={proj().iconRevision}
+                  customIconRevision={proj().customIconRevision}
+                  size={14}
+                />
+              )}
+            </If>
+            <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {taskPlace(props.task)}
+            </Text>
+          </View>
           <If when={runtime()}>
             <Text class="truncate text-xs text-muted-foreground">{runtime()}</Text>
           </If>

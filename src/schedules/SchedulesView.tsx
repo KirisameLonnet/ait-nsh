@@ -937,7 +937,7 @@ export function SchedulesView(props: SchedulesViewProps) {
 
 export const schedulePanelRegistration: PanelRegistration<"schedule"> = {
   kind: "schedule",
-  allowedZones: ["center"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   title: () => "Schedules",

@@ -19,7 +19,7 @@ import { Input as MessageInput } from "nsh/base";
 
 import type { ComposerAttachment, ComposerPort, DraftAgentConfig, StreamItem } from "@/contracts";
 import { AitStoreContext, DaemonClientContext, InteractionContext } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { DESKTOP_TOKENS, isMobileLayout } from "@/theme";
 import {
   Button,
   Dialog,
@@ -50,6 +50,7 @@ import {
   realtimeOwner,
   rememberSource,
   setDictationOwner,
+  setDraftText,
   setRealtimeOwner,
 } from "./drafts";
 import { createField } from "./field";
@@ -232,6 +233,11 @@ export function ComposerBar(props: ComposerBarProps) {
   });
 
   const field = createField(port, (action) => run(action));
+  effect(() => {
+    const id = own.draftId;
+    if (!isDraft() || !id) return;
+    setDraftText(id, field.text());
+  });
   const sending = () => field.view()?.sending === true || own.submitting === true;
   const running = () => isAgentBusy(agent()?.status);
   // A draft cannot name a provider before the Host's list has arrived (the original's
@@ -662,7 +668,8 @@ export function ComposerBar(props: ComposerBarProps) {
 
       <FloatingChrome
         chromeRole="composer"
-        class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 rounded-2xl p-2"}
+        class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 p-2"}
+        style={isMobileLayout() ? undefined : { borderRadius: DESKTOP_TOKENS.composerRadius }}
       >
         <If
           when={dictating()}

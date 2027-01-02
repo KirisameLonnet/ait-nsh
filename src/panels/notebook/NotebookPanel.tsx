@@ -79,7 +79,7 @@ export function NotebookPanel(props: { ctx: PanelRenderContext }) {
 
 export const notebookPanelRegistration: PanelRegistration<"notebook"> = {
   kind: "notebook",
-  allowedZones: ["center", "right"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   compactSheet: { openAsTab: true },

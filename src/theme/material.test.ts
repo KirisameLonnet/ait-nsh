@@ -46,6 +46,7 @@ import {
   MATERIAL_VARIANTS,
   type MaterialVariant,
   normalizeMaterialConfig,
+  materialSwatchColors,
 } from "./material";
 import { AIT_DEFAULT_PRESET, BUILTIN_THEME_PRESETS, findBuiltinThemePreset } from "./presets";
 import {
@@ -327,7 +328,11 @@ describe("Material You image extraction, HCT helpers, defaults, and storage fall
     expect(setMaterialVariant("expressive", { persist: false })).toBe(true);
     expect(materialVariant()).toBe("expressive");
 
+    const swatch = materialSwatchColors("#0d9488", "tonal-spot", false);
     expect(setMaterialContrast("high", { persist: false })).toBe(true);
+    // A swatch tells hues apart: it does not darken with the theme's contrast.
+    expect(materialSwatchColors("#0d9488", "tonal-spot", false)).toEqual(swatch);
+    expect(hexToHct(swatch.primary).tone).toBeGreaterThanOrEqual(39);
     expect(materialContrast()).toBe("high");
 
     expect(applyCustomMaterialSeed("#d97757", { persist: false })).toBe(true);
