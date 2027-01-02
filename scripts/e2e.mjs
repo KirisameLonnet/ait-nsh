@@ -855,6 +855,21 @@ const SUITES = {
     requests: (proxy) => ({
       "@@hold-export": async () => proxy.holdNext("agent.timeline.export.request"),
       "@@release-export": async () => proxy.releaseHeld(),
+      "@@send-remote-image": async () => {
+        const pngBase64 = readFileSync(path.join(repository, "e2e/pixel.png")).toString("base64");
+        await direct(async (session) => {
+          const entries = (await session.request("agent.list.request", {})).entries;
+          const agentId = entries[0]?.agent?.id;
+          if (!agentId) throw new Error("no agent for remote image message");
+          await session.request("agent.message.send.request", {
+            agentId,
+            text: "remote image message",
+            messageId: "e2e-remote-image",
+            images: [{ data: pngBase64, mimeType: "image/png" }],
+          });
+          await session.request("agent.finish.wait.request", { agentId, timeoutMs: 20_000 });
+        });
+      },
       "@@archive-agent": async () => {
         const entries = await direct(
           async (session) => (await session.request("agent.list.request", {})).entries,

@@ -81,6 +81,19 @@ describe("messages, export, rewind, taskboard and history against a real daemon"
       await app.waitUntil(() => !shown().includes("Claude: second message"), slow);
     });
 
+    await step("remote user message with imageSources renders thumbnail and opens lightbox", async () => {
+      ask("send-remote-image");
+      await see("remote image message");
+      await idle();
+      await app.waitFor("label:Open image", slow);
+      expect(shown()).not.toContain("Image unavailable");
+      expect(shown()).not.toContain("Image not found");
+      await app.press("label:Open image");
+      await app.waitFor("label:Close", slow);
+      await app.press("label:Close");
+      await app.waitUntil(() => !app.shows("label:Close"), slow);
+    });
+
     await step("open conversation from taskboard detail pane", async () => {
       await app.press("Task Board");
       await app.waitFor("text:first message", slow);

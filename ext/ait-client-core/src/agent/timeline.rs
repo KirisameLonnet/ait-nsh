@@ -70,6 +70,9 @@ pub(super) struct Timeline {
     pub(super) state: SyncState,
     items: Vec<Item>,
     pub(super) outbox: Vec<Optimistic>,
+    /// Local `data:` image previews remembered across echo and tail resync so sent images never
+    /// flicker back to a remote RPC load.
+    local_images: HashMap<String, Vec<String>>,
     expanded: HashMap<String, bool>,
     epoch: Option<String>,
     start: Option<u64>,
@@ -151,7 +154,43 @@ impl Timeline {
     fn add(&mut self, mut item: Item, live: bool) {
         if let Some(sent) = take_echo(&mut self.outbox, &item, live) {
             item.id = sent.row_id();
+            if !sent.image_sources.is_empty() {
+                self.local_images
+                    .insert(sent.message_id.clone(), sent.image_sources.clone());
+                if let Some(key) = item.key.as_ref() {
+                    self.local_images
+                        .insert(key.clone(), sent.image_sources.clone());
+                }
+                if let TimelineBody::UserMessage {
+                    image_sources,
+                    image_count,
+                    ..
+                } = &mut item.body
+                {
+                    *image_count = u32::try_from(sent.image_sources.len()).unwrap_or(u32::MAX);
+                    *image_sources = sent.image_sources;
+                }
+            }
             item.client_message_id = Some(sent.message_id);
+        } else if let TimelineBody::UserMessage {
+            image_sources,
+            image_count,
+            ..
+        } = &mut item.body
+            && let Some(cached) = item
+                .client_message_id
+                .as_ref()
+                .and_then(|id| self.local_images.get(id))
+                .or_else(|| item.key.as_ref().and_then(|id| self.local_images.get(id)))
+                .cloned()
+        {
+            if let Some(key) = item.key.as_ref() {
+                self.local_images
+                    .entry(key.clone())
+                    .or_insert_with(|| cached.clone());
+            }
+            *image_count = u32::try_from(cached.len()).unwrap_or(u32::MAX);
+            *image_sources = cached;
         }
         let streams = matches!(
             item.body,

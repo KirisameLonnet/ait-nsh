@@ -517,6 +517,26 @@ export interface TurnChangesSummary {
 
 export type RewindScope = "conversation" | "files" | "both";
 
+export interface VoiceTranscriptEntry {
+  readonly role: "user" | "assistant" | "unknown";
+  readonly text: string;
+}
+
+export type MessageAuthor =
+  | { readonly kind: "owner" }
+  | { readonly kind: "agent"; readonly shortId: string }
+  | {
+      readonly kind: "guest";
+      readonly userId: string;
+      readonly shareId: string;
+      readonly ownerId?: string;
+      readonly displayName?: string;
+      readonly groupId?: string;
+      readonly groupName?: string;
+      readonly deviceId?: string;
+      readonly deviceName?: string;
+    };
+
 export interface StreamItemBase {
   readonly id: string;
   readonly turnId: string;
@@ -530,6 +550,9 @@ export type StreamItem =
       readonly optimistic?: boolean;
       readonly text: string;
       readonly attachments?: readonly ComposerAttachment[];
+      readonly imageSources?: readonly string[];
+      readonly voiceTranscript?: readonly VoiceTranscriptEntry[];
+      readonly author?: MessageAuthor;
       readonly transcript?: string;
       readonly sourceLabel?: string;
       readonly rewindScopes?: readonly RewindScope[];

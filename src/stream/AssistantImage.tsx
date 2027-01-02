@@ -5,31 +5,18 @@ import { computed, effect, Image, signal, Text, token, View } from "nsh";
 
 import { Button, ImageViewer, Spinner } from "@/ui";
 
-import { resolveAssistantImageSource, toImageDataUri } from "./assistant-image";
+import {
+  clearCachedImageDataUris,
+  deleteCachedImageDataUri,
+  getCachedImageDataUri,
+  resolveAssistantImageSource,
+  setCachedImageDataUri,
+  toImageDataUri,
+} from "./assistant-image";
 import { AssistantImagePortContext } from "./image-port";
 
-const MAX_CACHE_ENTRIES = 48;
-const dataUriCache = new Map<string, string>();
-
-function cacheGet(key: string): string | undefined {
-  const hit = dataUriCache.get(key);
-  if (!hit) return undefined;
-  dataUriCache.delete(key);
-  dataUriCache.set(key, hit);
-  return hit;
-}
-
-function cacheSet(key: string, uri: string): void {
-  dataUriCache.delete(key);
-  dataUriCache.set(key, uri);
-  if (dataUriCache.size > MAX_CACHE_ENTRIES) {
-    const oldest = dataUriCache.keys().next().value;
-    if (oldest !== undefined) dataUriCache.delete(oldest);
-  }
-}
-
 export function clearAssistantImageCache(): void {
-  dataUriCache.clear();
+  clearCachedImageDataUris();
 }
 
 export interface AssistantReplyImageProps {
@@ -84,7 +71,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
 
     const key = cacheKey();
     if (key) {
-      const hit = cacheGet(key);
+      const hit = getCachedImageDataUri(key);
       if (hit) {
         uri.set(hit);
         errorText.set(null);
@@ -103,7 +90,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
         .then((file) => {
           if (cancelled) return;
           const dataUri = toImageDataUri(file.bytes, file.mimeType);
-          if (key) cacheSet(key, dataUri);
+          if (key) setCachedImageDataUri(key, dataUri);
           uri.set(dataUri);
           phase.set("ready");
         })
@@ -151,7 +138,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
                   variant="ghost"
                   onPress={() => {
                     const key = cacheKey();
-                    if (key) dataUriCache.delete(key);
+                    if (key) deleteCachedImageDataUri(key);
                     retryTick.update((n) => n + 1);
                   }}
                 >

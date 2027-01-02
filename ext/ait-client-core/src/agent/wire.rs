@@ -8,7 +8,7 @@ use crate::time::parse_rfc3339_ms;
 use crate::{
     CompactionStatus, CorePreferences, DeliveryState, RewindMode, TimelineBody, TimelineLane,
     TimelineOp, TimelineRow, TodoItemView, TodoStatus, ToolCallView, ToolDetailLevel,
-    ToolGroupSummary, ToolStatus, TurnOutcome,
+    ToolGroupSummary, ToolStatus, TurnOutcome, VoiceTranscriptEntry,
 };
 
 pub(super) fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -41,8 +41,29 @@ pub(super) struct Optimistic {
     pub(super) message_id: String,
     pub(super) text: String,
     pub(super) image_count: u32,
+    pub(super) image_sources: Vec<String>,
     pub(super) at_ms: f64,
     pub(super) delivery: DeliveryState,
+}
+
+/// Converts inline `{ data, mimeType }` image entries into `data:` URIs for immediate preview.
+pub(super) fn inline_image_data_uris(images: &[Value]) -> Vec<String> {
+    images
+        .iter()
+        .filter_map(|image| {
+            let data = text(image, "data")?.trim();
+            if data.is_empty() {
+                return None;
+            }
+            let raw_mime = text(image, "mimeType").unwrap_or("image/png").trim();
+            let mime = if raw_mime.to_ascii_lowercase().starts_with("image/") {
+                raw_mime
+            } else {
+                "image/png"
+            };
+            Some(format!("data:{mime};base64,{data}"))
+        })
+        .collect()
 }
 
 impl Optimistic {
@@ -128,12 +149,81 @@ fn todo_entry(task: &Value) -> Option<TodoItemView> {
     })
 }
 
+fn parse_image_sources(item: &Value) -> Vec<String> {
+    item.get("imageSources")
+        .and_then(Value::as_array)
+        .map(|sources| {
+            sources
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|source| !source.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_voice_transcript(item: &Value) -> Vec<VoiceTranscriptEntry> {
+    item.get("voiceTranscript")
+        .and_then(Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    let text_value = text(entry, "text")?;
+                    let role = match text(entry, "role") {
+                        Some("user") => "user",
+                        Some("assistant") => "assistant",
+                        _ => "unknown",
+                    };
+                    Some(VoiceTranscriptEntry {
+                        role: role.to_owned(),
+                        text: text_value.to_owned(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_message_author(item: &Value) -> Option<Value> {
+    let author = item.get("author")?;
+    match text(author, "kind")? {
+        "owner" => Some(json!({ "kind": "owner" })),
+        "agent" => Some(json!({
+            "kind": "agent",
+            "shortId": text(author, "shortId")?,
+        })),
+        "guest" => {
+            let mut map = serde_json::Map::new();
+            map.insert("kind".to_owned(), json!("guest"));
+            map.insert("userId".to_owned(), json!(text(author, "userId")?));
+            map.insert("shareId".to_owned(), json!(text(author, "shareId")?));
+            for key in [
+                "ownerId",
+                "displayName",
+                "groupId",
+                "groupName",
+                "deviceId",
+                "deviceName",
+            ] {
+                if let Some(value) = text(author, key) {
+                    map.insert(key.to_owned(), json!(value));
+                }
+            }
+            Some(Value::Object(map))
+        }
+        _ => None,
+    }
+}
+
 fn user_body(item: &Value, rewind_modes: &[RewindMode]) -> TimelineBody {
     let message_id = text(item, "messageId").map(str::to_owned);
-    let images = item
-        .get("imageSources")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
+    let image_sources = parse_image_sources(item);
+    let voice_transcript = parse_voice_transcript(item);
+    let author = parse_message_author(item);
+    let image_count = u32::try_from(image_sources.len()).unwrap_or(u32::MAX);
     TimelineBody::UserMessage {
         text: text(item, "text").unwrap_or_default().to_owned(),
         rewind_modes: if message_id.is_some() {
@@ -143,7 +233,10 @@ fn user_body(item: &Value, rewind_modes: &[RewindMode]) -> TimelineBody {
         },
         message_id,
         delivery: DeliveryState::Delivered,
-        image_count: u32::try_from(images).unwrap_or(u32::MAX),
+        image_count,
+        image_sources,
+        voice_transcript,
+        author,
         origin: item
             .get("origin")
             .and_then(|origin| text(origin, "kind"))
@@ -290,7 +383,10 @@ pub(super) fn take_echo(
     item: &Item,
     live: bool,
 ) -> Option<Optimistic> {
-    let TimelineBody::UserMessage { text, .. } = &item.body else {
+    let TimelineBody::UserMessage {
+        text, image_count, ..
+    } = &item.body
+    else {
         return None;
     };
     let by_id = |id: &Option<String>| {
@@ -301,16 +397,50 @@ pub(super) fn take_echo(
         .or_else(|| by_id(&item.key))
         .or_else(|| {
             (live && item.key.is_none() && item.client_message_id.is_none())
-                .then(|| outbox.iter().position(|sent| sent.text == *text))
+                .then(|| {
+                    outbox.iter().position(|sent| {
+                        sent.text == *text && (!text.is_empty() || sent.image_count == *image_count)
+                    })
+                })
                 .flatten()
         })?;
     Some(outbox.remove(position))
+}
+
+fn is_local_data_uri(source: &str) -> bool {
+    source.starts_with("data:")
+}
+
+/// Preserves locally captured `data:` image previews when a canonical server echo arrives, so the
+/// rendered thumbnails never flicker back to a loading state or re-fetch from the host.
+fn preserve_user_images(old: &TimelineBody, next: &mut TimelineBody) {
+    let (
+        TimelineBody::UserMessage {
+            image_sources: old_sources,
+            ..
+        },
+        TimelineBody::UserMessage {
+            image_sources: next_sources,
+            image_count: next_count,
+            ..
+        },
+    ) = (old, next)
+    else {
+        return;
+    };
+    let keep_old = !old_sources.is_empty()
+        && (next_sources.is_empty() || old_sources.iter().all(|source| is_local_data_uri(source)));
+    if keep_old {
+        next_sources.clone_from(old_sources);
+        *next_count = u32::try_from(next_sources.len()).unwrap_or(u32::MAX);
+    }
 }
 
 /// Puts one entry into the history: replaces what it restates, extends the message it continues,
 /// else adds it. `open` says the last message still streams.
 pub(super) fn apply_item(items: &mut Vec<Item>, mut next: Item, open: bool) {
     if let Some(old) = items.iter_mut().rev().find(|old| same_identity(old, &next)) {
+        preserve_user_images(&old.body, &mut next.body);
         next.id.clone_from(&old.id);
         next.start = old.start.min(next.start);
         next.end = old.end.max(next.end);
@@ -598,6 +728,9 @@ pub(super) fn project(
             message_id: Some(sent.message_id.clone()),
             delivery: sent.delivery,
             image_count: sent.image_count,
+            image_sources: sent.image_sources.clone(),
+            voice_transcript: Vec::new(),
+            author: None,
             origin: None,
             rewind_modes: Vec::new(),
             wire: json!({}),

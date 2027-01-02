@@ -336,7 +336,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     for (const row of rows()) {
       if (row.kind === "item" && row.item.kind === "user_message") {
         turn++;
-        const firstLine = row.item.text.trim().split("\n")[0] ?? "Message";
+        const firstLine =
+          row.item.text.trim().split("\n")[0] ||
+          (row.item.imageSources?.length ? "Image" : "Message");
         const label =
           firstLine.length > 44 ? `${firstLine.slice(0, 44)}…` : firstLine;
         out.push({ rowId: row.id, turnIndex: turn, label });

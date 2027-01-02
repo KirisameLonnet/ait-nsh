@@ -21,6 +21,9 @@ export function localFileSourceToPath(raw: string): string {
   return path;
 }
 
+/** Maximum inline `data:image/...` URI character length (matches upstream 32 MiB base64 budget). */
+export const MAX_IMAGE_DATA_URI_CHARS = 32 * 1024 * 1024 + 128;
+
 /** Resolves an image `src` against the agent's workspace directory. */
 export function resolveAssistantImageSource(
   rawSource: string,
@@ -29,7 +32,11 @@ export function resolveAssistantImageSource(
   const source = rawSource.trim();
   if (!source) return null;
 
-  if (/^(https?:|data:image\/|blob:)/i.test(source)) {
+  if (/^data:image\//i.test(source)) {
+    if (source.length > MAX_IMAGE_DATA_URI_CHARS) return null;
+    return { kind: "direct", uri: source };
+  }
+  if (/^(https?:|blob:)/i.test(source)) {
     return { kind: "direct", uri: source };
   }
   // Reject non-image data: or unsafe script schemes.
@@ -39,6 +46,11 @@ export function resolveAssistantImageSource(
 
   const normalized = localFileSourceToPath(source);
   if (!normalized) return null;
+
+  if (normalized === "~" || normalized.startsWith("~/") || normalized.startsWith("~\\")) {
+    if (normalized === "~") return null;
+    return { kind: "file_rpc", cwd: "~", path: normalized };
+  }
 
   const isAbsolute = normalized.startsWith("/") || /^[A-Za-z]:[\\/]/.test(normalized);
   const root = workspaceRoot?.trim() ?? "";
@@ -89,4 +101,36 @@ export function encodeBytesToBase64(bytes: Uint8Array): string {
 export function toImageDataUri(bytes: Uint8Array, mimeType: string): string {
   const safeMime = mimeType.toLowerCase().startsWith("image/") ? mimeType : "image/png";
   return `data:${safeMime};base64,${encodeBytesToBase64(bytes)}`;
+}
+
+const MAX_CACHE_ENTRIES = 48;
+const dataUriCache = new Map<string, string>();
+
+/** Reads and promotes a cached Host image `data:` URI. */
+export function getCachedImageDataUri(key: string): string | undefined {
+  const hit = dataUriCache.get(key);
+  if (!hit) return undefined;
+  dataUriCache.delete(key);
+  dataUriCache.set(key, hit);
+  return hit;
+}
+
+/** Stores a Host image `data:` URI in the bounded LRU cache. */
+export function setCachedImageDataUri(key: string, uri: string): void {
+  dataUriCache.delete(key);
+  dataUriCache.set(key, uri);
+  if (dataUriCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = dataUriCache.keys().next().value;
+    if (oldest !== undefined) dataUriCache.delete(oldest);
+  }
+}
+
+/** Evicts a single cached Host image `data:` URI (for example before retrying). */
+export function deleteCachedImageDataUri(key: string): void {
+  dataUriCache.delete(key);
+}
+
+/** Clears all cached Host image `data:` URIs. */
+export function clearCachedImageDataUris(): void {
+  dataUriCache.clear();
 }
