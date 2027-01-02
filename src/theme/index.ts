@@ -1,4 +1,5 @@
 export * from "./design-tokens";
+export * from "./display-scale";
 export * from "./grayscale-hierarchy";
 export * from "./material";
 export * from "./surface-gate";

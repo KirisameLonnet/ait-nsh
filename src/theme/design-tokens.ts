@@ -8,13 +8,23 @@
 import { horizontalSizeClass, safeArea, signal } from "nsh";
 import type { ThemePatch } from "shadcn-nsh/theme";
 
-import { DEFAULT_UI_DENSITY, normalizeUiDensity, type UiDensity } from "@/contracts";
+import {
+  AUTO_DISPLAY_MAX_SCALE,
+  AUTO_DISPLAY_MIN_SCALE,
+  DEFAULT_UI_DENSITY,
+  normalizeUiDensity,
+  type UiDensity,
+} from "@/contracts";
 
 export type FormFactor = "mobile" | "desktop";
 export type ControlStep = "sm" | "md" | "lg";
 
-/** Multiplier for each component size / interface density tier (`default` is exact 1.0 baseline). */
-export const UI_DENSITY_SCALE: Readonly<Record<UiDensity, number>> = Object.freeze({
+/**
+ * Multiplier for manual component size tiers (`default` is exact 1.0 baseline).
+ * Manual tiers are absolute (not multiplied by Auto), so picking `Default` always restores 1.0x
+ * even on high-PPI Linux screens where `Auto` scales above 1.0x.
+ */
+export const UI_DENSITY_SCALE: Readonly<Record<Exclude<UiDensity, "auto">, number>> = Object.freeze({
   compact: 0.875,
   default: 1,
   comfortable: 1.125,
@@ -22,6 +32,7 @@ export const UI_DENSITY_SCALE: Readonly<Record<UiDensity, number>> = Object.free
 });
 
 const uiDensitySig = signal<UiDensity>(DEFAULT_UI_DENSITY);
+const autoDisplayScaleSig = signal<number>(1);
 
 /** Current reactive interface size / component density tier. */
 export function uiDensity(): UiDensity {
@@ -37,9 +48,39 @@ export function setUiDensity(density: unknown): UiDensity {
   return next;
 }
 
+/** Current reactive automatic display scale (`1.0` on macOS/Windows/mobile, `[1.0, 1.5]` on Linux). */
+export function autoDisplayScale(): number {
+  return autoDisplayScaleSig();
+}
+
+/** Updates the reactive automatic display scale factor (clamped to `[1.0, 1.5]`). */
+export function setAutoDisplayScale(scale: number): number {
+  const next =
+    typeof scale === "number" && Number.isFinite(scale)
+      ? Number(Math.min(AUTO_DISPLAY_MAX_SCALE, Math.max(AUTO_DISPLAY_MIN_SCALE, scale)).toFixed(2))
+      : 1;
+  if (autoDisplayScaleSig() !== next) {
+    autoDisplayScaleSig.set(next);
+  }
+  return next;
+}
+
+/** Resolves the numeric component scale for `density` and an optional `autoScale` override. */
+export function resolveUiDensityScale(
+  density: UiDensity,
+  autoScale: number = autoDisplayScaleSig(),
+): number {
+  if (density === "auto") {
+    return typeof autoScale === "number" && Number.isFinite(autoScale) && autoScale > 0
+      ? autoScale
+      : 1;
+  }
+  return UI_DENSITY_SCALE[density];
+}
+
 /** Numeric scale factor for the active (or given) interface density tier. */
 export function uiDensityScale(density?: UiDensity): number {
-  return UI_DENSITY_SCALE[density ?? uiDensitySig()];
+  return resolveUiDensityScale(density ?? uiDensitySig(), autoDisplayScaleSig());
 }
 
 export interface FormFactorTokens {
@@ -223,9 +264,9 @@ function scalePt(base: number, factor: number, min = 1): number {
   return Math.max(min, Math.round(base * factor));
 }
 
-function buildScaledTokens(base: FormFactorTokens, density: UiDensity): FormFactorTokens {
-  if (density === "default") return base;
-  const s = UI_DENSITY_SCALE[density];
+function buildScaledTokens(base: FormFactorTokens, factor: number): FormFactorTokens {
+  if (Math.abs(factor - 1) < 1e-4) return base;
+  const s = factor;
   const mobile = base.formFactor === "mobile";
   const minControlGap = mobile ? 8 : 4;
   const minRowHeight = mobile ? base.minHitTarget : 26;
@@ -276,28 +317,34 @@ function buildScaledTokens(base: FormFactorTokens, density: UiDensity): FormFact
   });
 }
 
-const SCALED_MOBILE_TOKENS: Readonly<Record<UiDensity, FormFactorTokens>> = Object.freeze({
-  compact: buildScaledTokens(MOBILE_TOKENS, "compact"),
-  default: MOBILE_TOKENS,
-  comfortable: buildScaledTokens(MOBILE_TOKENS, "comfortable"),
-  large: buildScaledTokens(MOBILE_TOKENS, "large"),
-});
+const mobileTokenCache = new Map<number, FormFactorTokens>();
+const desktopTokenCache = new Map<number, FormFactorTokens>();
 
-const SCALED_DESKTOP_TOKENS: Readonly<Record<UiDensity, FormFactorTokens>> = Object.freeze({
-  compact: buildScaledTokens(DESKTOP_TOKENS, "compact"),
-  default: DESKTOP_TOKENS,
-  comfortable: buildScaledTokens(DESKTOP_TOKENS, "comfortable"),
-  large: buildScaledTokens(DESKTOP_TOKENS, "large"),
-});
-
-/** Returns the frozen token table for a form factor and density (`default` returns the exact baseline table). */
-export function tokensForDensity(ff: FormFactor, density: UiDensity): FormFactorTokens {
-  return ff === "mobile" ? SCALED_MOBILE_TOKENS[density] : SCALED_DESKTOP_TOKENS[density];
+function tokensForScale(ff: FormFactor, factor: number): FormFactorTokens {
+  const base = ff === "mobile" ? MOBILE_TOKENS : DESKTOP_TOKENS;
+  if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-4) return base;
+  const key = Math.round(factor * 1000);
+  const cache = ff === "mobile" ? mobileTokenCache : desktopTokenCache;
+  let cached = cache.get(key);
+  if (!cached) {
+    cached = buildScaledTokens(base, key / 1000);
+    cache.set(key, cached);
+  }
+  return cached;
 }
 
-/** Returns the active form factor's token table (reactive to viewport size and interface density). */
+/** Returns the frozen token table for a form factor and density (`1.0x` returns the exact baseline table). */
+export function tokensForDensity(
+  ff: FormFactor,
+  density: UiDensity,
+  autoScale: number = autoDisplayScaleSig(),
+): FormFactorTokens {
+  return tokensForScale(ff, resolveUiDensityScale(density, autoScale));
+}
+
+/** Returns the active form factor's token table (reactive to viewport size, density, and Auto display scale). */
 export function designTokens(ff?: FormFactor): FormFactorTokens {
-  return tokensForDensity(ff ?? formFactor(), uiDensitySig());
+  return tokensForDensity(ff ?? formFactor(), uiDensitySig(), autoDisplayScaleSig());
 }
 
 /** Computes symmetric `hitSlop` padding needed to reach `minTarget` from a visual side length. */
@@ -307,13 +354,16 @@ export function hitSlopFor(visualSize: number, minTarget: number): number | unde
 }
 
 /**
- * Builds tiered `shadcn-nsh` metrics for a given interface density tier.
- * At `"default"`, produces the exact baseline pointer/touch measurements.
+ * Builds tiered `shadcn-nsh` metrics for a given interface density tier and Auto display scale.
+ * At `1.0x`, produces the exact baseline pointer/touch measurements.
  */
-export function buildThemeMetrics(density: UiDensity = DEFAULT_UI_DENSITY): ThemePatch["metrics"] {
-  const desk = tokensForDensity("desktop", density);
-  const mob = tokensForDensity("mobile", density);
-  const s = UI_DENSITY_SCALE[density];
+export function buildThemeMetrics(
+  density: UiDensity = DEFAULT_UI_DENSITY,
+  autoScale = 1,
+): ThemePatch["metrics"] {
+  const desk = tokensForDensity("desktop", density, autoScale);
+  const mob = tokensForDensity("mobile", density, autoScale);
+  const s = resolveUiDensityScale(density, autoScale);
   return {
     height: {
       pointer: {
@@ -372,12 +422,16 @@ export function buildThemeMetrics(density: UiDensity = DEFAULT_UI_DENSITY): Them
  */
 export const AIT_THEME_METRICS: ThemePatch["metrics"] = buildThemeMetrics("default");
 
-/** Builds tiered control geometry scaled cleanly for `density`. */
-export function buildThemeControls(density: UiDensity = DEFAULT_UI_DENSITY): ThemePatch["controls"] {
-  const s = UI_DENSITY_SCALE[density];
-  const switchW = density === "default" ? 36 : scalePt(36, s, 32);
-  const switchH = density === "default" ? 20 : scalePt(20, s, 18);
-  const thumbSize = density === "default" ? 16 : scalePt(16, s, 14);
+/** Builds tiered control geometry scaled cleanly for `density` and `autoScale`. */
+export function buildThemeControls(
+  density: UiDensity = DEFAULT_UI_DENSITY,
+  autoScale = 1,
+): ThemePatch["controls"] {
+  const s = resolveUiDensityScale(density, autoScale);
+  const isBaseline = Math.abs(s - 1) < 1e-4;
+  const switchW = isBaseline ? 36 : scalePt(36, s, 32);
+  const switchH = isBaseline ? 20 : scalePt(20, s, 18);
+  const thumbSize = isBaseline ? 16 : scalePt(16, s, 14);
   return {
     button: {
       corner: {
@@ -417,6 +471,16 @@ export function buildThemeControls(density: UiDensity = DEFAULT_UI_DENSITY): The
       option: {
         highlight: { color: "foreground", alpha: 0.06 },
         selected: { color: "foreground", alpha: 0.12 },
+      },
+    },
+    // Segmented controls and tab tracks draw no border/outline on track or selected plate: fill only.
+    tabs: {
+      track: { edge: { color: "none", width: 0 }, shade: "none" },
+      indicator: {
+        border: "transparent",
+        shadow: null,
+        light: { border: "transparent", shadow: null },
+        dark: { border: "transparent", shadow: null },
       },
     },
     // A dark field (and a picker's trigger) is a faint lift of what is under it, not a black box.

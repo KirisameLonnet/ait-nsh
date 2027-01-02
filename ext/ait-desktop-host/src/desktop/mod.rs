@@ -1,6 +1,7 @@
 //! Desktop implementation of `ait-desktop-host`: local `aitd` supervision and SSH connectors.
 
 pub mod binary;
+pub mod display;
 pub mod environment;
 pub mod fonts;
 pub mod listen;
@@ -35,7 +36,7 @@ use self::settings::SettingsStore;
 use self::ssh::SshConnector;
 use crate::{
     DaemonBinary, DaemonPhase, DaemonSettings, DaemonStatus, EditorTargetInfo, OpenEditorRequest,
-    ShellEnvReport, StopConfirmation, SystemFontInfo,
+    ShellEnvReport, StopConfirmation, SystemDisplayInfo, SystemFontInfo,
 };
 
 /// Whether this desktop OS supports running the bundled local `aitd` daemon.
@@ -397,6 +398,13 @@ impl HostRuntime {
         let env = self.environment().current();
         let home = home_dir_from_env(&env);
         fonts::list_system_fonts(&env, &home)
+    }
+
+    /// Reads OS text scale and connected monitor physical dimensions.
+    pub fn read_display_info(&self) -> SystemDisplayInfo {
+        let env = self.environment().current();
+        let home = home_dir_from_env(&env);
+        display::read_display_info(&env, &home)
     }
 }
 
