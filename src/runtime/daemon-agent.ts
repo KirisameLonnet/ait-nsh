@@ -429,6 +429,8 @@ export function createAgentActions(context: Context): AgentActions {
                   : rawStatus === "closed"
                     ? "closed"
                     : "idle";
+        const pendingCount =
+          list(rawAgent.pendingPermissions).length || num(rawAgent.pendingPermissionCount) || 0;
         return {
           id: key(serverId, id),
           serverId,
@@ -438,8 +440,10 @@ export function createAgentActions(context: Context): AgentActions {
           providerId: str(rawAgent.provider) ?? "",
           modelId: str(rawAgent.model) ?? "",
           cwd: str(rawAgent.cwd) ?? "",
-          projectName: str(rawProject.projectDisplayName),
+          projectName: str(rawProject.projectDisplayName) ?? str(rawProject.projectName),
           workspaceName: str(rawProject.workspaceName) ?? str(rawAgent.workspaceTitle),
+          branch: str(obj(rawProject.checkout).currentBranch),
+          ...(pendingCount > 0 ? { pendingPermissionCount: pendingCount } : {}),
           archivedAt,
           createdAt: time(rawAgent.createdAt) ?? 0,
           updatedAt: time(rawAgent.updatedAt) ?? time(rawAgent.createdAt) ?? 0,
