@@ -125,15 +125,11 @@ function persistable(panels: Readonly<Record<string, readonly OpenWorkspacePanel
   for (const [workspaceId, list] of Object.entries(panels)) {
     const out = new Map<string, OpenWorkspacePanel>();
     for (const panel of list) {
-      let next = panel;
       if (panel.target.kind === "commit_diff") continue;
       if (panel.target.kind === "settings" && settingsArePage()) continue;
-      if (panel.target.kind === "terminal" && NEW_TERMINAL.test(panel.target.terminalId)) {
-        const target = { kind: "terminal", terminalId: "main" } as const;
-        next = { ...panel, panelId: panelIdOf(target), target };
-        if (chosen[workspaceId] === panel.panelId) chosen[workspaceId] = next.panelId;
-      }
-      if (!out.has(next.panelId)) out.set(next.panelId, next);
+      // Its terminal gets a tab of its own again when the Host lists it.
+      if (panel.target.kind === "terminal" && NEW_TERMINAL.test(panel.target.terminalId)) continue;
+      if (!out.has(panel.panelId)) out.set(panel.panelId, panel);
     }
     if (out.size) kept[workspaceId] = [...out.values()];
     if (chosen[workspaceId] && !out.has(chosen[workspaceId]!)) chosen[workspaceId] = [...out.keys()].at(-1) ?? null;

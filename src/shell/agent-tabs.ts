@@ -4,7 +4,7 @@
 import { computed, effect, signal, untracked } from "nsh";
 
 import type { Agent, AitStorePort, DaemonClientPort } from "@/contracts";
-import { newTerminalRequest, ownTerminals } from "@/panels/terminal";
+import { ownTerminals, shownTerminal } from "@/panels/terminal";
 
 /** The agents a workspace shows by itself: those no other agent of the same workspace started. */
 export function rootAgentIds(agents: readonly Agent[]): readonly string[] {
@@ -44,8 +44,7 @@ const bare = (id: string) => id.slice(id.lastIndexOf("/") + 1);
 
 /**
  * Opens tabs for the selected workspace's terminals that were not offered before. A script's
- * terminal belongs to the scripts menu, and an open dock ("main" or "New terminal") already lists
- * every terminal.
+ * terminal belongs to the scripts menu, and the open dock ("main") already lists every terminal.
  */
 export function openTerminalTabs(
   store: AitStorePort,
@@ -65,10 +64,9 @@ export function openTerminalTabs(
     if (offered.has(key)) continue;
     offered.add(key);
     if (scripts.has(bare(terminalId)) || ownTerminals.has(terminalId)) continue;
-    const shown = store.openPanels(workspaceId, serverId).some(({ target }) => {
-      if (target.kind !== "terminal") return false;
-      const id = target.terminalId;
-      return id === terminalId || id === "main" || newTerminalRequest(id) !== undefined;
+    const shown = store.openPanels(workspaceId, serverId).some((panel) => {
+      if (panel.target.kind !== "terminal") return false;
+      return panel.target.terminalId === "main" || shownTerminal(panel)?.id === terminalId;
     });
     if (shown) continue;
     store.openWorkspaceTarget({ kind: "terminal", terminalId }, "center", {

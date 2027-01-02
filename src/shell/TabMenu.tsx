@@ -49,7 +49,7 @@ import {
   tooltipBubble,
 } from "@/ui";
 
-import { isWorkingRootAgent, notepadAvailable, useShell } from "./actions";
+import { endingTerminal, isWorkingRootAgent, notepadAvailable, useShell } from "./actions";
 import { panelTitle } from "./PanelHost";
 import {
   closeConfirm,
@@ -426,6 +426,28 @@ export function TabDialogs() {
   };
   const working = () =>
     (closeConfirm() ?? []).filter((p) => isWorkingRootAgent(shell.store, p)).length;
+  const ending = () =>
+    (closeConfirm() ?? []).filter((p) => endingTerminal(shell.store, p) !== undefined).length;
+  const closeTitle = () => {
+    if (working() > 0) return "Archive a working agent?";
+    return ending() > 1 ? "Close terminals?" : "Close terminal?";
+  };
+  const closeText = () => {
+    const parts: string[] = [];
+    if (working() > 0) {
+      parts.push(
+        `${working()} agent${working() === 1 ? " is" : "s are"} still working. Closing the tab of a main agent archives it.`,
+      );
+    }
+    if (ending() > 1 || (ending() > 0 && working() > 0)) {
+      parts.push(
+        `${ending()} terminal${ending() === 1 ? "" : "s"} will close. Any running process in a closed terminal will be stopped immediately.`,
+      );
+    } else if (ending() > 0) {
+      parts.push("Any running process in this terminal will be stopped immediately.");
+    }
+    return parts.join(" ");
+  };
   const confirmClose = () => {
     const panels = closeConfirm();
     setCloseConfirm(null);
@@ -485,20 +507,18 @@ export function TabDialogs() {
           if (!open) setCloseConfirm(null);
         }}
         onAction={(id) => {
-          if (id === "archive") confirmClose();
+          if (id === "close") confirmClose();
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Archive a working agent?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {`${working()} agent${working() === 1 ? " is" : "s are"} still working. Closing the tab of a main agent archives it.`}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{closeTitle()}</AlertDialogTitle>
+            <AlertDialogDescription>{closeText()}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction id="archive" role="destructive">
-              Close and archive
+            <AlertDialogAction id="close" role="destructive">
+              {working() > 0 ? "Close and archive" : "Close"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

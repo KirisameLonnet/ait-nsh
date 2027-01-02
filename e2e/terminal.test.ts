@@ -26,6 +26,7 @@ describe("terminals against a real daemon", () => {
     const lines = () => app.texts().flatMap((text) => text.split("\n"));
     const shown = () => app.texts().join("\n");
     const times = (text: string) => shown().split(text).length - 1;
+    const tabs = () => app.count("text:/^Terminal \\d/");
     const see = (text: string) => app.waitUntil(() => shown().includes(text), slow);
     const run = async (command: string) => {
       await app.type("label:Terminal", command);
@@ -120,26 +121,28 @@ describe("terminals against a real daemon", () => {
       expect(times("after-cut")).toBe(1);
     });
     await step("f. a second terminal, and the first comes back once", async () => {
-      await app.press("label:New terminal");
+      await app.press("label:New tab");
+      await app.press("text:Terminal");
       await app.waitUntil(() => !shown().includes("before-cut"), slow);
       await run('echo sec""ond-shell');
       await see("second-shell");
-      expect(app.count("label:/^Close Terminal \\d/")).toBe(2);
-      await app.press("label:Show Terminal 1");
+      expect(tabs()).toBe(2);
+      await app.press("text:Terminal 1 >> nth=0");
       await see("before-cut");
       expect(times("before-cut")).toBe(1);
       expect(times("second-shell")).toBe(0);
     });
     await step("g. exit ends the terminal and its tab", async () => {
       await run("exit");
-      await app.waitUntil(() => app.count("label:/^Close Terminal \\d/") === 1, slow);
+      await app.waitUntil(() => tabs() === 1, slow);
       await see("second-shell");
     });
     await step("h. closing asks first, then ends the shell", async () => {
       app.onDialog(() => "Close");
       await app.press("label:/^Close Terminal \\d/");
-      await app.waitFor("No terminals", slow);
+      await app.waitUntil(() => app.dialogs().length > 0, slow);
       expect(app.dialogs()[0]).toMatchObject({ title: "Close terminal?" });
+      await app.waitUntil(() => tabs() === 0, slow);
     });
   }, 180_000);
 });

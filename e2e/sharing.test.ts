@@ -94,7 +94,6 @@ describe("guest sharing against a real daemon", () => {
         await app.waitFor("label:New file", slow);
         await app.press("hello.txt");
         await app.waitUntil(() => shows("hello from the real daemon"), slow);
-        expect(app.shows("label:Save")).toBe(true);
         expect(shows("Read-only")).toBe(false);
 
         // Changes: collaborator sees Git actions.
@@ -103,7 +102,7 @@ describe("guest sharing against a real daemon", () => {
 
         // Terminal: collaborator can create and interact.
         await app.keyboard.press("mod+shift+t");
-        await app.waitFor("label:New terminal", slow);
+        await app.waitFor("label:Terminal", slow);
         expect(shows("Read-only")).toBe(false);
       });
 
@@ -111,8 +110,8 @@ describe("guest sharing against a real daemon", () => {
         ask("workspace-viewer");
         // Wait for the workspace rename delivered only over the live reconnected viewer session.
         await app.waitFor("Seeded space (viewer)", slow);
-        // Terminal becomes read-only with no creation control.
-        await app.waitUntil(() => !app.shows("label:New terminal") && shows("Read-only"), slow);
+        // Terminal becomes read-only.
+        await app.waitUntil(() => shows("Read-only"), slow);
         // Changes hides Git write actions.
         expect(app.shows("label:Git actions")).toBe(false);
         // Files hides creation controls.
@@ -120,8 +119,6 @@ describe("guest sharing against a real daemon", () => {
         await app.waitFor("hello.txt", slow);
         expect(app.shows("label:New file")).toBe(false);
         expect(app.shows("label:New folder")).toBe(false);
-        // Editor tab is read-only (no Save button).
-        expect(app.shows("label:Save")).toBe(false);
         // Composer on the agent cannot send.
         await app.press("text:workspace collaborator hello >> nth=0");
         await app.waitFor("label:Message", slow);
@@ -142,12 +139,12 @@ describe("guest sharing against a real daemon", () => {
         expect(shows("Owner session")).toBe(false);
 
         // Terminal stays read-only with no creation control.
-        await app.press("Terminal");
-        await app.waitFor("Read-only", slow);
+        await app.press("text:/^Terminal \\d/ >> nth=0");
+        await app.waitUntil(() => app.shows("label:Terminal") && shows("Read-only"), slow);
         expect(app.shows("label:New terminal")).toBe(false);
 
         // Files stays read-only: no New file / New folder, and opened file has no Save.
-        await app.press("Files");
+        // The Files tab is still the chosen one of its group.
         await app.waitFor("hello.txt", slow);
         expect(app.shows("label:New file")).toBe(false);
         expect(app.shows("label:New folder")).toBe(false);

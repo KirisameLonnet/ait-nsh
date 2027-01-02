@@ -66,10 +66,9 @@ describe("persistence", () => {
     await settle();
 
     const after = await start(storage, listed);
-    // The commit diff is gone, the new terminal is "the workspace's terminal".
-    expect(kinds(after)).toHaveLength(open.length - 1);
-    expect(after.store.openPanels("s1/w1").map((one) => one.target.kind)).toEqual(["agent", "terminal", "files"]);
-    expect(after.store.openPanels("s1/w1")[1]!.target).toEqual({ kind: "terminal", terminalId: "main" });
+    // The commit diff is gone; a new terminal's tab comes back with the Host's list of terminals.
+    expect(kinds(after)).toHaveLength(open.length - 2);
+    expect(after.store.openPanels("s1/w1").map((one) => one.target.kind)).toEqual(["agent", "files"]);
     expect(after.store.activePanelId("s1/w1")).toBe("panel-agent:s1/a1");
     expect(after.store.reviewCommentDrafts("s1/w1").map((one) => one.body)).toEqual(["why"]);
 

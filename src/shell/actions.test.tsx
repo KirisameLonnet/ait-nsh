@@ -1,14 +1,16 @@
 import { describe, expect, test } from "nsh/test";
 
-import { APP_SCOPE, createMockAitStore, createMockDaemonClient, createPanelRegistry } from "@/contracts";
+import { APP_SCOPE, type DaemonClientPort, createMockAitStore, createMockDaemonClient, createPanelRegistry } from "@/contracts";
 
 import { createShellActions } from "./actions";
 import { shellCommands } from "./commands";
 import { reconcileLayout } from "./dock-layout";
 import {
   clearPaneZoomRestores,
+  closeConfirm,
   getDockLayout,
   registerPaneZoomRestore,
+  setCloseConfirm,
   setDockLayout,
 } from "./state";
 
@@ -34,6 +36,39 @@ function setUp() {
 }
 
 describe("shell actions", () => {
+  test("closing a terminal's tab asks, then ends the terminal; the dock's own tab does neither", async () => {
+    const { store, workspaceId } = setUp();
+    const killed: string[] = [];
+    const base = createMockDaemonClient();
+    const daemon = {
+      ...base,
+      terminals: (id: string) => ({
+        ...base.terminals(id),
+        kill: async (terminalId: string) => void killed.push(terminalId),
+      }),
+    };
+    const client: DaemonClientPort = { ...daemon, forServer: () => client };
+    const shell = createShellActions(store, client, createPanelRegistry(), () => "desktop");
+    const tab = (terminalId: string) => {
+      shell.open({ kind: "terminal", terminalId });
+      return store
+        .openPanels(workspaceId)
+        .find(({ target }) => target.kind === "terminal" && target.terminalId === terminalId)!;
+    };
+    const one = tab("t1");
+    shell.requestClose([one]);
+    expect(closeConfirm()?.map((panel) => panel.panelId)).toEqual([one.panelId]);
+    expect(killed).toEqual([]);
+    setCloseConfirm(null);
+    shell.closeNow([one]);
+    expect(killed).toEqual(["t1"]);
+
+    shell.requestClose([tab("main")]);
+    expect(closeConfirm()).toBe(null);
+    expect(killed).toEqual(["t1"]);
+    expect(store.openPanels(workspaceId).some(({ target }) => target.kind === "terminal")).toBe(false);
+  });
+
   test("close tab acts on the selected dock panel, not the agent beside it", () => {
     const { store, shell, arrange } = setUp();
     shell.open({ kind: "files" }, "right");

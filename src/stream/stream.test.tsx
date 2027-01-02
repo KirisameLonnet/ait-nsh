@@ -8,22 +8,22 @@ const JUMP = "label:Scroll to bottom";
 describe("stream messages and timeline export", () => {
   test("exports timeline with scope and format and supports cancel and error", async () => {
     const app = await open("./stream-export.fixture.tsx", OPEN_EXPORT);
-    await app.waitFor("Export and download");
-    await app.press("Whole saved Timeline");
-    await app.press("HTML (.html)");
-    await app.press("Export and download");
+    await app.waitFor("label:Export and download");
+    await app.press("Full timeline");
+    await app.press("HTML");
+    await app.press("label:Export and download");
     await app.waitFor("Saved chat.html");
     expect(app.texts().join("\n")).toContain("export:a1:timeline:html");
 
     await app.press("mode-hold");
-    await app.press("Export and download");
-    await app.waitFor("Cancel export");
-    await app.press("Cancel export");
+    await app.press("label:Export and download");
+    await app.waitFor("label:Cancel export");
+    await app.press("label:Cancel export");
     await app.waitFor("Export cancelled.");
     expect(app.texts().join("\n")).toContain("cancel:a1:");
 
     await app.press("mode-error");
-    await app.press("Export and download");
+    await app.press("label:Export and download");
     await app.waitFor("Export exceeds the 16 MiB limit. Nothing was truncated.");
 
     await app.press("toggle-feature");

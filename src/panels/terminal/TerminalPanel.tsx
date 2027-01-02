@@ -167,7 +167,13 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
       }
     }
     if (!opened) untracked(() => open(ids));
-    else selected.set(selectionAfter(untracked(() => selected()), previous, ids, known));
+    else {
+      const current = untracked(() => selected());
+      const ended = current !== undefined && known.has(current) && !ids.includes(current);
+      // A tab is one terminal: it goes with it. The dock moves on to the next one.
+      if (ended && !isDock && targetId !== undefined) props.ctx.closeSelf();
+      else selected.set(selectionAfter(current, previous, ids, known));
+    }
   };
 
   effect(() => {

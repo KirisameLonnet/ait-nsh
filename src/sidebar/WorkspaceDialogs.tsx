@@ -497,7 +497,7 @@ function NewProjectDialog() {
                     <Text class="text-xs text-muted-foreground">Directory path</Text>
                     <View class="flex-row items-center gap-2">
                       <View class="flex-1">
-                        <Input
+                        <SearchInput
                           autoFocus
                           placeholder="Search directories or enter a path..."
                           accessibilityLabel="Project directory path"

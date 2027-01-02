@@ -53,7 +53,7 @@ describe("messages, export, rewind, taskboard and history against a real daemon"
     await step("export markdown containing both messages", async () => {
       await app.press("label:Context window details");
       await app.waitFor("Export session", slow);
-      await app.press("Export and download");
+      await app.press("label:Export and download");
       await app.waitFor("Copy path", slow);
       console.log(`export texts: ${JSON.stringify(app.texts().filter((t) => t.includes("Saved ait-") || t.includes(".md")))}`);
       // The export's toast lies over the composer's footer until it leaves.
@@ -65,9 +65,9 @@ describe("messages, export, rewind, taskboard and history against a real daemon"
       ask("hold-export");
       await app.press("label:Context window details");
       await app.waitFor("Export session", slow);
-      await app.press("Export and download");
-      await app.waitFor("Cancel export", slow);
-      await app.press("Cancel export");
+      await app.press("label:Export and download");
+      await app.waitFor("label:Cancel export", slow);
+      await app.press("label:Cancel export");
       await see("Export cancelled.");
       ask("release-export");
       await app.press("label:Context window details");

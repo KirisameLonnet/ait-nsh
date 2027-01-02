@@ -734,6 +734,9 @@ const MOBILE_MENU_ROW: ViewStyle = {
   gap: 8,
 };
 
+/** A desktop menu is as wide as its labels; a long description wraps instead of widening it. */
+const MENU_MAX_WIDTH = 320;
+
 export function MenuContent(props: MenuContentProps) {
   const [own, rest] = split(props, [
     "sideOffset",
@@ -754,7 +757,7 @@ export function MenuContent(props: MenuContentProps) {
       popupStyle={[
         mobile()
           ? { ...surface().style, padding: 6, maxWidth: 264, borderRadius: 14 }
-          : surface().style,
+          : { ...surface().style, maxWidth: MENU_MAX_WIDTH },
         own.popupStyle ?? null,
       ]}
     />
@@ -776,7 +779,7 @@ export function ContextMenuContent(props: ContextMenuContentProps) {
       popupStyle={[
         mobile()
           ? { ...surface().style, padding: 6, maxWidth: 264, borderRadius: 14 }
-          : surface().style,
+          : { ...surface().style, maxWidth: MENU_MAX_WIDTH },
         own.popupStyle ?? null,
       ]}
     />

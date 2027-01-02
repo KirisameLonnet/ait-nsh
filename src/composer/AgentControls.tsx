@@ -448,10 +448,10 @@ export function AgentControls(props: AgentControlsProps) {
         onPickPreset={(preset) => void applyPreset(preset)}
       />
       <If when={hasFeaturesOrSpeed()}>
-        <View class="border-t border-border pt-2">{featuresAndSpeedBody()}</View>
+        <View class="pt-1">{featuresAndSpeedBody()}</View>
       </If>
       <If when={props.includeModeInPopover}>
-        <View class="gap-1.5 border-t border-border pt-2">
+        <View class="gap-1.5 pt-1">
           <Text class="px-1 text-xs font-medium text-muted-foreground">Mode</Text>
           <View class="flex-row flex-wrap gap-1">
             <Each of={store.agentModes()} key={(m) => m.id}>
@@ -783,8 +783,8 @@ function ModelBrowser(props: {
       </View>
       </If>
       <If when={props.model?.thinkingOptions?.length}>
-        <View class="gap-1 border-t border-border pt-2">
-          <Text class="text-xs font-medium text-muted-foreground">Thinking</Text>
+        <View class="gap-1.5 pt-1">
+          <Text class="px-2 text-xs font-medium text-muted-foreground">Thinking</Text>
           <SegmentedControl
             size="sm"
             fill

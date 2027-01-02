@@ -1,5 +1,5 @@
 // What `@` and `/` offer, above the field, as the core ranks it: the best entry is last, nearest
-// the field, and selected.
+// the field, and selected. The rows lie on the composer itself, in no box of their own.
 import type { Suggestion, SuggestionList } from "ait-client-core";
 import { effect, Scroll, type ScrollRef, Text, View } from "nsh";
 
@@ -26,12 +26,11 @@ export function Suggestions(props: { list: SuggestionList; field: Field }) {
       distance={6}
       spring={AIT_SPRING_SNAPPY}
       accessibilityLabel="Suggestions"
-      class="mx-2 mt-2 rounded-xl border border-ait-divider bg-popover p-1"
     >
       <If
         when={props.list.items.length > 0}
         else={
-          <Text class="px-2 py-1.5 text-xs text-muted-foreground">
+          <Text class="px-2.5 py-1.5 text-xs text-muted-foreground">
             {props.list.error?.message ?? (props.list.loading ? "Searching…" : "No matches")}
           </Text>
         }
@@ -51,10 +50,10 @@ export function Suggestions(props: { list: SuggestionList; field: Field }) {
                   accessibilityState={{ selected: index() === props.list.index }}
                   onPress={() => props.field.accept(index())}
                   onMouseEnter={() => props.field.highlight(index())}
-                  class={`min-w-0 flex-row items-center gap-2 rounded-md px-2 ${index() === props.list.index ? "bg-ait-selected" : "hover:bg-ait-hover"}`}
+                  class={`min-w-0 flex-row items-center gap-2 rounded-lg px-2.5 ${index() === props.list.index ? "bg-ait-selected" : "hover:bg-ait-hover"}`}
                   style={{ height: ROW_HEIGHT }}
                 >
-                  <Text class="shrink truncate text-sm text-popover-foreground">{label(item())}</Text>
+                  <Text class="shrink truncate text-sm text-foreground">{label(item())}</Text>
                   <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                     {(() => {
                       const current = item();
@@ -66,8 +65,8 @@ export function Suggestions(props: { list: SuggestionList; field: Field }) {
               )}
             </Each>
           </Scroll>
-          <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!bounds.atTop()} />
-          <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!bounds.atBottom()} />
+          <ScrollEdgeFade edge="top" floating surfaceToken="card" active={!bounds.atTop()} />
+          <ScrollEdgeFade edge="bottom" floating surfaceToken="card" active={!bounds.atBottom()} />
         </View>
       </If>
     </SpringReveal>

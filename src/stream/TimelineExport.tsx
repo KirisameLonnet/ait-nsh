@@ -7,7 +7,7 @@ import {
   type TimelineExportFormat,
   type TimelineExportScope,
 } from "@/contracts";
-import { Button, Progress, Spinner, toast } from "@/ui";
+import { Button, Progress, SegmentedControl, SegmentedControlItem, Spinner, toast } from "@/ui";
 import { AgentStatistics, formatWindowMetric, usageWindowPercent } from "@/usage";
 
 function formatBytes(bytes: number): string {
@@ -135,16 +135,16 @@ export function TimelineExport(props: TimelineExportProps) {
   }
 
   const scopes: readonly { readonly value: TimelineExportScope; readonly label: string }[] = [
-    { value: "conversation", label: "Conversation only" },
-    { value: "timeline", label: "Whole saved Timeline" },
+    { value: "conversation", label: "Conversation" },
+    { value: "timeline", label: "Full timeline" },
   ];
   const formats: readonly { readonly value: TimelineExportFormat; readonly label: string }[] = [
-    { value: "markdown", label: "Markdown (.md)" },
-    { value: "html", label: "HTML (.html)" },
+    { value: "markdown", label: "Markdown" },
+    { value: "html", label: "HTML" },
   ];
 
   return (
-    <View class="gap-2.5 border-t border-border pt-3">
+    <View class="gap-2 pt-1">
       <Text class="text-sm font-medium text-foreground">Export session</Text>
       <If
         when={available()}
@@ -154,46 +154,47 @@ export function TimelineExport(props: TimelineExportProps) {
           </Text>
         }
       >
-        <Text class="text-xs text-muted-foreground">Saved history only, up to 16 MiB.</Text>
-        <View class="flex-row flex-wrap gap-2">
+        <SegmentedControl
+          size="sm"
+          fill
+          accessibilityLabel="What to export"
+          value={scopeSig()}
+          disabled={busy()}
+          onValueChange={(value) => scopeSig.set(value as TimelineExportScope)}
+        >
           <Each of={scopes} key={(item) => item.value}>
-            {(item) => (
-              <Button
-                size="sm"
-                variant={scopeSig() === item().value ? "secondary" : "outline"}
-                role="radio"
-                accessibilityState={{ checked: scopeSig() === item().value }}
-                disabled={busy()}
-                onPress={() => scopeSig.set(item().value)}
-              >
-                {item().label}
-              </Button>
-            )}
+            {(item) => <SegmentedControlItem value={item().value}>{item().label}</SegmentedControlItem>}
           </Each>
-        </View>
-        <View class="flex-row flex-wrap gap-2">
+        </SegmentedControl>
+        <SegmentedControl
+          size="sm"
+          fill
+          accessibilityLabel="Export format"
+          value={formatSig()}
+          disabled={busy()}
+          onValueChange={(value) => formatSig.set(value as TimelineExportFormat)}
+        >
           <Each of={formats} key={(item) => item.value}>
-            {(item) => (
+            {(item) => <SegmentedControlItem value={item().value}>{item().label}</SegmentedControlItem>}
+          </Each>
+        </SegmentedControl>
+        <View class="flex-row items-center justify-between gap-2">
+          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Saved history, up to 16 MiB</Text>
+          <If
+            when={busy()}
+            else={
               <Button
                 size="sm"
-                variant={formatSig() === item().value ? "secondary" : "outline"}
-                role="radio"
-                accessibilityState={{ checked: formatSig() === item().value }}
-                disabled={busy()}
-                onPress={() => formatSig.set(item().value)}
+                variant="secondary"
+                accessibilityLabel="Export and download"
+                onPress={() => void start()}
               >
-                {item().label}
+                Export
               </Button>
-            )}
-          </Each>
-        </View>
-        <View class="flex-row items-center gap-2">
-          <Button size="sm" variant="default" disabled={busy()} onPress={() => void start()}>
-            Export and download
-          </Button>
-          <If when={busy()}>
-            <Button size="sm" variant="ghost" onPress={cancel}>
-              Cancel export
+            }
+          >
+            <Button size="sm" variant="ghost" accessibilityLabel="Cancel export" onPress={cancel}>
+              Cancel
             </Button>
           </If>
         </View>
@@ -274,8 +275,8 @@ export function ContextWindowDetails(props: ContextWindowDetailsProps) {
 
   return (
     <View
-      class={props.titled === false ? "gap-3" : "gap-3 p-1"}
-      style={props.titled === false ? undefined : { minWidth: 260, maxWidth: 340 }}
+      class={props.titled === false ? "gap-4" : "gap-4 p-1"}
+      style={props.titled === false ? undefined : { width: 300 }}
     >
       <View class="gap-1">
         <If when={props.titled !== false}>
@@ -286,11 +287,18 @@ export function ContextWindowDetails(props: ContextWindowDetailsProps) {
           else={<Text class="text-xs text-muted-foreground">No context window data yet.</Text>}
         >
           {(ctx) => (
-            <View class="gap-0.5">
-              <Text class="text-sm text-foreground">{`${Math.round(ctx().percent)}% used`}</Text>
-              <Text class="text-xs text-muted-foreground">
-                {`${formatTokenCount(ctx().usedTokens)} / ${formatTokenCount(ctx().maxTokens)} tokens`}
-              </Text>
+            <View class="gap-1.5">
+              <View class="flex-row items-baseline justify-between gap-2">
+                <Text class="text-sm text-foreground">{`${Math.round(ctx().percent)}% used`}</Text>
+                <Text class="text-xs text-muted-foreground">
+                  {`${formatTokenCount(ctx().usedTokens)} / ${formatTokenCount(ctx().maxTokens)} tokens`}
+                </Text>
+              </View>
+              <Progress
+                value={Math.min(100, Math.round(ctx().percent))}
+                trackClass="h-1 rounded-full bg-foreground/10"
+                indicatorClass="h-1 rounded-full bg-primary"
+              />
               <Text class="text-xs text-muted-foreground">
                 {`${remaining().toLocaleString()} remaining`}
               </Text>

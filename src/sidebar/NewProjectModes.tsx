@@ -6,7 +6,7 @@ import { batch, cleanup, computed, effect, resource, Scroll, signal, Text, token
 import { FileDialog, isAvailable as desktopAvailable } from "nsh/desktop";
 
 import { AitStoreContext, DaemonClientContext, type ProjectDescriptor } from "@/contracts";
-import { Badge, Button, FolderIcon, Icon, Input, Progress, Spinner } from "@/ui";
+import { Badge, Button, FolderIcon, Icon, Input, Progress, SearchInput, Spinner } from "@/ui";
 
 import {
   type CloneProgressEvent,
@@ -390,7 +390,7 @@ export function GithubCloneForm(props: {
     <View class="gap-3">
       <View class="gap-1.5">
         <Text class="text-xs text-muted-foreground">Repository</Text>
-        <Input
+        <SearchInput
           placeholder="Search or enter owner/repo or GitHub URL..."
           accessibilityLabel="GitHub repository"
           value={query()}
@@ -481,7 +481,7 @@ export function GithubCloneForm(props: {
         <Text class="text-xs text-muted-foreground">Destination directory</Text>
         <View class="flex-row items-center gap-2">
           <View class="min-w-0 flex-1">
-            <Input
+            <SearchInput
               placeholder="Search parent directories or enter a path..."
               accessibilityLabel="Clone destination directory"
               value={targetDirectory()}
@@ -658,7 +658,7 @@ export function CreateDirectoryForm(props: {
         <Text class="text-xs text-muted-foreground">Parent directory</Text>
         <View class="flex-row items-center gap-2">
           <View class="min-w-0 flex-1">
-            <Input
+            <SearchInput
               placeholder="Search parent directories or enter a path..."
               accessibilityLabel="Parent directory"
               value={parentPath()}

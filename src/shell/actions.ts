@@ -13,6 +13,8 @@ import {
   resolvePreferredZone,
   type WorkspaceTabTarget,
 } from "@/contracts";
+import { isReadOnly } from "@/panels/files";
+import { shownTerminal } from "@/panels/terminal";
 import { toast } from "@/ui";
 
 import { shouldYieldExplorerToNavigation } from "./desktop-layout";
@@ -79,6 +81,13 @@ export function isWorkingRootAgent(store: AitStorePort, panel: OpenWorkspacePane
   if (panel.target.kind !== "agent" || !isRootAgent(store, panel)) return false;
   const status = store.agentById(panel.target.agentId, panel.serverId)?.status;
   return status === "running" || status === "waiting_permission";
+}
+
+/** The terminal that ends with this tab: none in the dock, which lists them all, nor for a viewer. */
+export function endingTerminal(store: AitStorePort, panel: OpenWorkspacePanel): string | undefined {
+  if (panel.target.kind !== "terminal" || panel.target.terminalId === "main") return undefined;
+  if (isReadOnly(store, panel.workspaceId, "terminal.kill.request")) return undefined;
+  return shownTerminal(panel)?.id;
 }
 
 /** The notepad needs the experimental flag and a host that offers it. */
@@ -238,6 +247,7 @@ export function createShellActions(
   const closeNow = (list: readonly OpenWorkspacePanel[]) => {
     for (const panel of list) {
       const archive = isRootAgent(store, panel);
+      const terminalId = endingTerminal(store, panel);
       const next =
         store.activePanelId(panel.workspaceId, panel.serverId) === panel.panelId
           ? neighborOf(panel)
@@ -255,6 +265,17 @@ export function createShellActions(
           );
         }
       });
+      if (terminalId !== undefined) {
+        daemon
+          .forServer(panel.serverId)
+          .terminals(panel.workspaceId)
+          .kill(terminalId)
+          .catch((error: unknown) => {
+            toast.error("Could not close the terminal", {
+              description: error instanceof Error ? error.message : String(error),
+            });
+          });
+      }
       if (archive && panel.target.kind === "agent") {
         daemon
           .forServer(panel.serverId)
@@ -358,7 +379,9 @@ export function createShellActions(
     },
     requestClose(list) {
       const closable = list.filter((p) => registry.get(p.target.kind)?.closable !== false);
-      if (closable.some((p) => isWorkingRootAgent(store, p))) setCloseConfirm(closable);
+      const asks = (p: OpenWorkspacePanel) =>
+        isWorkingRootAgent(store, p) || endingTerminal(store, p) !== undefined;
+      if (closable.some(asks)) setCloseConfirm(closable);
       else closeNow(closable);
     },
     closeNow,

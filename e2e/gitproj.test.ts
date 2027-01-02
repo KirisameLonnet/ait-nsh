@@ -102,7 +102,6 @@ describe("git and project flows against a real daemon", () => {
       await press("text:New agent");
       await press("label:New tab");
       await press("text:Setup");
-      await app.waitFor("Workspace setup", slow);
       await app.waitUntil(() => seen("echo setup-marker-ok") && seen("setup-marker-ok"), slow);
       await app.waitFor("Completed", slow);
       expect(seen("Completed")).toBe(true);

@@ -5,7 +5,7 @@
 import { computed, Loading, resource, Text, token, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { Button, Separator, Spinner } from "@/ui";
+import { Button, Spinner } from "@/ui";
 
 import {
   type AgentGenerationRate,
@@ -177,8 +177,7 @@ function Breakdown(props: { readonly data: AgentStatisticsData }) {
         value={count(data().childTokens, data().running || (data().childPartial ?? data().partial))}
       />
 
-      <Separator />
-      <Text class="text-xs font-medium text-foreground">
+      <Text class="pt-2 text-xs font-medium text-foreground">
         {data().running ? "In progress" : "Last turn"}
       </Text>
       <If
