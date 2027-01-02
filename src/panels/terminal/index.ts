@@ -25,8 +25,11 @@ export {
 } from "./ScriptsMenu";
 export {
   registerShownTerminal,
+  registerTerminalActions,
   type ShownTerminal,
   shownTerminal,
   shownTerminalTitle,
+  type TerminalTabActions,
+  terminalActionsFor,
 } from "./shown-terminal";
 export { ownTerminals, TerminalPanel, terminalPanelRegistration } from "./TerminalPanel";

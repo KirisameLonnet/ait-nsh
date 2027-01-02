@@ -66,7 +66,7 @@ export function openTerminalTabs(
     if (scripts.has(bare(terminalId)) || ownTerminals.has(terminalId)) continue;
     const shown = store.openPanels(workspaceId, serverId).some((panel) => {
       if (panel.target.kind !== "terminal") return false;
-      return panel.target.terminalId === "main" || shownTerminal(panel)?.id === terminalId;
+      return panel.target.terminalId === terminalId || shownTerminal(panel)?.id === terminalId;
     });
     if (shown) continue;
     store.openWorkspaceTarget({ kind: "terminal", terminalId }, "center", {

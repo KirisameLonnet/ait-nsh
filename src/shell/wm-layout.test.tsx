@@ -1,0 +1,400 @@
+import { describe, expect, open, test } from "nsh/test";
+
+import { DOCK_LAYOUT_VERSION } from "./dock-layout";
+
+const ENTRY = "wm-layout.fixture.tsx";
+const DESKTOP = { width: 1440, height: 900, platform: "linux" as const };
+
+function summary(app: Awaited<ReturnType<typeof open>>): string {
+  return app.texts().find((t) => t.startsWith("scope=")) ?? "";
+}
+
+describe("WM multi-pane layout", () => {
+  test("opens default right tabs (Changes/Files/PR for Git, Files only for non-Git), allows agent in right, three columns, vertical split, and per-group + menu", async () => {
+    const app = await open(ENTRY, DESKTOP);
+    try {
+      await app.waitFor("text:UI Foundation Bootstrap");
+
+      // 1. First Toggle explorer on Git workspace opens Changes, Files, Pull request in right dock.
+      await app.press("label:Toggle explorer");
+      await app.waitUntil(() => summary(app).includes("right=panel-changes_tree,panel-files,panel-pull_request"));
+
+      // Both center and right tab groups have their own "+" menu button!
+      expect(app.count("label:New tab")).toBe(2);
+
+      // 2. Clicking "+" in the RIGHT group and picking Agent opens the new agent IN THE RIGHT GROUP.
+      await app.press("label:New tab >> nth=1");
+      await app.waitFor("text:Pull request");
+      await app.press("text:Agent");
+      await app.waitUntil(() => {
+        const s = summary(app);
+        return s.includes("right=") && s.includes("panel-draft:");
+      });
+      const afterRightAgent = summary(app);
+      expect(afterRightAgent.split("|right=")[1]).toContain("panel-draft:");
+
+      // 3. Split center right to make 3 visible columns (center col 1, center col 2, right dock).
+      await app.press("label:More actions >> nth=0");
+      await app.waitFor("text:Split pane right");
+      await app.press("text:Split pane right");
+      await app.waitUntil(() => app.count("label:New tab") === 3);
+      expect(summary(app)).toContain("axis=horizontal");
+
+      // 4. Vertical split (down) on center pane 1.
+      await app.press("label:More actions >> nth=0");
+      await app.waitFor("text:Split pane down");
+      await app.press("text:Split pane down");
+      await app.waitUntil(() => app.count("label:New tab") === 4);
+
+      // 5. Non-Git workspace opens ONLY Files on first Toggle explorer, and its "+" menu hides Changes / PR.
+      await app.press("label:switch-host-a-plain");
+      await app.waitUntil(() => summary(app).includes("scope=host-local/wks-plain"));
+      await app.press("label:Toggle explorer");
+      await app.waitUntil(() => summary(app).includes("right=panel-files"));
+      expect(summary(app)).not.toContain("panel-changes_tree");
+      expect(summary(app)).not.toContain("panel-pull_request");
+
+      await app.press("label:New tab >> nth=0");
+      await app.waitFor("text:Files");
+      expect(app.texts()).not.toContain("Changes");
+      expect(app.texts()).not.toContain("Pull request");
+      await app.keyboard.press("escape");
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
+
+  test("tab right-click Move to side / Split down, cross-group drag, and empty center/right states never crash", async () => {
+    const app = await open(ENTRY, DESKTOP);
+    try {
+      await app.waitFor("text:UI Foundation Bootstrap");
+
+      // Open right dock (Changes, Files, Pull request).
+      await app.press("label:Toggle explorer");
+      await app.waitUntil(() => summary(app).includes("right=panel-changes_tree,panel-files,panel-pull_request"));
+
+      // Close all 3 right-dock tabs -> right dock stays open with empty launcher ("No side tabs open").
+      for (const label of ["label:Close Changes", "label:Close Files", "label:Close Pull request"]) {
+        if (app.shows(label)) {
+          await app.press(label);
+        }
+      }
+      await app.waitFor("id:right-dock-empty");
+      expect(app.texts()).toContain("Changes");
+      expect(app.texts()).toContain("Files");
+      expect(app.texts()).toContain("Pull request");
+
+      // One click on Files in the empty right dock opens Files right back in the right pane!
+      await app.press("text:Files");
+      await app.waitUntil(() => summary(app).includes("right=panel-files"));
+
+      // Right-click the agent tab -> Move to side puts the agent into the right dock, leaving center empty without crashing!
+      await app.rightClick("text:UI Foundation Bootstrap");
+      await app.waitFor("text:Move to side");
+      await app.press("text:Move to side");
+      await app.waitUntil(() => summary(app).includes("right=panel-files,panel-agent-foundation"));
+      await app.waitFor("id:center-dock-empty");
+      expect(app.texts()).toContain("No open tabs.");
+
+      // Click "New agent" in the empty center state to reopen a center tab.
+      await app.press("text:New agent");
+      await app.waitUntil(() => summary(app).includes("center=panel-draft:"));
+
+      // Drag the agent tab from the right dock back onto the center tab bar!
+      const agentTab = app.layout("text:UI Foundation Bootstrap");
+      const centerTab = app.layout("text:New Agent");
+      expect(agentTab).not.toBeNull();
+      expect(centerTab).not.toBeNull();
+      await app.drag("text:UI Foundation Bootstrap", {
+        x: Math.round(centerTab!.x + centerTab!.width / 2 - (agentTab!.x + agentTab!.width / 2)),
+        y: Math.round(centerTab!.y + centerTab!.height / 2 - (agentTab!.y + agentTab!.height / 2)),
+      });
+      await app.waitUntil(() => {
+        const s = summary(app);
+        return s.split("|right=")[0]!.includes("panel-agent-foundation");
+      });
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
+
+  test("strictly isolates layouts, tabs, and right-dock state across workspaces and across hosts sharing the same workspaceId", async () => {
+    const app = await open(ENTRY, DESKTOP);
+    try {
+      await app.waitFor("text:UI Foundation Bootstrap");
+
+      // Host A / wks-foundation: split right + open right dock.
+      await app.press("label:Toggle explorer");
+      await app.waitUntil(() => summary(app).includes("right=panel-changes_tree,panel-files,panel-pull_request"));
+      await app.press("label:More actions >> nth=0");
+      await app.waitFor("text:Split pane right");
+      await app.press("text:Split pane right");
+      await app.waitUntil(() => app.count("label:New tab") === 3);
+      const hostAGitSummary = summary(app);
+
+      // Switch to Host B with the EXACT SAME workspaceId ("wks-foundation"): completely untouched!
+      await app.press("label:switch-host-b-same-id");
+      await app.waitUntil(() => summary(app).includes("scope=host-remote/wks-foundation"));
+      expect(summary(app)).toContain("center=panel-draft:remote-draft");
+      expect(summary(app)).toContain("right=");
+      expect(summary(app).endsWith("right=")).toBe(true);
+      expect(app.count("label:New tab")).toBe(1);
+
+      // Switch to Host A / wks-plain: also completely untouched!
+      await app.press("label:switch-host-a-plain");
+      await app.waitUntil(() => summary(app).includes("scope=host-local/wks-plain"));
+      expect(summary(app)).toContain("center=panel-draft:plain-draft");
+      expect(summary(app).endsWith("right=")).toBe(true);
+
+      // Switch back to Host A / wks-foundation: exact 3-pane layout is restored intact!
+      await app.press("label:switch-host-a-git");
+      await app.waitUntil(() => summary(app) === hostAGitSummary);
+      expect(app.count("label:New tab")).toBe(3);
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
+
+  test("restores persisted v2 layout on restart, migrates legacy v1 layout without losing splits, and recovers cleanly from corrupt storage", async () => {
+    const v2Key = "ait.shell.dockLayout.v2:host-local:wks-foundation";
+    const v1Key = "ait.shell.dockLayout.v1:host-local:wks-foundation";
+
+    // 1. Restart recovery from v2 persisted storage.
+    const savedV2 = JSON.stringify({
+      version: DOCK_LAYOUT_VERSION,
+      layout: {
+        center: {
+          type: "split",
+          axis: "horizontal",
+          children: [
+            { type: "tabs", panels: ["panel-agent-foundation"], activeIndex: 0 },
+            { type: "tabs", panels: ["panel-draft:d2"], activeIndex: 0 },
+          ],
+        },
+        right: {
+          layout: { type: "tabs", panels: ["panel-files"], activeIndex: 0 },
+          size: 340,
+          open: true,
+        },
+      },
+      rightInitialized: true,
+      rightEmptyOpen: false,
+      rightSize: 340,
+    });
+    const seed = JSON.stringify([
+      { serverId: "host-local", workspaceId: "wks-foundation", kind: "draft", id: "d2", zone: "center" },
+      { serverId: "host-local", workspaceId: "wks-foundation", kind: "files", zone: "right" },
+    ]);
+    const restored = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { [v2Key]: savedV2, "wm.seedPanels": seed },
+    });
+    try {
+      await restored.waitUntil(() =>
+        summary(restored).includes("center=panel-agent-foundation;panel-draft:d2|right=panel-files"),
+      );
+      expect(restored.count("label:New tab")).toBe(3);
+    } finally {
+      restored.dispose();
+    }
+
+    // 2. Legacy v1 bare DockAreaLayout migrates cleanly without losing splits.
+    const legacyV1 = JSON.stringify({
+      center: {
+        type: "split",
+        axis: "vertical",
+        children: [
+          { type: "tabs", panels: ["panel-agent-foundation"], activeIndex: 0 },
+          { type: "tabs", panels: ["panel-draft:d2"], activeIndex: 0 },
+        ],
+      },
+      right: {
+        layout: { type: "tabs", panels: ["panel-files"], activeIndex: 0 },
+        size: 320,
+        open: true,
+      },
+    });
+    const migrated = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { [v1Key]: legacyV1, "wm.seedPanels": seed },
+    });
+    try {
+      await migrated.waitUntil(() =>
+        summary(migrated).includes("axis=vertical|center=panel-agent-foundation;panel-draft:d2|right=panel-files"),
+      );
+    } finally {
+      migrated.dispose();
+    }
+
+      // 3. Corrupt storage falls back cleanly to default without crashing.
+    const corrupt = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { [v2Key]: "{corrupt!!json", [v1Key]: '{"center":"invalid"}' },
+    });
+    try {
+      await corrupt.waitFor("text:UI Foundation Bootstrap");
+      expect(summary(corrupt)).toContain("center=panel-agent-foundation");
+    } finally {
+      corrupt.dispose();
+    }
+  }, 60_000);
+
+  test("closes Files, Changes, and Pull request via tab × and right-click Close, stays closed after restart, and reopens via + menu or right launcher", async () => {
+    const v2Key = "ait.shell.dockLayout.v2:host-local:wks-foundation";
+    const app = await open(ENTRY, DESKTOP);
+    try {
+      await app.waitFor("text:UI Foundation Bootstrap");
+
+      // Open default right tabs: Changes, Files, Pull request.
+      await app.press("label:Toggle explorer");
+      await app.waitUntil(() =>
+        summary(app).includes("right=panel-changes_tree,panel-files,panel-pull_request"),
+      );
+
+      // 1a. Close Changes via its tab × button.
+      await app.press("label:Close Changes");
+      await app.waitUntil(() => summary(app).includes("right=panel-files,panel-pull_request"));
+
+      // 1b. Close Files via tab right-click -> Close.
+      await app.rightClick("text:Files");
+      await app.waitFor("text:Close");
+      await app.press("text:Close");
+      await app.waitUntil(() => summary(app).includes("right=panel-pull_request"));
+
+      // 1c. Close Pull request via tab right-click -> Close -> empty right launcher appears.
+      await app.rightClick("text:Pull request");
+      await app.waitFor("text:Close");
+      await app.press("text:Close");
+      await app.waitFor("id:right-dock-empty");
+      expect(summary(app).endsWith("right=")).toBe(true);
+    } finally {
+      app.dispose();
+    }
+
+    // 1d. Simulate app restart with persisted empty-initialized right dock: none of the 3 auto-reopen!
+    const afterClosePersisted = JSON.stringify({
+      version: DOCK_LAYOUT_VERSION,
+      layout: {
+        center: { type: "tabs", panels: ["panel-agent-foundation"], activeIndex: 0 },
+      },
+      rightInitialized: true,
+      rightEmptyOpen: true,
+      rightSize: 320,
+    });
+    const restarted = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { [v2Key]: afterClosePersisted },
+    });
+    try {
+      await restarted.waitFor("id:right-dock-empty");
+      expect(summary(restarted).endsWith("right=")).toBe(true);
+
+      // Toggling explorer off and back on after restart still does NOT resurrect closed default tabs.
+      await restarted.press("label:Toggle explorer");
+      await restarted.waitUntil(() => !restarted.shows("id:right-dock-empty"));
+      await restarted.press("label:Toggle explorer");
+      await restarted.waitFor("id:right-dock-empty");
+      expect(summary(restarted).endsWith("right=")).toBe(true);
+
+      // 2a. Reopen Files via the right empty launcher button.
+      await restarted.press("text:Files");
+      await restarted.waitUntil(() => summary(restarted).includes("right=panel-files"));
+
+      // 2b. Reopen Changes via the right group's "+" menu.
+      await restarted.press("label:New tab >> nth=1");
+      await restarted.waitFor("text:Changes");
+      await restarted.press("text:Changes");
+      await restarted.waitUntil(() =>
+        summary(restarted).includes("right=panel-files,panel-changes_tree"),
+      );
+
+      // 2c. Reopen Pull request via the right group's "+" menu.
+      await restarted.press("label:New tab >> nth=1");
+      await restarted.waitFor("text:Pull request");
+      await restarted.press("text:Pull request");
+      await restarted.waitUntil(() =>
+        summary(restarted).includes("right=panel-files,panel-changes_tree,panel-pull_request"),
+      );
+    } finally {
+      restarted.dispose();
+    }
+  }, 60_000);
+
+  test("410pt right pane fits Changes / Files / Pull request at natural text width without fade; narrow pane shrinks and fades", async () => {
+    const v2Key = "ait.shell.dockLayout.v2:host-local:wks-foundation";
+    const seed = JSON.stringify([
+      { serverId: "host-local", workspaceId: "wks-foundation", kind: "changes_tree", zone: "right" },
+      { serverId: "host-local", workspaceId: "wks-foundation", kind: "files", zone: "right" },
+      { serverId: "host-local", workspaceId: "wks-foundation", kind: "pull_request", zone: "right" },
+    ]);
+    const layoutFor = (rightSize: number) =>
+      JSON.stringify({
+        version: DOCK_LAYOUT_VERSION,
+        layout: {
+          center: { type: "tabs", panels: ["panel-agent-foundation"], activeIndex: 0 },
+          right: {
+            layout: {
+              type: "tabs",
+              panels: ["panel-changes_tree", "panel-files", "panel-pull_request"],
+              activeIndex: 0,
+            },
+            size: rightSize,
+            open: true,
+          },
+        },
+        rightInitialized: true,
+        rightEmptyOpen: false,
+        rightSize,
+      });
+
+    // 1. 410pt right pane: all three tab titles get >= their natural text width with zero fade.
+    const wide = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { [v2Key]: layoutFor(410), "wm.seedPanels": seed },
+    });
+    try {
+      await wide.waitUntil(() =>
+        summary(wide).includes("right=panel-changes_tree,panel-files,panel-pull_request"),
+      );
+      await wide.waitUntil(() => {
+        const pairs = [
+          ["panel-changes_tree", "Changes"],
+          ["panel-files", "Files"],
+          ["panel-pull_request", "Pull request"],
+        ] as const;
+        return pairs.every(([id, label]) => {
+          const c = wide.layout(`id:tab-title-${id}`);
+          const t = wide.layout(`text:${label}`);
+          return c != null && t != null && c.width >= t.width;
+        });
+      });
+      for (const [id, label] of [
+        ["panel-changes_tree", "Changes"],
+        ["panel-files", "Files"],
+        ["panel-pull_request", "Pull request"],
+      ] as const) {
+        const container = wide.layout(`id:tab-title-${id}`)!;
+        const text = wide.layout(`text:${label}`)!;
+        expect(container.width).toBeGreaterThanOrEqual(text.width);
+        expect(wide.shows(`id:tab-title-${id}-fade-end`)).toBe(false);
+      }
+    } finally {
+      wide.dispose();
+    }
+
+    // 2. Narrow right pane (240pt): tabs cannot all fit naturally, so they shrink and fade appears.
+    const narrow = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { [v2Key]: layoutFor(240), "wm.seedPanels": seed },
+    });
+    try {
+      await narrow.waitUntil(() =>
+        summary(narrow).includes("right=panel-changes_tree,panel-files,panel-pull_request"),
+      );
+      await narrow.waitFor("id:tab-title-panel-pull_request-fade-end");
+      expect(narrow.shows("id:tab-title-panel-pull_request-fade-end")).toBe(true);
+    } finally {
+      narrow.dispose();
+    }
+  }, 60_000);
+});

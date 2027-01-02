@@ -141,7 +141,7 @@ export function TurnFileDiffPanel(props: { ctx: PanelRenderContext }) {
 
 export const workingDiffPanelRegistration: PanelRegistration<"working_diff"> = {
   kind: "working_diff",
-  allowedZones: ["center", "right"],
+  allowedZones: ["center", "right", "bottom"],
   closable: true,
   compactSheet: { openAsTab: true },
   title: () => "Changes",
@@ -150,7 +150,7 @@ export const workingDiffPanelRegistration: PanelRegistration<"working_diff"> = {
 
 export const commitDiffPanelRegistration: PanelRegistration<"commit_diff"> = {
   kind: "commit_diff",
-  allowedZones: ["center", "right"],
+  allowedZones: ["center", "right", "bottom"],
   closable: true,
   compactSheet: { openAsTab: true },
   title: (ctx) => (ctx.target.kind === "commit_diff" ? `Commit ${ctx.target.sha.slice(0, 7)}` : "Commit"),
@@ -159,7 +159,7 @@ export const commitDiffPanelRegistration: PanelRegistration<"commit_diff"> = {
 
 export const turnFileDiffPanelRegistration: PanelRegistration<"turn_file_diff"> = {
   kind: "turn_file_diff",
-  allowedZones: ["center", "right"],
+  allowedZones: ["center", "right", "bottom"],
   closable: true,
   compactSheet: { openAsTab: true },
   title: (ctx) => (ctx.target.kind === "turn_file_diff" ? baseName(ctx.target.path) : "Turn changes"),

@@ -414,7 +414,7 @@ export function SessionsView(props: SessionsViewProps) {
 
 export const sessionsPanelRegistration: PanelRegistration<"sessions"> = {
   kind: "sessions",
-  allowedZones: ["center"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   compactSheet: { openAsTab: true },

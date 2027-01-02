@@ -11,19 +11,37 @@ import {
   type PanelRegistryPort,
   resolvePanelZone,
   resolvePreferredZone,
+  workspaceTabTargetKey,
   type WorkspaceTabTarget,
 } from "@/contracts";
+import { clearDraftText, hasDraftText } from "@/composer";
+import { isGitWorkspace } from "@/panels/diff";
 import { isReadOnly } from "@/panels/files";
 import { shownTerminal } from "@/panels/terminal";
 import { toast } from "@/ui";
 
 import { shouldYieldExplorerToNavigation } from "./desktop-layout";
-import { closeDocks, displayedPanels, reconcileLayout, splitOff, tabGroups } from "./dock-layout";
+import {
+  closeDocks,
+  closeTabsInLayout,
+  DEFAULT_RIGHT_DOCK_SIZE,
+  defaultSessionKey,
+  displayedPanels,
+  groupOf,
+  isInDefaultTabGroup,
+  movePanelToGroup,
+  movePanelToZone as moveLayoutPanelToZone,
+  reconcileLayout,
+  regionOfPanel,
+  splitOff,
+  tabGroups,
+} from "./dock-layout";
 import {
   drawerOpen,
   explorerOpen,
   type ExplorerKind,
   getDockLayout,
+  getRightDockMeta,
   rememberActivePanel,
   restoreZoomedPane,
   setAnchorPanelId,
@@ -32,6 +50,7 @@ import {
   setDrawerOpen,
   setExplorerKind,
   setExplorerOpen,
+  setRightDockMeta,
   setSidebarVisible,
   setSwitcherOpen,
   sidebarVisible,
@@ -43,6 +62,11 @@ export type ShellMode = "desktop" | "tablet" | "compact";
 
 export const EXPLORER_KINDS: readonly ExplorerKind[] = ["changes_tree", "files", "pull_request"];
 
+export interface OpenTargetOptions {
+  /** Open into the exact tab group holding this panel (must belong to the active workspace). */
+  readonly anchorPanelId?: string;
+}
+
 export interface ShellActions {
   readonly store: AitStorePort;
   readonly daemon: DaemonClientPort;
@@ -53,22 +77,56 @@ export interface ShellActions {
   /** What "close tab" acts on: the selected panel while it is on screen, in any dock. */
   readonly focusedPanel: () => OpenWorkspacePanel | undefined;
   readonly centerPanels: () => readonly OpenWorkspacePanel[];
-  open(target: WorkspaceTabTarget, zone?: PanelHostZone): void;
-  newDraft(anchorPanelId?: string): void;
+  open(target: WorkspaceTabTarget, zone?: PanelHostZone, options?: OpenTargetOptions): void;
+  newDraft(anchorPanelId?: string, zone?: PanelHostZone): void;
   /** Splits a new draft off the anchor (or focused) pane, restoring any maximized pane first. */
   splitPane(direction: "right" | "down", anchorPanelId?: string): void;
+  /** Moves an existing workspace panel to another dock zone within its own workspace. */
+  movePanelToZone(panel: OpenWorkspacePanel, targetZone: PanelHostZone): void;
+  /** Splits an existing tab off to the right or down (or opens a new split when alone in its group). */
+  splitTab(panel: OpenWorkspacePanel, direction: "right" | "down"): void;
   selectPanel(panel: OpenWorkspacePanel): void;
   /** The next or previous tab of the focused pane. */
   cyclePanel(step: 1 | -1): void;
   /** The tab at `index` of the focused pane. */
   selectPaneTab(index: number): void;
-  /** Closes tabs; root agents are archived, after a confirmation if one is still working. */
+  /** Closes tabs; non-default pane sessions relocate to the top-left default tab bar instead of closing. */
   requestClose(panels: readonly OpenWorkspacePanel[]): void;
   closeNow(panels: readonly OpenWorkspacePanel[]): void;
+  /** Closes an entire pane (relocating non-empty sessions when it is not the default pane). */
+  closePane(anchorPanelId?: string): void;
   toggleSidebar(): void;
   toggleFocusMode(): void;
   toggleExplorer(): void;
   toggleBottom(): void;
+}
+
+/** Whether `(workspaceId, serverId)` (or the active workspace) is backed by a Git checkout. */
+export function isWorkspaceGit(
+  store: AitStorePort,
+  workspaceId?: string | null,
+  serverId?: string | null,
+): boolean {
+  const wId = workspaceId ?? store.activeWorkspaceId();
+  const sId = serverId ?? store.activeServerId();
+  if (!wId) return false;
+  const ws = store.workspaceById(wId, sId ?? undefined);
+  if (!ws) return false;
+  const project = store
+    .projects()
+    .find((p) => p.id === ws.projectId && p.serverId === ws.serverId);
+  return isGitWorkspace(ws, project);
+}
+
+/** Default right-pane tabs when opening the side pane for the first time (non-Git only gets Files). */
+export function defaultRightKindsForWorkspace(
+  store: AitStorePort,
+  workspaceId?: string | null,
+  serverId?: string | null,
+): readonly ExplorerKind[] {
+  return isWorkspaceGit(store, workspaceId, serverId)
+    ? ["changes_tree", "files", "pull_request"]
+    : ["files"];
 }
 
 function isRootAgent(store: AitStorePort, panel: OpenWorkspacePanel): boolean {
@@ -83,9 +141,41 @@ export function isWorkingRootAgent(store: AitStorePort, panel: OpenWorkspacePane
   return status === "running" || status === "waiting_permission";
 }
 
-/** The terminal that ends with this tab: none in the dock, which lists them all, nor for a viewer. */
+/** Canonical session key for agent and draft session tabs; `null` for non-session tabs. */
+export function sessionKeyForPanel(panel: OpenWorkspacePanel): string | null {
+  if (panel.target.kind === "agent") return `agent:${panel.target.agentId}`;
+  if (panel.target.kind === "draft") return `draft:${panel.target.draftId}`;
+  return null;
+}
+
+/** True when a draft tab has neither unsent text nor composer attachments. */
+export function isEmptyDraftPanel(store: AitStorePort, panel: OpenWorkspacePanel): boolean {
+  if (panel.target.kind !== "draft") return false;
+  const draftId = panel.target.draftId;
+  if (hasDraftText(draftId)) return false;
+  return store.composerAttachments(draftId, panel.serverId).length === 0;
+}
+
+/**
+ * True when closing `panel` will actually archive a working root agent (i.e. not on desktop, or
+ * sitting in the top-left default tab bar). A session closed in a non-default desktop pane relocates
+ * back to the default tab bar and is never archived.
+ */
+export function isArchivingWorkingRootAgent(
+  store: AitStorePort,
+  panel: OpenWorkspacePanel,
+  shellMode: ShellMode = "desktop",
+): boolean {
+  if (!isWorkingRootAgent(store, panel)) return false;
+  if (shellMode !== "desktop") return true;
+  const saved = getDockLayout(panel.workspaceId, panel.serverId);
+  if (!saved) return true;
+  return isInDefaultTabGroup(saved, panel.panelId);
+}
+
+/** The terminal that ends with this tab (none for a read-only viewer). */
 export function endingTerminal(store: AitStorePort, panel: OpenWorkspacePanel): string | undefined {
-  if (panel.target.kind !== "terminal" || panel.target.terminalId === "main") return undefined;
+  if (panel.target.kind !== "terminal") return undefined;
   if (isReadOnly(store, panel.workspaceId, "terminal.kill.request")) return undefined;
   return shownTerminal(panel)?.id;
 }
@@ -142,16 +232,17 @@ export function createShellActions(
   const currentPanel = () => {
     const scope = activeScope();
     if (!scope) return undefined;
+    const all = panels();
     const center = centerPanels();
     const activeId = store.activePanelId(scope.workspaceId, scope.serverId);
     const active = center.find((p) => p.panelId === activeId);
     if (active) return active;
     const layout = getDockLayout(scope.workspaceId, scope.serverId);
     const shown = layout ? displayedPanels(layout) : [];
-    return (
-      shown.flatMap((id) => center.find((p) => p.panelId === id) ?? [])[0] ??
-      center[center.length - 1]
-    );
+    const shownCenter = shown.flatMap((id) => center.find((p) => p.panelId === id) ?? [])[0];
+    if (shownCenter) return shownCenter;
+    if (center.length > 0) return center[center.length - 1];
+    return all.find((p) => p.panelId === activeId) ?? all[all.length - 1];
   };
 
   const focusedPanel = () => {
@@ -171,16 +262,16 @@ export function createShellActions(
     return active && onScreen.includes(active.panelId) ? active : currentPanel();
   };
 
-  /** The center tabs of the focused pane (every center tab where there are no panes). */
+  /** The tabs of the focused pane (in any region on desktop; every center tab otherwise). */
   const paneTabs = () => {
-    const list = centerPanels();
-    const current = currentPanel();
+    const all = panels();
+    const current = focusedPanel() ?? currentPanel();
     const layout =
       mode() === "desktop" && current
         ? getDockLayout(current.workspaceId, current.serverId)
         : undefined;
-    const group = layout && tabGroups(layout).find((g) => g.panels.includes(current!.panelId));
-    return group ? group.panels.flatMap((id) => list.find((p) => p.panelId === id) ?? []) : list;
+    const group = layout && current && tabGroups(layout).find((g) => g.panels.includes(current.panelId));
+    return group ? group.panels.flatMap((id) => all.find((p) => p.panelId === id) ?? []) : centerPanels();
   };
   const select = (panel: OpenWorkspacePanel) => {
     store.selectWorkspacePanel(panel.workspaceId, panel.panelId, panel.serverId);
@@ -209,7 +300,7 @@ export function createShellActions(
     return focused;
   };
 
-  const open = (target: WorkspaceTabTarget, zone?: PanelHostZone) => {
+  const open = (target: WorkspaceTabTarget, zone?: PanelHostZone, options?: OpenTargetOptions) => {
     const serverId = store.activeServerId();
     const workspaceId = store.activeWorkspaceId();
     if (!serverId || !workspaceId) {
@@ -218,7 +309,27 @@ export function createShellActions(
     }
     const registration = registry.get(target.kind);
     const preferredZone = resolvePreferredZone(store.settings(), target);
-    const resolvedZone = resolvePanelZone(registration, zone, preferredZone);
+    const existingPanels = store.openPanels(workspaceId, serverId);
+    const existingLayout = getDockLayout(workspaceId, serverId);
+
+    // Strictly validate anchorPanelId against the active (serverId, workspaceId) so nothing crosses workspaces.
+    const validAnchor =
+      mode() === "desktop" && options?.anchorPanelId
+        ? existingPanels.find((p) => p.panelId === options.anchorPanelId)
+        : undefined;
+    const anchorRegion =
+      validAnchor && existingLayout
+        ? regionOfPanel(existingLayout, validAnchor.panelId)
+        : validAnchor?.zone ?? null;
+    const anchorZone: PanelHostZone | undefined =
+      anchorRegion && anchorRegion !== "left" ? anchorRegion : undefined;
+
+    const resolvedZone = resolvePanelZone(
+      registration,
+      zone ?? anchorZone,
+      anchorZone ? undefined : preferredZone,
+    );
+
     if (mode() !== "desktop") {
       const explorer = EXPLORER_KINDS.find((kind) => kind === target.kind);
       if (explorer) {
@@ -239,15 +350,200 @@ export function createShellActions(
         return;
       }
     }
-    store.openWorkspaceTarget(target, resolvedZone);
-    const nextActive = store.activePanelId(workspaceId, serverId);
-    if (nextActive) rememberActivePanel(workspaceId, nextActive, serverId);
+
+    const panelId = `panel-${workspaceTabTargetKey(target)}`;
+    const alreadyOpen = existingPanels.some((p) => p.panelId === panelId);
+
+    batch(() => {
+      if (validAnchor) {
+        setAnchorPanelId(validAnchor.panelId, workspaceId, serverId);
+      } else {
+        setAnchorPanelId(null);
+      }
+      store.openWorkspaceTarget(target, resolvedZone);
+      const nextActive = store.activePanelId(workspaceId, serverId);
+      if (nextActive) rememberActivePanel(workspaceId, nextActive, serverId);
+      if (resolvedZone === "right") {
+        setRightDockMeta(workspaceId, { initialized: true, emptyOpen: false }, serverId);
+      }
+      if (mode() === "desktop") {
+        const nextPanels = store.openPanels(workspaceId, serverId);
+        const current = getDockLayout(workspaceId, serverId);
+        if (current) {
+          const byId = new Map(nextPanels.map((p) => [p.panelId, p]));
+          const sessionKey = (id: string) => {
+            const p = byId.get(id);
+            return p ? sessionKeyForPanel(p) : defaultSessionKey(id);
+          };
+          let updated: ReturnType<typeof reconcileLayout>;
+          if (alreadyOpen && validAnchor) {
+            updated = movePanelToGroup(current, panelId, validAnchor.panelId, sessionKey);
+          } else if (alreadyOpen && zone) {
+            updated = moveLayoutPanelToZone(
+              current,
+              panelId,
+              resolvedZone,
+              getRightDockMeta(workspaceId, serverId).size,
+              sessionKey,
+            );
+          } else {
+            updated = reconcileLayout(current, nextPanels, {
+              activeId: nextActive,
+              anchorId: validAnchor?.panelId ?? null,
+              reveal: true,
+              sessionKey,
+            });
+          }
+          if (updated !== current) {
+            setDockLayout(workspaceId, updated, serverId, { userEdit: true });
+          }
+        }
+      }
+    });
+  };
+
+  const sessionKeyResolverFor = (panels: readonly OpenWorkspacePanel[]) => {
+    const byId = new Map(panels.map((p) => [p.panelId, p]));
+    return (panelId: string): string | null => {
+      const found = byId.get(panelId);
+      return found ? sessionKeyForPanel(found) : defaultSessionKey(panelId);
+    };
+  };
+
+  const isEmptyDraftResolverFor = (panels: readonly OpenWorkspacePanel[]) => {
+    const byId = new Map(panels.map((p) => [p.panelId, p]));
+    return (panelId: string): boolean => {
+      const found = byId.get(panelId);
+      return found ? isEmptyDraftPanel(store, found) : false;
+    };
+  };
+
+  const finalizeClosedPanel = (panel: OpenWorkspacePanel) => {
+    if (panel.target.kind === "draft") clearDraftText(panel.target.draftId);
+    const archive = isRootAgent(store, panel);
+    const terminalId = endingTerminal(store, panel);
+    if (terminalId !== undefined) {
+      daemon
+        .forServer(panel.serverId)
+        .terminals(panel.workspaceId)
+        .kill(terminalId)
+        .catch((error: unknown) => {
+          toast.error("Could not close the terminal", {
+            description: error instanceof Error ? error.message : String(error),
+          });
+        });
+    }
+    if (archive && panel.target.kind === "agent") {
+      daemon
+        .forServer(panel.serverId)
+        .archiveAgent(panel.target.agentId)
+        .catch((error: unknown) => {
+          // Put the tab back: the agent was not archived.
+          if (
+            store.activeWorkspaceId() === panel.workspaceId &&
+            store.activeServerId() === panel.serverId
+          ) {
+            store.openWorkspaceTarget(
+              panel.target,
+              resolvePanelZone(registry.get(panel.target.kind), panel.zone),
+            );
+          }
+          toast.error("Could not archive the agent", {
+            description: error instanceof Error ? error.message : String(error),
+          });
+        });
+    }
   };
 
   const closeNow = (list: readonly OpenWorkspacePanel[]) => {
+    if (list.length === 0) return;
+
+    if (mode() === "desktop") {
+      const byScope = new Map<
+        string,
+        { workspaceId: string; serverId: string; panels: OpenWorkspacePanel[] }
+      >();
+      for (const panel of list) {
+        const key = `${panel.serverId}::${panel.workspaceId}`;
+        const entry = byScope.get(key) ?? {
+          workspaceId: panel.workspaceId,
+          serverId: panel.serverId,
+          panels: [],
+        };
+        entry.panels.push(panel);
+        byScope.set(key, entry);
+      }
+
+      for (const { workspaceId, serverId, panels: scopeClosing } of byScope.values()) {
+        const wsPanels = store.openPanels(workspaceId, serverId);
+        const sessionKey = sessionKeyResolverFor(wsPanels);
+        const isEmptyDraft = isEmptyDraftResolverFor(wsPanels);
+        const currentActive = store.activePanelId(workspaceId, serverId);
+        const base = reconcileLayout(getDockLayout(workspaceId, serverId), wsPanels, {
+          activeId: currentActive,
+          sessionKey,
+        });
+
+        const closingIds = scopeClosing.map((p) => p.panelId);
+        const closingIdSet = new Set(closingIds);
+        const result = closeTabsInLayout(base, closingIds, { sessionKey, isEmptyDraft });
+        const closedSet = new Set(result.closedPanelIds);
+        const dedupedSet = new Set(result.dedupedPanelIds);
+        const reallyClosed = scopeClosing.filter((p) => closedSet.has(p.panelId));
+        const droppedDuplicates = scopeClosing.filter((p) => dedupedSet.has(p.panelId));
+
+        // If closing non-session tabs emptied an open right dock, keep the empty quick-open launcher.
+        // If a session tab relocated back to default and collapsed the right dock, let it collapse cleanly.
+        const rightWasOpen = base.right != null && base.right.open !== false;
+        const rightEmptied = rightWasOpen && !result.layout.right;
+        const relocatedAny = result.relocatedPanelIds.length > 0 || result.dedupedPanelIds.length > 0;
+
+        let nextActive: string | null = currentActive;
+        if (result.focusDefaultPane && result.defaultActivePanelId) {
+          nextActive = result.defaultActivePanelId;
+        } else if (currentActive && closingIdSet.has(currentActive)) {
+          nextActive = result.sourceActivePanelId ?? result.defaultActivePanelId;
+        }
+
+        batch(() => {
+          if (rightEmptied) {
+            setRightDockMeta(
+              workspaceId,
+              {
+                initialized: true,
+                emptyOpen: !relocatedAny,
+                size: base.right?.size ?? DEFAULT_RIGHT_DOCK_SIZE,
+              },
+              serverId,
+            );
+          }
+          setDockLayout(workspaceId, result.layout, serverId, { userEdit: true });
+          for (const panel of reallyClosed) {
+            store.closeWorkspacePanel(panel.workspaceId, panel.panelId, panel.serverId);
+          }
+          for (const panel of droppedDuplicates) {
+            store.closeWorkspacePanel(panel.workspaceId, panel.panelId, panel.serverId);
+          }
+          if (nextActive) {
+            store.selectWorkspacePanel(workspaceId, nextActive, serverId);
+            rememberActivePanel(workspaceId, nextActive, serverId);
+          } else {
+            rememberActivePanel(
+              workspaceId,
+              store.activePanelId(workspaceId, serverId),
+              serverId,
+            );
+          }
+        });
+
+        for (const panel of reallyClosed) {
+          finalizeClosedPanel(panel);
+        }
+      }
+      return;
+    }
+
     for (const panel of list) {
-      const archive = isRootAgent(store, panel);
-      const terminalId = endingTerminal(store, panel);
       const next =
         store.activePanelId(panel.workspaceId, panel.serverId) === panel.panelId
           ? neighborOf(panel)
@@ -265,37 +561,7 @@ export function createShellActions(
           );
         }
       });
-      if (terminalId !== undefined) {
-        daemon
-          .forServer(panel.serverId)
-          .terminals(panel.workspaceId)
-          .kill(terminalId)
-          .catch((error: unknown) => {
-            toast.error("Could not close the terminal", {
-              description: error instanceof Error ? error.message : String(error),
-            });
-          });
-      }
-      if (archive && panel.target.kind === "agent") {
-        daemon
-          .forServer(panel.serverId)
-          .archiveAgent(panel.target.agentId)
-          .catch((error: unknown) => {
-            // Put the tab back: the agent was not archived.
-            if (
-              store.activeWorkspaceId() === panel.workspaceId &&
-              store.activeServerId() === panel.serverId
-            ) {
-              store.openWorkspaceTarget(
-                panel.target,
-                resolvePanelZone(registry.get(panel.target.kind), panel.zone),
-              );
-            }
-            toast.error("Could not archive the agent", {
-              description: error instanceof Error ? error.message : String(error),
-            });
-          });
-      }
+      finalizeClosedPanel(panel);
     }
   };
 
@@ -306,25 +572,137 @@ export function createShellActions(
     const layout = getDockLayout(scope.workspaceId, scope.serverId);
     const region = layout?.[zone];
     if (layout && region) {
-      setDockLayout(
-        scope.workspaceId,
-        {
-          ...layout,
-          [zone]: { ...region, open: reveal || !(region.open ?? true) },
-        },
-        scope.serverId,
-      );
+      const nextOpen = reveal || !(region.open ?? true);
+      batch(() => {
+        setDockLayout(
+          scope.workspaceId,
+          {
+            ...layout,
+            [zone]: { ...region, open: nextOpen },
+          },
+          scope.serverId,
+          { userEdit: true },
+        );
+        if (zone === "right") {
+          setRightDockMeta(scope.workspaceId, { initialized: true, emptyOpen: false }, scope.serverId);
+        }
+      });
       return;
+    }
+    if (zone === "right") {
+      const meta = getRightDockMeta(scope.workspaceId, scope.serverId);
+      if (meta.emptyOpen && !reveal) {
+        setRightDockMeta(scope.workspaceId, { emptyOpen: false }, scope.serverId);
+        return;
+      }
+      if (meta.initialized) {
+        setRightDockMeta(scope.workspaceId, { emptyOpen: true }, scope.serverId);
+        return;
+      }
     }
     const previous = currentPanel();
     batch(() => {
+      setAnchorPanelId(null);
       openPanels();
+      if (zone === "right") {
+        setRightDockMeta(scope.workspaceId, { initialized: true, emptyOpen: false }, scope.serverId);
+      }
       // Opening the dock must not take the selection away from the conversation.
       if (previous) {
         store.selectWorkspacePanel(scope.workspaceId, previous.panelId, scope.serverId);
         rememberActivePanel(scope.workspaceId, previous.panelId, scope.serverId);
       }
     });
+  };
+
+  const splitPane = (direction: "right" | "down", anchorPanelId?: string) => {
+    if (mode() !== "desktop") return;
+    const scope = activeScope();
+    const anchorId = anchorPanelId ?? focusedPanel()?.panelId;
+    if (!scope || !anchorId) return;
+    const { workspaceId, serverId } = scope;
+    const existingPanels = store.openPanels(workspaceId, serverId);
+    // Strict workspace isolation: anchor must belong to this workspace.
+    if (!existingPanels.some((p) => p.panelId === anchorId)) return;
+    // A maximized pane would cover the new one.
+    restoreZoomedPane(workspaceId, serverId);
+    const saved = getDockLayout(workspaceId, serverId);
+    const anchorRegion = saved ? regionOfPanel(saved, anchorId) : null;
+    const anchorZone: PanelHostZone =
+      anchorRegion && anchorRegion !== "left" ? anchorRegion : "center";
+    batch(() => {
+      const before = new Set(existingPanels.map((p) => p.panelId));
+      setAnchorPanelId(anchorId, workspaceId, serverId);
+      store.openWorkspaceTarget({ kind: "draft", draftId: `${Date.now()}` }, anchorZone);
+      const nextPanels = store.openPanels(workspaceId, serverId);
+      const added = nextPanels.find((p) => !before.has(p.panelId));
+      if (!added) return;
+      const next = reconcileLayout(getDockLayout(workspaceId, serverId), nextPanels, {
+        activeId: anchorId,
+        anchorId,
+      });
+      setDockLayout(workspaceId, splitOff(next, added.panelId, direction), serverId, {
+        userEdit: true,
+      });
+      rememberActivePanel(workspaceId, added.panelId, serverId);
+    });
+  };
+
+  const movePanelToZone = (panel: OpenWorkspacePanel, targetZone: PanelHostZone) => {
+    if (mode() !== "desktop") return;
+    const { workspaceId, serverId, panelId } = panel;
+    const wsPanels = store.openPanels(workspaceId, serverId);
+    if (!wsPanels.some((p) => p.panelId === panelId)) return;
+    restoreZoomedPane(workspaceId, serverId);
+    batch(() => {
+      const sessionKey = sessionKeyResolverFor(wsPanels);
+      const base = reconcileLayout(getDockLayout(workspaceId, serverId), wsPanels, {
+        activeId: store.activePanelId(workspaceId, serverId),
+        sessionKey,
+      });
+      const meta = getRightDockMeta(workspaceId, serverId);
+      const next = moveLayoutPanelToZone(base, panelId, targetZone, meta.size, sessionKey);
+      setDockLayout(workspaceId, next, serverId, { userEdit: true });
+      if (targetZone === "right") {
+        setRightDockMeta(
+          workspaceId,
+          { initialized: true, emptyOpen: false, size: next.right?.size ?? meta.size },
+          serverId,
+        );
+      } else if (!next.right) {
+        setRightDockMeta(workspaceId, { emptyOpen: false }, serverId);
+      }
+      store.selectWorkspacePanel(workspaceId, panelId, serverId);
+      rememberActivePanel(workspaceId, panelId, serverId);
+    });
+  };
+
+  const splitTab = (panel: OpenWorkspacePanel, direction: "right" | "down") => {
+    if (mode() !== "desktop") return;
+    const { workspaceId, serverId, panelId } = panel;
+    const wsPanels = store.openPanels(workspaceId, serverId);
+    if (!wsPanels.some((p) => p.panelId === panelId)) return;
+    restoreZoomedPane(workspaceId, serverId);
+    const base = reconcileLayout(getDockLayout(workspaceId, serverId), wsPanels, {
+      activeId: store.activePanelId(workspaceId, serverId),
+    });
+    const group = groupOf(base, panelId);
+    if (group && group.panels.length >= 2) {
+      batch(() => {
+        setDockLayout(workspaceId, splitOff(base, panelId, direction), serverId, {
+          userEdit: true,
+        });
+        store.selectWorkspacePanel(workspaceId, panelId, serverId);
+        rememberActivePanel(workspaceId, panelId, serverId);
+      });
+      return;
+    }
+    if (
+      store.activeWorkspaceId() === workspaceId &&
+      store.activeServerId() === serverId
+    ) {
+      splitPane(direction, panelId);
+    }
   };
 
   return {
@@ -336,38 +714,20 @@ export function createShellActions(
     focusedPanel,
     centerPanels,
     open,
-    newDraft(anchorPanelId) {
-      batch(() => {
-        setAnchorPanelId(anchorPanelId ?? currentPanel()?.panelId ?? null);
-        open({ kind: "draft", draftId: `${Date.now()}` }, "center");
-      });
+    newDraft(anchorPanelId, zone) {
+      open(
+        { kind: "draft", draftId: `${Date.now()}` },
+        zone ?? (anchorPanelId ? undefined : "center"),
+        anchorPanelId ? { anchorPanelId } : undefined,
+      );
     },
-    splitPane(direction, anchorPanelId) {
-      if (mode() !== "desktop") return;
-      const scope = activeScope();
-      const anchorId = anchorPanelId ?? focusedPanel()?.panelId;
-      if (!scope || !anchorId) return;
-      const { workspaceId, serverId } = scope;
-      // A maximized pane would cover the new one.
-      restoreZoomedPane(workspaceId, serverId);
-      batch(() => {
-        const before = new Set(store.openPanels(workspaceId, serverId).map((p) => p.panelId));
-        setAnchorPanelId(anchorId);
-        open({ kind: "draft", draftId: `${Date.now()}` }, "center");
-        const nextPanels = store.openPanels(workspaceId, serverId);
-        const added = nextPanels.find((p) => !before.has(p.panelId));
-        if (!added) return;
-        const next = reconcileLayout(getDockLayout(workspaceId, serverId), nextPanels, {
-          activeId: added.panelId,
-          anchorId,
-        });
-        setDockLayout(workspaceId, splitOff(next, added.panelId, direction), serverId);
-      });
-    },
+    splitPane,
+    movePanelToZone,
+    splitTab,
     selectPanel: select,
     cyclePanel(step) {
       const list = paneTabs();
-      const current = currentPanel();
+      const current = focusedPanel() ?? currentPanel();
       if (!current || list.length < 2) return;
       const index = list.findIndex((p) => p.panelId === current.panelId);
       const next = list[(index + step + list.length) % list.length];
@@ -380,11 +740,29 @@ export function createShellActions(
     requestClose(list) {
       const closable = list.filter((p) => registry.get(p.target.kind)?.closable !== false);
       const asks = (p: OpenWorkspacePanel) =>
-        isWorkingRootAgent(store, p) || endingTerminal(store, p) !== undefined;
+        isArchivingWorkingRootAgent(store, p, mode()) || endingTerminal(store, p) !== undefined;
       if (closable.some(asks)) setCloseConfirm(closable);
       else closeNow(closable);
     },
     closeNow,
+    closePane(anchorPanelId) {
+      const scope = activeScope();
+      if (!scope) return;
+      const targetId = anchorPanelId ?? focusedPanel()?.panelId;
+      if (!targetId) return;
+      const wsPanels = store.openPanels(scope.workspaceId, scope.serverId);
+      const saved = getDockLayout(scope.workspaceId, scope.serverId);
+      const group = saved ? groupOf(saved, targetId) : undefined;
+      const groupPanels = group
+        ? group.panels.flatMap((id) => wsPanels.find((p) => p.panelId === id) ?? [])
+        : wsPanels.filter((p) => p.panelId === targetId);
+      if (groupPanels.length === 0) return;
+      const closable = groupPanels.filter((p) => registry.get(p.target.kind)?.closable !== false);
+      const asks = (p: OpenWorkspacePanel) =>
+        isArchivingWorkingRootAgent(store, p, mode()) || endingTerminal(store, p) !== undefined;
+      if (closable.some(asks)) setCloseConfirm(closable);
+      else closeNow(closable);
+    },
     toggleSidebar() {
       if (mode() === "compact") {
         setDrawerOpen(!drawerOpen());
@@ -393,23 +771,32 @@ export function createShellActions(
       if (mode() === "desktop") {
         const scope = activeScope();
         const layout = scope ? getDockLayout(scope.workspaceId, scope.serverId) : undefined;
-        const rightOpen = layout?.right ? (layout.right.open ?? true) : false;
+        const rightOpen = layout?.right
+          ? (layout.right.open ?? true)
+          : scope
+            ? getRightDockMeta(scope.workspaceId, scope.serverId).emptyOpen
+            : false;
         if (
           scope &&
-          layout?.right &&
+          rightOpen &&
           shouldYieldExplorerToNavigation({
             isCompact: false,
-            explorerOpen: rightOpen,
+            explorerOpen: true,
             requestedSidebarWidth: sidebarWidth(),
             viewportWidth: windowSize().width,
           })
         ) {
           batch(() => {
-            setDockLayout(
-              scope.workspaceId,
-              { ...layout, right: { ...layout.right!, open: false } },
-              scope.serverId,
-            );
+            if (layout?.right) {
+              setDockLayout(
+                scope.workspaceId,
+                { ...layout, right: { ...layout.right, open: false } },
+                scope.serverId,
+                { userEdit: true },
+              );
+            } else {
+              setRightDockMeta(scope.workspaceId, { emptyOpen: false }, scope.serverId);
+            }
             setSidebarVisible(true);
           });
           return;
@@ -425,9 +812,13 @@ export function createShellActions(
         setExplorerOpen(leaveFocusMode() || !explorerOpen());
         return;
       }
+      const scope = activeScope();
+      const kinds = scope
+        ? defaultRightKindsForWorkspace(store, scope.workspaceId, scope.serverId)
+        : EXPLORER_KINDS;
       toggleDock("right", () => {
-        for (const kind of EXPLORER_KINDS) {
-          store.openWorkspaceTarget({ kind }, resolvePanelZone(registry.get(kind), "right"));
+        for (const kind of kinds) {
+          store.openWorkspaceTarget({ kind }, "right");
         }
       });
     },
@@ -435,8 +826,8 @@ export function createShellActions(
       if (mode() !== "desktop") return;
       toggleDock("bottom", () =>
         store.openWorkspaceTarget(
-          { kind: "terminal", terminalId: "main" },
-          resolvePanelZone(registry.get("terminal"), "bottom"),
+          { kind: "terminal", terminalId: `${Date.now()}` },
+          "bottom",
         ),
       );
     },

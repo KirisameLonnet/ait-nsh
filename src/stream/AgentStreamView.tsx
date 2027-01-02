@@ -1729,7 +1729,7 @@ export function createStreamPanelRegistrations(
 } {
   const agentReg: PanelRegistration<"agent"> = {
     kind: "agent",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     compactSheet: { openAsTab: true },
     title: (ctx: PanelRenderContext) => {
@@ -1755,7 +1755,7 @@ export function createStreamPanelRegistrations(
 
   const draftReg: PanelRegistration<"draft"> = {
     kind: "draft",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     title: () => "New Agent",
     render: (ctx: PanelRenderContext) => {
@@ -1774,7 +1774,7 @@ export function createStreamPanelRegistrations(
 
   const newTabReg: PanelRegistration<"new_tab"> = {
     kind: "new_tab",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     title: () => "New Tab",
     render: (ctx: PanelRenderContext) => (
@@ -1789,7 +1789,7 @@ export function createStreamPanelRegistrations(
 
   const providerSubagentReg: PanelRegistration<"provider_subagent"> = {
     kind: "provider_subagent",
-    allowedZones: ["center"],
+    allowedZones: ["center", "right", "bottom"],
     closable: true,
     compactSheet: { openAsTab: true },
     title: (ctx: PanelRenderContext) => {

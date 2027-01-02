@@ -45,7 +45,7 @@ export interface RegisterAllPanelsOptions {
 
 export const taskboardPanelRegistration: PanelRegistration<"taskboard"> = {
   kind: "taskboard",
-  allowedZones: ["center"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   compactSheet: { openAsTab: true },
@@ -55,7 +55,7 @@ export const taskboardPanelRegistration: PanelRegistration<"taskboard"> = {
 
 export const sharingPanelRegistration: PanelRegistration<"sharing"> = {
   kind: "sharing",
-  allowedZones: ["center"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   compactSheet: { openAsTab: true },

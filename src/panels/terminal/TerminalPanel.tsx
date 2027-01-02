@@ -1,5 +1,5 @@
-// The terminals of a workspace: one tab per live terminal of the Host, which the list
-// subscription keeps in step. Closing a tab ends its process, after a confirmation.
+// One terminal per tab: the tab title shows the terminal name, and Links / Rename / Paste / Find /
+// Clear live in the terminal context menu and the tab context menu (no inner tab bar or toolbar).
 
 import type { AitTerminalRef } from "ait-heavy-render";
 import {
@@ -10,13 +10,11 @@ import {
   horizontalSizeClass,
   openUrl,
   platform,
-  Scroll,
   signal,
   Text,
   untracked,
   View,
 } from "nsh";
-import { AlertDialog } from "nsh/base";
 
 import {
   AitStoreContext,
@@ -28,7 +26,6 @@ import {
 } from "@/contracts";
 import {
   CopyIcon,
-  EllipsisIcon,
   errorMessage,
   ExternalLinkIcon,
   isReadOnly,
@@ -36,7 +33,6 @@ import {
 } from "@/panels/files";
 import {
   Button,
-  CloseIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
@@ -47,12 +43,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  IconButton,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
   PencilIcon,
   Trash2Icon,
 } from "@/ui";
@@ -61,7 +51,12 @@ import { KeyBar } from "./KeyBar";
 import { linksIn, newTerminalRequest, selectionAfter } from "./logic";
 import { TerminalRenamePortContext } from "./rename-port";
 import { RenameTerminalDialog } from "./RenameTerminalDialog";
-import { registerShownTerminal, shownTerminalTitle, titleOfTerminal } from "./shown-terminal";
+import {
+  registerShownTerminal,
+  registerTerminalActions,
+  shownTerminalTitle,
+  titleOfTerminal,
+} from "./shown-terminal";
 import { TerminalFindBar } from "./TerminalFindBar";
 import { TerminalScreen } from "./TerminalScreen";
 
@@ -85,12 +80,10 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   const serverId = props.ctx.serverId;
   const target = props.ctx.target;
   const targetId = target.kind === "terminal" ? target.terminalId : undefined;
-  const isDock = targetId === "main";
 
   const may = (method: string) => !isReadOnly(store, workspaceId, method);
   const readOnly = computed(() => !may("terminal.input"));
   const mayCreate = () => may("terminal.create.request");
-  const mayClose = () => may("terminal.kill.request");
   const mayRename = () => may("terminal.rename.request");
   const present = computed(() => store.workspaces().some((item) => item.id === workspaceId));
   const terminals = daemon.terminals(workspaceId);
@@ -129,18 +122,25 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     opened = true;
     const request = targetId === undefined ? undefined : newTerminalRequest(targetId);
     if (!request) {
-      // The dock's own "main" target opens a shell when the workspace has none.
+      // Legacy "main" target opens a shell when the workspace has none, else attaches to the latest.
       if (targetId === "main" && ids.length === 0 && mayCreate()) {
         void create();
         return;
       }
-      selected.set(targetId !== undefined && ids.includes(targetId) ? targetId : ids[ids.length - 1]);
+      if (targetId === "main" || targetId === undefined) selected.set(ids[ids.length - 1]);
+      // A tab kept from before its terminal ended never takes over another one.
+      else if (ids.includes(targetId)) selected.set(targetId);
+      else props.ctx.closeSelf();
       return;
     }
-    const slot = `${workspaceId}|${targetId}`;
+    const slot = `${serverId}|${workspaceId}|${targetId}`;
     const made = created.get(slot);
-    if (made !== undefined || !mayCreate()) {
-      selected.set(made !== undefined && ids.includes(made) ? made : ids[ids.length - 1]);
+    if (made !== undefined) {
+      if (ids.includes(made)) selected.set(made);
+      else props.ctx.closeSelf();
+      return;
+    }
+    if (!mayCreate()) {
       return;
     }
     const profile = store.terminalProfiles(serverId).find((one) => one.id === request.profileId);
@@ -170,9 +170,13 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     else {
       const current = untracked(() => selected());
       const ended = current !== undefined && known.has(current) && !ids.includes(current);
-      // A tab is one terminal: it goes with it. The dock moves on to the next one.
-      if (ended && !isDock && targetId !== undefined) props.ctx.closeSelf();
-      else selected.set(selectionAfter(current, previous, ids, known));
+      // Every tab is one terminal: it closes with it, and takes no other when it has none yet
+      // (its own is still being created, or failed to start).
+      if (targetId === "main" || targetId === undefined) {
+        selected.set(selectionAfter(current, previous, ids, known));
+      } else if (ended) {
+        props.ctx.closeSelf();
+      }
     }
   };
 
@@ -184,13 +188,6 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   const label = (one: TerminalSummary) =>
     titleOfTerminal(one, renamedTitles()[one.id], oscTitles()[one.id]);
 
-  cleanup(
-    registerShownTerminal({ serverId, workspaceId, targetId }, () => {
-      const one = list()?.find((item) => item.id === selected());
-      return one ? { id: one.id, title: label(one) } : undefined;
-    }),
-  );
-
   const submitRename = async (nextTitle: string) => {
     const targetTerm = renaming();
     if (!targetTerm || !renamePort) {
@@ -198,23 +195,6 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     }
     await renamePort.rename(serverId, targetTerm.id, nextTitle);
     renamedTitles.update((prev) => ({ ...prev, [targetTerm.id]: nextTitle }));
-  };
-
-  const close = async (one: TerminalSummary) => {
-    const answer = await AlertDialog.show({
-      title: "Close terminal?",
-      description: "Any running process in this terminal will be stopped immediately.",
-      actions: [
-        { id: "cancel", label: "Cancel", role: "cancel" },
-        { id: "close", label: "Close", role: "destructive" },
-      ],
-    });
-    if (answer.action !== "close") return;
-    try {
-      await terminals.kill(one.id);
-    } catch (error) {
-      failure.set(errorMessage(error));
-    }
   };
 
   const openLinksDialog = async () => {
@@ -238,6 +218,26 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     if (current) renaming.set(current);
   };
 
+  cleanup(
+    registerShownTerminal({ serverId, workspaceId, targetId }, () => {
+      const one = list()?.find((item) => item.id === selected());
+      return one ? { id: one.id, title: label(one) } : undefined;
+    }),
+  );
+
+  cleanup(
+    registerTerminalActions(
+      { serverId, workspaceId, targetId },
+      {
+        openFind: () => findOpen.set(true),
+        paste,
+        openLinks: openLinksDialog,
+        clear: clearTerminal,
+        readOnly,
+      },
+    ),
+  );
+
   const toggleCtrl = () => {
     ctrl.update((armed) => !armed);
     term?.setCtrl(ctrl());
@@ -258,110 +258,8 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     platform.os === "android" ||
     horizontalSizeClass() === "compact";
 
-  const ActionsMenu = () => (
-    <Menu>
-      <MenuTrigger
-        size="sm"
-        variant="ghost"
-        icon={EllipsisIcon}
-        accessibilityLabel="Terminal actions"
-      />
-      <MenuContent align="end">
-        <MenuItem icon={SearchIcon} onSelect={() => findOpen.set(true)}>
-          Find
-        </MenuItem>
-        <If when={!readOnly()}>
-          <MenuItem icon={CopyIcon} onSelect={() => void paste()}>
-            Paste
-          </MenuItem>
-        </If>
-        <MenuItem icon={ExternalLinkIcon} onSelect={() => void openLinksDialog()}>
-          Links
-        </MenuItem>
-        <If when={renamePort != null && mayRename()}>
-          <MenuSeparator />
-          <MenuItem icon={PencilIcon} onSelect={renameCurrent}>
-            Rename terminal
-          </MenuItem>
-        </If>
-        <If when={!readOnly()}>
-          <MenuSeparator />
-          <MenuItem icon={Trash2Icon} onSelect={clearTerminal}>
-            Clear
-          </MenuItem>
-        </If>
-      </MenuContent>
-    </Menu>
-  );
-
   return (
     <View class="min-h-0 flex-1 flex-col bg-background">
-      {/* Multi-terminal dock bar is shown only in the shared "main" dock, never duplicated inside single terminal tabs. */}
-      <If when={isDock}>
-        <View class="min-h-10 flex-row items-center gap-2 px-2.5 py-1.5">
-          <Scroll
-            horizontal
-            scrollbar={false}
-            fadingEdgeLength={{ start: 10, end: 18 }}
-            class="min-w-0 flex-1"
-            contentClass="flex-row items-center gap-1"
-          >
-            <Each of={list() ?? []} key={(one) => one.id}>
-              {(one) => (
-                <ContextMenu>
-                  <ContextMenuTrigger focusable={false}>
-                    <View class="flex-row items-center">
-                      <Button
-                        size="sm"
-                        variant={selected() === one().id ? "secondary" : "ghost"}
-                        accessibilityLabel={`Show ${label(one())}`}
-                        onPress={() => {
-                          selected.set(one().id);
-                          term?.focus();
-                        }}
-                      >
-                        {label(one())}
-                      </Button>
-                      <If when={mayClose()}>
-                        <IconButton
-                          size="sm"
-                          icon={CloseIcon}
-                          accessibilityLabel={`Close ${label(one())}`}
-                          onPress={() => void close(one())}
-                        />
-                      </If>
-                    </View>
-                  </ContextMenuTrigger>
-                  <If when={mayClose() || mayRename()}>
-                    <ContextMenuContent>
-                      <If when={renamePort != null && mayRename()}>
-                        <ContextMenuItem icon={PencilIcon} onSelect={() => renaming.set(one())}>
-                          Rename terminal
-                        </ContextMenuItem>
-                        <ContextMenuSeparator />
-                      </If>
-                      <If when={mayClose()}>
-                        <ContextMenuItem icon={CloseIcon} onSelect={() => void close(one())}>
-                          Close
-                        </ContextMenuItem>
-                      </If>
-                    </ContextMenuContent>
-                  </If>
-                </ContextMenu>
-              )}
-            </Each>
-            <If when={mayCreate()}>
-              <Button size="sm" variant="ghost" accessibilityLabel="New terminal" onPress={() => void create()}>
-                +
-              </Button>
-            </If>
-          </Scroll>
-          <If when={selected()}>
-            <ActionsMenu />
-          </If>
-        </View>
-      </If>
-
       <If when={failure()}>
         <Text class="px-3 py-1 text-xs text-destructive">{failure()}</Text>
       </If>
@@ -374,7 +272,12 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
         <Each of={selected() ? [selected() as string] : []} key={(id) => id}>
           {(id) => (
             <ContextMenu>
-              <ContextMenuTrigger focusable={false} class="min-h-0 flex-1 flex-col">
+              <ContextMenuTrigger
+                role="region"
+                accessible={false}
+                focusable={false}
+                class="min-h-0 flex-1 flex-col"
+              >
                 <TerminalScreen
                   terminals={terminals}
                   terminalId={id()}
@@ -387,7 +290,9 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
                   onTitleChange={(nextTitle) => {
                     const trimmed = nextTitle.trim();
                     if (!trimmed) return;
-                    oscTitles.update((prev) => (prev[id()] === trimmed ? prev : { ...prev, [id()]: trimmed }));
+                    oscTitles.update((prev) =>
+                      prev[id()] === trimmed ? prev : { ...prev, [id()]: trimmed },
+                    );
                   }}
                 />
               </ContextMenuTrigger>
@@ -419,13 +324,6 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
             </ContextMenu>
           )}
         </Each>
-
-        {/* Quiet top-right action entry on single-terminal tabs so Find/Links/Paste/Rename stay reachable without a duplicate toolbar. */}
-        <If when={!isDock && selected() != null && !findOpen()}>
-          <View class="absolute top-2 right-2 z-10">
-            <ActionsMenu />
-          </View>
-        </If>
 
         <TerminalFindBar
           open={findOpen() && selected() != null}
@@ -497,7 +395,7 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
 
 export const terminalPanelRegistration: PanelRegistration<"terminal"> = {
   kind: "terminal",
-  allowedZones: ["bottom", "center", "right"],
+  allowedZones: ["center", "right", "bottom"],
   closable: true,
   compactSheet: { openAsTab: true },
   title: (ctx) => {

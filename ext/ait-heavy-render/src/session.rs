@@ -220,6 +220,7 @@ pub(crate) struct TerminalSession {
     exited: bool,
     revision: u64,
     drag_anchor: Option<GridPoint>,
+    drag_moved: bool,
     last_selection_text: String,
     scratch_chunks: Vec<TerminalChunk>,
 }
@@ -260,6 +261,7 @@ impl TerminalSession {
             exited: false,
             revision: 0,
             drag_anchor: None,
+            drag_moved: false,
             last_selection_text: String::new(),
             scratch_chunks: Vec::new(),
         };
@@ -484,6 +486,7 @@ impl TerminalSession {
     pub(crate) fn clear(&mut self) -> Option<String> {
         self.emulator.reset();
         self.drag_anchor = None;
+        self.drag_moved = false;
         self.publish_snapshot();
         self.take_selection_change()
     }
@@ -492,6 +495,7 @@ impl TerminalSession {
     pub(crate) fn select_all(&mut self) -> Option<String> {
         self.emulator.select_all();
         self.drag_anchor = None;
+        self.drag_moved = false;
         self.publish_snapshot();
         self.take_selection_change()
     }
@@ -546,6 +550,7 @@ impl TerminalSession {
         let abs_row = self.viewport_top() + usize::from(viewport_row);
         let anchor = GridPoint::new(abs_row, col.min(self.emulator.cols().saturating_sub(1)));
         self.drag_anchor = Some(anchor);
+        self.drag_moved = false;
         self.emulator.set_selection(None);
         self.publish_snapshot();
         if let Some(text) = self.take_selection_change() {
@@ -556,10 +561,16 @@ impl TerminalSession {
     }
 
     /// Extends an active pointer drag selection to viewport cell `(col, row)`.
+    /// Ignores zero-cell jitter on the anchor cell until the drag crosses into another cell so
+    /// clicking or hovering empty space never leaves a single shaded cell behind.
     pub(crate) fn pointer_move(&mut self, col: u16, viewport_row: u16) -> Option<String> {
         let anchor = self.drag_anchor?;
         let abs_row = self.viewport_top() + usize::from(viewport_row);
         let end = GridPoint::new(abs_row, col.min(self.emulator.cols().saturating_sub(1)));
+        if !self.drag_moved && end == anchor {
+            return None;
+        }
+        self.drag_moved = true;
         self.emulator
             .set_selection(Some(SelectionRange { start: anchor, end }));
         self.publish_snapshot();
@@ -569,6 +580,7 @@ impl TerminalSession {
     /// Finishes an active pointer drag selection.
     pub(crate) fn pointer_up(&mut self) {
         self.drag_anchor = None;
+        self.drag_moved = false;
     }
 
     fn viewport_top(&self) -> usize {

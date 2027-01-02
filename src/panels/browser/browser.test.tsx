@@ -151,7 +151,7 @@ describe("Shard F-UI browser panel & bridge", () => {
 
   test("registers panel metadata and automation controller registry cleanly", () => {
     expect(browserPanelRegistration.kind).toBe("browser");
-    expect(browserPanelRegistration.allowedZones).toEqual(["center", "right"]);
+    expect(browserPanelRegistration.allowedZones).toEqual(["center", "right", "bottom"]);
 
     const stub = {
       browserId: "br-test",

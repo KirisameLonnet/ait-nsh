@@ -7,9 +7,31 @@ import type { DockAreaLayout } from "nsh/base";
 
 import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
 
+import {
+  DEFAULT_RIGHT_DOCK_SIZE,
+  DOCK_LAYOUT_VERSION,
+  parsePersistedWorkspaceLayout,
+  serializeWorkspaceLayout,
+} from "./dock-layout";
+
 export type ExplorerKind = "changes_tree" | "files" | "pull_request";
 
 export type StatusItemId = "host" | "branch" | "diff" | "context" | "usage" | "version";
+
+export interface RightDockMeta {
+  /** Whether default right-dock tabs (Changes/Files/PR or Files) have been initialized once. */
+  readonly initialized: boolean;
+  /** Whether the right dock stays open as an empty launcher when its tabs are all closed. */
+  readonly emptyOpen: boolean;
+  /** Last remembered width of the right dock. */
+  readonly size: number;
+}
+
+const DEFAULT_RIGHT_DOCK_META: RightDockMeta = {
+  initialized: false,
+  emptyOpen: false,
+  size: DEFAULT_RIGHT_DOCK_SIZE,
+};
 
 /** Quiet by default: only the host and the branch; every number lives in their popovers. */
 const DEFAULT_STATUS_ITEMS: readonly StatusItemId[] = ["host", "branch"];
@@ -19,7 +41,13 @@ const MAX_SIDEBAR_WIDTH = 600;
 
 const STATUS_KEY = "ait.shell.statusItems.v1";
 const SIDEBAR_WIDTH_KEY = "ait.shell.sidebarWidth.v1";
-const DOCK_LAYOUT_PREFIX = "ait.shell.dockLayout.v1";
+const DOCK_LAYOUT_V1_PREFIX = "ait.shell.dockLayout.v1";
+const DOCK_LAYOUT_V2_PREFIX = "ait.shell.dockLayout.v2";
+
+interface ScopedAnchor {
+  readonly panelId: string;
+  readonly scopeKey: string | null;
+}
 
 const sidebarVisibleSig = signal(true);
 const sidebarWidthSig = signal(DEFAULT_SIDEBAR_WIDTH);
@@ -28,8 +56,9 @@ const switcherOpenSig = signal(false);
 const explorerOpenSig = signal(false);
 const explorerKindSig = signal<ExplorerKind>("changes_tree");
 const layoutsSig = signal<Readonly<Record<string, DockAreaLayout>>>({});
+const rightMetaSig = signal<Readonly<Record<string, RightDockMeta>>>({});
 const activePanelsSig = signal<Readonly<Record<string, string | null>>>({});
-const anchorSig = signal<string | null>(null);
+const anchorSig = signal<ScopedAnchor | null>(null);
 const renameAgentSig = signal<{ id: string; title: string; serverId?: string } | null>(null);
 const renameTerminalSig = signal<{ id: string; title: string; serverId: string } | null>(null);
 const closeConfirmSig = signal<readonly OpenWorkspacePanel[] | null>(null);
@@ -79,7 +108,7 @@ export const explorerOpen = () => explorerOpenSig();
 export const explorerKind = () => explorerKindSig();
 export const dockLayouts = () => layoutsSig();
 export const rememberedActivePanels = () => activePanelsSig();
-export const anchorPanelId = () => anchorSig();
+export const anchorPanelId = () => anchorSig()?.panelId ?? null;
 export const renameAgent = () => renameAgentSig();
 export const renameTerminal = () => renameTerminalSig();
 export const closeConfirm = () => closeConfirmSig();
@@ -90,7 +119,29 @@ export const setDrawerOpen = (open: boolean) => drawerOpenSig.set(open);
 export const setSwitcherOpen = (open: boolean) => switcherOpenSig.set(open);
 export const setExplorerOpen = (open: boolean) => explorerOpenSig.set(open);
 export const setExplorerKind = (kind: ExplorerKind) => explorerKindSig.set(kind);
-export const setAnchorPanelId = (panelId: string | null) => anchorSig.set(panelId);
+export const setAnchorPanelId = (
+  panelId: string | null,
+  workspaceId?: string,
+  serverId?: string,
+) => {
+  if (panelId == null) {
+    anchorSig.set(null);
+    return;
+  }
+  const scopeKey = workspaceId ? dockLayoutKey(workspaceId, serverId) : null;
+  anchorSig.set({ panelId, scopeKey });
+};
+
+/** Returns the anchor panel id only when it belongs to `(workspaceId, serverId)` (or is unscoped). */
+export function anchorPanelIdFor(workspaceId: string, serverId?: string): string | null {
+  const current = anchorSig();
+  if (!current) return null;
+  if (current.scopeKey != null && current.scopeKey !== dockLayoutKey(workspaceId, serverId)) {
+    return null;
+  }
+  return current.panelId;
+}
+
 export const setRenameAgent = (
   agent: { id: string; title: string; serverId?: string } | null,
 ) => renameAgentSig.set(agent);
@@ -117,24 +168,76 @@ export function dockLayoutKey(workspaceId: string, serverId?: string): string {
 }
 
 export function dockLayoutStorageKey(workspaceId: string, serverId?: string): string {
-  return `${DOCK_LAYOUT_PREFIX}:${serverId ?? "global"}:${workspaceId}`;
+  return `${DOCK_LAYOUT_V2_PREFIX}:${serverId ?? "global"}:${workspaceId}`;
+}
+
+export function legacyDockLayoutStorageKey(workspaceId: string, serverId?: string): string {
+  return `${DOCK_LAYOUT_V1_PREFIX}:${serverId ?? "global"}:${workspaceId}`;
 }
 
 export function getDockLayout(
   workspaceId: string,
   serverId?: string,
 ): DockAreaLayout | undefined {
-  const map = layoutsSig();
-  if (serverId) {
-    return map[dockLayoutKey(workspaceId, serverId)] ?? map[workspaceId];
+  return layoutsSig()[dockLayoutKey(workspaceId, serverId)];
+}
+
+export function getRightDockMeta(workspaceId: string, serverId?: string): RightDockMeta {
+  return rightMetaSig()[dockLayoutKey(workspaceId, serverId)] ?? DEFAULT_RIGHT_DOCK_META;
+}
+
+const restoreState = new Map<string, "loading" | "loaded">();
+const dirtyWhileLoading = new Set<string>();
+const restorePromises = new Map<string, Promise<void>>();
+
+function persistWorkspaceLayout(workspaceId: string, serverId?: string) {
+  const key = dockLayoutKey(workspaceId, serverId);
+  if (restoreState.get(key) === "loading") return;
+  const layout = layoutsSig()[key];
+  if (!layout) return;
+  const meta = rightMetaSig()[key] ?? DEFAULT_RIGHT_DOCK_META;
+  const payload = serializeWorkspaceLayout({
+    version: DOCK_LAYOUT_VERSION,
+    layout,
+    rightInitialized: meta.initialized,
+    rightEmptyOpen: meta.emptyOpen,
+    rightSize: layout.right?.size ?? meta.size,
+  });
+  void Storage.setItem(dockLayoutStorageKey(workspaceId, serverId), payload);
+}
+
+export function setRightDockMeta(
+  workspaceId: string,
+  patch: Partial<RightDockMeta>,
+  serverId?: string,
+) {
+  const key = dockLayoutKey(workspaceId, serverId);
+  const current = rightMetaSig()[key] ?? DEFAULT_RIGHT_DOCK_META;
+  const next: RightDockMeta = {
+    initialized: patch.initialized ?? current.initialized,
+    emptyOpen: patch.emptyOpen ?? current.emptyOpen,
+    size: patch.size ?? current.size,
+  };
+  if (
+    next.initialized === current.initialized &&
+    next.emptyOpen === current.emptyOpen &&
+    next.size === current.size
+  ) {
+    return;
   }
-  return map[workspaceId];
+  rightMetaSig.update((map) => ({ ...map, [key]: next }));
+  if (restoreState.get(key) === "loading") {
+    dirtyWhileLoading.add(key);
+  } else {
+    persistWorkspaceLayout(workspaceId, serverId);
+  }
 }
 
 export function setDockLayout(
   workspaceId: string,
   layout: DockAreaLayout,
   serverId?: string,
+  options?: { readonly userEdit?: boolean },
 ) {
   const key = dockLayoutKey(workspaceId, serverId);
   let changed = false;
@@ -143,17 +246,32 @@ export function setDockLayout(
     changed = true;
     return { ...map, [key]: layout };
   });
-  if (changed) {
-    void Storage.setItem(dockLayoutStorageKey(workspaceId, serverId), JSON.stringify(layout));
+  if (layout.right?.size != null) {
+    const currentMeta = rightMetaSig()[key] ?? DEFAULT_RIGHT_DOCK_META;
+    if (currentMeta.size !== layout.right.size || !currentMeta.initialized) {
+      rightMetaSig.update((map) => ({
+        ...map,
+        [key]: {
+          ...currentMeta,
+          initialized: true,
+          size: layout.right!.size!,
+        },
+      }));
+    }
   }
+  if (!changed) return;
+  if (restoreState.get(key) === "loading") {
+    if (options?.userEdit) dirtyWhileLoading.add(key);
+    return;
+  }
+  persistWorkspaceLayout(workspaceId, serverId);
 }
 
 export function getRememberedActivePanel(
   workspaceId: string,
   serverId?: string,
 ): string | null | undefined {
-  const map = activePanelsSig();
-  return serverId ? (map[dockLayoutKey(workspaceId, serverId)] ?? map[workspaceId]) : map[workspaceId];
+  return activePanelsSig()[dockLayoutKey(workspaceId, serverId)];
 }
 
 export function rememberActivePanel(
@@ -166,31 +284,60 @@ export function rememberActivePanel(
   activePanelsSig.update((map) => ({ ...map, [key]: panelId }));
 }
 
-const restoredLayouts = new Set<string>();
-
-function isDockLayout(value: unknown): value is DockAreaLayout {
-  if (!value || typeof value !== "object") return false;
-  const center = (value as { center?: unknown }).center;
-  if (!center || typeof center !== "object") return false;
-  const type = (center as { type?: unknown }).type;
-  return type === "tabs" || type === "split";
-}
-
-export function restoreDockLayout(workspaceId: string, serverId?: string) {
+export function restoreDockLayout(workspaceId: string, serverId?: string): Promise<void> {
   const key = dockLayoutKey(workspaceId, serverId);
-  if (restoredLayouts.has(key)) return;
-  restoredLayouts.add(key);
-  void Storage.getItem(dockLayoutStorageKey(workspaceId, serverId)).then((raw) => {
-    if (!raw) return;
+  const existing = restorePromises.get(key);
+  if (existing) return existing;
+  restoreState.set(key, "loading");
+  const promise = (async () => {
     try {
-      const parsed: unknown = JSON.parse(raw);
-      if (isDockLayout(parsed)) {
-        layoutsSig.update((map) => ({ ...map, [key]: parsed }));
+      const v2Key = dockLayoutStorageKey(workspaceId, serverId);
+      const rawV2 = await Storage.getItem(v2Key);
+      let persisted = parsePersistedWorkspaceLayout(rawV2);
+      let migrated = false;
+      if (!persisted) {
+        const rawV1 = await Storage.getItem(legacyDockLayoutStorageKey(workspaceId, serverId));
+        persisted = parsePersistedWorkspaceLayout(rawV1);
+        migrated = persisted != null;
+      }
+      restoreState.set(key, "loaded");
+      if (dirtyWhileLoading.delete(key)) {
+        persistWorkspaceLayout(workspaceId, serverId);
+        return;
+      }
+      if (persisted) {
+        layoutsSig.update((map) => ({ ...map, [key]: persisted!.layout }));
+        rightMetaSig.update((map) => ({
+          ...map,
+          [key]: {
+            initialized: persisted!.rightInitialized ?? Boolean(persisted!.layout.right),
+            emptyOpen: persisted!.rightEmptyOpen ?? false,
+            size: persisted!.rightSize ?? persisted!.layout.right?.size ?? DEFAULT_RIGHT_DOCK_SIZE,
+          },
+        }));
+        if (migrated) {
+          persistWorkspaceLayout(workspaceId, serverId);
+        }
       }
     } catch {
+      restoreState.set(key, "loaded");
       // Ignore corrupt persisted layout and let reconciliation rebuild cleanly.
     }
-  });
+  })();
+  restorePromises.set(key, promise);
+  return promise;
+}
+
+/** Resets in-memory workspace layout caches (for tests simulating app restart). */
+export function resetDockLayoutMemory() {
+  layoutsSig.set({});
+  rightMetaSig.set({});
+  activePanelsSig.set({});
+  anchorSig.set(null);
+  tabMenuSig.set(null);
+  restoreState.clear();
+  dirtyWhileLoading.clear();
+  restorePromises.clear();
 }
 
 let statusRestored = false;

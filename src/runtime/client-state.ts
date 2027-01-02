@@ -12,6 +12,7 @@ import type {
   SidebarDisplayPrefs,
 } from "../contracts/models";
 import { isAppTarget, type OpenWorkspacePanel, type SheetStackEntry, workspaceTabTargetKey } from "../contracts/panels";
+import { hostScopedKey } from "../contracts/store-context";
 import { type AitStorePort, APP_SCOPE, type SettingsRoute } from "../contracts/stores";
 
 export interface StoragePort {
@@ -290,6 +291,12 @@ export function createClientState(
     saveLayout();
   }
 
+  const panelScopeKey = (workspaceId: string, serverId?: string): string => {
+    if (workspaceId === APP_SCOPE || !serverId) return workspaceId;
+    if (workspaceId.startsWith(`${serverId}/`) || workspaceId.includes("::")) return workspaceId;
+    return hostScopedKey(serverId, workspaceId);
+  };
+
   const members: ClientMembers = {
     sidebarPrefs: () => sidebar(),
     updateSidebarPrefs(patch) {
@@ -333,8 +340,8 @@ export function createClientState(
         attachments.update(from, () => []);
       });
     },
-    openPanels: (workspaceId) => panels.get(workspaceId),
-    activePanelId: (workspaceId) => active()[workspaceId] ?? null,
+    openPanels: (workspaceId, serverId) => panels.get(panelScopeKey(workspaceId, serverId)),
+    activePanelId: (workspaceId, serverId) => active()[panelScopeKey(workspaceId, serverId)] ?? null,
     sheetStack: () => sheets(),
     openWorkspaceTarget(target, zone = "center", at) {
       if (target.kind === "settings" && settingsArePage()) {
@@ -346,42 +353,46 @@ export function createClientState(
       // App pages need no workspace; settings is where a lost password is typed again.
       if (!scope && isAppTarget(target)) scope = { serverId: "", workspaceId: APP_SCOPE };
       if (!scope) return;
+      const scopeKey = panelScopeKey(scope.workspaceId, scope.serverId);
       const panelId = `panel-${workspaceTabTargetKey(target)}`;
       batch(() => {
-        panels.update(scope.workspaceId, (list) => {
+        panels.update(scopeKey, (list) => {
           const found = list.find((one) => one.panelId === panelId);
           // The app page replaces the one before it: closing it never uncovers an older page.
           if (scope.workspaceId === APP_SCOPE) return [found ?? { panelId, ...scope, zone, target }];
           return found ? list : [...list, { panelId, ...scope, zone, target }];
         });
-        if (!at?.background) active.update((map) => ({ ...map, [scope.workspaceId]: panelId }));
+        if (!at?.background) active.update((map) => ({ ...map, [scopeKey]: panelId }));
       });
       saveLayout();
     },
-    replaceWorkspacePanel(workspaceId, panelId, target) {
+    replaceWorkspacePanel(workspaceId, panelId, target, serverId) {
+      const scopeKey = panelScopeKey(workspaceId, serverId);
       const next = `panel-${workspaceTabTargetKey(target)}`;
       batch(() => {
-        panels.update(workspaceId, (list) =>
+        panels.update(scopeKey, (list) =>
           list
             .filter((one) => one.panelId === panelId || one.panelId !== next)
             .map((one) => (one.panelId === panelId ? { ...one, panelId: next, target } : one)),
         );
-        if (active()[workspaceId] === panelId) active.update((map) => ({ ...map, [workspaceId]: next }));
+        if (active()[scopeKey] === panelId) active.update((map) => ({ ...map, [scopeKey]: next }));
       });
       saveLayout();
     },
-    closeWorkspacePanel(workspaceId, panelId) {
+    closeWorkspacePanel(workspaceId, panelId, serverId) {
+      const scopeKey = panelScopeKey(workspaceId, serverId);
       batch(() => {
-        panels.update(workspaceId, (list) => list.filter((one) => one.panelId !== panelId));
-        if (active()[workspaceId] === panelId) {
-          active.update((map) => ({ ...map, [workspaceId]: panels.get(workspaceId).at(-1)?.panelId ?? null }));
+        panels.update(scopeKey, (list) => list.filter((one) => one.panelId !== panelId));
+        if (active()[scopeKey] === panelId) {
+          active.update((map) => ({ ...map, [scopeKey]: panels.get(scopeKey).at(-1)?.panelId ?? null }));
         }
       });
       saveLayout();
     },
-    selectWorkspacePanel(workspaceId, panelId) {
+    selectWorkspacePanel(workspaceId, panelId, serverId) {
       settingsRoute.set(null);
-      active.update((map) => ({ ...map, [workspaceId]: panelId }));
+      const scopeKey = panelScopeKey(workspaceId, serverId);
+      active.update((map) => ({ ...map, [scopeKey]: panelId }));
       saveLayout();
     },
     pushCompactSheet(entry) {

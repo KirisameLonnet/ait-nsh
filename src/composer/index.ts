@@ -11,5 +11,10 @@ export {
   type ComposerCustomSubmitPayload,
 } from "./ComposerBar";
 export { ContextWindowMeter } from "./ContextWindowMeter";
-export { composerAttachmentFile } from "./drafts";
+export {
+  clearDraftText,
+  composerAttachmentFile,
+  hasDraftText,
+  setDraftText,
+} from "./drafts";
 export { CapsuleDock } from "./CapsuleDock";

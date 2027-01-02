@@ -184,9 +184,10 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
 
 export const changesTreePanelRegistration: PanelRegistration<"changes_tree"> = {
   kind: "changes_tree",
-  allowedZones: ["right"],
+  allowedZones: ["right", "center", "bottom"],
+  defaultZone: "right",
   singleton: true,
-  closable: false,
+  closable: true,
   compactSheet: { openAsTab: false },
   title: () => "Changes",
   render: (ctx) => <ChangesTreePanel ctx={ctx} />,

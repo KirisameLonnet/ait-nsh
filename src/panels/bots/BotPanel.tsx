@@ -215,7 +215,7 @@ function BotScrollPane(props: { children: JSX.Element }) {
 export function createBotPanelRegistration<K extends WorkspaceTabKind>(kind: K): PanelRegistration<K> {
   return {
     kind,
-    allowedZones: ["center", "right"],
+    allowedZones: ["center", "right", "bottom"],
     singleton: true,
     closable: true,
     compactSheet: { openAsTab: true },

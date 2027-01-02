@@ -50,6 +50,7 @@ import {
   realtimeOwner,
   rememberSource,
   setDictationOwner,
+  setDraftText,
   setRealtimeOwner,
 } from "./drafts";
 import { createField } from "./field";
@@ -229,6 +230,11 @@ export function ComposerBar(props: ComposerBarProps) {
   });
 
   const field = createField(port, (action) => run(action));
+  effect(() => {
+    const id = own.draftId;
+    if (!isDraft() || !id) return;
+    setDraftText(id, field.text());
+  });
   const sending = () => field.view()?.sending === true || own.submitting === true;
   const running = () => isAgentBusy(agent()?.status);
   // A draft cannot name a provider before the Host's list has arrived (the original's

@@ -552,9 +552,10 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
 
 export const filesPanelRegistration: PanelRegistration<"files"> = {
   kind: "files",
-  allowedZones: ["right"],
+  allowedZones: ["right", "center", "bottom"],
+  defaultZone: "right",
   singleton: true,
-  closable: false,
+  closable: true,
   compactSheet: { openAsTab: false },
   title: () => "Files",
   render: (ctx) => <FileTreePanel ctx={ctx} />,
