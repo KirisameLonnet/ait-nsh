@@ -1,0 +1,1 @@
+`@material/material-color-utilities` 0.3.0, as published on npm (Apache-2.0, https://github.com/material-foundation/material-color-utilities), without source maps. In the tree because running the app needs no `npm install`. Do not edit: replace with a newer release as a whole.

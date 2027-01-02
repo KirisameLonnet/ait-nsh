@@ -19,6 +19,21 @@ import {
   applyGrayscaleHierarchy,
   publishThemeContrastWarnings,
 } from "./grayscale-hierarchy";
+import {
+  buildMaterialThemePreset,
+  DEFAULT_MATERIAL_CONTRAST,
+  DEFAULT_MATERIAL_SEED,
+  DEFAULT_MATERIAL_VARIANT,
+  findMaterialSeedPreset,
+  isMaterialContrast,
+  isMaterialThemeId,
+  isMaterialVariant,
+  MATERIAL_CUSTOM_THEME_ID,
+  type MaterialContrast,
+  type MaterialPaletteConfig,
+  type MaterialVariant,
+  normalizeMaterialConfig,
+} from "./material";
 import { IS_APPLE_PLATFORM, surfaceGateThemeSurfaces } from "./surface-gate";
 import {
   DEFAULT_SYNTAX_THEME_ID,
@@ -79,6 +94,7 @@ const STORAGE_KEY_THEME_ID = "ait.theme.activeId.v1";
 const STORAGE_KEY_APPEARANCE = "ait.theme.appearance.v1";
 const STORAGE_KEY_CUSTOM_THEMES = "ait.theme.customList.v1";
 const STORAGE_KEY_SYNTAX_THEME = "ait.theme.syntaxId.v1";
+const STORAGE_KEY_MATERIAL = "ait.theme.material.v1";
 
 const DEFAULT_LIGHT_SYNTAX: SyntaxThemeMap = {
   comment: { color: "#6b7280", font_style: "italic" },
@@ -103,6 +119,11 @@ const DEFAULT_DARK_SYNTAX: SyntaxThemeMap = {
 const activeThemeIdSig = signal<string>("ait-quiet-default");
 const appearanceModeSig = signal<AppearanceMode>("system");
 const syntaxThemeIdSig = signal<SyntaxThemeId | null>(null);
+const materialConfigSig = signal<MaterialPaletteConfig>({
+  seedHex: DEFAULT_MATERIAL_SEED,
+  variant: DEFAULT_MATERIAL_VARIANT,
+  contrast: DEFAULT_MATERIAL_CONTRAST,
+});
 const builtinPresetsSig = signal<readonly RegisteredThemePreset[]>([]);
 const customPresetsSig = signal<readonly RegisteredThemePreset[]>([]);
 const lastThemeErrorSig = signal<string | null>(null);
@@ -113,6 +134,10 @@ export const activeThemeId = () => activeThemeIdSig();
 export const appearanceMode = () => appearanceModeSig();
 export const resolvedColorScheme = () => colorScheme();
 export const syntaxThemeId = () => syntaxThemeIdSig();
+export const materialConfig = () => materialConfigSig();
+export const materialSeedHex = () => materialConfigSig().seedHex;
+export const materialVariant = () => materialConfigSig().variant;
+export const materialContrast = () => materialConfigSig().contrast;
 export const systemThemeSwatch = computed<string | null>(() => normalizeAccentHex(accentColor()));
 export const isSystemThemeAvailable = computed<boolean>(() => systemThemeSwatch() !== null);
 export const builtinThemePresets = () => builtinPresetsSig();
@@ -121,13 +146,54 @@ export const allThemePresets = computed<readonly RegisteredThemePreset[]>(() => 
   ...builtinPresetsSig(),
   ...customPresetsSig(),
 ]);
-export const activeThemePreset = computed<RegisteredThemePreset | undefined>(() =>
-  resolveEffectivePreset({
-    activeId: activeThemeIdSig(),
+
+function resolveBusEffectivePreset(
+  activeId: string,
+  presets: readonly RegisteredThemePreset[],
+): RegisteredThemePreset | undefined {
+  const cfg = materialConfigSig();
+  if (activeId === SYSTEM_THEME_ID) {
+    const accent = normalizeAccentHex(accentColor());
+    if (accent) {
+      return buildMaterialThemePreset({
+        id: SYSTEM_THEME_ID,
+        label: "System",
+        seedHex: accent,
+        variant: cfg.variant,
+        contrast: cfg.contrast,
+      });
+    }
+    return builtinPresetsSig()[0];
+  }
+  if (activeId === MATERIAL_CUSTOM_THEME_ID) {
+    return buildMaterialThemePreset({
+      id: MATERIAL_CUSTOM_THEME_ID,
+      label: "Custom",
+      seedHex: cfg.seedHex,
+      variant: cfg.variant,
+      contrast: cfg.contrast,
+    });
+  }
+  const seedPreset = findMaterialSeedPreset(activeId);
+  if (seedPreset) {
+    return buildMaterialThemePreset({
+      id: seedPreset.id,
+      label: seedPreset.label,
+      seedHex: seedPreset.seedHex,
+      variant: cfg.variant,
+      contrast: cfg.contrast,
+    });
+  }
+  return resolveEffectivePreset({
+    activeId,
     accentHex: accentColor(),
     defaultPreset: builtinPresetsSig()[0],
-    presets: allThemePresets(),
-  }),
+    presets,
+  });
+}
+
+export const activeThemePreset = computed<RegisteredThemePreset | undefined>(() =>
+  resolveBusEffectivePreset(activeThemeIdSig(), allThemePresets()),
 );
 export const lastThemeError = () => lastThemeErrorSig();
 
@@ -281,18 +347,28 @@ export function compileThemeJson(
   return compiled;
 }
 
+function busApplyKey(activeId: string): string {
+  const cfg = materialConfigSig();
+  const base = computeThemeApplyKey({
+    mode: colorScheme(),
+    accentHex: accentColor(),
+    activeId,
+    syntaxThemeId: syntaxThemeIdSig(),
+  });
+  return `${base}|${cfg.seedHex}|${cfg.variant}|${cfg.contrast}`;
+}
+
+function persistMaterialConfig(): void {
+  void Storage.setItem(STORAGE_KEY_MATERIAL, JSON.stringify(materialConfigSig()));
+}
+
 function commitEffectiveTheme(
   activeId: string,
   effective: RegisteredThemePreset,
   persist: boolean,
 ): boolean {
   const nextSyntax = syntaxThemeIdSig();
-  const nextKey = computeThemeApplyKey({
-    mode: colorScheme(),
-    accentHex: accentColor(),
-    activeId,
-    syntaxThemeId: nextSyntax,
-  });
+  const nextKey = busApplyKey(activeId);
   try {
     const appTheme = compileThemeJson(effective.id, effective.label, effective.json, nextSyntax);
     selectTheme(appTheme);
@@ -323,12 +399,7 @@ export function applyThemePreset(preset: RegisteredThemePreset): boolean {
  * the OS temporarily reports no accent color (display falls back to default).
  */
 export function applySystemTheme(persist = true): boolean {
-  const effective = resolveEffectivePreset({
-    activeId: SYSTEM_THEME_ID,
-    accentHex: accentColor(),
-    defaultPreset: builtinPresetsSig()[0],
-    presets: allThemePresets(),
-  });
+  const effective = resolveBusEffectivePreset(SYSTEM_THEME_ID, allThemePresets());
   if (!effective) {
     activeThemeIdSig.set(SYSTEM_THEME_ID);
     if (persist) void Storage.setItem(STORAGE_KEY_THEME_ID, SYSTEM_THEME_ID);
@@ -337,9 +408,98 @@ export function applySystemTheme(persist = true): boolean {
   return commitEffectiveTheme(SYSTEM_THEME_ID, effective, persist);
 }
 
+/** Selects a curated Material You seed preset (`material-seed-*`). */
+export function applyMaterialSeedPreset(presetId: string, persist = true): boolean {
+  const seedPreset = findMaterialSeedPreset(presetId);
+  if (!seedPreset) {
+    lastThemeErrorSig.set(`Unknown Material seed preset: ${presetId}`);
+    return false;
+  }
+  materialConfigSig.update((prev) => ({ ...prev, seedHex: seedPreset.seedHex }));
+  if (persist) persistMaterialConfig();
+  const effective = resolveBusEffectivePreset(seedPreset.id, allThemePresets());
+  return effective ? commitEffectiveTheme(seedPreset.id, effective, persist) : false;
+}
+
+/**
+ * Applies a custom Material You seed color (from HCT sliders, hex entry, or image extraction).
+ * Pass `{ persist: false }` during continuous drag and `{ persist: true }` on commit.
+ */
+export function applyCustomMaterialSeed(
+  seedHex: string,
+  options?: { readonly persist?: boolean },
+): boolean {
+  const normalized = normalizeAccentHex(seedHex);
+  if (!normalized) {
+    lastThemeErrorSig.set(`Invalid seed color: ${seedHex}`);
+    return false;
+  }
+  const persist = options?.persist ?? true;
+  materialConfigSig.update((prev) => ({ ...prev, seedHex: normalized }));
+  if (persist) persistMaterialConfig();
+  const effective = resolveBusEffectivePreset(MATERIAL_CUSTOM_THEME_ID, allThemePresets());
+  return effective ? commitEffectiveTheme(MATERIAL_CUSTOM_THEME_ID, effective, persist) : false;
+}
+
+function isDynamicThemeActive(id: string): boolean {
+  return id === SYSTEM_THEME_ID || isMaterialThemeId(id);
+}
+
+/** Updates the Material You style variant and immediately repaints when a dynamic theme is active. */
+export function setMaterialVariant(
+  variant: MaterialVariant,
+  options?: { readonly persist?: boolean; readonly activateIfStatic?: boolean },
+): boolean {
+  const nextVariant = isMaterialVariant(variant) ? variant : DEFAULT_MATERIAL_VARIANT;
+  const persist = options?.persist ?? true;
+  materialConfigSig.update((prev) => ({ ...prev, variant: nextVariant }));
+  if (persist) persistMaterialConfig();
+
+  const curId = activeThemeIdSig();
+  const targetId = isDynamicThemeActive(curId)
+    ? curId
+    : options?.activateIfStatic
+      ? isSystemThemeAvailable()
+        ? SYSTEM_THEME_ID
+        : MATERIAL_CUSTOM_THEME_ID
+      : null;
+  if (!targetId) return true;
+  const effective = resolveBusEffectivePreset(targetId, allThemePresets());
+  return effective ? commitEffectiveTheme(targetId, effective, persist) : false;
+}
+
+/** Updates the Material You contrast level and immediately repaints when a dynamic theme is active. */
+export function setMaterialContrast(
+  contrast: MaterialContrast,
+  options?: { readonly persist?: boolean; readonly activateIfStatic?: boolean },
+): boolean {
+  const nextContrast = isMaterialContrast(contrast) ? contrast : DEFAULT_MATERIAL_CONTRAST;
+  const persist = options?.persist ?? true;
+  materialConfigSig.update((prev) => ({ ...prev, contrast: nextContrast }));
+  if (persist) persistMaterialConfig();
+
+  const curId = activeThemeIdSig();
+  const targetId = isDynamicThemeActive(curId)
+    ? curId
+    : options?.activateIfStatic
+      ? isSystemThemeAvailable()
+        ? SYSTEM_THEME_ID
+        : MATERIAL_CUSTOM_THEME_ID
+      : null;
+  if (!targetId) return true;
+  const effective = resolveBusEffectivePreset(targetId, allThemePresets());
+  return effective ? commitEffectiveTheme(targetId, effective, persist) : false;
+}
+
 export function applyThemeById(id: string): boolean {
   if (id === SYSTEM_THEME_ID) {
     return applySystemTheme(true);
+  }
+  if (id === MATERIAL_CUSTOM_THEME_ID) {
+    return applyCustomMaterialSeed(materialConfigSig().seedHex, { persist: true });
+  }
+  if (findMaterialSeedPreset(id)) {
+    return applyMaterialSeedPreset(id, true);
   }
   const target = allThemePresets().find((p) => p.id === id);
   if (!target) {
@@ -359,12 +519,7 @@ export function setSyntaxTheme(id: SyntaxThemeId, persist = true): boolean {
   if (persist) {
     void Storage.setItem(STORAGE_KEY_SYNTAX_THEME, resolved);
   }
-  const effective = resolveEffectivePreset({
-    activeId: activeThemeIdSig(),
-    accentHex: accentColor(),
-    defaultPreset: builtinPresetsSig()[0],
-    presets: allThemePresets(),
-  });
+  const effective = resolveBusEffectivePreset(activeThemeIdSig(), allThemePresets());
   return effective ? commitEffectiveTheme(activeThemeIdSig(), effective, false) : false;
 }
 
@@ -432,11 +587,12 @@ function wireReactiveSystemAccent(): void {
   if (reactiveAccentWired) return;
   reactiveAccentWired = true;
   effect(() => {
-    const mode = colorScheme();
-    const accent = accentColor();
+    colorScheme();
+    accentColor();
     const activeId = activeThemeIdSig();
-    const syntax = syntaxThemeIdSig();
-    const nextKey = computeThemeApplyKey({ mode, accentHex: accent, activeId, syntaxThemeId: syntax });
+    syntaxThemeIdSig();
+    materialConfigSig();
+    const nextKey = busApplyKey(activeId);
     if (nextKey === lastAppliedKey) return;
     if (activeId !== SYSTEM_THEME_ID) {
       lastAppliedKey = nextKey;
@@ -448,19 +604,9 @@ function wireReactiveSystemAccent(): void {
       pendingReactiveApply = false;
       const curId = activeThemeIdSig();
       if (curId !== SYSTEM_THEME_ID) return;
-      const curKey = computeThemeApplyKey({
-        mode: colorScheme(),
-        accentHex: accentColor(),
-        activeId: curId,
-        syntaxThemeId: syntaxThemeIdSig(),
-      });
+      const curKey = busApplyKey(curId);
       if (curKey === lastAppliedKey) return;
-      const effective = resolveEffectivePreset({
-        activeId: curId,
-        accentHex: accentColor(),
-        defaultPreset: builtinPresetsSig()[0],
-        presets: allThemePresets(),
-      });
+      const effective = resolveBusEffectivePreset(curId, allThemePresets());
       if (effective) {
         commitEffectiveTheme(curId, effective, false);
       }
@@ -472,7 +618,7 @@ function wireReactiveSystemAccent(): void {
  * Initializes the theme bus before first frame render:
  * 1. Synchronously applies the platform default preset without overwriting Storage.
  * 2. Reacts to runtime `accentColor()` and `colorScheme()` changes without loops or flash.
- * 3. Asynchronously restores persisted appearance, syntax theme, custom themes, and active theme ID.
+ * 3. Asynchronously restores persisted appearance, Material You config, syntax theme, custom themes, and active theme ID.
  */
 export function initThemeBus(builtinPresets: readonly RegisteredThemePreset[] = []): void {
   if (builtinPresets.length > 0) {
@@ -480,23 +626,19 @@ export function initThemeBus(builtinPresets: readonly RegisteredThemePreset[] = 
   }
 
   const initialId = resolveInitialThemeId(platform.os, null);
-  const initialEffective = resolveEffectivePreset({
-    activeId: initialId,
-    accentHex: accentColor(),
-    defaultPreset: builtinPresetsSig()[0],
-    presets: builtinPresetsSig(),
-  });
+  const initialEffective = resolveBusEffectivePreset(initialId, builtinPresetsSig());
   if (initialEffective) {
     commitEffectiveTheme(initialId, initialEffective, false);
   }
   wireReactiveSystemAccent();
 
   void (async () => {
-    const [savedMode, savedCustom, savedId, savedSyntax] = await Promise.all([
+    const [savedMode, savedCustom, savedId, savedSyntax, savedMaterial] = await Promise.all([
       Storage.getItem(STORAGE_KEY_APPEARANCE),
       Storage.getItem(STORAGE_KEY_CUSTOM_THEMES),
       Storage.getItem(STORAGE_KEY_THEME_ID),
       Storage.getItem(STORAGE_KEY_SYNTAX_THEME),
+      Storage.getItem(STORAGE_KEY_MATERIAL),
     ]);
 
     if (savedMode === "light" || savedMode === "dark" || savedMode === "system") {
@@ -506,6 +648,16 @@ export function initThemeBus(builtinPresets: readonly RegisteredThemePreset[] = 
 
     if (savedSyntax && isSyntaxThemeId(savedSyntax)) {
       syntaxThemeIdSig.set(savedSyntax);
+    }
+
+    if (savedMaterial) {
+      try {
+        materialConfigSig.set(normalizeMaterialConfig(JSON.parse(savedMaterial)));
+      } catch {
+        materialConfigSig.set(normalizeMaterialConfig(null));
+      }
+    } else {
+      materialConfigSig.set(normalizeMaterialConfig(null));
     }
 
     let customs: RegisteredThemePreset[] = [];
@@ -527,15 +679,18 @@ export function initThemeBus(builtinPresets: readonly RegisteredThemePreset[] = 
       }
     }
 
-    const resolvedId = resolveInitialThemeId(platform.os, savedId);
-    const effective = resolveEffectivePreset({
-      activeId: resolvedId,
-      accentHex: accentColor(),
-      defaultPreset: builtinPresetsSig()[0],
-      presets: [...builtinPresetsSig(), ...customs],
-    });
+    const allPresets = [...builtinPresetsSig(), ...customs];
+    const rawResolvedId = resolveInitialThemeId(platform.os, savedId);
+    const knownId =
+      rawResolvedId === SYSTEM_THEME_ID ||
+      isMaterialThemeId(rawResolvedId) ||
+      allPresets.some((p) => p.id === rawResolvedId)
+        ? rawResolvedId
+        : resolveInitialThemeId(platform.os, null);
+
+    const effective = resolveBusEffectivePreset(knownId, allPresets);
     if (effective) {
-      commitEffectiveTheme(resolvedId, effective, false);
+      commitEffectiveTheme(knownId, effective, false);
     }
   })();
 }
