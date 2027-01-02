@@ -7,7 +7,7 @@ import { Badge, Button, Progress } from "@/ui";
 import { MicrophoneContext } from "@/voice/microphone";
 
 import { errorText } from "./account";
-import { isNarrow, SettingsCard, SettingsRow } from "./settings-ui";
+import { isNarrow, SettingsCard, SettingsRow, settingsCardPadX } from "./settings-ui";
 
 const POLL_MS = 100;
 /** The smoothed RMS of ordinary speech fills about half of the bar. */
@@ -131,7 +131,12 @@ export function MicrophonePermissionRow(props?: MicrophonePermissionRowProps) {
   );
 }
 
-export function MicrophoneTestCard() {
+export interface MicrophoneTestCardProps {
+  /** Omit the outer `SettingsCard` when embedded inside a `SettingsGroup`. */
+  readonly bare?: boolean;
+}
+
+export function MicrophoneTestCard(props?: MicrophoneTestCardProps) {
   const microphone = MicrophoneContext();
   const level = signal(0);
   const active = signal(false);
@@ -176,27 +181,49 @@ export function MicrophoneTestCard() {
     };
   };
 
-  return (
-    <SettingsCard class="gap-3.5 p-5">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-sm font-medium text-foreground">Microphone test</Text>
-        <Button
-          size="sm"
-          variant={active() ? "destructive" : isNarrow() ? "ghost" : "outline"}
-          onPress={() => (active() ? stop() : void start().catch((error) => failure.set(errorText(error))))}
-        >
-          {active() ? "Stop" : "Test"}
-        </Button>
-      </View>
-      <Progress
-        value={level()}
-        trackClass="h-1.5 rounded-full bg-border"
-        indicatorClass="h-1.5 rounded-full bg-success"
+  const description = () => {
+    if (failure()) return failure()!;
+    if (active()) return `Level ${level()}%`;
+    return "Check live microphone input level.";
+  };
+
+  const content = () => (
+    <View>
+      <SettingsRow
+        title="Microphone test"
+        description={description()}
+        descriptionTone={failure() ? "destructive" : "muted"}
+        wrapDescription
+        trailing={
+          <Button
+            size="sm"
+            variant={active() ? "destructive" : isNarrow() ? "ghost" : "outline"}
+            onPress={() => (active() ? stop() : void start().catch((error) => failure.set(errorText(error))))}
+          >
+            {active() ? "Stop" : "Test"}
+          </Button>
+        }
       />
-      <If when={active()}>
-        <Text class="text-xs text-muted-foreground">Level {level()}%</Text>
-      </If>
-      <If when={failure()}>{(text) => <Text class="text-xs text-destructive">{text()}</Text>}</If>
-    </SettingsCard>
+      <View class="pb-3">
+        <Progress
+          value={level()}
+          trackClass="h-1.5 rounded-full bg-ait-selected"
+          indicatorClass="h-1.5 rounded-full bg-success"
+        />
+      </View>
+    </View>
+  );
+
+  return (
+    <If
+      when={props?.bare}
+      else={
+        <SettingsCard class={`${settingsCardPadX()} py-1.5`}>
+          {content()}
+        </SettingsCard>
+      }
+    >
+      {content()}
+    </If>
   );
 }

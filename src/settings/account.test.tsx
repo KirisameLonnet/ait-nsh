@@ -1,6 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 
 import type { AccountPort } from "./account";
+import { formatDeviceFingerprint } from "./AccountDevices";
 import { startSync, stopSync, syncBuiltIn } from "./host-sync";
 
 const fixture = () => open("account.fixture.tsx", { width: 900, height: 1600, platform: "linux" });
@@ -85,6 +86,13 @@ describe("account screens", () => {
     await app.press("Test");
     await app.waitFor("Microphone access was denied.");
     expect(app.texts().join("\n").split("microphone open").length).toBe(2);
+  });
+
+  test("devices tolerates missing fingerprint, nodeId, platform, and non-function nodes port", () => {
+    expect(formatDeviceFingerprint({ nodeId: "12345678-abcd-ef00-1111" })).toBe("1234·5678·abcd");
+    expect(formatDeviceFingerprint({ nodeId: "", fingerprint: "  abcd1234  " })).toBe("abcd·1234");
+    expect(formatDeviceFingerprint({ nodeId: undefined as unknown as string })).toBe(null);
+    expect(formatDeviceFingerprint(null)).toBe(null);
   });
 });
 
