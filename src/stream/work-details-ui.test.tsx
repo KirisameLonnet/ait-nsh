@@ -160,4 +160,19 @@ describe("Work details interactive stream behavior", () => {
       app.dispose();
     }
   });
+
+  test("keeps tool group summary title and failed step text neutral when a step fails", async () => {
+    const app = await open("./work-details.fixture.tsx", OPEN);
+    try {
+      await app.waitFor("Edited 2 files, ran 2 commands");
+      await app.waitFor("Ran 1 command, read 1 file");
+      await app.waitFor("Ran npm run integration");
+
+      const neutralColor = app.spanStyle("text:Edited 2 files, ran 2 commands").color;
+      expect(app.spanStyle("text:Ran 1 command, read 1 file").color).toBe(neutralColor);
+      expect(app.spanStyle("text:Ran npm run integration").color).toBe(neutralColor);
+    } finally {
+      app.dispose();
+    }
+  });
 });

@@ -2,7 +2,7 @@
 // online host yet, the SignedInScreen waiting view.
 
 import type { AccountNode } from "ait-client-core";
-import { appInfo, colorScheme, effect, Image, openUrl, platform, Scroll, signal, Text, token, View } from "nsh";
+import { appInfo, colorScheme, effect, Image, linkedSignal, openUrl, platform, Scroll, signal, Text, token, View } from "nsh";
 
 import darkLockup from "../../resources/brand/lockup-stacked-dark.svg";
 import lightLockup from "../../resources/brand/lockup-stacked.svg";
@@ -35,11 +35,10 @@ export function NoHost() {
   const store = AitStoreContext();
   const accountPort = AccountContext();
   const account = useAccount(accountPort);
-  const chooseAnotherWay = signal(false);
-
-  // Signing out resets the "connect another way" override.
-  effect(() => {
-    if (!signedIn(account())) chooseAnotherWay.set(false);
+  // Signing out (or account auth state change) resets the "connect another way" override.
+  const chooseAnotherWay = linkedSignal(() => {
+    signedIn(account());
+    return false;
   });
 
   // Settings opened from here have no workspace to be a tab of: they cover the welcome screen.
@@ -101,14 +100,14 @@ export function SignedInScreen(props: { readonly onOtherConnection?: () => void 
   const store = AitStoreContext();
   const accountPort = AccountContext();
   const account = useAccount(accountPort);
-  const nodes = signal<readonly AccountNode[]>([]);
+  const isSignedIn = () => signedIn(account());
+  const nodes = linkedSignal<readonly AccountNode[]>(() => {
+    isSignedIn();
+    return [];
+  });
 
   effect(() => {
-    const view = account();
-    if (!signedIn(view)) {
-      nodes.set([]);
-      return;
-    }
+    if (!isSignedIn()) return;
     let active = true;
     void accountPort
       .nodes()
