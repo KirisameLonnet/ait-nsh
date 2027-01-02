@@ -3,8 +3,11 @@
 
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { View } from "nsh";
+import { titleBar } from "nsh/desktop";
 
 import { SplitViewHeader } from "@/ui";
+
+import { titleBarArea } from "./title-bar-area";
 
 export function TitleBarChrome(props: {
   leading?: JSX.Element;
@@ -12,6 +15,14 @@ export function TitleBarChrome(props: {
   class?: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const fullScreenFallbackStyle = (): ViewStyle | null => {
+    const area = titleBarArea();
+    if (area.height > 0 && titleBar().height === 0) {
+      return { height: area.height, minHeight: area.height };
+    }
+    return null;
+  };
+
   return (
     <SplitViewHeader
       // A "content" header wears the system's header material on macOS, which no class or style of
@@ -26,7 +37,7 @@ export function TitleBarChrome(props: {
       }
       trailing={props.trailing}
       class={props.class}
-      style={props.style}
+      style={[fullScreenFallbackStyle(), props.style]}
     />
   );
 }

@@ -1,6 +1,7 @@
 // Runtime lifecycle bridges for desktop notifications (with foreground suppression, click
 // routing, and badge sync), `ait://` deep links, and CLI / file-manager open-project routing.
 
+import { DesktopHost } from "ait-desktop-host";
 import {
   cleanup,
   effect,
@@ -16,6 +17,7 @@ import { Application, isAvailable as desktopAvailable, Window, windowState } fro
 import type { AitStorePort } from "@/contracts";
 import { attentionEvents, type AgentAttentionSnap } from "../desktop/attention";
 import { resolveNotificationPrefs } from "@/settings/app-prefs";
+import { activeThemePreset, windowBackdropOpaqueColor } from "@/theme";
 import { toast } from "@/ui";
 
 import { navigate, type NavigationTarget } from "./desktop-navigation";
@@ -74,6 +76,25 @@ export function placeWindowControls(): void {
     untracked(() =>
       window?.set({ titleBar: { style: "hidden", height: 44, controlsOffset: null } }),
     );
+  });
+}
+
+/**
+ * Keeps macOS's full-screen slide-down title bar colored to the active theme's opaque window
+ * backdrop when the menu bar auto-hides, and restores the system bar on cleanup.
+ */
+export function syncFullScreenBarColor(): void {
+  if (!desktopAvailable || platform.os !== "macos") return;
+  const host = DesktopHost as unknown as {
+    setFullScreenBarColor?: (color: string | null) => void;
+  };
+  if (typeof host.setFullScreenBarColor !== "function") return;
+  effect(() => {
+    activeThemePreset();
+    host.setFullScreenBarColor?.(windowBackdropOpaqueColor());
+  });
+  cleanup(() => {
+    host.setFullScreenBarColor?.(null);
   });
 }
 

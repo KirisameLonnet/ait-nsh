@@ -9,6 +9,7 @@
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod desktop;
+mod full_screen_bar;
 
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -520,6 +521,14 @@ impl DesktopHost {
             let _ = (path, sys);
             false
         }
+    }
+
+    /// Sets the opaque `#rrggbb` background color of macOS's full-screen slide-down title bar
+    /// when the menu bar auto-hides, or restores the system bar when `color` is `None`.
+    ///
+    /// Does nothing on platforms other than macOS.
+    pub fn set_full_screen_bar_color(color: Option<String>) {
+        full_screen_bar::set_full_screen_bar_color(color);
     }
 }
 

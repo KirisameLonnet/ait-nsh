@@ -12,7 +12,6 @@ import {
   type DockAreaRef,
   type DockNode,
 } from "nsh/base";
-import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
 import { OpenInEditorButton } from "@/desktop/OpenInEditorButton";
@@ -84,6 +83,7 @@ import {
 import { StatusBar } from "./StatusBar";
 import { NewTabMenu, TabBarOverflowMenu, TabMenuItems } from "./TabMenu";
 import { Breadcrumb, pagePath } from "./Breadcrumb";
+import { titleBarArea } from "./title-bar-area";
 import { TitleBarChrome } from "./TitleBarChrome";
 
 interface WorkspaceScope {
@@ -583,7 +583,7 @@ function DockWorkspace(props: {
     const shown = group?.panels[group.activeIndex ?? 0];
     const width = shown ? widths().get(shown) : undefined;
     if (!group || !width) return null;
-    const chrome = titleBar();
+    const chrome = titleBarArea();
     const reserve =
       STRIP_RESERVE +
       (tools().get(group.id ?? -1) ?? TOOLS_WIDTH) +

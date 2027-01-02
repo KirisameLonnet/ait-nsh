@@ -8,6 +8,7 @@ import {
   startDeepLinkAndOpenProjectRouting,
   placeWindowControls,
   startDesktopNotifications,
+  syncFullScreenBarColor,
 } from "./desktop-bridge";
 import { createDesktopOpenerPort } from "../desktop/opener";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
@@ -122,6 +123,7 @@ export function createRuntime() {
     effect(state.presence);
     effect(() => leaveHiddenHost(state.store));
     placeWindowControls();
+    syncFullScreenBarColor();
     startDesktopNotifications(state.store);
     startAccount();
     effect(() => {

@@ -7,6 +7,12 @@ export {
   taskboardPanelRegistration,
 } from "./register-panels";
 export { StatusBar } from "./StatusBar";
+export {
+  FULL_SCREEN_TITLE_BAR_HEIGHT,
+  resolveTitleBarArea,
+  type ResolveTitleBarAreaParams,
+  titleBarArea,
+} from "./title-bar-area";
 export { TitleBarChrome } from "./TitleBarChrome";
 export { CompactHeader } from "./CompactHeader";
 export { SheetStack } from "./SheetStack";

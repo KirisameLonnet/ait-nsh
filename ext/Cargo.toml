@@ -64,6 +64,12 @@ wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
 
 # Operating systems.
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false }
+objc2-foundation = { version = "0.3.2", default-features = false }
+objc2-quartz-core = { version = "0.3.2", default-features = false }
 rustix = { version = "1.1", default-features = false, features = ["std"] }
 windows-sys = "0.61"
 

@@ -167,6 +167,14 @@ function activeSidebarColor(override?: string): string {
 }
 
 /**
+ * Reactive opaque `#rrggbb` color of the active theme's unified window backdrop (`ait-sidebar`),
+ * matching the solid window ground in both light and dark modes without altering theme tokens.
+ */
+export function windowBackdropOpaqueColor(sidebarColor?: string): string {
+  return computeBackdropTint(colorScheme() === "dark", activeSidebarColor(sidebarColor), true);
+}
+
+/**
  * Row states on a pane: translucent layers of the foreground, so they lift off any material (light
  * on dark, dark on light) instead of painting a theme color that may be darker than what is under it.
  */
