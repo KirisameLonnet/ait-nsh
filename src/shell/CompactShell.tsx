@@ -6,7 +6,7 @@
 import { effect, safeArea, untracked, View, windowSize } from "nsh";
 import { BackHandler } from "nsh/mobile";
 
-import { IconClock, IconSettings, LeftSidebar } from "@/sidebar";
+import { IconClock, IconSettings, LeftSidebar, newWorkspaceOpen, NewWorkspacePage } from "@/sidebar";
 import { SURFACE_TIER } from "@/theme";
 import { Button, ListTodoIcon, NavDrawer, Sheet, SheetContent } from "@/ui";
 
@@ -109,12 +109,16 @@ export function CompactShell() {
       }
     >
       <View class="relative flex-1 bg-background">
-        <If when={appPanel(store)} else={
-          <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
-            <TabDeck />
+        <If when={newWorkspaceOpen()} else={
+          <If when={appPanel(store)} else={
+            <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
+              <TabDeck />
+            </If>
+          }>
+            <AppPanel />
           </If>
         }>
-          <AppPanel />
+          <NewWorkspacePage />
         </If>
         <CompactHeader />
         <Sheet open={explorerOpen()} onOpenChange={(open) => setExplorerOpen(open)}>

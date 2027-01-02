@@ -25,9 +25,9 @@ import {
   DialogTitle,
   Icon,
   IconButton,
-  Input,
   ReadingCanvas,
   ScrollEdgeFade,
+  SearchInput,
   Select,
   SelectContent,
   SelectItem,
@@ -254,7 +254,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
   const searchField = () => (
     <View class="min-w-0 flex-1 flex-row items-center gap-1">
       <View class="min-w-0 flex-1">
-        <Input
+        <SearchInput
           size="sm"
           accessibilityLabel="Search tasks"
           placeholder="Search tasks, projects or models…"

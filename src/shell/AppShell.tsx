@@ -6,6 +6,7 @@ import { isAvailable as desktopAvailable, Window } from "nsh/desktop";
 
 import {
   AitStoreContext,
+  APP_SCOPE,
   CommandRegistryContext,
   DaemonClientContext,
   InteractionContext,
@@ -17,7 +18,7 @@ import { setupApplicationMenu } from "@/desktop/menu";
 import { NoHost } from "@/hosts";
 import { BotPortContext } from "@/panels/bots";
 import { QuickOpenModal } from "@/panels/files";
-import { setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
+import { newWorkspaceOpen, setNewWorkspaceOpen, setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
 import { Toaster, toast } from "@/ui";
 import { UsageTrayPublisher } from "@/usage";
 import { VoiceControlsContext } from "@/voice";
@@ -59,12 +60,38 @@ export function AppShell() {
     if (message) toast.error(message);
   });
 
-  // Picking another workspace leaves the settings page; other tabs and panels do it in the store.
+  // Picking another workspace leaves the settings page and the new-workspace page.
   let shownWorkspace: string | undefined;
   effect(() => {
     const next = `${store.activeServerId()}/${store.activeWorkspaceId()}`;
-    if (shownWorkspace !== undefined && next !== shownWorkspace) untracked(() => store.closeSettings());
+    if (shownWorkspace !== undefined && next !== shownWorkspace) {
+      untracked(() => {
+        store.closeSettings();
+        setNewWorkspaceOpen(false);
+      });
+    }
     shownWorkspace = next;
+  });
+
+  // Opening New Workspace clears Settings and any covering app-scope panel so it shows in front.
+  effect(() => {
+    if (!newWorkspaceOpen()) return;
+    untracked(() => {
+      if (store.settingsRoute() != null) store.closeSettings();
+      const open = appPanel(store);
+      if (open) store.closeWorkspacePanel(APP_SCOPE, open.panelId);
+    });
+  });
+
+  // Opening Settings or an app-scope panel (Task Board, History, Schedules) leaves New Workspace.
+  effect(() => {
+    const route = store.settingsRoute();
+    const open = appPanel(store);
+    if (route != null || open != null) {
+      untracked(() => {
+        if (newWorkspaceOpen()) setNewWorkspaceOpen(false);
+      });
+    }
   });
 
   // A window resized across the phone width keeps its settings: a page when wide, a tab when narrow.

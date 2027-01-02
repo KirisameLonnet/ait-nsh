@@ -3,7 +3,7 @@
 import { computed, keymap, linkedSignal, Scroll, Text, View } from "nsh";
 
 import { CommandRegistryContext } from "@/contracts";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, Input } from "@/ui";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, SearchInput } from "@/ui";
 
 import { isMac } from "./commands";
 import { jumpKeys, type ShortcutSection, SHORTCUTS } from "./shortcuts";
@@ -56,7 +56,7 @@ export function ShortcutsDialog() {
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
         </DialogHeader>
-        <Input
+        <SearchInput
           size="sm"
           placeholder="Search shortcuts"
           accessibilityLabel="Search shortcuts"

@@ -51,6 +51,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  SearchInput,
   SegmentedControl,
   SegmentedControlItem,
   Sheet,
@@ -937,7 +938,7 @@ export function ShortcutsSettingsPage() {
         </Button>
       </View>
 
-      <Input
+      <SearchInput
         size="sm"
         value={querySig()}
         placeholder="Filter commands…"

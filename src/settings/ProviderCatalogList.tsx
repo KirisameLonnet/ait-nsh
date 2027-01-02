@@ -5,7 +5,7 @@
 import { computed, horizontalSizeClass, signal, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { Button, Input } from "@/ui";
+import { Button, SearchInput } from "@/ui";
 
 import { ACP_PROVIDER_CATALOG, type AcpCatalogEntry } from "./acp-catalog";
 import { useProvidersPort } from "./providers-port";
@@ -63,7 +63,7 @@ export function ProviderCatalogList(props: ProviderCatalogListProps) {
     <View class="gap-3">
       <Text class="text-xs font-semibold text-muted-foreground">Add provider</Text>
 
-      <Input
+      <SearchInput
         size="sm"
         value={search()}
         placeholder="Search providers"

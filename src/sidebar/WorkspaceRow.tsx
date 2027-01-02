@@ -64,6 +64,8 @@ import {
   setArchiveTarget,
   setLabelManagerOpen,
   setMembersTarget,
+  newWorkspaceOpen,
+  setNewWorkspaceOpen,
   setRenameTarget,
   setShareTarget,
   reorderPinned,
@@ -117,7 +119,8 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
   const may = (method: string) => mayWrite(store, props.workspace, method);
   const hovered = signal(false);
   const menuOpen = signal(false);
-  const active = computed(() => store.activeWorkspaceId() === props.workspace.id);
+  // The New workspace page covers the workspace, so its row is the selected one.
+  const active = computed(() => !newWorkspaceOpen() && store.activeWorkspaceId() === props.workspace.id);
   const heading = () => workspaceHeading(props.workspace, store.sidebarPrefs().titleSource);
   const meta = computed(() =>
     metaItems(
@@ -144,6 +147,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
     active() ? "ait-selected" : hovered() ? "ait-hover" : "ait-sidebar";
 
   const select = () => {
+    setNewWorkspaceOpen(false);
     store.selectWorkspace(props.workspace.serverId, props.workspace.id);
     props.onSelected?.();
   };

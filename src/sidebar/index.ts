@@ -3,7 +3,13 @@ export { LeftSidebar, type LeftSidebarProps } from "./LeftSidebar";
 export { DisplayPrefsMenu } from "./DisplayPrefsMenu";
 export { ChangelogDialog, type ChangelogDialogProps } from "./ChangelogDialog";
 export { SessionsView, sessionsPanelRegistration, type SessionsViewProps } from "./SessionsView";
-export { NewWorkspaceFlow, RecoveryDialog } from "./NewWorkspaceFlow";
+export {
+  formatTerminalProfilePreview,
+  NewWorkspaceFlow,
+  NewWorkspacePage,
+  RecoveryDialog,
+  selectRecentSessions,
+} from "./NewWorkspaceFlow";
 export {
   type ImportPreviewEntry,
   type ImportSessionPreviewPort,
@@ -28,6 +34,7 @@ export {
 } from "./model";
 export {
   copyText,
+  newWorkspaceOpen,
   openNewWorkspace,
   orderedWorkspaces,
   setArchiveTarget,

@@ -130,3 +130,15 @@ describe("tab-order helpers", () => {
     expect(computeTabWidth(3, 900, false)).toBe(220);
   });
 });
+
+test("the New workspace page is the only selected place, and the status bar drops the workspace behind it", async () => {
+  const app = await open("shell.fixture.tsx", { width: 1360, height: 860, platform: "linux" });
+  const branch = "label:Git status: ait-nsh";
+  await app.waitFor(branch);
+  await app.press("text:New workspace");
+  await app.waitUntil(() => app.count(branch) === 0);
+  // Picking the workspace again leaves the page.
+  await app.press("text:NSH UI Foundation");
+  await app.waitFor(branch);
+  app.dispose();
+});

@@ -1,5 +1,6 @@
 export {
   AgentStreamView,
+  ArchivedAgentCallout,
   DraftStreamView,
   NewTabView,
   ProviderSubagentView,

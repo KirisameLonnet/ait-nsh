@@ -346,12 +346,7 @@ export function HostPicker(props: HostPickerProps) {
                 class="w-full"
                 leading={
                   <If when={selectedHost()}>
-                  {(host) => (
-                    <View class="flex-row items-center gap-1.5">
-                      <HostColorDot serverId={host().id} size={7} />
-                      <HostStatusDot status={selectedSnapshot()?.status} />
-                    </View>
-                  )}
+                    <HostStatusDot status={selectedSnapshot()?.status} />
                   </If>
                 }
               >

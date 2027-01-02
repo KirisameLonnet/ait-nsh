@@ -1,7 +1,7 @@
 // Projects, workspaces, git, files, terminals, scripts, usage and schedules.
 
 import type { ForgeSearchItem, ScheduleEntry } from "../contracts/models";
-import type { DaemonClientPort, DiffResult, GitActionKind } from "../contracts/transport";
+import type { CreateWorkspacePayload, DaemonClientPort, DiffResult, GitActionKind } from "../contracts/transport";
 import { toSchedule, toScheduleRun } from "./convert/catalog";
 import { toDiffResult, turnDiff } from "./convert/diff";
 import type { Context } from "./context";
@@ -28,6 +28,9 @@ type WorkspaceActions = Pick<
   | "discardChanges"
   | "runGitAction"
   | "searchForge"
+  | "searchForgeByCwd"
+  | "suggestBranches"
+  | "suggestHostDirectories"
   | "listDirectory"
   | "suggestPaths"
   | "readFile"
@@ -52,6 +55,19 @@ const split = (path: string): [dir: string, name: string] => {
   const at = path.lastIndexOf("/");
   return at < 0 ? [".", path] : [path.slice(0, at) || "/", path.slice(at + 1)];
 };
+
+/** A worktree on a pull or merge request's own head; the number alone serves Hosts before `checkoutSource`. */
+const checkoutChangeRequest = (one: NonNullable<CreateWorkspacePayload["changeRequest"]>) => ({
+  action: "checkout",
+  refName: one.headRefName,
+  checkoutSource: compact({
+    kind: "change_request",
+    forge: one.forge,
+    number: one.number,
+    projectPath: one.projectPath,
+  }),
+  githubPrNumber: one.forge === "github" ? one.number : undefined,
+});
 
 /** The diff subscriptions of the workspaces on screen. */
 export type DiffWatches = Map<string, { listeners: Set<() => void>; stop?: () => void }>;
@@ -231,9 +247,13 @@ export function createWorkspaceActions(
                 kind: "worktree",
                 projectId,
                 cwd: project.rootPath,
-                action: payload.baseBranch || payload.branchName ? "branch-off" : undefined,
-                baseBranch: payload.baseBranch,
-                branchName: payload.branchName,
+                ...(payload.changeRequest
+                  ? checkoutChangeRequest(payload.changeRequest)
+                  : {
+                      action: payload.baseBranch || payload.branchName ? "branch-off" : undefined,
+                      baseBranch: payload.baseBranch,
+                      branchName: payload.branchName,
+                    }),
                 sandbox: payload.isolation === "sandboxed-worktree" ? "worktree_writes" : undefined,
               }
             : {
@@ -380,6 +400,69 @@ export function createWorkspaceActions(
           labels: list(one.labels).map(String),
         }) as unknown as ForgeSearchItem;
       });
+    },
+    async searchForgeByCwd(serverId, cwd, query, opts) {
+      const answer = await send(context.server(serverId), "forge.search.request", {
+        cwd,
+        query,
+        limit: opts?.limit,
+        kinds: opts?.kinds,
+        state: opts?.state,
+      });
+      return list(answer.items).map((raw) => {
+        const one = obj(raw);
+        return compact({
+          ...one,
+          kind: one.kind === "issue" || one.kind === "github-issue" ? "issue" : "change_request",
+          number: num(one.number) ?? 0,
+          title: str(one.title) ?? "",
+          url: str(one.url) ?? "",
+          state: str(one.state) ?? "open",
+          labels: list(one.labels).map(String),
+        }) as unknown as ForgeSearchItem;
+      });
+    },
+    async suggestBranches(serverId, cwd, query, limit = 50) {
+      const answer = await send(context.server(serverId), "checkout.branch.suggestions.request", {
+        cwd,
+        query: query || undefined,
+        limit,
+      });
+      const details = list(answer.branchDetails).flatMap((raw) => {
+        const one = obj(raw);
+        const name = str(one.name);
+        if (!name) return [];
+        const committerDate = num(one.committerDate);
+        const ahead = num(one.ahead);
+        const behind = num(one.behind);
+        return [
+          {
+            name,
+            ...(committerDate !== undefined ? { committerDate } : {}),
+            ...(ahead !== undefined ? { ahead } : {}),
+            ...(behind !== undefined ? { behind } : {}),
+          },
+        ];
+      });
+      if (details.length > 0) return details;
+      return list(answer.branches)
+        .map(String)
+        .filter(Boolean)
+        .map((name) => ({ name }));
+    },
+    async suggestHostDirectories(serverId, query, limit = 30) {
+      const answer = await send(context.server(serverId), "directory.suggestions.request", {
+        query,
+        limit,
+        includeFiles: false,
+        includeDirectories: true,
+      });
+      const entries = list(answer.entries)
+        .map(obj)
+        .filter((one) => one.kind === "directory" || one.kind === undefined)
+        .map((one) => str(one.path) ?? "")
+        .filter(Boolean);
+      return entries.length > 0 ? entries : list(answer.directories).map(String).filter(Boolean);
     },
     async listDirectory(workspaceId, dirPath) {
       const answer = await inDirectory(workspaceId, "fs.explorer.request", { path: dirPath || ".", mode: "list" });

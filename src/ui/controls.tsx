@@ -357,6 +357,24 @@ export function Input(props: InputProps) {
   return <BaseInput {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
 }
 
+/**
+ * A search or filter field: a faint fill and no border, also while it has the keys, when the fill
+ * deepens a step. The caret and the fill say where typing goes.
+ */
+export function SearchInput(props: Omit<InputProps, "variant" | "multiline">) {
+  const [own, rest] = split(props, ["focusStyle"]);
+  return (
+    <Input
+      {...rest}
+      variant="soft"
+      focusStyle={[
+        { borderColor: "transparent", boxShadow: "none", backgroundColor: token("ait-selected") },
+        own.focusStyle ?? null,
+      ]}
+    />
+  );
+}
+
 export function PasswordInput(props: PasswordInputProps) {
   const [own, rest] = split(props, ["size", "style"]);
   const step = (): ControlStep => own.size ?? "md";

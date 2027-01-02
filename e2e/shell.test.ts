@@ -49,7 +49,7 @@ describe("the shell against a real daemon", () => {
       await app.waitFor("Seeded space", slow);
     });
     await step("app pages open with no workspace selected", async () => {
-      await app.waitFor("Choose a workspace to start.", slow);
+      await app.waitFor("text:Setup providers", slow);
       for (const [row, content] of [
         ["Task Board", "Task Board"],
         ["Schedules", "Schedules"],
@@ -73,21 +73,18 @@ describe("the shell against a real daemon", () => {
     });
     await step("worktree workspace from the project menu", async () => {
       await press("label:Create a new workspace for alpha");
-      await app.waitFor("Step 3 of 4 · Base branch", slow);
-      await press("Next");
-      await press("Worktree");
-      await press("Create");
-      await app.waitUntil(() => !seen("Step 4 of 4"), slow);
+      await app.waitFor("text:Worktree", slow);
+      await press("label:Create");
+      await app.waitUntil(() => app.count("label:Create") === 0, slow);
       ask("name-worktree");
       await app.waitFor("Tree space", slow);
     });
     await step("super workspace", async () => {
       await press("label:Create a new workspace for alpha");
-      await app.waitFor("Step 3 of 4 · Base branch", slow);
-      await press("Next");
+      await press("text:Worktree");
       await press("Super workspace");
-      await press("Create");
-      await app.waitUntil(() => !seen("Step 4 of 4"), slow);
+      await press("label:Create");
+      await app.waitUntil(() => app.count("label:Create") === 0, slow);
       ask("name-super");
       await app.waitFor("Super space", slow);
     });

@@ -18,7 +18,6 @@ import {
   IconButton,
   ImageIcon,
   ImageViewer,
-  Input,
   Menu,
   MenuContent,
   MenuItem,
@@ -27,6 +26,7 @@ import {
   MousePointer2Icon,
   PaperclipIcon,
   QuoteIcon,
+  SearchInput,
   Spinner,
   tooltipBubble,
 } from "@/ui";
@@ -246,7 +246,7 @@ export function AttachmentMenu(props: AttachmentMenuProps) {
             <DialogTitle>Attach Issue or PR</DialogTitle>
           </DialogHeader>
           <View class="gap-3">
-            <Input
+            <SearchInput
               autoFocus
               size="sm"
               placeholder="Search issues or pull requests…"

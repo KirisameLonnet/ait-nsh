@@ -32,6 +32,7 @@ import {
   RotateCwIcon,
   tooltipBubble,
 } from "@/ui";
+import { newWorkspaceOpen } from "@/sidebar";
 
 import { useShell } from "./actions";
 import { sidebarVisible } from "./state";
@@ -322,7 +323,8 @@ export function StatusBar() {
 
   const shows = (id: StatusBarItemKey) => id === "host" || statusItemsMapSig()[id];
 
-  const workspace = computed(() => store.activeWorkspace());
+  // The New workspace page is about no workspace yet: only the Host's own items stay.
+  const workspace = computed(() => (newWorkspaceOpen() ? undefined : store.activeWorkspace()));
   const scriptsOpen = signal(false);
 
   const scripts = computed(() => {

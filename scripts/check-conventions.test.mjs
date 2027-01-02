@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   checkIconSource,
   checkChromeDividers,
+  checkSearchFields,
   checkRustLayout,
   compareWaits,
   countRealTimeWaits,
@@ -149,4 +150,12 @@ test("the sidebar and shell draw no divider lines", () => {
   assert.equal(checkChromeDividers("src/shell/DesktopShell.tsx", 'class="border-b-0"').length, 0);
   assert.equal(checkChromeDividers("src/stream/AgentStreamView.tsx", line).length, 0);
   assert.equal(checkChromeDividers("src/sidebar/SessionsView.tsx", line).length, 0);
+});
+
+test("a search field uses the borderless SearchInput", () => {
+  const field = (name, text) => `<${name}\n  size="sm"\n  placeholder="${text}"\n/>`;
+  assert.equal(checkSearchFields("src/a.tsx", field("Input", "Search tasks")).length, 1);
+  assert.equal(checkSearchFields("src/a.tsx", field("Input", "Filter branches...")).length, 1);
+  assert.deepEqual(checkSearchFields("src/a.tsx", field("SearchInput", "Search tasks")), []);
+  assert.deepEqual(checkSearchFields("src/a.tsx", field("Input", "Search or enter URL")), []);
 });

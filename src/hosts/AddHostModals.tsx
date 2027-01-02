@@ -26,7 +26,6 @@ import {
   SheetTitle,
 } from "@/ui";
 
-import { AccountContext, useAccount } from "../settings/account";
 import { AccountPanel } from "../settings/AccountPanel";
 
 // ============================================================================
@@ -150,7 +149,6 @@ export interface AddHostMethodModalProps {
  */
 export function AddHostMethodModal(props: AddHostMethodModalProps) {
   const store = AitStoreContext();
-  const account = useAccount(AccountContext());
   const isCompact = computed(() => !platform.desktop || horizontalSizeClass() === "compact");
 
   // Starts on the method asked for, each time the dialog is opened or asked for another.
@@ -160,7 +158,6 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
   });
 
   // --- Direct TCP state ---
-  const tcpNameSig = signal("");
   const tcpHostSig = signal("127.0.0.1");
   const tcpPortSig = signal("7316");
   const tcpSslSig = signal(false);
@@ -212,12 +209,17 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
       tcpErrorSig.set("Port must be a valid TCP port (1–65535).");
       return;
     }
+    const serverToken = tcpPasswordSig().trim();
+    if (!serverToken) {
+      tcpErrorSig.set("Server token is required.");
+      return;
+    }
 
     tcpProbingSig.set(true);
     try {
       const newHost: HostProfile = {
         id: "",
-        name: tcpNameSig().trim() || `${host}:${port}`,
+        name: `${host}:${port}`,
         isLocal: host === "127.0.0.1" || host === "localhost",
         preferredKind: "directTcp",
         endpoints: [
@@ -228,7 +230,7 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
             host,
             port,
             tls: tcpSslSig(),
-            token: tcpPasswordSig() || undefined,
+            token: serverToken,
           },
         ],
       };
@@ -245,7 +247,6 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
   };
 
   // --- Remote SSH state (desktop only) ---
-  const sshNameSig = signal("");
   const sshUriSig = signal("");
   const sshTokenSig = signal("");
   const sshErrorSig = signal<string | null>(null);
@@ -260,12 +261,12 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
     }
     const token = sshTokenSig().trim();
     if (token.length < 32 || token.length > 256) {
-      sshErrorSig.set("Daemon password token must be between 32 and 256 characters.");
+      sshErrorSig.set("Enter the remote Ait server token (32–256 characters).");
       return;
     }
 
     sshConnectingSig.set(true);
-    const name = sshNameSig().trim() || parsed.target;
+    const name = parsed.target;
     const host: HostProfile = {
       id: "",
       name,
@@ -294,23 +295,13 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
 
   const renderDirectTcpForm = () => (
     <View class="gap-4">
-      <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">Display Name</Text>
-        <Input
-          size="sm"
-          value={tcpNameSig()}
-          placeholder="Office Mac Studio"
-          onValueChange={(v) => tcpNameSig.set(v)}
-        />
-      </View>
-
       <View class="flex-row gap-3">
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">Host</Text>
           <Input
             size="sm"
             value={tcpHostSig()}
-            placeholder="127.0.0.1"
+            placeholder="localhost"
             onValueChange={(v) => {
               tcpHostSig.set(v);
               tcpErrorSig.set(null);
@@ -341,26 +332,23 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
           syncUriFromFields();
         }}
       >
-        Use SSL / TLS
+        Use SSL
       </Checkbox>
 
       <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">Password</Text>
+        <Text class="text-xs font-medium text-muted-foreground">Server token</Text>
         <PasswordInput
           testID="add-host-password"
           size="sm"
           value={tcpPasswordSig()}
-          placeholder="Optional"
+          placeholder="Required"
+          accessibilityLabel="Server token"
           onValueChange={(v) => {
             tcpPasswordSig.set(v);
+            tcpErrorSig.set(null);
             syncUriFromFields();
           }}
         />
-        <If when={account().credentialPersistenceUnavailable}>
-          <Text class="text-xs text-warning">
-            No system keyring: the password is kept only until the app closes.
-          </Text>
-        </If>
       </View>
 
       <View class="gap-2">
@@ -414,18 +402,7 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
   const renderRemoteSshForm = () => (
     <View class="gap-3.5">
       <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">Display Name (optional)</Text>
-        <Input
-          size="sm"
-          value={sshNameSig()}
-          accessibilityLabel="SSH display name"
-          placeholder="Production DevBox"
-          onValueChange={(v) => sshNameSig.set(v)}
-        />
-      </View>
-
-      <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">SSH Target</Text>
+        <Text class="text-xs font-medium text-muted-foreground">SSH host</Text>
         <Input
           size="sm"
           value={sshUriSig()}
@@ -439,22 +416,17 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
       </View>
 
       <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">
-          Daemon Password Token (32–256 chars)
-        </Text>
+        <Text class="text-xs font-medium text-muted-foreground">Server token</Text>
         <PasswordInput
           size="sm"
           value={sshTokenSig()}
           accessibilityLabel="SSH daemon token"
-          placeholder="Paste 32–256 character daemon token"
+          placeholder="Required"
           onValueChange={(v) => {
             sshTokenSig.set(v);
             sshErrorSig.set(null);
           }}
         />
-        <Text class="text-xs text-muted-foreground">
-          {sshTokenSig().trim().length} / 32–256 characters
-        </Text>
       </View>
 
       <If when={sshErrorSig()}>
@@ -475,8 +447,8 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
         value={methodSig()}
         onValueChange={(val) => methodSig.set(val as AddHostMethod)}
       >
-        <SegmentedControlItem value="direct-tcp">Direct TCP</SegmentedControlItem>
-        <SegmentedControlItem value="account-relay">Account Relay</SegmentedControlItem>
+        <SegmentedControlItem value="direct-tcp">Direct connection</SegmentedControlItem>
+        <SegmentedControlItem value="account-relay">Online Service</SegmentedControlItem>
         <If when={platform.desktop}>
           <SegmentedControlItem value="remote-ssh">Remote SSH</SegmentedControlItem>
         </If>
@@ -487,6 +459,8 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
       <If when={methodSig() === "remote-ssh" && platform.desktop}>{renderRemoteSshForm()}</If>
     </View>
   );
+
+  const showFooter = () => methodSig() !== "account-relay";
 
   const renderFooterActions = () => (
     <View class="flex-row items-center justify-end gap-2">
@@ -520,10 +494,12 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
           <DialogContent width={500}>
             <DialogHeader>
               <DialogTitle>Add Host</DialogTitle>
-              <DialogDescription>Direct TCP, Account Relay, or Remote SSH.</DialogDescription>
+              <DialogDescription>Direct connection, Online Service, or Remote SSH.</DialogDescription>
             </DialogHeader>
             {renderContent()}
-            <DialogFooter>{renderFooterActions()}</DialogFooter>
+            <If when={showFooter()}>
+              <DialogFooter>{renderFooterActions()}</DialogFooter>
+            </If>
           </DialogContent>
         </Dialog>
       }
@@ -533,11 +509,13 @@ export function AddHostMethodModal(props: AddHostMethodModalProps) {
           <SheetHeader>
             <SheetTitle>Add Host</SheetTitle>
             <SheetDescription>
-              Connect to an Ait daemon over Direct TCP or Account Relay.
+              Connect to an Ait daemon over Direct connection or Online Service.
             </SheetDescription>
           </SheetHeader>
           <View class="px-4 py-2">{renderContent()}</View>
-          <SheetFooter>{renderFooterActions()}</SheetFooter>
+          <If when={showFooter()}>
+            <SheetFooter>{renderFooterActions()}</SheetFooter>
+          </If>
         </SheetContent>
       </Sheet>
     </If>

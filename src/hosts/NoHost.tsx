@@ -1,6 +1,8 @@
-// What the app shows before it knows any Host: the ways to reach one, as the original's welcome.
+// What the app shows before it knows any Host: Welcome screen or, after signing in without an
+// online host yet, the SignedInScreen waiting view.
 
-import { appInfo, colorScheme, Image, openUrl, platform, Scroll, signal, Text, View } from "nsh";
+import type { AccountNode } from "ait-client-core";
+import { appInfo, colorScheme, effect, Image, openUrl, platform, Scroll, signal, Text, token, View } from "nsh";
 
 import darkLockup from "../../resources/brand/lockup-stacked-dark.svg";
 import lightLockup from "../../resources/brand/lockup-stacked.svg";
@@ -8,10 +10,13 @@ import lightLockup from "../../resources/brand/lockup-stacked.svg";
 import { AitStoreContext, APP_SCOPE } from "@/contracts";
 import { compactHeaderInset, isMobileLayout } from "@/theme";
 import {
+  ArrowRightIcon,
   Button,
+  CircleCheckIcon,
   CloseIcon,
   ExternalLinkIcon,
   GlobeIcon,
+  Icon,
   IconButton,
   type IconNode,
   Link2Icon,
@@ -20,6 +25,7 @@ import {
   TitleBar,
 } from "@/ui";
 
+import { AccountContext, signedIn, useAccount } from "../settings/account";
 import { SettingsShell } from "../settings/SettingsShell";
 import { type AddHostMethod, AddHostMethodModal } from "./AddHostModals";
 
@@ -27,6 +33,15 @@ const REPOSITORY_URL = "https://github.com/KirisameLonnet/ait-nsh";
 
 export function NoHost() {
   const store = AitStoreContext();
+  const accountPort = AccountContext();
+  const account = useAccount(accountPort);
+  const chooseAnotherWay = signal(false);
+
+  // Signing out resets the "connect another way" override.
+  effect(() => {
+    if (!signedIn(account())) chooseAnotherWay.set(false);
+  });
+
   // Settings opened from here have no workspace to be a tab of: they cover the welcome screen.
   // Wide windows store them in `settingsRoute`; phones keep them as an app-scope panel.
   const settingsPanel = () =>
@@ -41,9 +56,25 @@ export function NoHost() {
     if (open) store.closeWorkspacePanel(APP_SCOPE, open.panelId);
   };
 
+  const showSignedIn = () => signedIn(account()) && !chooseAnotherWay();
+
   return (
     <View class="relative flex-1 bg-background">
-      <If when={settings()} else={<WelcomeScreen />}>
+      <If
+        when={settings()}
+        else={
+          <If
+            when={showSignedIn()}
+            else={
+              <WelcomeScreen
+                onSignedIn={() => chooseAnotherWay.set(false)}
+              />
+            }
+          >
+            <SignedInScreen onOtherConnection={() => chooseAnotherWay.set(true)} />
+          </If>
+        }
+      >
         <View
           class="min-h-0 flex-1"
           style={{ paddingTop: isMobileLayout() ? compactHeaderInset() : platform.desktop ? 40 : 0 }}
@@ -56,13 +87,161 @@ export function NoHost() {
       </If>
       <If when={platform.desktop}>
         {/* Only the drag region: the welcome screen draws no bar and no line. */}
-        <TitleBar class="absolute top-0 right-0 left-0 h-10 border-0 bg-transparent" style={{ borderBottomWidth: 0, backgroundColor: "transparent", boxShadow: "none" }} />
+        <TitleBar
+          class="absolute top-0 right-0 left-0 h-10 border-0 bg-transparent"
+          style={{ borderBottomWidth: 0, backgroundColor: "transparent", boxShadow: "none" }}
+        />
       </If>
     </View>
   );
 }
 
-function WelcomeScreen() {
+/** Confirms sign-in and waits for an account host to come online instead of dropping back to Welcome. */
+export function SignedInScreen(props: { readonly onOtherConnection?: () => void }) {
+  const store = AitStoreContext();
+  const accountPort = AccountContext();
+  const account = useAccount(accountPort);
+  const nodes = signal<readonly AccountNode[]>([]);
+
+  effect(() => {
+    const view = account();
+    if (!signedIn(view)) {
+      nodes.set([]);
+      return;
+    }
+    let active = true;
+    void accountPort
+      .nodes()
+      .then((list) => {
+        if (active) nodes.set(list);
+      })
+      .catch(() => {
+        if (active) nodes.set([]);
+      });
+    return () => {
+      active = false;
+    };
+  });
+
+  const hostRows = () => nodes().filter((one) => !one.current);
+  const onlineHost = () =>
+    store.hosts().find((h) => store.hostSnapshot(h.id)?.status === "online") ?? null;
+
+  return (
+    <View class="flex-1" testID="signed-in-screen">
+      <Scroll
+        class="flex-1"
+        contentStyle={{ flexGrow: 1, alignItems: "center", padding: 24, paddingTop: 40 }}
+      >
+        <View class="w-full max-w-[420px] flex-1 items-center justify-center gap-8">
+          <Image
+            src={colorScheme() === "dark" ? darkLockup : lightLockup}
+            accessibilityLabel="AIT"
+            style={{ width: 120, height: 120 }}
+          />
+
+          <View class="items-center gap-2">
+            <View class="flex-row items-center gap-2">
+              <Icon icon={CircleCheckIcon} size={20} tint={token("success")} />
+              <Text class="text-lg font-medium text-foreground">You're signed in</Text>
+            </View>
+            <If when={account().userName}>
+              {(name) => (
+                <Text class="text-center text-sm text-muted-foreground">
+                  Signed in as {name()}
+                </Text>
+              )}
+            </If>
+          </View>
+
+          <View class="w-full gap-3 rounded-2xl bg-card p-4">
+            <Text class="text-sm font-medium text-foreground">Your hosts</Text>
+            <If
+              when={hostRows().length > 0}
+              else={
+                <Text class="text-xs text-muted-foreground">
+                  No host is on this account yet. Start Ait on a computer and sign in to the same
+                  account, and it will appear here.
+                </Text>
+              }
+            >
+              <View class="gap-2">
+                <Each of={hostRows()} key={(node) => node.nodeId}>
+                  {(node) => (
+                    <View class="flex-row items-center gap-2" testID={`signed-in-host-${node().nodeId}`}>
+                      <View
+                        class={
+                          node().online
+                            ? "size-1.5 rounded-full bg-success"
+                            : "size-1.5 rounded-full bg-muted-foreground"
+                        }
+                      />
+                      <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
+                        {node().name}
+                      </Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {node().online ? "Online" : "Offline"}
+                      </Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+
+          <View class="w-full gap-3">
+            <Button
+              size="lg"
+              variant="default"
+              icon={ArrowRightIcon}
+              disabled={!onlineHost()}
+              class="w-full justify-center"
+              onPress={() => {
+                const target = onlineHost();
+                if (target) store.openSettings("overview", target.id);
+              }}
+            >
+              Open projects
+            </Button>
+            <If when={!onlineHost()}>
+              <Text class="text-center text-xs text-muted-foreground">
+                Waiting for a host on your account to come online…
+              </Text>
+            </If>
+            <If when={props.onOtherConnection}>
+              {(onOther) => (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="self-center"
+                  onPress={() => onOther()()}
+                >
+                  Connect another way
+                </Button>
+              )}
+            </If>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="self-center"
+              icon={SettingsIcon}
+              onPress={() =>
+                store.openWorkspaceTarget({ kind: "settings" }, "center", {
+                  workspaceId: APP_SCOPE,
+                  serverId: "",
+                })
+              }
+            >
+              Settings
+            </Button>
+          </View>
+        </View>
+      </Scroll>
+    </View>
+  );
+}
+
+function WelcomeScreen(props: { readonly onSignedIn?: () => void }) {
   const store = AitStoreContext();
   const adding = signal(false);
   const method = signal<AddHostMethod>("direct-tcp");
@@ -130,7 +309,10 @@ function WelcomeScreen() {
       <AddHostMethodModal
         open={adding()}
         initialMethod={method()}
-        onOpenChange={(open) => adding.set(open)}
+        onOpenChange={(open) => {
+          adding.set(open);
+          if (!open) props.onSignedIn?.();
+        }}
       />
     </View>
   );
