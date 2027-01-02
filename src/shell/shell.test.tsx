@@ -25,6 +25,33 @@ describe("adaptive shell", () => {
     app.dispose();
   });
 
+  test("splitting a maximized pane shows the new one", async () => {
+    const app = await open(ENTRY, { width: 1360, height: 860, platform: "linux" });
+    const split = async (times: number) => {
+      const before = app.count("label:New tab");
+      await app.press("label:More actions >> nth=0");
+      await app.waitFor("Split pane right");
+      await app.press("Split pane right");
+      await app.waitUntil(() => app.count("label:New tab") === before + times);
+    };
+    try {
+      await app.waitFor("label:More actions");
+      expect(app.count("label:Maximize pane")).toBe(0);
+      await split(1);
+      expect(app.count("label:Maximize pane")).toBe(2);
+
+      await app.press("label:Maximize pane >> nth=0");
+      await app.waitFor("label:Restore pane");
+      await app.press("label:More actions >> nth=0");
+      await app.waitFor("Split pane right");
+      await app.press("Split pane right");
+      await app.waitUntil(() => app.count("label:Maximize pane") === 3);
+      expect(app.count("label:Restore pane")).toBe(0);
+    } finally {
+      app.dispose();
+    }
+  });
+
   test("phone shows the three floating bubbles and moves context into the tab switcher", async () => {
     const app = await open(ENTRY, { width: 390, height: 844, platform: "android" });
     expect(app.shows("label:Workspaces")).toBe(true);

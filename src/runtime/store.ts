@@ -700,6 +700,13 @@ export function createAitStore(deps: StoreDeps) {
     retryHostStats(serverId) {
       void refreshMetrics(serverId, true);
     },
+    retryHostConnection(serverId) {
+      try {
+        core.host(serverId).retry();
+      } catch {
+        // Unknown host; nothing to retry.
+      }
+    },
     reloadResource(name, scopeId) {
       if (name === "hostStats") {
         void refreshMetrics(scopeId, true);

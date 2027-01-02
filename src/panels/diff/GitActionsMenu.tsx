@@ -1,8 +1,7 @@
-import { computed, signal, View } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { computed, openUrl, signal, Text, View } from "nsh";
 
 import { AitStoreContext, DaemonClientContext, type GitActionKind } from "@/contracts";
-import { BranchIcon, bumpDiffRevision, errorMessage, isReadOnly } from "@/panels/files";
+import { BranchIcon, isReadOnly } from "@/panels/files";
 import {
   Button,
   Dialog,
@@ -20,104 +19,69 @@ import {
 } from "@/ui";
 
 import {
+  autoMergeLabel,
+  checkGitWorkspaceStatus,
+  executeGitActionOnce,
+  GIT_ACTION_LABELS,
+  GIT_ACTION_PROMPTS,
+  type GitPrimaryDecision,
+  gitWorkspaceUnknownOutcome,
+  isGitWorkspaceBusy,
+  isGitWorkspaceLocked,
+  MERGE_METHODS,
+  type MergeMethod,
+  mergePrLabel,
+  selectedMergeMethod,
+  workspaceGitActionsModel,
+} from "./git-actions-model";
+import {
   BaseBranchDialog,
   confirmMergeFromBase,
   RenameBranchDialog,
   StashDialog,
   SwitchBranchDialog,
 } from "./GitDialogs";
-import { formatGitError, useGitPort } from "./git-port";
+import { useGitPort } from "./git-port";
 
-
-const MERGE_METHODS = ["squash", "merge", "rebase"] as const;
-type MergeMethod = (typeof MERGE_METHODS)[number];
-
-const LABELS: Record<GitActionKind, string> = {
-  commit: "Commit",
-  pull: "Pull",
-  push: "Push",
-  rebase: "Rebase",
-  create_pr: "Create PR",
-  merge_pr: "Merge PR",
-  auto_merge_pr: "Auto merge",
-  merge_branch: "Merge branch",
-  reset_workspace: "Reset workspace",
-};
-
-/** The method each action writes with. */
-const METHODS: Record<GitActionKind, string> = {
-  commit: "checkout.commit.request",
-  pull: "checkout.pull.request",
-  push: "checkout.push.request",
-  rebase: "checkout.rebase.request",
-  create_pr: "checkout.pr.create.request",
-  merge_pr: "checkout.pr.merge.request",
-  auto_merge_pr: "checkout.forge.set_auto_merge.request",
-  merge_branch: "checkout.merge.request",
-  reset_workspace: "checkout.reset_workspace.request",
-};
-
-function mergePrLabel(method: MergeMethod): string {
-  return `Merge PR (${method})`;
+export interface GitActionController {
+  readonly model: () => ReturnType<typeof workspaceGitActionsModel>;
+  readonly workspace: () => ReturnType<ReturnType<typeof AitStoreContext>["workspaces"]>[number] | undefined;
+  readonly git: ReturnType<typeof useGitPort>;
+  readonly busy: () => boolean;
+  readonly locked: () => boolean;
+  readonly unknownOutcome: () => ReturnType<typeof gitWorkspaceUnknownOutcome>;
+  readonly may: (method: string) => boolean;
+  start(action: GitActionKind, mergeMethod?: MergeMethod): void;
+  runPrimary(primary: GitPrimaryDecision): void;
+  runMergePr(method: MergeMethod): void;
+  runAutoMerge(enabled: boolean, method?: MergeMethod): void;
+  checkStatus(): Promise<boolean>;
+  openSwitchBranch(): void;
+  openBaseBranch(): void;
+  openRenameBranch(): void;
+  openStash(): void;
+  runMergeFromBase(): void;
+  renderDialogs(): JSX.Element;
 }
 
-function autoMergeLabel(method: MergeMethod): string {
-  return `Auto merge (${method})`;
-}
+import type { JSX } from "nsh";
 
-/** Actions that rewrite or publish shared history ask first. */
-const CONFIRM: Partial<Record<GitActionKind, string>> = {
-  rebase: "Commits on this branch will be replayed on top of the base branch.",
-  merge_pr: "The pull request will be merged into its base branch.",
-  merge_branch: "This branch will be merged into the base branch.",
-  auto_merge_pr: "The pull request will merge once its checks pass, at once if they already have.",
-  reset_workspace: "All uncommitted changes in this workspace will be lost. This cannot be undone.",
-};
-
-/** Actions that need a line of text before they run. */
-const PROMPTS: Partial<Record<GitActionKind, { param: "message" | "title"; placeholder: string }>> = {
-  commit: { param: "message", placeholder: "Commit message" },
-  create_pr: { param: "title", placeholder: "Pull request title" },
-};
-
-async function runGitActionWithConfirm(
-  action: GitActionKind,
-  label: string,
-  run: () => Promise<void>,
-): Promise<void> {
-  const warning = CONFIRM[action];
-  if (warning) {
-    const answer = await AlertDialog.show({
-      title: `${label}?`,
-      description: warning,
-      actions: [
-        { id: "cancel", label: "Cancel", role: "cancel" },
-        { id: "run", label, role: action === "reset_workspace" ? "destructive" : undefined },
-      ],
-    });
-    if (answer.action !== "run") return;
-  }
-  try {
-    await run();
-  } catch (error) {
-    await AlertDialog.show({
-      title: `${label} failed`,
-      description: errorMessage(error),
-      actions: [{ id: "ok", label: "OK" }],
-    });
-  }
-}
-
-// Per workspace and shared, since several panels show this menu.
-const busySig = signal<Readonly<Record<string, boolean>>>({});
-
-export function GitActionsMenu(props: { workspaceId: string }) {
+/**
+ * Shared controller & dialog host for Git actions on a workspace.
+ * Consumed by both Changes panel's `GitActionsMenu` and the desktop `StatusBar` Git card so
+ * primary calculation, write-once locking, unknown-outcome checks, and confirmations never diverge.
+ */
+export function createGitActionController(workspaceId: () => string): GitActionController {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const git = useGitPort();
-  const workspace = computed(() => store.workspaces().find((item) => item.id === props.workspaceId));
-  const busy = () => busySig()[props.workspaceId] === true;
-  const setBusy = (value: boolean) => busySig.update((map) => ({ ...map, [props.workspaceId]: value }));
+
+  const workspace = computed(() => store.workspaces().find((item) => item.id === workspaceId()));
+  const model = computed(() => workspaceGitActionsModel(store, workspaceId()));
+  const busy = () => isGitWorkspaceBusy(workspaceId());
+  const unknownOutcome = () => gitWorkspaceUnknownOutcome(workspaceId());
+  const locked = () => isGitWorkspaceLocked(workspaceId());
+
   const prompting = signal<GitActionKind | null>(null);
   const text = signal("");
   const switchOpen = signal(false);
@@ -125,246 +89,275 @@ export function GitActionsMenu(props: { workspaceId: string }) {
   const renameOpen = signal(false);
   const stashOpen = signal(false);
 
-  const hasOpenPr = () => {
-    const state = workspace()?.pr?.state;
-    return state === "open" || state === "draft";
-  };
-  const primary = (): GitActionKind => {
-    const stats = workspace()?.diffStats;
-    if (stats?.isDirty) return "commit";
-    if (stats && stats.behindOrigin > 0) return "pull";
-    if (stats && stats.aheadOfOrigin > 0) return "push";
-    return hasOpenPr() ? "merge_pr" : "create_pr";
-  };
-
-  /** Every other action that applies now, in a stable order. */
-  const secondary = (): readonly GitActionKind[] => {
-    const pr: readonly GitActionKind[] = hasOpenPr() ? [] : ["create_pr"];
-    const all: readonly GitActionKind[] = ["commit", "pull", "push", "rebase", ...pr, "merge_branch"];
-    return all.filter((action) => action !== primary());
-  };
+  const may = (method: string) => model().hostOnline && !isReadOnly(store, workspaceId(), method);
 
   const execute = async (
     action: GitActionKind,
     params?: Record<string, unknown>,
     label?: string,
   ) => {
-    if (busy()) return;
-    setBusy(true);
-    try {
-      await runGitActionWithConfirm(action, label ?? LABELS[action], async () => {
-        await daemon.runGitAction(props.workspaceId, action, params);
-        bumpDiffRevision(props.workspaceId);
-      });
-    } finally {
-      setBusy(false);
-    }
+    const ws = workspace();
+    if (!ws || !model().hostOnline) return;
+    await executeGitActionOnce({
+      daemon,
+      serverId: ws.serverId,
+      workspaceId: ws.id,
+      action,
+      params,
+      label,
+    });
   };
 
-  const start = (action: GitActionKind) => {
-    if (PROMPTS[action]) {
+  const start = (action: GitActionKind, mergeMethod?: MergeMethod) => {
+    if (locked()) return;
+    if (GIT_ACTION_PROMPTS[action]) {
       text.set("");
       prompting.set(action);
     } else if (action === "merge_pr") {
-      void execute(action, { mergeMethod: "squash" }, mergePrLabel("squash"));
+      const method = mergeMethod ?? selectedMergeMethod(workspaceId());
+      void execute(action, { mergeMethod: method }, mergePrLabel(method));
     } else {
       void execute(action);
     }
   };
 
+  const runPrimary = (primary: GitPrimaryDecision) => {
+    if (primary.kind !== "action") return;
+    if (primary.action === "open_pr") {
+      if (primary.url) void openUrl(primary.url);
+      return;
+    }
+    start(primary.action, primary.mergeMethod);
+  };
+
   const submit = () => {
     const action = prompting();
-    const prompt = action && PROMPTS[action];
+    const prompt = action && GIT_ACTION_PROMPTS[action];
     const value = text().trim();
     if (!action || !prompt || !value) return;
     prompting.set(null);
     void execute(action, { [prompt.param]: value });
   };
 
-  const may = (method: string) => !isReadOnly(store, props.workspaceId, method);
-  const Item = (own: { action: GitActionKind; destructive?: boolean }) => (
-    <If when={may(METHODS[own.action])}>
-      <MenuItem destructive={own.destructive} onSelect={() => start(own.action)}>
-        {LABELS[own.action]}
-      </MenuItem>
-    </If>
+  const checkStatus = () => checkGitWorkspaceStatus({ workspaceId: workspaceId(), git });
+
+  const renderDialogs = () => (
+    <>
+      <Dialog open={prompting() !== null} onOpenChange={(open) => !open && prompting.set(null)}>
+        <DialogContent width={440}>
+          <DialogHeader>
+            <DialogTitle>{GIT_ACTION_LABELS[prompting() ?? "commit"]}</DialogTitle>
+          </DialogHeader>
+          <Input
+            value={text()}
+            onValueChange={(value) => text.set(value)}
+            onSubmit={submit}
+            placeholder={GIT_ACTION_PROMPTS[prompting() ?? "commit"]?.placeholder}
+            accessibilityLabel={GIT_ACTION_PROMPTS[prompting() ?? "commit"]?.placeholder}
+          />
+          <DialogFooter>
+            <Button size="sm" variant="ghost" onPress={() => prompting.set(null)}>
+              Cancel
+            </Button>
+            <Button size="sm" disabled={!text().trim() || locked()} onPress={submit}>
+              {GIT_ACTION_LABELS[prompting() ?? "commit"]}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <If when={git}>
+        {(gitPort) => (
+          <>
+            <SwitchBranchDialog
+              open={switchOpen()}
+              onOpenChange={(open) => switchOpen.set(open)}
+              workspaceId={workspaceId()}
+              currentBranch={workspace()?.branch}
+              isDirty={workspace()?.diffStats?.isDirty === true}
+              git={gitPort()}
+            />
+            <BaseBranchDialog
+              open={baseOpen()}
+              onOpenChange={(open) => baseOpen.set(open)}
+              workspaceId={workspaceId()}
+              currentBase={workspace()?.baseBranch}
+              git={gitPort()}
+            />
+            <RenameBranchDialog
+              open={renameOpen()}
+              onOpenChange={(open) => renameOpen.set(open)}
+              workspaceId={workspaceId()}
+              currentBranch={workspace()?.branch}
+              git={gitPort()}
+            />
+            <StashDialog
+              open={stashOpen()}
+              onOpenChange={(open) => stashOpen.set(open)}
+              workspaceId={workspaceId()}
+              currentBranch={workspace()?.branch}
+              git={gitPort()}
+            />
+          </>
+        )}
+      </If>
+    </>
   );
 
+  return {
+    model,
+    workspace,
+    git,
+    busy,
+    locked,
+    unknownOutcome,
+    may,
+    start,
+    runPrimary,
+    runMergePr(method) {
+      void execute("merge_pr", { mergeMethod: method }, mergePrLabel(method));
+    },
+    runAutoMerge(enabled, method) {
+      if (enabled && method) {
+        void execute("auto_merge_pr", { enabled: true, mergeMethod: method }, autoMergeLabel(method));
+      } else {
+        void execute("auto_merge_pr", { enabled: false }, "Disable auto-merge");
+      }
+    },
+    checkStatus,
+    openSwitchBranch: () => switchOpen.set(true),
+    openBaseBranch: () => baseOpen.set(true),
+    openRenameBranch: () => renameOpen.set(true),
+    openStash: () => stashOpen.set(true),
+    runMergeFromBase() {
+      if (!git || locked()) return;
+      void confirmMergeFromBase(git, workspaceId(), workspace()?.baseBranch);
+    },
+    renderDialogs,
+  };
+}
+
+export function GitActionsMenu(props: { workspaceId: string }) {
+  const ctrl = createGitActionController(() => props.workspaceId);
+
+  const primaryWriteAction = computed<GitActionKind | null>(() => {
+    const p = ctrl.model().primary;
+    if (!p || p.kind !== "action" || p.action === "open_pr" || p.action === "merge_pr") return null;
+    return p.action;
+  });
+
   return (
-    <If when={workspace() && Object.values(METHODS).some(may)}>
+    <If when={ctrl.model().isGit && ctrl.model().canWriteAny}>
       <View class="flex-row items-center">
         <Menu>
           <MenuTrigger
             size="sm"
             variant="ghost"
             icon={BranchIcon}
-            disabled={busy()}
+            disabled={ctrl.busy()}
             accessibilityLabel="Git actions"
             tooltip={tooltipBubble("Git actions")}
           />
           <MenuContent>
-            <If when={primary() !== "merge_pr"}>
-              <Item action={primary()} />
-              <MenuSeparator />
-            </If>
-            <Each of={secondary()} key={(action) => action}>
-              {(action) => <Item action={action()} />}
-            </Each>
-            <If when={git}>
-              {(gitPort) => (
+            <If when={ctrl.unknownOutcome()}>
+              {(unknown) => (
                 <>
+                  <View class="max-w-[260px] gap-1 px-2.5 py-1.5">
+                    <Text class="text-xs text-warning">{unknown().message}</Text>
+                  </View>
+                  <MenuItem onSelect={() => void ctrl.checkStatus()}>Check status</MenuItem>
                   <MenuSeparator />
-                  <If when={may("checkout.branch.switch.request")}>
-                    <MenuItem onSelect={() => switchOpen.set(true)}>Switch branch…</MenuItem>
-                  </If>
-                  <If when={may("checkout.set_base.request")}>
-                    <MenuItem onSelect={() => baseOpen.set(true)}>Base branch…</MenuItem>
-                  </If>
-                  <If when={may("checkout.rename_branch.request")}>
-                    <MenuItem onSelect={() => renameOpen.set(true)}>Rename branch…</MenuItem>
-                  </If>
-                  <If when={may("checkout.stash.save.request")}>
-                    <MenuItem onSelect={() => stashOpen.set(true)}>Stashes…</MenuItem>
-                  </If>
-                  <If when={may("checkout.merge_from_base.request")}>
-                    <MenuItem
-                      onSelect={() => {
-                        void confirmMergeFromBase(
-                          gitPort(),
-                          props.workspaceId,
-                          workspace()?.baseBranch,
-                        );
-                      }}
-                    >
-                      Merge from base
-                    </MenuItem>
-                  </If>
-                  <MenuItem
-                    onSelect={() => {
-                      void (async () => {
-                        setBusy(true);
-                        try {
-                          await gitPort().refresh(props.workspaceId);
-                          bumpDiffRevision(props.workspaceId);
-                        } catch (error) {
-                          await AlertDialog.show({
-                            title: "Refresh failed",
-                            description: formatGitError(error),
-                            actions: [{ id: "ok", label: "OK" }],
-                          });
-                        } finally {
-                          setBusy(false);
-                        }
-                      })();
-                    }}
-                  >
-                    Refresh status
-                  </MenuItem>
                 </>
               )}
             </If>
-            <If when={hasOpenPr()}>
+            <If when={primaryWriteAction()}>
+              {(action) => (
+                <>
+                  <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.start(action())}>
+                    {GIT_ACTION_LABELS[action()]}
+                  </MenuItem>
+                  <MenuSeparator />
+                </>
+              )}
+            </If>
+            <Each of={ctrl.model().secondary} key={(action) => action}>
+              {(action) => (
+                <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.start(action())}>
+                  {GIT_ACTION_LABELS[action()]}
+                </MenuItem>
+              )}
+            </Each>
+            <If when={ctrl.git}>
               <MenuSeparator />
-              <If when={may(METHODS.merge_pr)}>
+              <If when={ctrl.may("checkout.branch.switch.request")}>
+                <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.openSwitchBranch()}>
+                  Switch branch…
+                </MenuItem>
+              </If>
+              <If when={ctrl.may("checkout.set_base.request")}>
+                <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.openBaseBranch()}>
+                  Base branch…
+                </MenuItem>
+              </If>
+              <If when={ctrl.may("checkout.rename_branch.request")}>
+                <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.openRenameBranch()}>
+                  Rename branch…
+                </MenuItem>
+              </If>
+              <If when={ctrl.may("checkout.stash.save.request")}>
+                <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.openStash()}>
+                  Stashes…
+                </MenuItem>
+              </If>
+              <If when={ctrl.may("checkout.merge_from_base.request")}>
+                <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.runMergeFromBase()}>
+                  Merge from base
+                </MenuItem>
+              </If>
+              <MenuItem disabled={ctrl.busy()} onSelect={() => void ctrl.checkStatus()}>
+                Refresh status
+              </MenuItem>
+            </If>
+            <If when={ctrl.model().hasOpenPr}>
+              <MenuSeparator />
+              <If when={ctrl.model().canMergePr}>
                 <Each of={MERGE_METHODS} key={(method) => `merge-${method}`}>
                   {(method) => (
-                    <MenuItem
-                      onSelect={() =>
-                        void execute("merge_pr", { mergeMethod: method() }, mergePrLabel(method()))
-                      }
-                    >
+                    <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.runMergePr(method())}>
                       {mergePrLabel(method())}
                     </MenuItem>
                   )}
                 </Each>
               </If>
-              <MenuSeparator />
-              <If when={may(METHODS.auto_merge_pr)}>
+              <If when={ctrl.model().canAutoMerge}>
+                <MenuSeparator />
                 <Each of={MERGE_METHODS} key={(method) => `auto-${method}`}>
                   {(method) => (
                     <MenuItem
-                      onSelect={() =>
-                        void execute(
-                          "auto_merge_pr",
-                          { enabled: true, mergeMethod: method() },
-                          autoMergeLabel(method()),
-                        )
-                      }
+                      disabled={ctrl.locked()}
+                      onSelect={() => ctrl.runAutoMerge(true, method())}
                     >
                       {autoMergeLabel(method())}
                     </MenuItem>
                   )}
                 </Each>
+                <MenuItem disabled={ctrl.locked()} onSelect={() => ctrl.runAutoMerge(false)}>
+                  Disable auto-merge
+                </MenuItem>
               </If>
+            </If>
+            <If when={ctrl.model().canReset}>
+              <MenuSeparator />
               <MenuItem
-                onSelect={() =>
-                  void execute("auto_merge_pr", { enabled: false }, "Disable auto-merge")
-                }
+                destructive
+                disabled={ctrl.locked()}
+                onSelect={() => ctrl.start("reset_workspace")}
               >
-                Disable auto-merge
+                {GIT_ACTION_LABELS.reset_workspace}
               </MenuItem>
             </If>
-            <MenuSeparator />
-            <Item action="reset_workspace" destructive />
           </MenuContent>
         </Menu>
-        <Dialog open={prompting() !== null} onOpenChange={(open) => !open && prompting.set(null)}>
-          <DialogContent width={440}>
-            <DialogHeader>
-              <DialogTitle>{LABELS[prompting() ?? "commit"]}</DialogTitle>
-            </DialogHeader>
-            <Input
-              value={text()}
-              onValueChange={(value) => text.set(value)}
-              onSubmit={submit}
-              placeholder={PROMPTS[prompting() ?? "commit"]?.placeholder}
-              accessibilityLabel={PROMPTS[prompting() ?? "commit"]?.placeholder}
-            />
-            <DialogFooter>
-              <Button size="sm" variant="ghost" onPress={() => prompting.set(null)}>
-                Cancel
-              </Button>
-              <Button size="sm" disabled={!text().trim()} onPress={submit}>
-                {LABELS[prompting() ?? "commit"]}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        <If when={git}>
-          {(gitPort) => (
-            <>
-              <SwitchBranchDialog
-                open={switchOpen()}
-                onOpenChange={(open) => switchOpen.set(open)}
-                workspaceId={props.workspaceId}
-                currentBranch={workspace()?.branch}
-                isDirty={workspace()?.diffStats?.isDirty === true}
-                git={gitPort()}
-              />
-              <BaseBranchDialog
-                open={baseOpen()}
-                onOpenChange={(open) => baseOpen.set(open)}
-                workspaceId={props.workspaceId}
-                currentBase={workspace()?.baseBranch}
-                git={gitPort()}
-              />
-              <RenameBranchDialog
-                open={renameOpen()}
-                onOpenChange={(open) => renameOpen.set(open)}
-                workspaceId={props.workspaceId}
-                currentBranch={workspace()?.branch}
-                git={gitPort()}
-              />
-              <StashDialog
-                open={stashOpen()}
-                onOpenChange={(open) => stashOpen.set(open)}
-                workspaceId={props.workspaceId}
-                currentBranch={workspace()?.branch}
-                git={gitPort()}
-              />
-            </>
-          )}
-        </If>
+        {ctrl.renderDialogs()}
       </View>
     </If>
   );

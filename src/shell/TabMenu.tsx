@@ -3,7 +3,8 @@
 import { linkedSignal, View } from "nsh";
 
 import type { OpenWorkspacePanel } from "@/contracts";
-import { RenameTerminalDialog, TerminalRenamePortContext } from "@/panels/terminal";
+import { isReadOnly } from "@/panels/files";
+import { RenameTerminalDialog, shownTerminal, TerminalRenamePortContext } from "@/panels/terminal";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
 import {
   AlertDialog,
@@ -160,8 +161,11 @@ export function TabMenuItems(props: {
   const shell = useShell();
   const agentId = () =>
     props.panel.target.kind === "agent" ? props.panel.target.agentId : undefined;
-  const terminalId = () =>
-    props.panel.target.kind === "terminal" ? props.panel.target.terminalId : undefined;
+  const terminal = () => shownTerminal(props.panel);
+  const terminalId = () => terminal()?.id;
+  const mayRenameTerminal = () =>
+    terminalId() != null &&
+    !isReadOnly(shell.store, props.panel.workspaceId, "terminal.rename.request");
   const filePath = () =>
     props.panel.target.kind === "file" ? props.panel.target.path : undefined;
   const workspaceRoot = () =>
@@ -175,7 +179,7 @@ export function TabMenuItems(props: {
     return id ? shell.store.agentById(id, props.panel.serverId) : undefined;
   };
   const index = () => props.siblings.findIndex((p) => p.panelId === props.panel.panelId);
-  const canRename = () => agentId() != null || terminalId() != null;
+  const canRename = () => agentId() != null || mayRenameTerminal();
 
   const copyResumeCommand = (id: string) => {
     const cmd = shell.store.agentById(id, props.panel.serverId)?.resumeCommand;
@@ -211,7 +215,7 @@ export function TabMenuItems(props: {
     if (tId) {
       setRenameTerminal({
         id: tId,
-        title: panelTitle(shell, props.panel),
+        title: terminal()?.title || panelTitle(shell, props.panel),
         serverId: props.panel.serverId,
       });
     }

@@ -1,10 +1,8 @@
-// Desktop status bar matching upstream item set and grouping.
-// Right-clicking toggles individual items (host stays always on) and persists to Storage.
-// Host statistics follow the upstream state machine (offline / upgrade / failed / loading / live),
-// leave out a metric without a reading, and expose a Retry action inside the host details popover.
+// Desktop status bar: host status + reconnect, workspace Git / Scripts / Sharing action cards,
+// optional session context ring, and global tasks / usage / app version.
+// Right-clicking toggles individual items without closing the menu and persists to Storage.
 
-import type { JSX } from "nsh";
-import { appInfo, computed, openUrl, signal, Storage, Text, token, View, windowSize } from "nsh";
+import { appInfo, computed, signal, Storage, Text, token, View, windowSize } from "nsh";
 
 import type {
   HostConnectionStatus,
@@ -12,35 +10,37 @@ import type {
   HostSystemMetrics,
   StatusBarUsageMode,
 } from "@/contracts";
-import { HostColorDot } from "@/hosts";
+import { isReadOnly } from "@/panels/files";
+import { ScriptsPopoverBody, summarizeWorkspaceScripts } from "@/panels/terminal";
 import {
   Button,
-  CheckIcon,
-  CloseIcon,
   ContextMenu,
   ContextMenuCheckboxItem,
   ContextMenuContent,
+  ContextMenuGroup,
   ContextMenuSeparator,
   ContextMenuTrigger,
-  GitPullRequestIcon,
+  CpuIcon,
+  HardDriveIcon,
   Icon,
+  MemoryStickIcon,
+  PlayIcon,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
-  MemoryStickIcon,
-  HardDriveIcon,
-  CpuIcon,
-  GitBranchIcon,
-  ArrowUpIcon,
-  ArrowDownIcon,
+  RotateCwIcon,
+  tooltipBubble,
 } from "@/ui";
 
 import { useShell } from "./actions";
 import { sidebarVisible } from "./state";
+import { StatusBarContext } from "./StatusBarContext";
+import { StatusBarGit } from "./StatusBarGit";
+import { StatusBarSharing } from "./StatusBarSharing";
 
 // ============================================================================
-// Status Bar Items & Defaults (matching upstream status-bar/items.ts)
+// Status Bar Items & Defaults (compatible with persisted v2 Storage entries)
 // ============================================================================
 
 export const STATUS_BAR_ITEM_IDS = [
@@ -53,6 +53,9 @@ export const STATUS_BAR_ITEM_IDS = [
   "sync",
   "diff",
   "pr",
+  "scripts",
+  "sharing",
+  "context",
   "tasks",
   "usage",
   "appVersion",
@@ -72,12 +75,15 @@ export const DEFAULT_STATUS_BAR_ITEMS: StatusBarItemsMap = {
   sync: true,
   diff: true,
   pr: true,
+  scripts: true,
+  sharing: true,
+  context: false,
   tasks: true,
   usage: true,
   appVersion: false,
 };
 
-const STATUS_BAR_ITEM_GROUPS: readonly {
+export const STATUS_BAR_ITEM_GROUPS: readonly {
   readonly group: string;
   readonly items: readonly { readonly id: StatusBarItemKey; readonly label: string }[];
 }[] = [
@@ -98,7 +104,13 @@ const STATUS_BAR_ITEM_GROUPS: readonly {
       { id: "sync", label: "Ahead and behind" },
       { id: "diff", label: "Changed lines" },
       { id: "pr", label: "Pull request" },
+      { id: "scripts", label: "Scripts" },
+      { id: "sharing", label: "Sharing" },
     ],
+  },
+  {
+    group: "Session",
+    items: [{ id: "context", label: "Context" }],
   },
   {
     group: "Global",
@@ -110,27 +122,37 @@ const STATUS_BAR_ITEM_GROUPS: readonly {
   },
 ];
 
-const STATUS_ITEMS_KEY = "ait.shell.statusBarItems.v2";
-const statusItemsMapSig = signal<StatusBarItemsMap>(DEFAULT_STATUS_BAR_ITEMS);
+export const STATUS_ITEMS_STORAGE_KEY = "ait.shell.statusBarItems.v2";
+
+/**
+ * Merges a persisted v2 config JSON string over `DEFAULT_STATUS_BAR_ITEMS`, preserving existing
+ * user choices while filling in newly added items (`scripts`, `sharing`, `context`) with defaults.
+ */
+export function mergeStatusBarItems(raw: string | null | undefined): StatusBarItemsMap {
+  const merged: StatusBarItemsMap = { ...DEFAULT_STATUS_BAR_ITEMS };
+  if (!raw) return merged;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StatusBarItemsMap> | null;
+    if (!parsed || typeof parsed !== "object") return merged;
+    for (const id of STATUS_BAR_ITEM_IDS) {
+      if (typeof parsed[id] === "boolean") merged[id] = parsed[id]!;
+    }
+    merged.host = true;
+  } catch {
+    // Keep defaults on corrupt storage.
+  }
+  return merged;
+}
+
+const statusItemsMapSig = signal<StatusBarItemsMap>({ ...DEFAULT_STATUS_BAR_ITEMS });
 let statusItemsRestored = false;
 
 function restoreStatusBarItems() {
   if (statusItemsRestored) return;
   statusItemsRestored = true;
-  void Storage.getItem(STATUS_ITEMS_KEY).then((raw) => {
+  void Storage.getItem(STATUS_ITEMS_STORAGE_KEY).then((raw) => {
     if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw) as Partial<StatusBarItemsMap> | null;
-      if (!parsed || typeof parsed !== "object") return;
-      const merged: StatusBarItemsMap = { ...DEFAULT_STATUS_BAR_ITEMS };
-      for (const id of STATUS_BAR_ITEM_IDS) {
-        if (typeof parsed[id] === "boolean") merged[id] = parsed[id]!;
-      }
-      merged.host = true;
-      statusItemsMapSig.set(merged);
-    } catch {
-      // Keep defaults on corrupt storage.
-    }
+    statusItemsMapSig.set(mergeStatusBarItems(raw));
   });
 }
 
@@ -138,7 +160,7 @@ function toggleStatusBarItem(id: StatusBarItemKey) {
   if (id === "host") return;
   statusItemsMapSig.update((prev) => {
     const next = { ...prev, [id]: !prev[id], host: true };
-    void Storage.setItem(STATUS_ITEMS_KEY, JSON.stringify(next));
+    void Storage.setItem(STATUS_ITEMS_STORAGE_KEY, JSON.stringify(next));
     return next;
   });
 }
@@ -163,14 +185,17 @@ export interface StatusBarDensity {
   readonly showDiff: boolean;
   readonly showCpuMem: boolean;
   readonly showBranch: boolean;
+  readonly showScriptsLabel: boolean;
+  readonly showSharingLabel: boolean;
+  readonly showContextLabel: boolean;
   readonly branchMaxWidth: number;
   readonly hostMaxWidth: number;
 }
 
 /**
  * Priority-based visibility for the desktop status bar as its container narrows.
- * Always keeps host (left) and tasks/pinned usage (right) unclipped; hides lower-priority
- * metrics first so right-end controls stay intact at 900px and narrower widths.
+ * Always keeps host (left) and scripts (when running/failed), sharing, tasks & pinned usage (right)
+ * unclipped; collapses text labels to icons first so right-end controls stay intact at 900px.
  */
 export function resolveStatusBarDensity(
   width: number,
@@ -183,13 +208,16 @@ export function resolveStatusBarDensity(
     showNetwork: w >= 780,
     showAppVersion: w >= 760,
     showDisk: w >= 700,
+    showScriptsLabel: w >= 680,
     showSync: w >= 660,
+    showContextLabel: w >= 660,
+    showSharingLabel: w >= 640,
     showPr: w >= 620,
     showDiff: w >= 580,
     showCpuMem: w >= 500,
     showBranch: w >= 400,
-    branchMaxWidth: w >= 760 ? 180 : w >= 600 ? 120 : 90,
-    hostMaxWidth: w >= 600 ? 160 : 120,
+    branchMaxWidth: w >= 760 ? 180 : w >= 600 ? 110 : 84,
+    hostMaxWidth: w >= 600 ? 150 : 112,
   };
 }
 
@@ -259,7 +287,9 @@ export function StatusBar() {
     const id = serverId();
     return id ? store.resourceState?.("hostStats", id) : undefined;
   });
-  const connected = computed(() => snapshot()?.status === "online");
+  const status = computed<HostConnectionStatus>(() => snapshot()?.status ?? "offline");
+  const connected = computed(() => status() === "online");
+  const isOffline = computed(() => status() === "offline" || status() === "error");
   const supported = computed(() => snapshot()?.features.hostStats !== false);
   const failed = computed(() => statsState()?.status === "error");
   const metrics = computed(() => snapshot()?.metrics);
@@ -293,6 +323,18 @@ export function StatusBar() {
   const shows = (id: StatusBarItemKey) => id === "host" || statusItemsMapSig()[id];
 
   const workspace = computed(() => store.activeWorkspace());
+  const scriptsOpen = signal(false);
+
+  const scripts = computed(() => {
+    const ws = workspace();
+    return ws ? store.workspaceScripts(ws.id, ws.serverId) : [];
+  });
+  const scriptsSummary = computed(() => summarizeWorkspaceScripts(scripts()));
+  const scriptsReadOnly = computed(() => {
+    const ws = workspace();
+    if (!ws || !connected()) return true;
+    return isReadOnly(store, ws.id, "workspace.script.start.request");
+  });
 
   // Count root tasks across all workspaces for the status bar task summary.
   const taskCounts = computed(() => {
@@ -325,12 +367,11 @@ export function StatusBar() {
   });
 
   const version = computed(() => `Ait ${appInfo().version}`);
-  const ahead = computed(() => workspace()?.diffStats?.aheadOfOrigin ?? 0);
-  const behind = computed(() => workspace()?.diffStats?.behindOrigin ?? 0);
-  const hasDiff = computed(() => {
-    const d = workspace()?.diffStats;
-    return Boolean(d && (d.additions > 0 || d.deletions > 0));
-  });
+
+  const reconnectHost = () => {
+    const id = serverId();
+    if (id) store.retryHostConnection?.(id);
+  };
 
   const openTaskBoard = () => {
     store.openWorkspaceTarget({ kind: "taskboard" }, "center");
@@ -338,6 +379,15 @@ export function StatusBar() {
 
   const openUsageSettings = () => {
     store.openSettings("usage", serverId() ?? undefined);
+  };
+
+  const openChanges = () => {
+    shell.open({ kind: "changes_tree" }, "right");
+  };
+
+  const openScriptTerminal = (terminalId: string) => {
+    const bare = terminalId.slice(terminalId.lastIndexOf("/") + 1);
+    shell.open({ kind: "terminal", terminalId: bare }, "bottom");
   };
 
   return (
@@ -349,319 +399,374 @@ export function StatusBar() {
           const w = Math.round(event.bounds.size.width);
           if (w > 0) barWidth.set(w);
         }}
-        class="min-h-[30px] flex-row items-center gap-2 overflow-hidden bg-transparent py-1 pr-2 pl-1"
+        class="min-h-[30px] flex-row items-center gap-2 overflow-hidden bg-transparent py-0.5 pr-2 pl-1"
       >
-        <View class="min-w-0 flex-1 flex-row items-center gap-3 overflow-hidden">
-        {/* Host group: host (always on), cpu, memory, disk, network */}
-        <Popover>
-          <PopoverTrigger>
-            <View
-              role="button"
-              accessibilityLabel={`Host status: ${host()?.name ?? "No host"}`}
-              class="min-h-[24px] shrink-0 flex-row items-center gap-2 rounded-md px-2 py-0.5 hover:bg-ait-hover"
-            >
-              <View class={HOST_DOT[snapshot()?.status ?? "offline"]} />
-              <If when={serverId()}>
-                {(sid) => <HostColorDot serverId={sid()} size={7} />}
-              </If>
-              <Text
-                class="line-clamp-1 text-xs font-medium text-foreground"
-                style={{ maxWidth: density().hostMaxWidth }}
+        <View class="min-w-0 flex-1 flex-row items-center gap-2.5 overflow-hidden">
+          {/* Host group: single status dot, click reconnects when offline */}
+          <Popover
+            onOpenChange={(next) => {
+              if (next && isOffline()) reconnectHost();
+            }}
+          >
+            <PopoverTrigger>
+              <View
+                role="button"
+                accessibilityLabel={
+                  isOffline()
+                    ? `Host offline: ${host()?.name ?? "No host"}. Click to reconnect`
+                    : `Host status: ${host()?.name ?? "No host"}`
+                }
+                tooltip={tooltipBubble(
+                  isOffline()
+                    ? `${host()?.name ?? "No host"} · Offline — click to reconnect`
+                    : `${host()?.name ?? "No host"} · ${status()}`,
+                )}
+                class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-ait-hover"
               >
-                {host()?.name ?? "No host"}
-              </Text>
-            </View>
-          </PopoverTrigger>
-          <PopoverContent side="top" align="start" width={290}>
-            <View class="gap-2.5">
-              <View class="flex-row items-center justify-between gap-2">
-                <View class="min-w-0 flex-1">
-                  <Text class="line-clamp-1 text-sm font-medium text-foreground">
-                    {host()?.name ?? "No host"}
-                  </Text>
-                  <If when={metrics()?.platform}>
-                    {(plat) => (
-                      <Text class="text-xs text-muted-foreground">
-                        {plat()}
-                        {metrics()?.cpuCount != null ? ` · ${metrics()!.cpuCount} cores` : ""}
-                      </Text>
-                    )}
-                  </If>
-                </View>
-                <Text class="text-xs text-muted-foreground">
-                  {monitorState() === "offline"
-                    ? "Offline"
-                    : monitorState()
-                      ? "Paused"
-                      : "Live"}
+                <View class={HOST_DOT[status()]} />
+                <Text
+                  class={`line-clamp-1 text-xs font-medium ${
+                    isOffline() ? "text-destructive" : "text-foreground"
+                  }`}
+                  style={{ maxWidth: density().hostMaxWidth }}
+                >
+                  {host()?.name ?? "No host"}
                 </Text>
+                <If when={isOffline()}>
+                  <Icon icon={RotateCwIcon} size={11} tint={token("destructive")} />
+                </If>
               </View>
-
-              <Detail label="Status" value={snapshot()?.status ?? "offline"} />
-              <If when={snapshot()?.latencyMs != null}>
-                <Detail label="Latency" value={`${snapshot()?.latencyMs} ms`} />
-              </If>
-
-              <If when={monitorState() === "upgrade"}>
-                <Text class="text-xs text-muted-foreground">
-                  Update this host to view resource statistics.
-                </Text>
-              </If>
-              <If when={monitorState() === "loading"}>
-                <Text class="text-xs text-muted-foreground">Reading host statistics…</Text>
-              </If>
-              <If when={monitorState() === "failed"}>
-                <View class="gap-2 rounded-md bg-muted p-2.5">
-                  <Text class="text-xs text-destructive">
-                    {statsState()?.error ?? "Refresh failed. Showing the last sample."}
+            </PopoverTrigger>
+            <PopoverContent side="top" align="start" width={290}>
+              <View class="gap-2.5">
+                <View class="flex-row items-center justify-between gap-2">
+                  <View class="min-w-0 flex-1">
+                    <Text class="line-clamp-1 text-sm font-medium text-foreground">
+                      {host()?.name ?? "No host"}
+                    </Text>
+                    <If when={metrics()?.platform}>
+                      {(plat) => (
+                        <Text class="text-xs text-muted-foreground">
+                          {plat()}
+                          {metrics()?.cpuCount != null ? ` · ${metrics()!.cpuCount} cores` : ""}
+                        </Text>
+                      )}
+                    </If>
+                  </View>
+                  <Text
+                    class={`text-xs ${isOffline() ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {monitorState() === "offline"
+                      ? "Offline"
+                      : monitorState()
+                        ? "Paused"
+                        : "Live"}
                   </Text>
-                  <View class="flex-row">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onPress={() => {
-                        const id = serverId();
-                        if (id) store.retryHostStats?.(id);
-                      }}
-                    >
-                      Retry
+                </View>
+
+                <Detail label="Status" value={status()} />
+                <If when={snapshot()?.latencyMs != null}>
+                  <Detail label="Latency" value={`${snapshot()?.latencyMs} ms`} />
+                </If>
+
+                <If when={isOffline() && serverId() != null}>
+                  <View class="items-start gap-2 rounded-md bg-foreground/5 p-2">
+                    <Text class="text-xs text-muted-foreground">
+                      {snapshot()?.errorMessage ?? "Unable to reach this host."}
+                    </Text>
+                    <Button size="sm" variant="outline" onPress={reconnectHost}>
+                      Reconnect
                     </Button>
                   </View>
+                </If>
+
+                <If when={monitorState() === "upgrade"}>
+                  <Text class="text-xs text-muted-foreground">
+                    Update this host to view resource statistics.
+                  </Text>
+                </If>
+                <If when={monitorState() === "loading"}>
+                  <Text class="text-xs text-muted-foreground">Reading host statistics…</Text>
+                </If>
+                <If when={monitorState() === "failed"}>
+                  <View class="gap-2 rounded-md bg-foreground/5 p-2">
+                    <Text class="text-xs text-destructive">
+                      {statsState()?.error ?? "Refresh failed. Showing the last sample."}
+                    </Text>
+                    <View class="flex-row">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onPress={() => {
+                          const id = serverId();
+                          if (id) store.retryHostStats?.(id);
+                        }}
+                      >
+                        Retry
+                      </Button>
+                    </View>
+                  </View>
+                </If>
+
+                <If when={metrics()}>
+                  {(m) => (
+                    <View class="gap-1.5">
+                      <Detail
+                        label={stale() ? "CPU (last)" : "CPU"}
+                        value={formatPercent(
+                          m().cpuPercentRaw === undefined ? m().cpuPercent : m().cpuPercentRaw,
+                        )}
+                      />
+                      <Detail
+                        label={
+                          typeof m().memoryPressurePercent === "number"
+                            ? "Memory pressure"
+                            : stale()
+                              ? "Memory (last)"
+                              : "Memory"
+                        }
+                        value={`${formatBytes(m().memoryUsedBytes)} / ${formatBytes(m().memoryTotalBytes)}`}
+                      />
+                      <If when={systemDisk(m())}>
+                        {(disk) => (
+                          <Detail
+                            label="Disk"
+                            value={`${formatBytes(disk().availableBytes)} free / ${formatBytes(disk().totalBytes)}`}
+                          />
+                        )}
+                      </If>
+                      <If when={m().netRxBytesPerSec != null || m().netTxBytesPerSec != null}>
+                        <Detail
+                          label="Network"
+                          value={`↓ ${formatRate(m().netRxBytesPerSec)} · ↑ ${formatRate(m().netTxBytesPerSec)}`}
+                        />
+                      </If>
+                      <If when={m().uptimeSeconds != null}>
+                        <Detail
+                          label="Uptime"
+                          value={`${Math.floor((m().uptimeSeconds ?? 0) / 3600)} h`}
+                        />
+                      </If>
+                    </View>
+                  )}
+                </If>
+
+                <If when={host()?.daemonVersion}>
+                  {(daemonVersion) => <Detail label="Host version" value={daemonVersion()} />}
+                </If>
+              </View>
+            </PopoverContent>
+          </Popover>
+
+          <If when={shows("cpu") && (density().showCpuMem || cpuAlert()) && cpuPct() != null}>
+            <View
+              accessible
+              accessibilityLabel={`CPU ${formatPercent(cpuPct())}`}
+              class="shrink-0 flex-row items-center gap-1"
+            >
+              <Icon icon={CpuIcon} size={12} tint={token("muted-foreground")} />
+              <Text
+                class={`text-xs ${cpuAlert() ? "font-medium text-destructive" : "text-muted-foreground"}`}
+              >
+                {formatPercent(cpuPct())}
+              </Text>
+            </View>
+          </If>
+
+          <If when={shows("memory") && density().showCpuMem && memPct() != null}>
+            <View
+              accessible
+              accessibilityLabel={`Memory ${formatPercent(memPct())}`}
+              class="shrink-0 flex-row items-center gap-1"
+            >
+              <Icon icon={MemoryStickIcon} size={12} tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">{formatPercent(memPct())}</Text>
+            </View>
+          </If>
+
+          <If when={shows("disk") && density().showDisk && diskPct() != null}>
+            <View
+              accessible
+              accessibilityLabel={`Disk ${formatPercent(diskPct())}`}
+              class="shrink-0 flex-row items-center gap-1"
+            >
+              <Icon icon={HardDriveIcon} size={12} tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">{formatPercent(diskPct())}</Text>
+            </View>
+          </If>
+
+          <If when={shows("network") && density().showNetwork}>
+            <Text
+              accessibilityLabel={`Network download ${formatRate(liveMetrics()?.netRxBytesPerSec)} upload ${formatRate(liveMetrics()?.netTxBytesPerSec)}`}
+              class="shrink-0 text-xs text-muted-foreground"
+            >
+              ↓{formatRate(liveMetrics()?.netRxBytesPerSec)} ↑
+              {formatRate(liveMetrics()?.netTxBytesPerSec)}
+            </Text>
+          </If>
+
+          {/* Unified Git workspace group: branch / sync / diff / PR */}
+          <If when={workspace()}>
+            {(ws) => (
+              <StatusBarGit
+                workspaceId={ws().id}
+                showBranch={shows("branch") && density().showBranch}
+                showSync={shows("sync") && density().showSync}
+                showDiff={shows("diff") && density().showDiff}
+                showPr={shows("pr") && density().showPr}
+                branchMaxWidth={density().branchMaxWidth}
+                onOpenChanges={openChanges}
+              />
+            )}
+          </If>
+        </View>
+
+        {/* Right group: Scripts, Sharing, Context (optional), Tasks, Usage, AppVersion — never clipped */}
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          {/* Scripts: shown only when workspace defines scripts; running/failed never hidden when narrow */}
+          <If when={workspace() && shows("scripts") && scripts().length > 0}>
+            <Popover open={scriptsOpen()} onOpenChange={(next) => scriptsOpen.set(next)}>
+              <PopoverTrigger>
+                <View
+                  role="button"
+                  accessibilityLabel={scriptsSummary().accessibilityLabel}
+                  tooltip={tooltipBubble(scriptsSummary().accessibilityLabel)}
+                  class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-ait-hover"
+                >
+                  <If
+                    when={scriptsSummary().hasRunningOrFailed}
+                    else={<Icon icon={PlayIcon} size={12} tint={token("muted-foreground")} />}
+                  >
+                    <If when={scriptsSummary().dotClass}>
+                      {(dot) => <View class={`size-1.5 shrink-0 rounded-full ${dot()}`} />}
+                    </If>
+                    <If
+                      when={density().showScriptsLabel && scriptsSummary().label != null}
+                      else={
+                        <Icon
+                          icon={PlayIcon}
+                          size={12}
+                          tint={
+                            scriptsSummary().tone === "error"
+                              ? token("destructive")
+                              : token("muted-foreground")
+                          }
+                        />
+                      }
+                    >
+                      <Text
+                        class={`max-w-[140px] truncate text-xs ${
+                          scriptsSummary().tone === "error"
+                            ? "font-medium text-destructive"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {scriptsSummary().label ?? ""}
+                      </Text>
+                    </If>
+                  </If>
+                </View>
+              </PopoverTrigger>
+              <PopoverContent side="top" align="end" width={360}>
+                <If when={workspace()}>
+                  {(ws) => (
+                    <ScriptsPopoverBody
+                      workspaceId={ws().id}
+                      readOnly={scriptsReadOnly()}
+                      hostOnline={connected()}
+                      onOpenTerminal={openScriptTerminal}
+                      onClose={() => scriptsOpen.set(false)}
+                    />
+                  )}
+                </If>
+              </PopoverContent>
+            </Popover>
+          </If>
+
+          {/* Sharing: active shares (owner) or read-only/writable identity (guest) */}
+          <StatusBarSharing visible={shows("sharing")} showLabel={density().showSharingLabel} />
+
+          {/* Session context occupancy (default off, enabled in right-click menu) */}
+          <StatusBarContext visible={shows("context")} showLabel={density().showContextLabel} />
+
+          <If when={shows("tasks")}>
+            <View
+              role="button"
+              accessibilityLabel={
+                taskCounts().total === 0
+                  ? "No tasks running"
+                  : `${taskCounts().running} running, ${taskCounts().attention} attention, ${taskCounts().failed} failed`
+              }
+              tooltip={tooltipBubble(
+                taskCounts().total === 0
+                  ? "Tasks"
+                  : `${taskCounts().running} running · ${taskCounts().attention} attention · ${taskCounts().failed} failed`,
+              )}
+              onPress={openTaskBoard}
+              class="min-h-[26px] flex-row items-center gap-2 rounded-md px-1.5 hover:bg-ait-hover"
+            >
+              <If
+                when={taskCounts().total > 0}
+                else={
+                  <View class="flex-row items-center gap-1">
+                    <View class="size-2 rounded-full border border-muted-foreground" />
+                    <Text class="text-xs text-muted-foreground">0</Text>
+                  </View>
+                }
+              >
+                <View class="flex-row items-center gap-2">
+                  <If when={taskCounts().running > 0}>
+                    <View class="flex-row items-center gap-1">
+                      <View class="size-1.5 rounded-full bg-primary" />
+                      <Text class="text-xs text-foreground">{taskCounts().running}</Text>
+                    </View>
+                  </If>
+                  <If when={taskCounts().attention > 0}>
+                    <View class="flex-row items-center gap-1">
+                      <View class="size-1.5 rounded-full bg-warning" />
+                      <Text class="text-xs text-foreground">{taskCounts().attention}</Text>
+                    </View>
+                  </If>
+                  <If when={taskCounts().failed > 0}>
+                    <View class="flex-row items-center gap-1">
+                      <View class="size-1.5 rounded-full bg-destructive" />
+                      <Text class="text-xs text-destructive">{taskCounts().failed}</Text>
+                    </View>
+                  </If>
                 </View>
               </If>
+            </View>
+          </If>
 
-              <If when={metrics()}>
-                {(m) => (
-                  <View class="gap-1.5">
-                    <Detail
-                      label={stale() ? "CPU (last)" : "CPU"}
-                      value={formatPercent(
-                        m().cpuPercentRaw === undefined ? m().cpuPercent : m().cpuPercentRaw,
-                      )}
-                    />
-                    <Detail
-                      label={
-                        typeof m().memoryPressurePercent === "number"
-                          ? "Memory pressure"
-                          : stale()
-                            ? "Memory (last)"
-                            : "Memory"
-                      }
-                      value={`${formatBytes(m().memoryUsedBytes)} / ${formatBytes(m().memoryTotalBytes)}`}
-                    />
-                    <If when={systemDisk(m())}>
-                      {(disk) => (
-                        <Detail
-                          label="Disk"
-                          value={`${formatBytes(disk().availableBytes)} free / ${formatBytes(disk().totalBytes)}`}
-                        />
-                      )}
+          {/* The sidebar's footer shows the same quota; the bar takes over while it is hidden. */}
+          <If when={shows("usage") && !sidebarVisible() && pinned().length > 0}>
+            <View class="flex-row items-center gap-1.5">
+              <Each of={pinned()} key={(entry) => entry.key}>
+                {(entry) => (
+                  <View
+                    role="button"
+                    accessibilityLabel={`${entry().label} ${entry().percent}%`}
+                    tooltip={tooltipBubble(`${entry().label} · ${entry().percent}%`)}
+                    onPress={openUsageSettings}
+                    class="min-h-[26px] flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-ait-hover"
+                  >
+                    <If when={usageDrawMode() !== "percent"}>
+                      <View class={usageDrawMode() === "meter" ? "w-12" : "w-7"}>
+                        <Progress value={entry().percent} height={4} />
+                      </View>
                     </If>
-                    <If when={m().netRxBytesPerSec != null || m().netTxBytesPerSec != null}>
-                      <Detail
-                        label="Network"
-                        value={`↓ ${formatRate(m().netRxBytesPerSec)} · ↑ ${formatRate(m().netTxBytesPerSec)}`}
-                      />
-                    </If>
-                    <If when={m().uptimeSeconds != null}>
-                      <Detail
-                        label="Uptime"
-                        value={`${Math.floor((m().uptimeSeconds ?? 0) / 3600)} h`}
-                      />
+                    <If when={usageDrawMode() !== "meter"}>
+                      <Text class="text-xs text-muted-foreground">{entry().percent}%</Text>
                     </If>
                   </View>
                 )}
-              </If>
-
-              <If when={host()?.daemonVersion}>
-                {(daemonVersion) => <Detail label="Host version" value={daemonVersion()} />}
-              </If>
+              </Each>
             </View>
-          </PopoverContent>
-        </Popover>
+          </If>
 
-        <If when={shows("cpu") && (density().showCpuMem || cpuAlert()) && cpuPct() != null}>
-          <View
-            accessible
-            accessibilityLabel={`CPU ${formatPercent(cpuPct())}`}
-            class="shrink-0 flex-row items-center gap-1"
-          >
-            <Icon icon={CpuIcon} size={12} tint={token("muted-foreground")} />
-            <Text
-              class={`text-xs ${cpuAlert() ? "font-medium text-destructive" : "text-muted-foreground"}`}
-            >
-              {formatPercent(cpuPct())}
-            </Text>
-          </View>
-        </If>
-
-        <If when={shows("memory") && density().showCpuMem && memPct() != null}>
-          <View
-            accessible
-            accessibilityLabel={`Memory ${formatPercent(memPct())}`}
-            class="shrink-0 flex-row items-center gap-1"
-          >
-            <Icon icon={MemoryStickIcon} size={12} tint={token("muted-foreground")} />
-            <Text class="text-xs text-muted-foreground">{formatPercent(memPct())}</Text>
-          </View>
-        </If>
-
-        <If when={shows("disk") && density().showDisk && diskPct() != null}>
-          <View
-            accessible
-            accessibilityLabel={`Disk ${formatPercent(diskPct())}`}
-            class="shrink-0 flex-row items-center gap-1"
-          >
-            <Icon icon={HardDriveIcon} size={12} tint={token("muted-foreground")} />
-            <Text class="text-xs text-muted-foreground">{formatPercent(diskPct())}</Text>
-          </View>
-        </If>
-
-        <If when={shows("network") && density().showNetwork}>
-          <Text
-            accessibilityLabel={`Network download ${formatRate(liveMetrics()?.netRxBytesPerSec)} upload ${formatRate(liveMetrics()?.netTxBytesPerSec)}`}
-            class="shrink-0 text-xs text-muted-foreground"
-          >
-            ↓{formatRate(liveMetrics()?.netRxBytesPerSec)} ↑
-            {formatRate(liveMetrics()?.netTxBytesPerSec)}
-          </Text>
-        </If>
-
-        {/* Workspace group: branch, sync, diff, pr */}
-        <If when={shows("branch") && density().showBranch && workspace()?.branch}>
-          <View class="min-w-0 shrink flex-row items-center gap-1">
-            <Icon icon={GitBranchIcon} size={12} tint={token("muted-foreground")} />
-            <Text
-              class="min-w-0 shrink line-clamp-1 text-xs text-muted-foreground"
-              style={{ maxWidth: density().branchMaxWidth, numberOfLines: 1, textOverflow: "ellipsis-middle" }}
-            >
-              {workspace()?.branch ?? ""}
-            </Text>
-          </View>
-        </If>
-
-        <If when={shows("sync") && density().showSync && (ahead() > 0 || behind() > 0)}>
-          <View
-            accessible
-            accessibilityLabel={`${ahead()} ahead of remote, ${behind()} behind`}
-            class="shrink-0 flex-row items-center gap-1"
-          >
-            <If when={ahead() > 0}>
-              <Icon icon={ArrowUpIcon} size={11} tint={token("muted-foreground")} />
-              <Text class="text-xs text-muted-foreground">{ahead()}</Text>
-            </If>
-            <If when={behind() > 0}>
-              <Icon icon={ArrowDownIcon} size={11} tint={token("muted-foreground")} />
-              <Text class="text-xs text-muted-foreground">{behind()}</Text>
-            </If>
-          </View>
-        </If>
-
-        <If when={shows("diff") && density().showDiff && hasDiff()}>
-          <View class="shrink-0 flex-row items-center gap-1">
-            <Text class="text-xs text-success">+{workspace()?.diffStats?.additions ?? 0}</Text>
-            <Text class="text-xs text-destructive">−{workspace()?.diffStats?.deletions ?? 0}</Text>
-          </View>
-        </If>
-
-        <If when={shows("pr") && density().showPr ? workspace()?.pr : undefined}>
-          {(pr) => (
-            <View
-              role="link"
-              accessibilityLabel={`Pull request #${pr().number}`}
-              onPress={() => void openUrl(pr().url)}
-              class="shrink-0 flex-row items-center gap-1 rounded px-1 py-0.5 hover:bg-ait-hover"
-            >
-              <Icon icon={GitPullRequestIcon} size={12} tint={token("muted-foreground")} />
-              <Text class="text-xs text-muted-foreground">#{pr().number}</Text>
-              <If when={pr().checksStatus === "passing"}>
-                <Icon icon={CheckIcon} size={11} tint={token("success")} />
-              </If>
-              <If when={pr().checksStatus === "failing"}>
-                <Icon icon={CloseIcon} size={11} tint={token("destructive")} />
-              </If>
-              <If when={pr().checksStatus === "pending"}>
-                <View class="size-1.5 rounded-full bg-warning" />
-              </If>
-            </View>
-          )}
-        </If>
-        </View>
-
-        {/* Global group: tasks, usage, appVersion — pinned right, never clipped */}
-        <View class="shrink-0 flex-row items-center gap-2">
-        <If when={shows("tasks")}>
-          <View
-            role="button"
-            accessibilityLabel={
-              taskCounts().total === 0
-                ? "No tasks running"
-                : `${taskCounts().running} running, ${taskCounts().attention} attention, ${taskCounts().failed} failed`
-            }
-            onPress={openTaskBoard}
-            class="flex-row items-center gap-2 rounded px-1.5 py-0.5 hover:bg-ait-hover"
-          >
-            <If
-              when={taskCounts().total > 0}
-              else={
-                <View class="flex-row items-center gap-1">
-                  <View class="size-2 rounded-full border border-muted-foreground" />
-                  <Text class="text-xs text-muted-foreground">0</Text>
-                </View>
-              }
-            >
-              <View class="flex-row items-center gap-2">
-                <If when={taskCounts().running > 0}>
-                  <View class="flex-row items-center gap-1">
-                    <View class="size-1.5 rounded-full bg-primary" />
-                    <Text class="text-xs text-foreground">{taskCounts().running}</Text>
-                  </View>
-                </If>
-                <If when={taskCounts().attention > 0}>
-                  <View class="flex-row items-center gap-1">
-                    <View class="size-1.5 rounded-full bg-warning" />
-                    <Text class="text-xs text-foreground">{taskCounts().attention}</Text>
-                  </View>
-                </If>
-                <If when={taskCounts().failed > 0}>
-                  <View class="flex-row items-center gap-1">
-                    <View class="size-1.5 rounded-full bg-destructive" />
-                    <Text class="text-xs text-destructive">{taskCounts().failed}</Text>
-                  </View>
-                </If>
-              </View>
-            </If>
-          </View>
-        </If>
-
-        {/* The sidebar's footer shows the same quota; the bar takes over while it is hidden. */}
-        <If when={shows("usage") && !sidebarVisible() && pinned().length > 0}>
-          <View class="flex-row items-center gap-2">
-            <Each of={pinned()} key={(entry) => entry.key}>
-              {(entry) => (
-                <View
-                  role="button"
-                  accessibilityLabel={`${entry().label} ${entry().percent}%`}
-                  onPress={openUsageSettings}
-                  class="flex-row items-center gap-1.5 rounded px-1 py-0.5 hover:bg-ait-hover"
-                >
-                  <If when={usageDrawMode() !== "percent"}>
-                    <View class={usageDrawMode() === "meter" ? "w-12" : "w-7"}>
-                      <Progress value={entry().percent} height={4} />
-                    </View>
-                  </If>
-                  <If when={usageDrawMode() !== "meter"}>
-                    <Text class="text-xs text-muted-foreground">{entry().percent}%</Text>
-                  </If>
-                </View>
-              )}
-            </Each>
-          </View>
-        </If>
-
-        <If when={shows("appVersion") && density().showAppVersion}>
-          <Text class="text-xs text-muted-foreground">{version()}</Text>
-        </If>
+          <If when={shows("appVersion") && density().showAppVersion}>
+            <Text class="px-1 text-xs text-muted-foreground">{version()}</Text>
+          </If>
         </View>
       </ContextMenuTrigger>
 
@@ -672,20 +777,20 @@ export function StatusBar() {
               <If when={index() > 0}>
                 <ContextMenuSeparator />
               </If>
-              <Text class="px-2 py-1 text-xs font-medium text-muted-foreground">
-                {group().group}
-              </Text>
-              <Each of={group().items} key={(item) => item.id}>
-                {(item) => (
-                  <ContextMenuCheckboxItem
-                    checked={shows(item().id)}
-                    disabled={item().id === "host"}
-                    onCheckedChange={() => toggleStatusBarItem(item().id)}
-                  >
-                    {item().label}
-                  </ContextMenuCheckboxItem>
-                )}
-              </Each>
+              <ContextMenuGroup label={group().group}>
+                <Each of={group().items} key={(item) => item.id}>
+                  {(item) => (
+                    <ContextMenuCheckboxItem
+                      closeOnSelect={false}
+                      checked={shows(item().id)}
+                      disabled={item().id === "host"}
+                      onCheckedChange={() => toggleStatusBarItem(item().id)}
+                    >
+                      {item().label}
+                    </ContextMenuCheckboxItem>
+                  )}
+                </Each>
+              </ContextMenuGroup>
             </View>
           )}
         </Each>

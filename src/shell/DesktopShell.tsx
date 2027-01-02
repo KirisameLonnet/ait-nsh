@@ -451,6 +451,9 @@ function DockWorkspace(props: {
     void area?.zoomedGroup().then((next) => zoomedGroup.set(next));
   };
   const splitPane = (anchorId: string, direction: "right" | "down") => {
+    // A maximized pane would cover the new one.
+    const zoomed = untracked(() => zoomedGroup());
+    if (zoomed != null) togglePaneMaximized(zoomed);
     batch(() => {
       const before = new Set(store.openPanels(workspaceId, serverId).map((p) => p.panelId));
       shell.newDraft(anchorId);
@@ -710,7 +713,7 @@ function DockWorkspace(props: {
                 when={store.settings().focusMode}
                 else={
                   <>
-                    <If when={centerPaneCount() > 1}>
+                    <If when={centerPaneCount() > 1 || zoomedGroup() === tab.group}>
                       <IconButton
                         size="md"
                         icon={zoomedGroup() === tab.group ? MinimizeIcon : MaximizeIcon}

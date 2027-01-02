@@ -27,6 +27,7 @@ export {
 } from "./port";
 export {
   activeSharedAccount,
+  assertStillShared,
   closeShareSheet,
   createSharedHostPrefsStore,
   createShareWriter,
@@ -43,12 +44,22 @@ export {
   setSharedHostPrefsStore,
   SHARE_INVITE_UNKNOWN_RESULT,
   SHARE_UNKNOWN_RESULT,
+  shareErrorCode,
+  shareErrorMessage,
   sharedHostPrefKey,
   sharedHostPrefsStore,
   shareSheetTarget,
   useSharingPort,
   visibleHosts,
 } from "./state";
+export {
+  type ActiveWorkspaceShare,
+  countWorkspaceSharePeople,
+  coversWorkspace,
+  filterWorkspaceShares,
+  type GuestAccessIdentity,
+  resolveGuestAccess,
+} from "./workspace-shares";
 export { HostSharingSheet, ShareResourceSheet } from "./ShareResourceSheet";
 export { SharedWithMePage } from "./SharedWithMePage";
 export { ShareInvitationForm } from "./invitation-form";
@@ -57,6 +68,7 @@ export { TaskInbox } from "./TaskInbox";
 export {
   changeRolePayload,
   CustomPermissionsDialog,
+  grantPermissionKey,
   isElevatedGrant,
   PERMISSION_LABELS,
   PermissionBadge,
