@@ -15,6 +15,7 @@ import {
 } from "./notifications";
 
 const allOn = {
+  enabled: true,
   needsInput: true,
   completed: true,
   failed: true,

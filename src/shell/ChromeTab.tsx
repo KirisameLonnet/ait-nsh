@@ -30,6 +30,7 @@ import {
   StickyNoteIcon,
   LayoutDashboardIcon,
   HistoryIcon,
+  UsersIcon,
 } from "@/ui";
 
 import { useShell } from "./actions";
@@ -79,6 +80,8 @@ function kindIcon(kind: OpenWorkspacePanel["target"]["kind"]): IconNode {
       return LayoutDashboardIcon;
     case "sessions":
       return HistoryIcon;
+    case "sharing":
+      return UsersIcon;
   }
 }
 

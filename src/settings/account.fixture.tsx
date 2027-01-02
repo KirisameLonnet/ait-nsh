@@ -35,7 +35,7 @@ function take(patch: Partial<AccountView>) {
 }
 
 let nodes: AccountNode[] = [
-  { nodeId: "a", name: "This computer", platform: "linux", online: true, current: true },
+  { nodeId: "12345678-abcd-ef00-1111-222233334444", name: "This computer", platform: "linux", online: true, current: true },
   { nodeId: "b", name: "Old phone", platform: "ios", online: false, current: false },
 ];
 

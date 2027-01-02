@@ -7,6 +7,7 @@ import {
   computed,
   type JSX,
   keymap,
+  platform,
   Scroll,
   type ScrollEvent,
   signal,
@@ -25,14 +26,12 @@ import {
   orderHostsLocalFirst,
   useLocalDaemon,
 } from "@/hosts";
-import { SharedWithMePage } from "@/sharing";
 import { DESKTOP_TOKENS, IS_APPLE_PLATFORM, PANE_ROW } from "@/theme";
 import {
   ArrowLeftIcon,
   BellIcon,
   BotIcon,
   BoxesIcon,
-  CodeXmlIcon,
   createScrollEdgeBounds,
   FolderGit2Icon,
   GaugeIcon,
@@ -64,7 +63,6 @@ import {
   SquareTerminalIcon,
   StethoscopeIcon,
   toast,
-  UsersIcon,
 } from "@/ui";
 
 import {
@@ -77,7 +75,12 @@ import {
   HostSettingsPageRouter,
   type HostSettingsSectionId,
 } from "./HostSettingsPages";
-import { resolveInitialSettingsSelection, type SettingsSelection } from "./SettingsShell";
+import {
+  resolveInitialSettingsSelection,
+  type SettingsSelection,
+  visibleAppSettingsSections,
+  visibleHostSettingsSections,
+} from "./SettingsShell";
 import { setSettingsPaneWidth } from "./settings-ui";
 
 const APP_ICONS: Record<AppSettingsSectionId, IconNode> = {
@@ -85,7 +88,6 @@ const APP_ICONS: Record<AppSettingsSectionId, IconNode> = {
   "online-service": GlobeIcon,
   appearance: PaletteIcon,
   layout: PanelsTopLeftIcon,
-  editor: CodeXmlIcon,
   shortcuts: KeyboardIcon,
   notifications: BellIcon,
   permissions: ShieldIcon,
@@ -111,9 +113,6 @@ const HOST_ICONS: Record<HostSettingsSectionId, IconNode> = {
 const ADD_HOST = "__add_host__";
 const ENABLE_DAEMON = "__enable_daemon__";
 
-const selectionOf = (store: AitStorePort) =>
-  resolveInitialSettingsSelection(store.settingsRoute()?.section);
-
 /** The Host the settings are about: the one asked for, else the selected one; a removed one gives way. */
 const serverOf = (store: AitStorePort) =>
   [store.settingsRoute()?.serverId, store.activeServerId()].find((id) =>
@@ -122,8 +121,19 @@ const serverOf = (store: AitStorePort) =>
   store.hosts()[0]?.id ??
   "";
 
+const activeHostOf = (store: AitStorePort) => {
+  const id = serverOf(store);
+  return store.hosts().find((host) => host.id === id);
+};
+
+const selectionOf = (store: AitStorePort) =>
+  resolveInitialSettingsSelection(store.settingsRoute()?.section, {
+    isDesktop: platform.desktop,
+    hosts: store.hosts(),
+    host: activeHostOf(store),
+  });
+
 function sectionOf(selection: SettingsSelection) {
-  if (selection.scope === "sharing") return { label: "Shared", icon: UsersIcon };
   return selection.scope === "app"
     ? {
         label: APP_SETTINGS_SECTIONS.find((s) => s.id === selection.section)!.label,
@@ -241,13 +251,19 @@ function HostSelect(props: { onAddHost: () => void }) {
  */
 export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
   const store = AitStoreContext();
+  const daemon = useLocalDaemon();
   const addHostOpen = signal(false);
   const selection = computed(() => selectionOf(store));
-  const isSelected = (section: string) => {
-    const current = selection();
-    return current.scope === "sharing" ? section === "sharing" : current.section === section;
-  };
+  const hasHosts = computed(() => store.hosts().length > 0);
+  const appSections = computed(() => visibleAppSettingsSections());
+  const hostSections = computed(() => visibleHostSettingsSections(activeHostOf(store)));
+  const isSelected = (section: string) => selection().section === section;
   const show = (section: string) => store.openSettings(section, store.settingsRoute()?.serverId);
+  const enableBuiltInDaemon = () => {
+    void changeDaemonSettings({ enabled: true }).then(daemon.take, (error: unknown) =>
+      toast.error(error instanceof Error ? error.message : String(error)),
+    );
+  };
   const floating = untracked(() => props.titleBar !== undefined);
   const headerHeight = signal(floating ? 84 : 40);
   const listHeight = signal(0);
@@ -282,7 +298,7 @@ export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
         >
           <View class="gap-0.5">
             <GroupLabel text="App" />
-            <Each of={APP_SETTINGS_SECTIONS} key={(s) => s.id}>
+            <Each of={appSections()} key={(s) => s.id}>
               {(item) => (
                 <NavRow
                   icon={APP_ICONS[item().id]}
@@ -292,24 +308,38 @@ export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
                 />
               )}
             </Each>
-            <NavRow
-              icon={UsersIcon}
-              label="Shared"
-              selected={isSelected("sharing")}
-              onPress={() => show("sharing")}
-            />
             <GroupLabel text="Host" />
-            <HostSelect onAddHost={() => addHostOpen.set(true)} />
-            <Each of={HOST_SETTINGS_SECTIONS} key={(s) => s.id}>
-              {(item) => (
-                <NavRow
-                  icon={HOST_ICONS[item().id]}
-                  label={item().label}
-                  selected={isSelected(item().id)}
-                  onPress={() => show(item().id)}
-                />
-              )}
-            </Each>
+            <If
+              when={hasHosts()}
+              else={
+                <>
+                  <NavRow
+                    icon={PlusIcon}
+                    label="Add host"
+                    onPress={() => addHostOpen.set(true)}
+                  />
+                  <If when={daemon.settings()?.enabled === false}>
+                    <NavRow
+                      icon={ServerIcon}
+                      label="Enable built-in daemon"
+                      onPress={enableBuiltInDaemon}
+                    />
+                  </If>
+                </>
+              }
+            >
+              <HostSelect onAddHost={() => addHostOpen.set(true)} />
+              <Each of={hostSections()} key={(s) => s.id}>
+                {(item) => (
+                  <NavRow
+                    icon={HOST_ICONS[item().id]}
+                    label={item().label}
+                    selected={isSelected(item().id)}
+                    onPress={() => show(item().id)}
+                  />
+                )}
+              </Each>
+            </If>
           </View>
         </Scroll>
       </View>
@@ -345,7 +375,7 @@ export function SettingsPage() {
   // A section starts at its top; another Host is the same section with other values.
   const key = computed(() => {
     const current = selection();
-    return current.scope === "sharing" ? current.scope : `${current.scope}:${current.section}`;
+    return `${current.scope}:${current.section}`;
   });
 
   const unbind = keymap.bind("escape", () => store.closeSettings(), { when: "notEditing" });
@@ -378,9 +408,6 @@ export function SettingsPage() {
                 >
                   <If when={selection().scope === "app"}>
                     <AppSettingsPageRouter section={(selection() as { section: AppSettingsSectionId }).section} />
-                  </If>
-                  <If when={selection().scope === "sharing"}>
-                    <SharedWithMePage />
                   </If>
                   <If when={selection().scope === "host"}>
                     <HostSettingsPageRouter

@@ -189,6 +189,7 @@ export function isViewingAgent(
 
 /** Maps an attention reason to the Notifications preference switch that controls it. */
 export function isReasonEnabled(reason: AttentionReason, prefs: NotificationPrefs): boolean {
+  if (!prefs.enabled) return false;
   switch (reason) {
     case "permission":
     case "question":

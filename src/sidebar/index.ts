@@ -1,7 +1,6 @@
 export * from "./icons";
 export { LeftSidebar, type LeftSidebarProps } from "./LeftSidebar";
 export { DisplayPrefsMenu } from "./DisplayPrefsMenu";
-export { ChangelogDialog, type ChangelogDialogProps } from "./ChangelogDialog";
 export { SessionsView, sessionsPanelRegistration, type SessionsViewProps } from "./SessionsView";
 export {
   formatTerminalProfilePreview,

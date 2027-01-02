@@ -2,16 +2,21 @@ import {
   Clipboard,
   computed,
   horizontalSizeClass,
+  linkedSignal,
   type NotificationPermission,
+  openUrl,
   platform,
+  Scroll,
   signal,
   Text,
   token,
   View,
 } from "nsh";
 
+import { type AppUpdate, downloadUpdate, installAndRestart } from "nsh/updater";
 import {
   AitStoreContext,
+  type BrowserSearchEngine,
   type CommandCategory,
   CommandRegistryContext,
   type ComposerSendBehavior,
@@ -20,6 +25,7 @@ import {
   type ServiceUrlMode,
   type ToolDetailDensity,
 } from "@/contracts";
+import { hasConfiguredUpdater } from "@/desktop/updates";
 import {
   activeThemeId,
   appearanceMode,
@@ -42,18 +48,32 @@ import {
   withAlpha,
 } from "@/theme";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   Badge,
   Button,
+  CheckIcon,
+  CopyIcon,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  GlobeIcon,
+  Icon,
   Input,
+  RotateCwIcon,
   SearchInput,
   SegmentedControl,
   SegmentedControlItem,
+  SendIcon,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -63,6 +83,7 @@ import {
   ShortcutInput,
   Slider,
   SpringPress,
+  StarIcon,
   Switch,
 } from "@/ui";
 
@@ -73,15 +94,19 @@ import {
 import { AccountDevices } from "./AccountDevices";
 import { AccountPanel } from "./AccountPanel";
 import {
+  BROWSER_SEARCH_ENGINES,
   checkClientUpdate,
   clearAllBrowserData,
   formatClientVersionDescription,
   hasAnyNotificationEnabled,
+  isBrowserSearchTemplate,
   isHostVersionAligned,
   readClientVersionInfo,
   readNotificationPermission,
   requestNotificationAccess,
   resolveBrowserIncognito,
+  resolveBrowserSearchEngine,
+  resolveBrowserShowAgentCursor,
   resolveNotificationPrefs,
   resolvePanelDestinations,
   resolveServiceUrlMode,
@@ -95,7 +120,7 @@ import {
   SidebarNavSettingsSection,
   SyntaxThemeRow,
 } from "./AppearanceExtras";
-import { EditorSettingsSection } from "./EditorSettingsSection";
+import { collectAppDiagnosticReport, playTestAudioTone } from "./diagnostics";
 import { MicrophonePermissionRow, MicrophoneTestCard } from "./Microphone";
 import {
   isNarrow,
@@ -112,7 +137,6 @@ export type AppSettingsSectionId =
   | "online-service"
   | "appearance"
   | "layout"
-  | "editor"
   | "shortcuts"
   | "notifications"
   | "permissions"
@@ -131,7 +155,6 @@ export const APP_SETTINGS_SECTIONS: readonly AppSettingsSectionMeta[] = [
   { id: "online-service", label: "Online Service", description: "Account & service entry" },
   { id: "appearance", label: "Appearance", description: "Themes, palettes, typography & reading density" },
   { id: "layout", label: "Layout", description: "Panel destinations & focus behavior" },
-  { id: "editor", label: "Editor", description: "Native file editor typography" },
   { id: "shortcuts", label: "Shortcuts", description: "Keyboard bindings & quick recording" },
   { id: "notifications", label: "Notifications", description: "Alerts for approvals, completions & failures" },
   { id: "permissions", label: "Permissions", description: "Microphone access" },
@@ -144,11 +167,36 @@ export const APP_SETTINGS_SECTIONS: readonly AppSettingsSectionMeta[] = [
 // 1. General
 // ============================================================================
 
+const SEND_BEHAVIOR_DESCRIPTIONS: Record<ComposerSendBehavior, string> = {
+  interrupt: "When the agent is running, Enter interrupts. Command/Ctrl+Enter queues.",
+  steer: "When the agent is running, Enter steers the active turn. Command/Ctrl+Enter queues.",
+  queue: "When the agent is running, Enter queues. Command/Ctrl+Enter submits.",
+};
+
 export function GeneralSettingsPage() {
   const store = AitStoreContext();
   const clearResultSig = signal<{ ok: boolean; message: string } | null>(null);
+  const confirmClearSig = signal(false);
   const serviceUrlMode = computed(() => resolveServiceUrlMode(store.settings()));
   const browserIncognito = computed(() => resolveBrowserIncognito(store.settings()));
+  const searchEngine = computed(() => resolveBrowserSearchEngine(store.settings()));
+  const savedCustomUrl = computed(() => store.settings().browserCustomSearchUrl ?? "");
+  const customUrlDraftSig = linkedSignal(() => savedCustomUrl());
+  const customUrlInvalidSig = signal(false);
+  const showAgentCursor = computed(() => resolveBrowserShowAgentCursor(store.settings()));
+
+  const commitCustomUrl = () => {
+    const value = customUrlDraftSig().trim();
+    if (value !== "" && !isBrowserSearchTemplate(value)) {
+      customUrlInvalidSig.set(true);
+      return;
+    }
+    customUrlInvalidSig.set(false);
+    customUrlDraftSig.set(value);
+    if (value !== savedCustomUrl()) {
+      store.updateSettings({ browserCustomSearchUrl: value });
+    }
+  };
 
   const handleClearData = () => {
     clearResultSig.set(clearAllBrowserData());
@@ -156,15 +204,15 @@ export function GeneralSettingsPage() {
 
   return (
     <View class="gap-7">
-
       <SettingsCard class="px-5 py-2">
         <SettingsSegmentedRow
-          title="Default send behavior"
+          title="Default send"
+          description={SEND_BEHAVIOR_DESCRIPTIONS[store.settings().defaultSendBehavior]}
           value={store.settings().defaultSendBehavior}
           options={[
-            { value: "queue", label: "Queue" },
-            { value: "steer", label: "Steer" },
             { value: "interrupt", label: "Interrupt" },
+            { value: "steer", label: "Steer" },
+            { value: "queue", label: "Queue" },
           ]}
           onChange={(val) =>
             store.updateSettings({ defaultSendBehavior: val as ComposerSendBehavior })
@@ -175,33 +223,34 @@ export function GeneralSettingsPage() {
 
         <SettingsChoiceRow
           title="Language"
-          value={store.settings().language}
-          options={[
-            { value: "en", label: "English" },
-            { value: "zh-CN", label: "简体中文" },
-            { value: "ja", label: "日本語" },
-          ]}
+          description="App language"
+          value="en"
+          options={[{ value: "en", label: "English" }]}
           onChange={(val) => store.updateSettings({ language: val })}
         />
 
-        <SettingsDivider />
+        <If when={platform.desktop}>
+          <SettingsDivider />
 
-        <SettingsSegmentedRow
-          title="Service URLs"
-          value={serviceUrlMode()}
-          options={[
-            { value: "in-app", label: "In-app" },
-            { value: "system", label: "System" },
-          ]}
-          onChange={(val) =>
-            store.updateSettings({ serviceUrlMode: val as ServiceUrlMode })
-          }
-        />
+          <SettingsSegmentedRow
+            title="Service URLs"
+            description="Where to open URLs from running scripts"
+            value={serviceUrlMode()}
+            options={[
+              { value: "in-app", label: "In-app" },
+              { value: "system", label: "System" },
+            ]}
+            onChange={(val) =>
+              store.updateSettings({ serviceUrlMode: val as ServiceUrlMode })
+            }
+          />
+        </If>
 
         <SettingsDivider />
 
         <SettingsChoiceRow
           title="Terminal scrollback"
+          description="Lines kept in the built-in terminal buffer"
           value={String(store.settings().terminalScrollback)}
           options={[
             { value: "1000", label: "1,000 lines" },
@@ -211,40 +260,146 @@ export function GeneralSettingsPage() {
           ]}
           onChange={(val) => store.updateSettings({ terminalScrollback: Number.parseInt(val, 10) })}
         />
-
-        <SettingsDivider />
-
-        <SettingsRow
-          title="Private browser sessions"
-          description="Applies to new browser tabs"
-          trailing={
-            <Switch
-              checked={browserIncognito()}
-              onCheckedChange={(checked) => store.updateSettings({ browserIncognito: checked })}
-            />
-          }
-        />
-
-        <SettingsDivider />
-
-        <SettingsRow
-          title="Browsing data"
-          trailing={
-            <SettingsAction
-              label="Clear Data"
-              onPress={handleClearData}
-            />
-          }
-        />
       </SettingsCard>
 
-      <If when={clearResultSig()}>
-        {(result) => (
-          <Text class={`text-xs ${result().ok ? "text-muted-foreground" : "text-destructive"}`}>
-            {result().message}
-          </Text>
-        )}
+      <If when={platform.desktop}>
+        <View class="gap-2">
+          <Text class="text-xs font-semibold text-muted-foreground">Browser</Text>
+          <SettingsCard class="px-5 py-2">
+            <SettingsChoiceRow
+              title="Default search engine"
+              value={searchEngine()}
+              options={BROWSER_SEARCH_ENGINES.map((engine) => ({ value: engine, label: engine }))}
+              onChange={(val) => {
+                customUrlInvalidSig.set(false);
+                store.updateSettings({ browserSearchEngine: val as BrowserSearchEngine });
+              }}
+            />
+
+            <If when={searchEngine() === "Custom"}>
+              <SettingsDivider />
+              <View class="gap-1.5 py-3">
+                <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <View class="min-w-[140px] flex-1 gap-0.5">
+                    <Text class="text-sm font-medium text-foreground">Search URL</Text>
+                    <Text class="text-xs text-muted-foreground">
+                      Use %s where the search terms go
+                    </Text>
+                  </View>
+                  <View class={isNarrow() ? "w-full flex-row items-center gap-2" : "w-[280px] flex-row items-center gap-2"}>
+                    <View class="flex-1">
+                      <Input
+                        size="sm"
+                        accessibilityLabel="Search URL"
+                        value={customUrlDraftSig()}
+                        placeholder="https://duckduckgo.com/?q=%s"
+                        onValueChange={(next) => {
+                          customUrlDraftSig.set(next);
+                          if (customUrlInvalidSig() && (next.trim() === "" || isBrowserSearchTemplate(next))) {
+                            customUrlInvalidSig.set(false);
+                          }
+                        }}
+                        onBlur={commitCustomUrl}
+                        onSubmit={commitCustomUrl}
+                      />
+                    </View>
+                    <Button
+                      size="sm"
+                      variant={isNarrow() ? "ghost" : "outline"}
+                      disabled={customUrlDraftSig().trim() === savedCustomUrl()}
+                      onPress={commitCustomUrl}
+                    >
+                      Save
+                    </Button>
+                  </View>
+                </View>
+                <If when={customUrlInvalidSig()}>
+                  <Text class="text-xs text-destructive">
+                    Enter an http or https URL that contains %s
+                  </Text>
+                </If>
+              </View>
+            </If>
+
+            <SettingsDivider />
+
+            <SettingsRow
+              title="Show agent cursor"
+              trailing={
+                <Switch
+                  checked={showAgentCursor()}
+                  accessibilityLabel="Show agent cursor"
+                  onCheckedChange={(checked) =>
+                    store.updateSettings({ browserShowAgentCursor: checked })
+                  }
+                />
+              }
+            />
+
+            <SettingsDivider />
+
+            <SettingsRow
+              title="Private browser sessions"
+              description="Applies to new browser tabs"
+              trailing={
+                <Switch
+                  checked={browserIncognito()}
+                  accessibilityLabel="Private browser sessions"
+                  onCheckedChange={(checked) => store.updateSettings({ browserIncognito: checked })}
+                />
+              }
+            />
+          </SettingsCard>
+        </View>
+
+        <View class="gap-2">
+          <Text class="text-xs font-semibold text-muted-foreground">Browser data</Text>
+          <SettingsCard class="px-5 py-2">
+            <SettingsRow
+              title="Cookies and site data"
+              description="Browser tabs share sign-ins and site data across Ait."
+              trailing={
+                <SettingsAction
+                  label="Clear browser data"
+                  destructive
+                  onPress={() => confirmClearSig.set(true)}
+                />
+              }
+            />
+          </SettingsCard>
+
+          <If when={clearResultSig()}>
+            {(result) => (
+              <Text class={`text-xs ${result().ok ? "text-muted-foreground" : "text-destructive"}`}>
+                {result().message}
+              </Text>
+            )}
+          </If>
+        </View>
       </If>
+
+      <AlertDialog
+        open={confirmClearSig()}
+        onOpenChange={(open) => confirmClearSig.set(open)}
+        onAction={(id) => {
+          if (id === "confirm-clear") handleClearData();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear browser data?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Sites will be signed out and open browser tabs will reload.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction id="confirm-clear" role="destructive">
+              Clear browser data
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </View>
   );
 }
@@ -811,15 +966,52 @@ export function AppearanceSettingsPage() {
 const LAYOUT_SOURCES: readonly {
   readonly id: LayoutDestinationSource;
   readonly label: string;
-  readonly defaultDest: PanelDestination;
+  readonly description: string;
+  readonly allowExplorer?: boolean;
 }[] = [
-  { id: "agent", label: "New agent sessions", defaultDest: "main" },
-  { id: "file", label: "Files opened from chat or tree", defaultDest: "main" },
-  { id: "diff", label: "Working & turn diffs", defaultDest: "side" },
-  { id: "terminal", label: "Terminal tabs", defaultDest: "side" },
-  { id: "browser", label: "Embedded browser tabs", defaultDest: "side" },
-  { id: "changes", label: "Changes & PR inspector", defaultDest: "explorer" },
+  {
+    id: "explorerFiles",
+    label: "Selecting a file in Explorer",
+    description: "Open files selected in the Explorer sidebar beside your work",
+  },
+  {
+    id: "diffs",
+    label: "Opening a diff",
+    description: "Open diffs from Explorer and agent conversations beside your work",
+  },
+  {
+    id: "chatFiles",
+    label: "Opening a file from an agent chat",
+    description: "Open file links and tool-call files beside the conversation",
+  },
+  {
+    id: "diffFiles",
+    label: "Opening a file from Changes",
+    description: "Open source files selected from a diff beside it",
+  },
+  {
+    id: "subagents",
+    label: "Opening a subagent",
+    description: "Open subagents beside their parent agent",
+  },
+  {
+    id: "pullRequests",
+    label: "Opening a pull request from Changes",
+    description: "Open pull request details beside Changes",
+    allowExplorer: true,
+  },
 ];
+
+const SIDE_OPTIONS = [
+  { value: "main", label: "Main panel" },
+  { value: "side", label: "On the side" },
+] as const;
+
+const PR_OPTIONS = [
+  { value: "main", label: "Main panel" },
+  { value: "side", label: "On the side" },
+  { value: "explorer", label: "Explorer sidebar" },
+] as const;
 
 export function LayoutSettingsPage() {
   const store = AitStoreContext();
@@ -827,40 +1019,29 @@ export function LayoutSettingsPage() {
 
   return (
     <View class="gap-7">
-      <Text class="text-xs text-muted-foreground">{"Default panel destinations."}</Text>
-
-      <SettingsCard class="px-5 py-2">
-        <SettingsRow
-          title="Focus mode"
-          trailing={
-            <Switch
-              checked={store.settings().focusMode}
-              onCheckedChange={(checked) => store.updateSettings({ focusMode: checked })}
-            />
-          }
-        />
-
-        <Each of={LAYOUT_SOURCES} key={(s) => s.id}>
-          {(src) => (
-            <View>
-              <SettingsDivider />
-              <SettingsSegmentedRow
-                title={src().label}
-                size="sm"
-                value={destinations()[src().id] ?? src().defaultDest}
-                options={[
-                  { value: "main", label: "Main" },
-                  { value: "side", label: "Side" },
-                  { value: "explorer", label: "Explorer" },
-                ]}
-                onChange={(val) =>
-                  updatePanelDestination(store, src().id, val as PanelDestination)
-                }
-              />
-            </View>
-          )}
-        </Each>
-      </SettingsCard>
+      <View class="gap-2">
+        <Text class="text-xs font-semibold text-muted-foreground">Open location</Text>
+        <SettingsCard class="px-5 py-2">
+          <Each of={LAYOUT_SOURCES} key={(s) => s.id}>
+            {(src, index) => (
+              <View>
+                <If when={index() > 0}>
+                  <SettingsDivider />
+                </If>
+                <SettingsChoiceRow
+                  title={src().label}
+                  description={src().description}
+                  value={destinations()[src().id]}
+                  options={src().allowExplorer ? PR_OPTIONS : SIDE_OPTIONS}
+                  onChange={(val) =>
+                    updatePanelDestination(store, src().id, val as PanelDestination)
+                  }
+                />
+              </View>
+            )}
+          </Each>
+        </SettingsCard>
+      </View>
     </View>
   );
 }
@@ -1006,22 +1187,41 @@ export function ShortcutsSettingsPage() {
 // 6. Notifications
 // ============================================================================
 
+const MACOS_NOTIFICATIONS_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+
 export function NotificationsSettingsPage() {
   const store = AitStoreContext();
   const prefs = computed(() => resolveNotificationPrefs(store.settings()));
   const permissionSig = signal<NotificationPermission | null>(null);
+  const refreshingSig = signal(false);
   const busySig = signal(false);
   const statusSig = signal<{ ok: boolean; message: string } | null>(null);
 
-  void readNotificationPermission().then((perm) => permissionSig.set(perm));
+  const refreshPermission = async () => {
+    refreshingSig.set(true);
+    try {
+      permissionSig.set(await readNotificationPermission());
+    } finally {
+      refreshingSig.set(false);
+    }
+  };
+
+  void refreshPermission();
 
   const permissionLabel = computed(() => {
     const perm = permissionSig();
-    if (perm === "granted") return "Allowed";
+    if (perm === "granted") return "Granted";
     if (perm === "denied") return "Denied in system settings";
-    if (perm === "unavailable") return "Unavailable on this build";
+    if (perm === "unavailable") return "Unable to read notification permission.";
     if (perm === "default") return "Permission not requested";
     return "Checking…";
+  });
+
+  const testHint = computed(() => {
+    if (!prefs().enabled) return "Turn notifications on before testing";
+    if (permissionSig() !== "granted") return "Allow notification access before testing";
+    return "Send a notification using these settings";
   });
 
   const handleRequestPermission = async () => {
@@ -1050,95 +1250,171 @@ export function NotificationsSettingsPage() {
 
   return (
     <View class="gap-7">
+      <View class="gap-2">
+        <View class="flex-row items-center justify-between gap-2">
+          <Text class="text-xs font-semibold text-muted-foreground">Notifications</Text>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busySig() || refreshingSig()}
+            accessibilityLabel="Refresh notification permission"
+            onPress={() => {
+              void refreshPermission();
+            }}
+          >
+            <View class="flex-row items-center gap-1.5">
+              <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">
+                {refreshingSig() ? "Refreshing..." : "Refresh"}
+              </Text>
+            </View>
+          </Button>
+        </View>
 
-      <SettingsCard class="px-5 py-2">
-        <SettingsRow
-          title="Notification permission"
-          description={permissionLabel()}
-          trailing={
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busySig() || permissionSig() !== "default"}
-              onPress={() => {
-                void handleRequestPermission();
-              }}
-            >
-              {permissionSig() === "granted" ? "Allowed" : "Request"}
-            </Button>
-          }
-        />
-        <SettingsDivider />
-        <SettingsRow
-          title="Approval & question prompts"
-          trailing={
-            <Switch
-              checked={prefs().needsInput}
-              onCheckedChange={(v) => updateNotificationPref(store, { needsInput: v })}
-            />
-          }
-        />
-        <SettingsDivider />
-        <SettingsRow
-          title="Turn completed"
-          trailing={
-            <Switch
-              checked={prefs().completed}
-              onCheckedChange={(v) => updateNotificationPref(store, { completed: v })}
-            />
-          }
-        />
-        <SettingsDivider />
-        <SettingsRow
-          title="Errors & failures"
-          trailing={
-            <Switch
-              checked={prefs().failed}
-              onCheckedChange={(v) => updateNotificationPref(store, { failed: v })}
-            />
-          }
-        />
-        <SettingsDivider />
-        <SettingsRow
-          title="Scheduled runs"
-          trailing={
-            <Switch
-              checked={prefs().scheduleDone}
-              onCheckedChange={(v) => updateNotificationPref(store, { scheduleDone: v })}
-            />
-          }
-        />
-        <SettingsDivider />
-        <SettingsRow
-          title="Notification sound"
-          trailing={
-            <Switch
-              checked={prefs().sound}
-              onCheckedChange={(v) => updateNotificationPref(store, { sound: v })}
-            />
-          }
-        />
-        <SettingsDivider />
-        <SettingsRow
-          title="Test notification"
-          trailing={
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={
-                busySig() ||
-                permissionSig() !== "granted" ||
-                !hasAnyNotificationEnabled(prefs())
-              }
-              onPress={() => {
-                void handleSendTest();
-              }}
-            >
-              Send
-            </Button>
-          }
-        />
-      </SettingsCard>
+        <SettingsCard class="px-5 py-2">
+          <SettingsRow
+            title="Show notifications"
+            description="Show desktop notifications when an agent finishes or needs you"
+            trailing={
+              <Switch
+                checked={prefs().enabled}
+                accessibilityLabel="Show notifications"
+                onCheckedChange={(v) => updateNotificationPref(store, { enabled: v })}
+              />
+            }
+          />
+          <SettingsDivider />
+          <SettingsRow
+            title="Notification permission"
+            description={permissionLabel()}
+            trailing={
+              <If
+                when={permissionSig() === "granted"}
+                else={
+                  <If
+                    when={permissionSig() === "denied" && platform.os === "macos"}
+                    else={
+                      <Button
+                        size="sm"
+                        variant={isNarrow() ? "ghost" : "outline"}
+                        disabled={busySig() || refreshingSig() || permissionSig() !== "default"}
+                        onPress={() => {
+                          void handleRequestPermission();
+                        }}
+                      >
+                        {busySig() ? "Requesting..." : "Request"}
+                      </Button>
+                    }
+                  >
+                    <Button
+                      size="sm"
+                      variant={isNarrow() ? "ghost" : "outline"}
+                      onPress={() => {
+                        void openUrl(MACOS_NOTIFICATIONS_SETTINGS_URL);
+                      }}
+                    >
+                      Open Settings
+                    </Button>
+                  </If>
+                }
+              >
+                <View class="flex-row items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
+                  <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
+                  <Text class="text-xs text-muted-foreground">Granted</Text>
+                </View>
+              </If>
+            }
+          />
+          <SettingsDivider />
+          <SettingsRow
+            title="Play sound"
+            description="Play a sound when a desktop notification arrives"
+            trailing={
+              <Switch
+                checked={prefs().sound}
+                disabled={!prefs().enabled}
+                accessibilityLabel="Play sound"
+                onCheckedChange={(v) => updateNotificationPref(store, { sound: v })}
+              />
+            }
+          />
+          <SettingsDivider />
+          <SettingsRow
+            title="Test notification"
+            description={testHint()}
+            trailing={
+              <Button
+                size="sm"
+                variant={isNarrow() ? "ghost" : "outline"}
+                disabled={
+                  busySig() ||
+                  refreshingSig() ||
+                  permissionSig() !== "granted" ||
+                  !hasAnyNotificationEnabled(prefs())
+                }
+                onPress={() => {
+                  void handleSendTest();
+                }}
+              >
+                {busySig() ? "Sending..." : "Send"}
+              </Button>
+            }
+          />
+        </SettingsCard>
+      </View>
+
+      <View class="gap-2">
+        <Text class="text-xs font-semibold text-muted-foreground">Events</Text>
+        <SettingsCard class="px-5 py-2">
+          <SettingsRow
+            title="Approval & question prompts"
+            trailing={
+              <Switch
+                checked={prefs().needsInput}
+                disabled={!prefs().enabled}
+                accessibilityLabel="Approval & question prompts"
+                onCheckedChange={(v) => updateNotificationPref(store, { needsInput: v })}
+              />
+            }
+          />
+          <SettingsDivider />
+          <SettingsRow
+            title="Turn completed"
+            trailing={
+              <Switch
+                checked={prefs().completed}
+                disabled={!prefs().enabled}
+                accessibilityLabel="Turn completed"
+                onCheckedChange={(v) => updateNotificationPref(store, { completed: v })}
+              />
+            }
+          />
+          <SettingsDivider />
+          <SettingsRow
+            title="Errors & failures"
+            trailing={
+              <Switch
+                checked={prefs().failed}
+                disabled={!prefs().enabled}
+                accessibilityLabel="Errors & failures"
+                onCheckedChange={(v) => updateNotificationPref(store, { failed: v })}
+              />
+            }
+          />
+          <SettingsDivider />
+          <SettingsRow
+            title="Scheduled runs"
+            trailing={
+              <Switch
+                checked={prefs().scheduleDone}
+                disabled={!prefs().enabled}
+                accessibilityLabel="Scheduled runs"
+                onCheckedChange={(v) => updateNotificationPref(store, { scheduleDone: v })}
+              />
+            }
+          />
+        </SettingsCard>
+      </View>
 
       <If when={statusSig()}>
         {(status) => (
@@ -1156,11 +1432,120 @@ export function NotificationsSettingsPage() {
 // ============================================================================
 
 export function PermissionsSettingsPage() {
+  const refreshVersionSig = signal(0);
+  const refreshingSig = signal(false);
+  const notifPermissionSig = signal<NotificationPermission | null>(null);
+  const notifRequestingSig = signal(false);
+
+  const refreshAll = async () => {
+    refreshingSig.set(true);
+    refreshVersionSig.update((n) => n + 1);
+    try {
+      if (platform.os === "macos") {
+        notifPermissionSig.set(await readNotificationPermission());
+      }
+    } finally {
+      refreshingSig.set(false);
+    }
+  };
+
+  if (platform.os === "macos") {
+    void readNotificationPermission().then((perm) => notifPermissionSig.set(perm));
+  }
+
+  const notifLabel = computed(() => {
+    const perm = notifPermissionSig();
+    if (perm === "granted") return "Granted";
+    if (perm === "denied") return "Denied in system settings";
+    if (perm === "unavailable") return "Unavailable on this build";
+    if (perm === "default") return "Permission not requested";
+    return "Checking…";
+  });
+
+  const requestNotif = async () => {
+    notifRequestingSig.set(true);
+    try {
+      const result = await requestNotificationAccess();
+      notifPermissionSig.set(result.permission);
+    } finally {
+      notifRequestingSig.set(false);
+    }
+  };
+
   return (
     <View class="gap-7">
-      <SettingsCard class="px-5 py-2">
-        <MicrophonePermissionRow />
-      </SettingsCard>
+      <View class="gap-2">
+        <View class="flex-row items-center justify-between gap-2">
+          <Text class="text-xs font-semibold text-muted-foreground">Permissions</Text>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={refreshingSig()}
+            accessibilityLabel="Refresh desktop permissions"
+            onPress={() => {
+              void refreshAll();
+            }}
+          >
+            <View class="flex-row items-center gap-1.5">
+              <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">
+                {refreshingSig() ? "Refreshing..." : "Refresh"}
+              </Text>
+            </View>
+          </Button>
+        </View>
+
+        <SettingsCard class="px-5 py-2">
+          <MicrophonePermissionRow refreshVersion={() => refreshVersionSig()} />
+
+          <If when={platform.os === "macos"}>
+            <SettingsDivider />
+            <SettingsRow
+              title="Notifications"
+              description={notifLabel()}
+              trailing={
+                <If
+                  when={notifPermissionSig() === "granted"}
+                  else={
+                    <If
+                      when={notifPermissionSig() === "denied"}
+                      else={
+                        <Button
+                          size="sm"
+                          variant={isNarrow() ? "ghost" : "outline"}
+                          disabled={notifRequestingSig() || notifPermissionSig() !== "default"}
+                          accessibilityLabel="Request notification permission"
+                          onPress={() => {
+                            void requestNotif();
+                          }}
+                        >
+                          {notifRequestingSig() ? "Requesting..." : "Request"}
+                        </Button>
+                      }
+                    >
+                      <Button
+                        size="sm"
+                        variant={isNarrow() ? "ghost" : "outline"}
+                        accessibilityLabel="Open Notifications settings"
+                        onPress={() => {
+                          void openUrl(MACOS_NOTIFICATIONS_SETTINGS_URL);
+                        }}
+                      >
+                        Open Settings
+                      </Button>
+                    </If>
+                  }
+                >
+                  <View class="flex-row items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
+                    <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
+                    <Text class="text-xs text-muted-foreground">Granted</Text>
+                  </View>
+                </If>
+              }
+            />
+          </If>
+        </SettingsCard>
+      </View>
     </View>
   );
 }
@@ -1183,53 +1568,189 @@ export function DevicesSettingsPage() {
 
 export function DiagnosticsSettingsPage() {
   const store = AitStoreContext();
-  const exportStatusSig = signal<string | null>(null);
-  const copySanitizedReport = async () => {
-    const report = {
-      generatedAt: new Date().toISOString(),
-      platform: { os: platform.os, version: platform.version, desktop: platform.desktop },
-      surfaceTier: SURFACE_TIER,
-      activeThemeId: activeThemeId(),
-      appearance: appearanceMode(),
-      hosts: store.hosts().map((h) => ({
-        id: h.id,
-        isLocal: h.isLocal,
-        preferredKind: h.preferredKind,
-        daemonVersion: h.daemonVersion ?? "unknown",
-        status: store.hostSnapshot(h.id)?.status ?? "idle",
-        latencyMs: store.hostSnapshot(h.id)?.latencyMs ?? null,
-      })),
-    };
-    await Clipboard.writeText(JSON.stringify(report, null, 2));
-    exportStatusSig.set("Redacted diagnostic report copied to clipboard.");
+  const isCompact = computed(() => !platform.desktop || horizontalSizeClass() === "compact");
+
+  const dialogOpenSig = signal(false);
+  const loadingSig = signal(false);
+  const reportSig = signal<string | null>(null);
+  const copyFeedbackSig = signal<string | null>(null);
+
+  const playingSig = signal(false);
+  const audioResultSig = signal<{ ok: boolean; message: string } | null>(null);
+
+  const runDiagnostic = async () => {
+    loadingSig.set(true);
+    copyFeedbackSig.set(null);
+    try {
+      const report = await collectAppDiagnosticReport(store);
+      reportSig.set(report);
+    } catch (err) {
+      reportSig.set(`Failed to collect diagnostic report: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      loadingSig.set(false);
+    }
   };
+
+  const openDiagnostic = () => {
+    dialogOpenSig.set(true);
+    void runDiagnostic();
+  };
+
+  const copyDiagnostic = async () => {
+    const report = reportSig();
+    if (!report) return;
+    try {
+      await Clipboard.writeText(report);
+      copyFeedbackSig.set("Copied diagnostic");
+    } catch {
+      copyFeedbackSig.set("Failed to copy diagnostic");
+    }
+  };
+
+  const handlePlayAudio = async () => {
+    if (playingSig()) return;
+    playingSig.set(true);
+    audioResultSig.set(null);
+    try {
+      const result = await playTestAudioTone();
+      audioResultSig.set(result);
+    } finally {
+      playingSig.set(false);
+    }
+  };
+
+  const renderDiagnosticBody = () => (
+    <View class="gap-3">
+      <View class="flex-row items-center justify-between gap-2">
+        <If when={copyFeedbackSig()} else={<View />}>
+          {(msg) => <Text class="text-xs text-muted-foreground">{msg()}</Text>}
+        </If>
+        <View class="flex-row items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!reportSig() || loadingSig()}
+            accessibilityLabel="Copy diagnostic"
+            onPress={() => {
+              void copyDiagnostic();
+            }}
+          >
+            <View class="flex-row items-center gap-1.5">
+              <Icon icon={CopyIcon} size={14} tint={token("muted-foreground")} />
+              <Text class="text-xs text-foreground">Copy</Text>
+            </View>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={loadingSig()}
+            accessibilityLabel={loadingSig() ? "Refreshing diagnostic" : "Refresh diagnostic"}
+            onPress={() => {
+              void runDiagnostic();
+            }}
+          >
+            <View class="flex-row items-center gap-1.5">
+              <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
+              <Text class="text-xs text-foreground">
+                {loadingSig() ? "Refreshing..." : "Refresh"}
+              </Text>
+            </View>
+          </Button>
+        </View>
+      </View>
+
+      <View class="rounded-lg bg-muted p-3">
+        <Scroll style={{ maxHeight: 340 }}>
+          <Text class="font-mono text-xs text-foreground">
+            {loadingSig() && !reportSig()
+              ? "Running diagnostic..."
+              : (reportSig() ?? "No diagnostic available")}
+          </Text>
+        </Scroll>
+      </View>
+    </View>
+  );
 
   return (
     <View class="gap-7">
+      <View class="gap-2">
+        <Text class="text-xs font-semibold text-muted-foreground">Diagnostics</Text>
+        <SettingsCard class="px-5 py-2">
+          <SettingsRow
+            title="App diagnostic"
+            description="Collect connection, daemon, provider, desktop, and log details"
+            trailing={
+              <Button
+                size="sm"
+                variant={isNarrow() ? "ghost" : "outline"}
+                accessibilityLabel="Run app diagnostic"
+                onPress={openDiagnostic}
+              >
+                Run
+              </Button>
+            }
+          />
+          <SettingsDivider />
+          <SettingsRow
+            title="Test audio"
+            description={audioResultSig()?.message}
+            trailing={
+              <Button
+                size="sm"
+                variant={isNarrow() ? "ghost" : "outline"}
+                disabled={playingSig()}
+                accessibilityLabel="Play test audio"
+                onPress={() => {
+                  void handlePlayAudio();
+                }}
+              >
+                {playingSig() ? "Playing..." : "Play test"}
+              </Button>
+            }
+          />
+        </SettingsCard>
+      </View>
 
       <MicrophoneTestCard />
 
-      <SettingsCard class="gap-3 p-5">
-        <View class="flex-row items-center justify-between gap-2">
-          <View class="gap-0.5">
-            <Text class="text-sm font-medium text-foreground">Diagnostic report</Text>
-            <Text class="text-xs text-muted-foreground">Redacted JSON without secrets.</Text>
-          </View>
-          <Button
-            size="sm"
-            variant={isNarrow() ? "ghost" : "outline"}
-            onPress={() => {
-              void copySanitizedReport();
-            }}
-          >
-            Copy Report
-          </Button>
-        </View>
-
-        <If when={exportStatusSig()}>
-          {(msg) => <Text class="text-xs text-success">{msg()}</Text>}
-        </If>
-      </SettingsCard>
+      <If
+        when={isCompact()}
+        else={
+          <Dialog open={dialogOpenSig()} onOpenChange={(open) => dialogOpenSig.set(open)}>
+            <DialogContent width={600}>
+              <DialogHeader>
+                <DialogTitle>App diagnostic</DialogTitle>
+                <DialogDescription>
+                  Sensitive tokens, credentials, and email addresses are redacted.
+                </DialogDescription>
+              </DialogHeader>
+              {renderDiagnosticBody()}
+              <DialogFooter>
+                <Button size="sm" onPress={() => dialogOpenSig.set(false)}>
+                  Close
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        }
+      >
+        <Sheet open={dialogOpenSig()} onOpenChange={(open) => dialogOpenSig.set(open)}>
+          <SheetContent side="bottom" detents={["large"]}>
+            <SheetHeader>
+              <SheetTitle>App diagnostic</SheetTitle>
+              <SheetDescription>
+                Sensitive tokens, credentials, and email addresses are redacted.
+              </SheetDescription>
+            </SheetHeader>
+            <View class="px-4 py-2">{renderDiagnosticBody()}</View>
+            <SheetFooter>
+              <Button size="sm" onPress={() => dialogOpenSig.set(false)}>
+                Close
+              </Button>
+            </SheetFooter>
+          </SheetContent>
+        </Sheet>
+      </If>
     </View>
   );
 }
@@ -1238,10 +1759,25 @@ export function DiagnosticsSettingsPage() {
 // 10. About (`nsh/updater` + Host Version Alignment)
 // ============================================================================
 
-export function AboutSettingsPage() {
+const COMMUNITY_LINKS = [
+  { label: "Star", url: "https://github.com/ait-app/ait", icon: StarIcon },
+  { label: "Email", url: "mailto:dong@necoex.com", icon: SendIcon },
+  { label: "Homepage", url: "https://ait-app.com", icon: GlobeIcon },
+] as const;
+
+export interface AboutSettingsPageProps {
+  /** Override for tests; defaults to `hasConfiguredUpdater()`. */
+  readonly updaterConfigured?: boolean;
+}
+
+export function AboutSettingsPage(props?: AboutSettingsPageProps) {
   const store = AitStoreContext();
   const runtimeInfo = readClientVersionInfo();
+  const updaterConfigured = props?.updaterConfigured ?? hasConfiguredUpdater();
   const checkingUpdateSig = signal(false);
+  const installingUpdateSig = signal(false);
+  const confirmInstallSig = signal(false);
+  const availableUpdateSig = signal<AppUpdate | null>(null);
   const updateResultSig = signal<{ ok: boolean; message: string } | null>(null);
 
   const handleCheckUpdate = async () => {
@@ -1251,101 +1787,209 @@ export function AboutSettingsPage() {
       const result = await checkClientUpdate(store.settings().updateChannel, {
         development: runtimeInfo.development,
       });
+      if (result.status === "available") {
+        availableUpdateSig.set(result.update);
+      } else {
+        availableUpdateSig.set(null);
+      }
       updateResultSig.set({ ok: result.status !== "error", message: result.message });
     } finally {
       checkingUpdateSig.set(false);
     }
   };
 
+  const handleInstallUpdate = async () => {
+    const update = availableUpdateSig();
+    if (!update || installingUpdateSig()) return;
+    if (!update.canInstall) {
+      await openUrl(update.url);
+      return;
+    }
+    installingUpdateSig.set(true);
+    updateResultSig.set(null);
+    try {
+      await downloadUpdate();
+      await installAndRestart();
+    } catch (err) {
+      updateResultSig.set({
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      installingUpdateSig.set(false);
+    }
+  };
+
+  const formatHostVersion = (version: string | undefined) => {
+    const trimmed = version?.trim();
+    if (!trimmed) return "—";
+    return /^v/i.test(trimmed) ? trimmed : `v${trimmed}`;
+  };
+
   return (
     <View class="gap-7">
+      <View class="gap-2">
+        <Text class="text-xs font-semibold text-muted-foreground">About</Text>
+        <SettingsCard class="px-5 py-2">
+          <SettingsRow
+            title="App version"
+            description="This device"
+            trailing={
+              <Text class="text-xs text-muted-foreground">
+                {formatClientVersionDescription(runtimeInfo, platform.os)}
+              </Text>
+            }
+          />
 
-      <SettingsCard class="px-5 py-2">
-        <SettingsRow
-          title="Ait NSH Client"
-          description={formatClientVersionDescription(runtimeInfo, platform.os)}
-          trailing={
+          <If when={platform.desktop && updaterConfigured}>
+            <SettingsDivider />
+
+            <SettingsSegmentedRow
+              title="Release channel"
+              description="Switch to Beta to get updates sooner and help shape them"
+              size="sm"
+              value={store.settings().updateChannel}
+              options={[
+                { value: "stable", label: "Stable" },
+                { value: "beta", label: "Beta" },
+              ]}
+              onChange={(v) =>
+                store.updateSettings({ updateChannel: v as "stable" | "beta" })
+              }
+            />
+          </If>
+
+          <SettingsDivider />
+
+          <SettingsRow
+            title="Experimental features"
+            description="Enable features under testing, including Bots and remote desktop."
+            trailing={
+              <Switch
+                checked={store.settings().experimentalFeatures}
+                accessibilityLabel="Experimental features"
+                onCheckedChange={(v) => store.updateSettings({ experimentalFeatures: v })}
+              />
+            }
+          />
+
+          <If when={platform.desktop && updaterConfigured}>
+            <SettingsDivider />
+
+            <SettingsRow
+              title="App updates"
+              description={updateResultSig()?.message}
+              trailing={
+                <View class="flex-row items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={isNarrow() ? "ghost" : "outline"}
+                    disabled={checkingUpdateSig() || installingUpdateSig()}
+                    onPress={() => {
+                      void handleCheckUpdate();
+                    }}
+                  >
+                    {checkingUpdateSig() ? "Checking..." : "Check"}
+                  </Button>
+                  <If when={availableUpdateSig()}>
+                    {(update) => (
+                      <Button
+                        size="sm"
+                        disabled={checkingUpdateSig() || installingUpdateSig()}
+                        onPress={() => {
+                          if (update().canInstall) confirmInstallSig.set(true);
+                          else void handleInstallUpdate();
+                        }}
+                      >
+                        {installingUpdateSig()
+                          ? "Installing..."
+                          : `Update to v${update().version.replace(/^v/i, "")}`}
+                      </Button>
+                    )}
+                  </If>
+                </View>
+              }
+            />
+          </If>
+        </SettingsCard>
+      </View>
+
+      <If when={store.hosts().length > 0}>
+        <View class="gap-2">
+          <Text class="text-xs font-semibold text-muted-foreground">Connected hosts</Text>
+          <SettingsCard class="px-5 py-2">
+            <Each of={store.hosts()} key={(h) => h.id}>
+              {(host, index) => {
+                const online = computed(() => store.hostSnapshot(host().id)?.status === "online");
+                const alignment = computed(() =>
+                  online() ? isHostVersionAligned(runtimeInfo.version, host().daemonVersion) : null,
+                );
+                return (
+                  <View>
+                    <If when={index() > 0}>
+                      <SettingsDivider />
+                    </If>
+                    <SettingsRow
+                      title={host().name}
+                      description={
+                        alignment() === false ? "Version differs from this device" : undefined
+                      }
+                      trailing={
+                        <Text
+                          class={`text-xs ${
+                            alignment() === false ? "text-warning" : "text-muted-foreground"
+                          }`}
+                        >
+                          {online() ? formatHostVersion(host().daemonVersion) : "Offline"}
+                        </Text>
+                      }
+                    />
+                  </View>
+                );
+              }}
+            </Each>
+          </SettingsCard>
+        </View>
+      </If>
+
+      <View class="flex-row items-center justify-center gap-2 pt-2">
+        <Each of={COMMUNITY_LINKS} key={(link) => link.label}>
+          {(link) => (
             <Button
               size="sm"
-              variant={isNarrow() ? "ghost" : "outline"}
-              pending={checkingUpdateSig()}
-              onPress={() => {
-                void handleCheckUpdate();
-              }}
+              variant="ghost"
+              accessibilityLabel={link().label}
+              onPress={() => void openUrl(link().url)}
             >
-              Check Updates
-            </Button>
-          }
-        />
-
-        <If when={updateResultSig()}>
-          {(result) => (
-            <View class="pb-2">
-              <Text
-                class={`text-xs ${result().ok ? "text-muted-foreground" : "text-destructive"}`}
-              >
-                {result().message}
-              </Text>
-            </View>
-          )}
-        </If>
-
-        <SettingsDivider />
-
-        <SettingsSegmentedRow
-          title="Update channel"
-          size="sm"
-          value={store.settings().updateChannel}
-          options={[
-            { value: "stable", label: "Stable" },
-            { value: "beta", label: "Beta" },
-          ]}
-          onChange={(v) =>
-            store.updateSettings({ updateChannel: v as "stable" | "beta" })
-          }
-        />
-
-        <SettingsDivider />
-
-        <SettingsRow
-          title="Experimental features"
-          trailing={
-            <Switch
-              checked={store.settings().experimentalFeatures}
-              onCheckedChange={(v) => store.updateSettings({ experimentalFeatures: v })}
-            />
-          }
-        />
-      </SettingsCard>
-
-      {/* Host Daemon Version Alignment */}
-      <SettingsCard class="gap-3 p-5">
-        <Text class="text-sm font-semibold text-foreground">Host Daemon Alignment</Text>
-        <Each of={store.hosts()} key={(h) => h.id}>
-          {(host) => {
-            const alignment = computed(() =>
-              isHostVersionAligned(runtimeInfo.version, host().daemonVersion),
-            );
-            return (
-              <View class="flex-row items-center justify-between gap-2 py-1">
-                <View class="min-w-0 flex-1">
-                  <Text class="truncate text-xs font-medium text-foreground">{host().name}</Text>
-                  <Text class="text-xs text-muted-foreground">
-                    Daemon {host().daemonVersion ?? "unknown"}
-                  </Text>
-                </View>
-                <Badge size="sm" variant="outline">
-                  {alignment() === true
-                    ? "Aligned"
-                    : alignment() === false
-                      ? "Version differs"
-                      : "Unknown"}
-                </Badge>
+              <View class="flex-row items-center gap-1.5">
+                <Icon icon={link().icon} size={14} tint={token("muted-foreground")} />
+                <Text class="text-xs text-muted-foreground">{link().label}</Text>
               </View>
-            );
-          }}
+            </Button>
+          )}
         </Each>
-      </SettingsCard>
+      </View>
+
+      <AlertDialog
+        open={confirmInstallSig()}
+        onOpenChange={(open) => confirmInstallSig.set(open)}
+        onAction={(id) => {
+          if (id === "confirm-install") void handleInstallUpdate();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Install desktop update</AlertDialogTitle>
+            <AlertDialogDescription>
+              This updates Ait on this computer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction id="confirm-install">Install update</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </View>
   );
 }
@@ -1368,9 +2012,6 @@ export function AppSettingsPageRouter(props: { readonly section: AppSettingsSect
       </If>
       <If when={props.section === "layout"}>
         <LayoutSettingsPage />
-      </If>
-      <If when={props.section === "editor"}>
-        <EditorSettingsSection />
       </If>
       <If when={props.section === "shortcuts"}>
         <ShortcutsSettingsPage />

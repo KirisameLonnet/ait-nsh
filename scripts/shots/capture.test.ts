@@ -124,7 +124,7 @@ describe("visual shots", () => {
   test("settings", async () => {
     await captureMatrix("settings", SHOWCASE, {
       storage: { "shots.scene": "settings" },
-      ready: "Default send behavior",
+      ready: "Default send",
     });
   }, 60_000);
 

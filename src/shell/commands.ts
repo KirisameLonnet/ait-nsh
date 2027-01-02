@@ -307,6 +307,12 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
       run: () => shell.open({ kind: "sessions" }, "center"),
     },
     {
+      id: "shell.sharing",
+      title: "Open shared",
+      category: "navigation",
+      run: () => shell.open({ kind: "sharing" }, "center"),
+    },
+    {
       id: "shell.schedules",
       title: "Open schedules",
       category: "navigation",

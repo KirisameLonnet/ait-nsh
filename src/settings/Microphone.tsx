@@ -1,9 +1,9 @@
 // Settings of the microphone: its permission, and a test that shows the real level.
 
 import type { MicrophonePermission } from "ait-voice-pcm";
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, effect, openUrl, platform, signal, Text, token, View } from "nsh";
 
-import { Button, Progress } from "@/ui";
+import { Button, CheckIcon, Icon, Progress } from "@/ui";
 import { MicrophoneContext } from "@/voice/microphone";
 
 import { errorText } from "./account";
@@ -13,6 +13,9 @@ const POLL_MS = 100;
 /** The smoothed RMS of ordinary speech fills about half of the bar. */
 const GAIN = 400;
 
+export const MACOS_MICROPHONE_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+
 const LABELS: Record<MicrophonePermission, string> = {
   undetermined: "Not requested",
   granted: "Granted",
@@ -20,27 +23,76 @@ const LABELS: Record<MicrophonePermission, string> = {
   unavailable: "No microphone",
 };
 
-export function MicrophonePermissionRow() {
+export interface MicrophonePermissionRowProps {
+  readonly refreshVersion?: () => number;
+}
+
+export function MicrophonePermissionRow(props?: MicrophonePermissionRowProps) {
   const microphone = MicrophoneContext();
   const permission = signal<MicrophonePermission | null>(null);
+  const requesting = signal(false);
   const failure = signal<string | null>(null);
-  const take = (answer: Promise<MicrophonePermission>) =>
-    void answer.then(
+
+  const load = () => {
+    failure.set(null);
+    void microphone.permission().then(
       (next) => permission.set(next),
       (error: unknown) => failure.set(errorText(error)),
     );
-  take(microphone.permission());
+  };
+
+  const request = () => {
+    if (requesting()) return;
+    requesting.set(true);
+    failure.set(null);
+    void microphone
+      .requestPermission()
+      .then(
+        (next) => permission.set(next),
+        (error: unknown) => failure.set(errorText(error)),
+      )
+      .finally(() => requesting.set(false));
+  };
+
+  effect(() => {
+    props?.refreshVersion?.();
+    queueMicrotask(load);
+  });
 
   return (
     <View class="gap-1 py-3.5">
       <View class="flex-row items-center gap-3">
-        <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">Microphone</Text>
-        <Text class="text-xs text-muted-foreground">
-          {permission() == null ? "Checking…" : LABELS[permission()!]}
-        </Text>
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text class="text-sm font-medium text-foreground">Microphone</Text>
+          <Text class="text-xs text-muted-foreground">
+            {permission() == null ? "Checking…" : LABELS[permission()!]}
+          </Text>
+        </View>
+        <If when={permission() === "granted"}>
+          <View class="flex-row items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
+            <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
+            <Text class="text-xs text-muted-foreground">Granted</Text>
+          </View>
+        </If>
         <If when={permission() === "undetermined"}>
-          <Button size="sm" variant={isNarrow() ? "ghost" : "outline"} onPress={() => take(microphone.requestPermission())}>
-            Allow
+          <Button
+            size="sm"
+            variant={isNarrow() ? "ghost" : "outline"}
+            disabled={requesting()}
+            accessibilityLabel="Request microphone permission"
+            onPress={request}
+          >
+            {requesting() ? "Requesting..." : "Request"}
+          </Button>
+        </If>
+        <If when={permission() === "denied" && platform.os === "macos"}>
+          <Button
+            size="sm"
+            variant={isNarrow() ? "ghost" : "outline"}
+            accessibilityLabel="Open Microphone settings"
+            onPress={() => void openUrl(MACOS_MICROPHONE_SETTINGS_URL)}
+          >
+            Open Settings
           </Button>
         </If>
       </View>

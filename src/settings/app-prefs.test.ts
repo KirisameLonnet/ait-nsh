@@ -15,16 +15,21 @@ import {
 } from "@/contracts";
 
 import {
+  BROWSER_SEARCH_ENGINES,
   checkClientUpdate,
   clearAllBrowserData,
   createNotificationWatcher,
   DEFAULT_NOTIFICATION_PREFS,
   dispatchClientNotification,
   formatClientVersionDescription,
+  isBrowserSearchTemplate,
   isHostVersionAligned,
   openServiceUrl,
   readClientVersionInfo,
   resolveBrowserIncognito,
+  resolveBrowserSearchEngine,
+  resolveBrowserSearchTemplate,
+  resolveBrowserShowAgentCursor,
   resolveNotificationPrefs,
   resolvePanelDestinations,
   resolveServiceUrlMode,
@@ -50,6 +55,14 @@ describe("app-prefs notifications", () => {
         return true;
       },
     };
+
+    const masterOff = await dispatchClientNotification(
+      { id: "n0", kind: "completed", title: "Done" },
+      { ...DEFAULT_NOTIFICATION_PREFS, enabled: false },
+      client,
+    );
+    expect(masterOff).toBe(false);
+    expect(shown.length).toBe(0);
 
     const disabled = await dispatchClientNotification(
       { id: "n1", kind: "scheduleDone", title: "Done" },
@@ -87,7 +100,19 @@ describe("app-prefs notifications", () => {
   });
 
   test("sendTestClientNotification reports honest status for disabled, denied, unavailable, and errors", async () => {
+    const masterOff = await sendTestClientNotification(
+      { ...DEFAULT_NOTIFICATION_PREFS, enabled: false },
+      {
+        permission: async () => "granted",
+        requestPermission: async () => "granted",
+        show: async () => true,
+      },
+    );
+    expect(masterOff.ok).toBe(false);
+    expect(masterOff.message).toContain("Turn notifications on before testing");
+
     const allOff = {
+      enabled: true,
       needsInput: false,
       completed: false,
       failed: false,
@@ -248,10 +273,12 @@ describe("app-prefs notifications", () => {
 
 describe("app-prefs layout destinations", () => {
   test("maps targets and resolves preferred zone with registration constraints", () => {
-    expect(layoutSourceForTarget({ kind: "file", path: "a.ts" })).toBe("file");
-    expect(layoutSourceForTarget({ kind: "working_diff" })).toBe("diff");
-    expect(layoutSourceForTarget({ kind: "browser", browserId: "b1" })).toBe("browser");
-    expect(layoutSourceForTarget({ kind: "pull_request" })).toBe("changes");
+    expect(layoutSourceForTarget({ kind: "file", path: "a.ts" })).toBe("explorerFiles");
+    expect(layoutSourceForTarget({ kind: "working_diff" })).toBe("diffs");
+    expect(layoutSourceForTarget({ kind: "provider_subagent", parentAgentId: "a", subagentId: "b" })).toBe("subagents");
+    expect(layoutSourceForTarget({ kind: "pull_request" })).toBe("pullRequests");
+    expect(layoutSourceForTarget({ kind: "browser", browserId: "b1" })).toBe(null);
+    expect(layoutSourceForTarget({ kind: "terminal", terminalId: "t1" })).toBe(null);
     expect(layoutSourceForTarget({ kind: "settings" })).toBe(null);
 
     expect(destinationToPanelZone("main")).toBe("center");
@@ -259,10 +286,16 @@ describe("app-prefs layout destinations", () => {
     expect(destinationToPanelZone("explorer")).toBe("right");
 
     const store = createMockAitStore();
-    updatePanelDestination(store, "file", "side");
-    expect(resolvePanelDestinations(store.settings()).file).toBe("side");
+    updatePanelDestination(store, "explorerFiles", "side");
+    updatePanelDestination(store, "diffFiles", "side");
+    updatePanelDestination(store, "pullRequests", "main");
+    expect(resolvePanelDestinations(store.settings()).explorerFiles).toBe("side");
+    expect(resolvePanelDestinations(store.settings()).diffFiles).toBe("side");
+    expect(resolvePanelDestinations(store.settings()).pullRequests).toBe("main");
     const preferred = resolvePreferredZone(store.settings(), { kind: "file", path: "a.ts" });
     expect(preferred).toBe("right");
+    expect(resolvePreferredZone(store.settings(), { kind: "file", path: "a.ts" }, "chatFiles")).toBe("center");
+    expect(resolvePreferredZone(store.settings(), { kind: "file", path: "a.ts" }, "diffFiles")).toBe("right");
     expect(resolvePanelZone({ allowedZones: ["center", "right"] }, undefined, preferred)).toBe("right");
     expect(resolvePanelZone({ allowedZones: ["center", "right"] }, "center", preferred)).toBe("center");
     expect(resolvePanelZone({ allowedZones: ["center"] }, undefined, preferred)).toBe("center");
@@ -300,6 +333,34 @@ describe("app-prefs service urls & browser", () => {
     expect(resolveServiceUrlMode({} as Pick<AppSettings, "serviceUrlMode">)).toBe("in-app");
     expect(resolveBrowserIncognito({ browserIncognito: true })).toBe(true);
     expect(resolveBrowserIncognito({} as Pick<AppSettings, "browserIncognito">)).toBe(false);
+  });
+
+  test("validates custom search URL templates and resolves search engines", () => {
+    expect(BROWSER_SEARCH_ENGINES).toEqual(["Bing", "Google", "Baidu", "Custom"]);
+    expect(isBrowserSearchTemplate("https://duckduckgo.com/?q=%s")).toBe(true);
+    expect(isBrowserSearchTemplate("http://localhost:8080/search?q=%s")).toBe(true);
+    expect(isBrowserSearchTemplate("https://duckduckgo.com/")).toBe(false);
+    expect(isBrowserSearchTemplate("javascript:alert(%s)")).toBe(false);
+    expect(isBrowserSearchTemplate("not a url %s")).toBe(false);
+
+    expect(resolveBrowserSearchEngine({})).toBe("Bing");
+    expect(resolveBrowserSearchTemplate({ browserSearchEngine: "Google" })).toBe(
+      "https://www.google.com/search?q=%s",
+    );
+    expect(
+      resolveBrowserSearchTemplate({
+        browserSearchEngine: "Custom",
+        browserCustomSearchUrl: "https://kagi.com/search?q=%s",
+      }),
+    ).toBe("https://kagi.com/search?q=%s");
+    expect(
+      resolveBrowserSearchTemplate({
+        browserSearchEngine: "Custom",
+        browserCustomSearchUrl: "invalid",
+      }),
+    ).toBe("https://www.bing.com/search?q=%s");
+    expect(resolveBrowserShowAgentCursor({})).toBe(true);
+    expect(resolveBrowserShowAgentCursor({ browserShowAgentCursor: false })).toBe(false);
   });
 
   test("clearAllBrowserData reports honest results without fake cache-cleared copy", () => {

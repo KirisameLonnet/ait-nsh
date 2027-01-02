@@ -28,6 +28,7 @@ import { setupPanelRegistration } from "@/panels/setup";
 import { terminalPanelRegistration } from "@/panels/terminal";
 import { schedulePanelRegistration } from "@/schedules";
 import { settingsPanelRegistration } from "@/settings";
+import { SharedWithMePage } from "@/sharing";
 import { sessionsPanelRegistration } from "@/sidebar";
 import { createStreamPanelRegistrations } from "@/stream";
 import { TaskBoardView } from "@/taskboard";
@@ -50,6 +51,16 @@ export const taskboardPanelRegistration: PanelRegistration<"taskboard"> = {
   compactSheet: { openAsTab: true },
   title: () => "Task Board",
   render: (ctx) => <TaskBoardView onNavigate={ctx.closeSelf} />,
+};
+
+export const sharingPanelRegistration: PanelRegistration<"sharing"> = {
+  kind: "sharing",
+  allowedZones: ["center"],
+  singleton: true,
+  closable: true,
+  compactSheet: { openAsTab: true },
+  title: () => "Shared",
+  render: () => <SharedWithMePage />,
 };
 
 function renderBoundComposer(
@@ -114,9 +125,10 @@ export function registerAllPanels(
   // Shard F: Embedded Session Browser
   registry.register(browserPanelRegistration);
 
-  // W2-G2: Cross-host Task Board, History & Workspace Bots
+  // W2-G2: Cross-host Task Board, History, Shared & Workspace Bots
   registry.register(taskboardPanelRegistration);
   registry.register(sessionsPanelRegistration);
+  registry.register(sharingPanelRegistration);
   registry.register(botsPanelRegistration);
   registry.register(botPanelRegistration);
 

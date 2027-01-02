@@ -1040,16 +1040,19 @@ export type StatusBarUsageMode = "auto" | "percent" | "meter" | "both";
 export type PanelDestination = "main" | "side" | "explorer";
 
 export type LayoutDestinationSource =
-  | "agent"
-  | "file"
-  | "diff"
-  | "terminal"
-  | "browser"
-  | "changes";
+  | "explorerFiles"
+  | "diffs"
+  | "chatFiles"
+  | "diffFiles"
+  | "subagents"
+  | "pullRequests";
 
 export type ServiceUrlMode = "in-app" | "system";
 
+export type BrowserSearchEngine = "Bing" | "Google" | "Baidu" | "Custom";
+
 export interface NotificationPrefs {
+  readonly enabled: boolean;
   readonly needsInput: boolean;
   readonly completed: boolean;
   readonly failed: boolean;
@@ -1077,6 +1080,9 @@ export interface AppSettings {
   readonly language: string;
   readonly serviceUrlMode?: ServiceUrlMode;
   readonly browserIncognito?: boolean;
+  readonly browserSearchEngine?: BrowserSearchEngine;
+  readonly browserCustomSearchUrl?: string;
+  readonly browserShowAgentCursor?: boolean;
   readonly panelDestinations?: Readonly<Partial<Record<LayoutDestinationSource, PanelDestination>>>;
   readonly notifications?: Partial<NotificationPrefs>;
   readonly toolDetailDensity: ToolDetailDensity;

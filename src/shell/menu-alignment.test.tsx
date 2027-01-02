@@ -41,14 +41,13 @@ describe("menu label alignment and global control contrast", () => {
       ]);
       await app.keyboard.press("escape");
 
-      // 2. Account menu: Keyboard shortcuts aligns with Settings, Import session, What's new, etc.
+      // 2. Account menu: Keyboard shortcuts aligns with Settings, Import session, Create GitHub issue, etc.
       await app.press("Demo User");
       await app.waitFor("Keyboard shortcuts");
       assertLabelsAligned(app, [
         "Settings",
         "Import session",
         "Keyboard shortcuts",
-        "What's new",
         "Create GitHub issue",
         "Sign out",
       ]);
