@@ -1,4 +1,4 @@
-//! AppKit implementation for matching macOS's full-screen slide-down title bar backdrop to the
+//! `AppKit` implementation for matching macOS's full-screen slide-down title bar backdrop to the
 //! active window backdrop color when the menu bar auto-hides.
 
 use std::{cell::RefCell, ptr::NonNull};
@@ -20,7 +20,7 @@ use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use super::RgbColor;
 
 /// State of one modified `NSTitlebarContainerView`, held weakly so closed windows and rebuilt
-/// AppKit views are never retained.
+/// `AppKit` views are never retained.
 struct ModifiedContainer {
     window: Weak<NSWindow>,
     container: Weak<NSView>,
@@ -167,7 +167,9 @@ fn reconcile_windows(state: &mut State, mtm: MainThreadMarker) {
     prune_stale_entries(state);
 
     let app = NSApplication::sharedApplication(mtm);
-    for window in app.windows() {
+    let windows = app.windows();
+    for index in 0..windows.count() {
+        let window = windows.objectAtIndex(index);
         if !is_auto_hide_full_screen(&window) {
             continue;
         }
@@ -239,7 +241,9 @@ fn apply_to_container(
         added
     };
 
-    for view in container.subviews() {
+    let subviews = container.subviews();
+    for index in 0..subviews.count() {
+        let view = subviews.objectAtIndex(index);
         if &view == bar || view.isHidden() {
             continue;
         }
