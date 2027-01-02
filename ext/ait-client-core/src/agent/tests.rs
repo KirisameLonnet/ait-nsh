@@ -986,6 +986,7 @@ fn an_echo_matches_by_client_id_then_message_id_then_text() {
         message_id: id.to_owned(),
         text: "same".to_owned(),
         image_count: 0,
+        image_sources: Vec::new(),
         at_ms: 0.0,
         delivery: DeliveryState::Sending,
     };
@@ -1098,4 +1099,202 @@ async fn a_listener_may_call_the_session_while_an_event_is_routed() {
         assert_eq!(calls.get(), 1);
     })
     .await;
+}
+
+#[test]
+fn user_message_extracts_image_sources_voice_transcript_and_author() {
+    let entry = parse_entry(
+        &json!({
+            "seqStart": 1,
+            "seqEnd": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "item": {
+                "type": "user_message",
+                "text": "check these",
+                "messageId": "m-img",
+                "imageSources": [" /host/a.png ", "", "https://example.com/b.png"],
+                "voiceTranscript": [
+                    { "role": "user", "text": "hello" },
+                    { "role": "assistant", "text": "hi there" },
+                    { "role": "other", "text": "note" }
+                ],
+                "author": {
+                    "kind": "guest",
+                    "userId": "u1",
+                    "shareId": "sh1",
+                    "displayName": "Alice"
+                }
+            }
+        }),
+        &[],
+    )
+    .expect("parsed");
+
+    let TimelineBody::UserMessage {
+        image_count,
+        image_sources,
+        voice_transcript,
+        author,
+        ..
+    } = entry.body
+    else {
+        panic!("expected user message");
+    };
+    assert_eq!(image_count, 2);
+    assert_eq!(image_sources, ["/host/a.png", "https://example.com/b.png"]);
+    assert_eq!(voice_transcript.len(), 3);
+    assert_eq!(
+        (
+            voice_transcript[0].role.as_str(),
+            voice_transcript[0].text.as_str()
+        ),
+        ("user", "hello")
+    );
+    assert_eq!(voice_transcript[1].role, "assistant");
+    assert_eq!(voice_transcript[2].role, "unknown");
+    assert_eq!(
+        author,
+        Some(json!({
+            "kind": "guest",
+            "userId": "u1",
+            "shareId": "sh1",
+            "displayName": "Alice"
+        }))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn optimistic_message_keeps_local_images_across_echo_and_resync() {
+    local(async {
+        let rig = rig(&[]).await;
+        follow(&rig, page("e1", &[], false, false)).await;
+        rig.daemon.push_action(SEND, answer(true, "started"));
+        let outgoing = Outgoing {
+            images: vec![
+                json!({ "data": "aGk=", "mimeType": "image/png" }),
+                json!({ "data": "Ynll", "mimeType": "image/jpeg" }),
+            ],
+            ..message("with pics")
+        };
+        let receipt = rig
+            .agent
+            .send_message(outgoing, SendBehavior::Steer)
+            .await
+            .expect("sent");
+        rig.agent.flush_timeline_now();
+        let before = rig.agent.timeline().rows;
+        assert_eq!(before.len(), 1);
+        let row_id = before[0].id.clone();
+        let expected_local = vec![
+            "data:image/png;base64,aGk=".to_owned(),
+            "data:image/jpeg;base64,Ynll".to_owned(),
+        ];
+        let TimelineBody::UserMessage {
+            image_count,
+            image_sources,
+            ..
+        } = &before[0].body
+        else {
+            panic!("expected optimistic user message");
+        };
+        assert_eq!(*image_count, 2);
+        assert_eq!(*image_sources, expected_local);
+
+        // Live server echo arrives with host paths: row id and local data URIs stay intact.
+        let echoed_item = json!({
+            "type": "user_message",
+            "text": "with pics",
+            "messageId": "native-1",
+            "clientMessageId": receipt.message_id,
+            "imageSources": ["/host/provider-images/1.png", "/host/provider-images/2.jpg"]
+        });
+        rig.daemon
+            .push_event("agent.stream", stream("e1", 1, &echoed_item));
+        until("echo settles outbox", || {
+            rig.agent.inner.borrow().timeline.outbox.is_empty()
+        })
+        .await;
+        rig.agent.flush_timeline_now();
+        let after_echo = rig.agent.timeline().rows;
+        assert_eq!(after_echo.len(), 1);
+        assert_eq!(after_echo[0].id, row_id);
+        let TimelineBody::UserMessage {
+            delivery,
+            image_sources,
+            ..
+        } = &after_echo[0].body
+        else {
+            panic!("expected echoed user message");
+        };
+        assert_eq!(*delivery, DeliveryState::Delivered);
+        assert_eq!(*image_sources, expected_local);
+
+        // Reloading the tail still preserves local previews for this sent message.
+        rig.daemon.push_action(
+            GET,
+            ScriptedAction::Respond(page(
+                "e1",
+                &[json!({
+                    "provider": "claude",
+                    "seqStart": 1,
+                    "seqEnd": 1,
+                    "timestamp": "2026-01-01T00:00:00Z",
+                    "sourceSeqRanges": [],
+                    "collapsed": [],
+                    "item": echoed_item
+                })],
+                false,
+                false,
+            )),
+        );
+        rig.agent.load_latest().await.expect("reloaded");
+        rig.agent.flush_timeline_now();
+        let after_reload = rig.agent.timeline().rows;
+        assert_eq!(after_reload.len(), 1);
+        let TimelineBody::UserMessage { image_sources, .. } = &after_reload[0].body else {
+            panic!("expected reloaded user message");
+        };
+        assert_eq!(*image_sources, expected_local);
+    })
+    .await;
+}
+
+#[test]
+fn image_only_echo_without_ids_matches_by_image_count() {
+    let mut outbox = vec![
+        super::wire::Optimistic {
+            message_id: "one".to_owned(),
+            text: String::new(),
+            image_count: 1,
+            image_sources: vec!["data:image/png;base64,MQ==".to_owned()],
+            at_ms: 0.0,
+            delivery: DeliveryState::Sending,
+        },
+        super::wire::Optimistic {
+            message_id: "two".to_owned(),
+            text: String::new(),
+            image_count: 2,
+            image_sources: vec![
+                "data:image/png;base64,MQ==".to_owned(),
+                "data:image/png;base64,Mg==".to_owned(),
+            ],
+            at_ms: 1.0,
+            delivery: DeliveryState::Sending,
+        },
+    ];
+    let echo = parse_entry(
+        &json!({
+            "seq": 1,
+            "item": {
+                "type": "user_message",
+                "text": "",
+                "imageSources": ["/host/1.png", "/host/2.png"]
+            }
+        }),
+        &[],
+    )
+    .expect("parsed");
+    let matched = take_echo(&mut outbox, &echo, true).expect("matched");
+    assert_eq!(matched.message_id, "two");
+    assert_eq!(outbox.len(), 1);
 }

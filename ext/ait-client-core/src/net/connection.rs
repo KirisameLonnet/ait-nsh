@@ -198,6 +198,8 @@ enum PendingOutcome {
 struct PendingDownload {
     metadata: Option<FileMetadata>,
     bytes: Vec<u8>,
+    max_bytes: Option<u64>,
+    exceeded: bool,
     tx: Option<OneshotSender<Result<HostFile, CoreError>>>,
 }
 
@@ -915,6 +917,7 @@ impl DaemonConnection {
     /// Reads a workspace file via `fs.explorer.request` and binary file frames (`0x10..0x12`).
     pub(crate) async fn read_file(&self, params: Value) -> Result<HostFile, CoreError> {
         let params_map = value_to_map(params)?;
+        let max_bytes = params_map.get("maxBytes").and_then(Value::as_u64);
         let req_id = new_id();
         let (tx, dl_rx) = Oneshot::channel();
         let (rpc_tx, rpc_rx) = Oneshot::channel();
@@ -938,6 +941,8 @@ impl DaemonConnection {
                 PendingDownload {
                     metadata: None,
                     bytes: Vec::new(),
+                    max_bytes,
+                    exceeded: false,
                     tx: Some(tx),
                 },
             );
@@ -966,8 +971,22 @@ impl DaemonConnection {
             {
                 match opt {
                     Some(PendingOutcome::Ok(val)) => {
+                        if let Some(error) = val.get("error").and_then(Value::as_str)
+                            && !error.is_empty()
+                        {
+                            return Poll::Ready(Err(CoreError::new(
+                                "file_read_failed",
+                                error,
+                                false,
+                            )));
+                        }
                         // If daemon returned inline file payload without binary frames, decode it.
                         if let Some(inline) = decode_inline_host_file(&val) {
+                            if max_bytes.is_some_and(|limit| {
+                                u64::try_from(inline.bytes.len()).unwrap_or(u64::MAX) > limit
+                            }) {
+                                return Poll::Ready(Err(file_too_large_error()));
+                            }
                             return Poll::Ready(Ok(inline));
                         }
                         rpc_result = Some(Ok(val));
@@ -1435,14 +1454,32 @@ fn handle_binary_message(
             if let Some(dl) = guard.downloads.get_mut(file_frame.request_id) {
                 match file_frame.body {
                     FileBody::Begin(meta) => {
+                        dl.exceeded = dl.max_bytes.is_some_and(|limit| meta.size > limit);
                         dl.metadata = Some(meta);
                         dl.bytes.clear();
                     }
                     FileBody::Data(data) => {
+                        if dl.exceeded {
+                            return Ok(());
+                        }
+                        let next_len = u64::try_from(dl.bytes.len())
+                            .unwrap_or(u64::MAX)
+                            .saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
+                        if dl.max_bytes.is_some_and(|limit| next_len > limit) {
+                            dl.exceeded = true;
+                            dl.bytes.clear();
+                            return Ok(());
+                        }
                         dl.bytes.extend_from_slice(data);
                     }
                     FileBody::End => {
                         if let Some(tx) = dl.tx.take() {
+                            if dl.exceeded {
+                                dl.metadata = None;
+                                dl.bytes.clear();
+                                tx.send(Err(file_too_large_error()));
+                                return Ok(());
+                            }
                             let Some(meta) = dl.metadata.take() else {
                                 tx.send(Err(CoreError::connection_lost(
                                     "Received file End frame before Begin metadata.",
@@ -1498,6 +1535,10 @@ fn handle_binary_message(
     Ok(())
 }
 
+fn file_too_large_error() -> CoreError {
+    CoreError::new("file_too_large", "File is too large to display", false)
+}
+
 fn value_to_map(value: Value) -> Result<Map<String, Value>, CoreError> {
     match value {
         Value::Object(map) => Ok(map),
@@ -1509,6 +1550,10 @@ fn value_to_map(value: Value) -> Result<Map<String, Value>, CoreError> {
 }
 
 fn decode_inline_host_file(val: &Value) -> Option<HostFile> {
+    let val = val
+        .get("file")
+        .filter(|file| file.is_object())
+        .unwrap_or(val);
     let content = val.get("content").and_then(Value::as_str)?;
     let mime = val
         .get("mime")

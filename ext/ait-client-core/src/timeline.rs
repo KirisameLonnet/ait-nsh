@@ -135,6 +135,15 @@ pub struct TodoItemView {
     pub group: Option<String>,
 }
 
+/// One spoken turn in a user message's voice handoff transcript.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct VoiceTranscriptEntry {
+    /// Who spoke (`"user"`, `"assistant"`, or `"unknown"`).
+    pub role: String,
+    /// The spoken text.
+    pub text: String,
+}
+
 /// What a row shows.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 #[prop(tag = "kind")]
@@ -151,6 +160,16 @@ pub enum TimelineBody {
         delivery: DeliveryState,
         /// How many images it carries.
         image_count: u32,
+        /// Provider image URLs, `data:` URIs, or host paths resolved through the connected daemon.
+        image_sources: Vec<String>,
+        /// Spoken turns captured in a voice handoff, if any.
+        voice_transcript: Vec<VoiceTranscriptEntry>,
+        /// Verified sender of this message, when reported by the host.
+        #[prop(
+            nullable,
+            ts = "{ kind: \"owner\" } | { kind: \"agent\"; shortId: string } | { kind: \"guest\"; userId: string; shareId: string; ownerId?: string; displayName?: string; groupId?: string; groupName?: string; deviceId?: string; deviceName?: string } | null"
+        )]
+        author: Option<JsonValue>,
         /// `schedule`, `bot_wake`, `agent_notice`, ... when no person wrote it.
         #[prop(nullable)]
         origin: Option<String>,
@@ -308,6 +327,10 @@ pub struct TimelineSnapshot {
 /// One change of the rows. Ops apply in order.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 #[prop(tag = "op")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nsh_core JsObject derive does not support boxing TimelineRow in Update"
+)]
 pub enum TimelineOp {
     /// Takes `remove` rows out at `index`, puts `rows` there.
     Splice {

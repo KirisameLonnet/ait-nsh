@@ -70,5 +70,6 @@ export {
 
 export { type AssistantImagePort, AssistantImagePortContext, type AssistantImageReadResult } from "./image-port";
 export { AssistantReplyImage, type AssistantReplyImageProps, clearAssistantImageCache } from "./AssistantImage";
+export { UserMessageImages, type UserMessageImagesProps, type UserImageAttachment } from "./UserMessageImages";
 export { QuotaFailureNotice, QuotaResumeCard, type QuotaResumeCardProps } from "./QuotaResumeCard";
 export { SelectionActionBar, type SelectionActionBarProps } from "./SelectionActionBar";

@@ -65,6 +65,7 @@ import { formatClockTime, TurnChangesCard, TurnFooter } from "./TurnChangesFoote
 import { MermaidDiagram } from "./MermaidDiagram";
 import { QuotaFailureNotice } from "./QuotaResumeCard";
 import { AssistantReplyImage } from "./AssistantImage";
+import { UserMessageImages, type UserImageAttachment } from "./UserMessageImages";
 import { SelectionActionBar } from "./SelectionActionBar";
 import { buildQuoteAttachment, fenceCode, fitsInQuote } from "./selection-quote";
 
@@ -502,6 +503,7 @@ function UserMessageView(props: {
   readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
   readonly onRestoreDraft?: (text: string) => void;
 }) {
+  const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const copiedSig = signal(false);
   const rewindingSig = signal(false);
@@ -511,7 +513,50 @@ function UserMessageView(props: {
     if (timer != null) clearTimeout(timer);
   });
 
+  const agentInfo = computed(() => store.agentById(props.agentId));
+  const serverId = computed(() => {
+    const fromAgent = agentInfo()?.serverId;
+    if (fromAgent) return fromAgent;
+    const slash = props.agentId.indexOf("/");
+    return slash > 0 ? props.agentId.slice(0, slash) : undefined;
+  });
+  const workspaceRoot = computed(() => {
+    const ag = agentInfo();
+    if (!ag?.workspaceId) return undefined;
+    return store.workspaces().find((w) => w.id === ag.workspaceId)?.path;
+  });
+
   const rewindScopes = computed(() => props.item.rewindScopes ?? []);
+  const imageAttachments = computed<readonly UserImageAttachment[]>(() =>
+    (props.item.attachments ?? []).filter(
+      (att): att is UserImageAttachment => att.kind === "image",
+    ),
+  );
+  const otherAttachments = computed(() =>
+    (props.item.attachments ?? []).filter((att) => att.kind !== "image"),
+  );
+  const imageSources = computed(() => props.item.imageSources ?? []);
+  const hasImages = computed(() => imageAttachments().length > 0 || imageSources().length > 0);
+  const hasText = computed(() => props.item.text.trim().length > 0);
+  const voiceTranscriptEntries = computed(() => props.item.voiceTranscript ?? []);
+  const hasTranscript = computed(
+    () => Boolean(props.item.transcript) || voiceTranscriptEntries().length > 0,
+  );
+  const authorLabel = computed(() => {
+    const author = props.item.author;
+    if (!author) return undefined;
+    if (author.kind === "guest") return author.displayName || undefined;
+    if (author.kind === "agent") return `Agent ${author.shortId}`;
+    return undefined;
+  });
+  const headerLabel = computed(() => props.item.sourceLabel || authorLabel());
+  const hasTextBubble = computed(
+    () =>
+      hasText() ||
+      otherAttachments().length > 0 ||
+      hasTranscript() ||
+      Boolean(headerLabel()),
+  );
 
   function handleCopy() {
     void Clipboard.writeText(props.item.text).finally(() => {
@@ -538,9 +583,9 @@ function UserMessageView(props: {
 
   const bubbleBody = () => (
     <>
-        <If when={props.item.sourceLabel || props.item.optimistic}>
+        <If when={headerLabel() || props.item.optimistic}>
           <View class="flex-row items-center gap-2">
-            <If when={props.item.sourceLabel}>
+            <If when={headerLabel()}>
               {(src) => (
                 <Text class="text-xs text-muted-foreground">{src()}</Text>
               )}
@@ -551,12 +596,30 @@ function UserMessageView(props: {
           </View>
         </If>
 
-        <Text
-          class={isMobileLayout() ? "text-[15px] leading-[22px] text-foreground" : "text-[15px] leading-[21px] text-foreground"}
-          style={{ userSelect: "text" }}
-        >
-          {props.item.text}
-        </Text>
+        <If when={hasImages()}>
+          <UserMessageImages
+            images={imageAttachments()}
+            imageSources={imageSources()}
+            serverId={serverId()}
+            workspaceRoot={workspaceRoot()}
+          />
+        </If>
+
+        <If when={otherAttachments().length > 0}>
+          <UserAttachmentStrip
+            attachments={otherAttachments()}
+            onOpenTarget={props.onOpenTarget}
+          />
+        </If>
+
+        <If when={hasText()}>
+          <Text
+            class={isMobileLayout() ? "text-[15px] leading-[22px] text-foreground" : "text-[15px] leading-[21px] text-foreground"}
+            style={{ userSelect: "text" }}
+          >
+            {props.item.text}
+          </Text>
+        </If>
 
         <If when={props.item.transcript}>
           {(tr) => (
@@ -571,11 +634,21 @@ function UserMessageView(props: {
           )}
         </If>
 
-        <If when={props.item.attachments && props.item.attachments.length > 0}>
-          <UserAttachmentStrip
-            attachments={props.item.attachments ?? []}
-            onOpenTarget={props.onOpenTarget}
-          />
+        <If when={voiceTranscriptEntries().length > 0}>
+          <View class="gap-1 pt-1">
+            <Each
+              of={voiceTranscriptEntries().map((entry, idx) => ({ key: `${idx}:${entry.role}`, entry }))}
+              key={(one) => one.key}
+            >
+              {(one) => (
+                <Text class="text-xs text-muted-foreground" style={{ userSelect: "text" }}>
+                  {one().entry.role === "unknown"
+                    ? one().entry.text
+                    : `${one().entry.role === "user" ? "You" : "Assistant"}: ${one().entry.text}`}
+                </Text>
+              )}
+            </Each>
+          </View>
         </If>
     </>
   );
@@ -587,43 +660,66 @@ function UserMessageView(props: {
         : "max-w-[85%] rounded-xl bg-ait-card-header px-4 py-3 gap-2"
     } ${props.item.optimistic ? "opacity-75" : ""}`;
 
+  const imageOnly = () => hasImages() && !hasTextBubble();
+
   return (
     <View class="items-end gap-1.5">
       <If
-        when={isMobileLayout()}
-        else={<View class={bubbleClass()}>{bubbleBody()}</View>}
-      >
-        <ContextMenu>
-          <ContextMenuTrigger
-            role="none"
-            class={bubbleClass()}
-            accessibilityLabel="User message"
-          >
-            {bubbleBody()}
-          </ContextMenuTrigger>
-          <ContextMenuContent>
-            <MenuItem icon={CopyIcon} onSelect={handleCopy}>
-              {copiedSig() ? "Copied" : "Copy prompt"}
-            </MenuItem>
-            <If when={rewindScopes().length > 0}>
-              <MenuSeparator />
-              <MenuGroupLabel>Rewind (cannot be undone)</MenuGroupLabel>
-              <Each of={rewindScopes()} key={(sc) => sc}>
-                {(scope) => (
-                  <MenuItem
-                    icon={rewindScopeIcon(scope())}
-                    disabled={rewindingSig()}
-                    onSelect={() => {
-                      void handleRewind(scope());
-                    }}
-                  >
-                    {rewindScopeLabel(scope())}
-                  </MenuItem>
-                )}
-              </Each>
+        when={!imageOnly()}
+        else={
+          <View class={`max-w-[85%] flex-row items-center gap-2 ${props.item.optimistic ? "opacity-75" : ""}`}>
+            <If when={props.item.optimistic}>
+              <Spinner diameter={10} tint={token("muted-foreground")} />
             </If>
-          </ContextMenuContent>
-        </ContextMenu>
+            <UserMessageImages
+              images={imageAttachments()}
+              imageSources={imageSources()}
+              serverId={serverId()}
+              workspaceRoot={workspaceRoot()}
+            />
+          </View>
+        }
+      >
+        <If
+          when={isMobileLayout()}
+          else={<View class={bubbleClass()}>{bubbleBody()}</View>}
+        >
+          <ContextMenu>
+            <ContextMenuTrigger
+              role="none"
+              class={bubbleClass()}
+              accessibilityLabel="User message"
+            >
+              {bubbleBody()}
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <If when={hasText()}>
+                <MenuItem icon={CopyIcon} onSelect={handleCopy}>
+                  {copiedSig() ? "Copied" : "Copy prompt"}
+                </MenuItem>
+              </If>
+              <If when={rewindScopes().length > 0}>
+                <If when={hasText()}>
+                  <MenuSeparator />
+                </If>
+                <MenuGroupLabel>Rewind (cannot be undone)</MenuGroupLabel>
+                <Each of={rewindScopes()} key={(sc) => sc}>
+                  {(scope) => (
+                    <MenuItem
+                      icon={rewindScopeIcon(scope())}
+                      disabled={rewindingSig()}
+                      onSelect={() => {
+                        void handleRewind(scope());
+                      }}
+                    >
+                      {rewindScopeLabel(scope())}
+                    </MenuItem>
+                  )}
+                </Each>
+              </If>
+            </ContextMenuContent>
+          </ContextMenu>
+        </If>
       </If>
 
       {/* Quiet icon-driven tail row: short clock, rewind menu icon, copy icon */}
@@ -658,11 +754,13 @@ function UserMessageView(props: {
             </MenuContent>
           </Menu>
         </If>
-        <IconAction
-          icon={copiedSig() ? CheckIcon : CopyIcon}
-          label={copiedSig() ? "Copied" : "Copy prompt"}
-          onPress={handleCopy}
-        />
+        <If when={hasText()}>
+          <IconAction
+            icon={copiedSig() ? CheckIcon : CopyIcon}
+            label={copiedSig() ? "Copied" : "Copy prompt"}
+            onPress={handleCopy}
+          />
+        </If>
       </View>
     </View>
   );

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use ait_wire::id::new_id;
 use serde_json::{Value, json};
 
-use super::wire::{Optimistic, number, text};
+use super::wire::{Optimistic, inline_image_data_uris, number, text};
 use super::{
     AgentRuntime, QueueAction, QueueOwner, QueuedMessage, WithdrawnMessage, outcome_unknown,
 };
@@ -152,10 +152,15 @@ impl AgentRuntime {
             inner
                 .attachment_cache
                 .insert(message_id.clone(), outgoing.records.clone());
+            let image_sources = inline_image_data_uris(&outgoing.images);
+            let image_count = u32::try_from(image_sources.len())
+                .unwrap_or(u32::MAX)
+                .max(outgoing.count(AttachmentKind::Image));
             inner.timeline.outbox.push(Optimistic {
                 message_id: message_id.clone(),
                 text: outgoing.text.clone(),
-                image_count: outgoing.count(AttachmentKind::Image),
+                image_count,
+                image_sources,
                 at_ms: now_ms(),
                 delivery: DeliveryState::Sending,
             });

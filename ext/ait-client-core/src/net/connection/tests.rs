@@ -2,9 +2,11 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use ait_wire::frames::file::FileEncoding;
+
 use super::{ConnectMode, DaemonConnection};
 use crate::testkit::harness::local;
-use crate::testkit::{FakeDaemon, FakeDaemonConfig, ScriptedAction};
+use crate::testkit::{FakeDaemon, FakeDaemonConfig, ScriptedAction, ScriptedFileDownload};
 
 const AUTO: ConnectMode = ConnectMode::Auto {
     prefer_split: false,
@@ -56,6 +58,87 @@ async fn a_timeout_or_a_drop_leaves_the_outcome_unknown_and_sends_once() {
         assert_eq!(error.code, "core_connection_lost");
         assert!(conn.is_closed());
         assert_eq!(daemon.request_count("agent.list.request"), 2);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_file_enforces_max_bytes_for_binary_and_inline_payloads() {
+    local(async {
+        let daemon = FakeDaemon::new(FakeDaemonConfig::default());
+        let conn = connect(&daemon).await;
+
+        daemon.push_action(
+            "fs.explorer.request",
+            ScriptedAction::StreamFile(ScriptedFileDownload {
+                mime: "image/png".to_owned(),
+                encoding: FileEncoding::Binary,
+                revision: Some("rev-1".to_owned()),
+                modified_at: "2026-01-01T00:00:00Z".to_owned(),
+                file_name: Some("small.png".to_owned()),
+                bytes: vec![1, 2, 3, 4],
+            }),
+        );
+        let ok = conn
+            .read_file(json!({
+                "cwd": "/host",
+                "path": "small.png",
+                "mode": "file",
+                "acceptBinary": true,
+                "maxBytes": 8
+            }))
+            .await
+            .expect("within limit");
+        assert_eq!(ok.mime, "image/png");
+        assert_eq!(ok.bytes, vec![1, 2, 3, 4]);
+
+        daemon.push_action(
+            "fs.explorer.request",
+            ScriptedAction::StreamFile(ScriptedFileDownload {
+                mime: "image/png".to_owned(),
+                encoding: FileEncoding::Binary,
+                revision: None,
+                modified_at: "2026-01-01T00:00:00Z".to_owned(),
+                file_name: Some("huge.png".to_owned()),
+                bytes: vec![7; 32],
+            }),
+        );
+        let err = conn
+            .read_file(json!({
+                "cwd": "/host",
+                "path": "huge.png",
+                "mode": "file",
+                "acceptBinary": true,
+                "maxBytes": 8
+            }))
+            .await
+            .expect_err("binary over limit");
+        assert_eq!(err.code, "file_too_large");
+
+        daemon.push_action(
+            "fs.explorer.request",
+            ScriptedAction::Respond(json!({
+                "file": {
+                    "content": "YWJjZGVmZ2hpamts",
+                    "encoding": "binary",
+                    "mime": "image/png",
+                    "size": 12,
+                    "modifiedAt": "2026-01-01T00:00:00Z"
+                },
+                "error": null
+            })),
+        );
+        let inline_err = conn
+            .read_file(json!({
+                "cwd": "/host",
+                "path": "inline.png",
+                "mode": "file",
+                "acceptBinary": true,
+                "maxBytes": 4
+            }))
+            .await
+            .expect_err("inline over limit");
+        assert_eq!(inline_err.code, "file_too_large");
     })
     .await;
 }

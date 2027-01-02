@@ -71,6 +71,55 @@ describe("conversions", () => {
     expect(toStreamState(snapshot([answer, failed, footer])).tail[0] === second.tail[0]).toBe(true);
   });
 
+  test("user messages carry imageSources, voiceTranscript, and author", () => {
+    const typed = row("u1", {
+      kind: "user_message",
+      text: "look at this",
+      messageId: "m1",
+      delivery: "delivered",
+      imageCount: 2,
+      imageSources: ["/host/a.png", " https://example.com/b.png ", ""],
+      voiceTranscript: [
+        { role: "user", text: "spoke" },
+        { role: "assistant", text: "replied" },
+      ],
+      author: { kind: "guest", userId: "u-9", shareId: "sh-1", displayName: "Bob" },
+      origin: null,
+      rewindModes: ["conversation"],
+      wire: {},
+    });
+    const fallback = row("u2", {
+      kind: "user_message",
+      text: "",
+      messageId: "m2",
+      delivery: "delivered",
+      imageCount: 1,
+      origin: null,
+      rewindModes: [],
+      wire: {
+        imageSources: ["data:image/png;base64,AA=="],
+        author: { kind: "agent", shortId: "ag-4" },
+      },
+    });
+    const state = toStreamState(snapshot([typed, fallback]));
+    expect(state.tail[0]).toMatchObject({
+      kind: "user_message",
+      text: "look at this",
+      imageSources: ["/host/a.png", "https://example.com/b.png"],
+      voiceTranscript: [
+        { role: "user", text: "spoke" },
+        { role: "assistant", text: "replied" },
+      ],
+      author: { kind: "guest", userId: "u-9", shareId: "sh-1", displayName: "Bob" },
+    });
+    expect(state.tail[1]).toMatchObject({
+      kind: "user_message",
+      text: "",
+      imageSources: ["data:image/png;base64,AA=="],
+      author: { kind: "agent", shortId: "ag-4" },
+    });
+  });
+
   test("a permission's actions become options that carry their id", () => {
     const permission = toPermission(
       {

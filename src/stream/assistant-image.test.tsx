@@ -1,7 +1,13 @@
 import { describe, expect, open, test } from "nsh/test";
 
-import { createAssistantImagePort } from "../runtime/assistant-image";
-import { encodeBytesToBase64, localFileSourceToPath, resolveAssistantImageSource, toImageDataUri } from "./assistant-image";
+import { createAssistantImagePort, MAX_IMAGE_PREVIEW_BYTES } from "../runtime/assistant-image";
+import {
+  encodeBytesToBase64,
+  localFileSourceToPath,
+  MAX_IMAGE_DATA_URI_CHARS,
+  resolveAssistantImageSource,
+  toImageDataUri,
+} from "./assistant-image";
 
 const OPEN = { width: 800, height: 700, platform: "linux" } as const;
 
@@ -15,10 +21,16 @@ describe("assistant image helpers and port", () => {
       kind: "direct",
       uri: "data:image/png;base64,AA==",
     });
+    expect(resolveAssistantImageSource(`data:image/png;base64,${"A".repeat(MAX_IMAGE_DATA_URI_CHARS)}`)).toBeNull();
     expect(resolveAssistantImageSource("javascript:alert(1)")).toBeNull();
     expect(resolveAssistantImageSource("data:text/html,<script>")).toBeNull();
     expect(resolveAssistantImageSource("../secret.png", "/repo")).toBeNull();
     expect(localFileSourceToPath("file:///repo/img%201.png")).toBe("/repo/img 1.png");
+    expect(resolveAssistantImageSource("~/Pictures/shot.png")).toEqual({
+      kind: "file_rpc",
+      cwd: "~",
+      path: "~/Pictures/shot.png",
+    });
     expect(resolveAssistantImageSource("./docs/a.png", "/repo")).toEqual({
       kind: "file_rpc",
       cwd: "/repo",
@@ -37,12 +49,20 @@ describe("assistant image helpers and port", () => {
     expect(toImageDataUri(bytes, "image/png")).toBe("data:image/png;base64,SGVsbG8=");
   });
 
-  test("port sends binary readFile request and rejects non-images", async () => {
+  test("port sends binary readFile request with maxBytes and rejects non-images and oversized files", async () => {
     const seen: unknown[] = [];
     const port = createAssistantImagePort({
       host: () => ({
         readFile: async (params: unknown) => {
           seen.push(params);
+          if ((params as { path: string }).path === "huge.png") {
+            return {
+              bytes: new Uint8Array([1, 2, 3]),
+              mime: "image/png",
+              modifiedAt: "2026-01-01T00:00:00Z",
+              size: MAX_IMAGE_PREVIEW_BYTES + 1,
+            };
+          }
           return {
             bytes: new Uint8Array([1, 2, 3]),
             mime: "text/plain",
@@ -54,11 +74,13 @@ describe("assistant image helpers and port", () => {
     } as never);
 
     await expect(port.readImage("s1", "/repo", "notes.txt")).rejects.toThrow("not an image");
+    await expect(port.readImage("s1", "/repo", "huge.png")).rejects.toThrow("too large");
     expect(seen[0]).toEqual({
       cwd: "/repo",
       path: "notes.txt",
       mode: "file",
       acceptBinary: true,
+      maxBytes: MAX_IMAGE_PREVIEW_BYTES,
     });
   });
 });

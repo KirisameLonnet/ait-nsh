@@ -4,12 +4,14 @@
 import type { PermissionView, TimelineRow, ToolCallView } from "ait-client-core";
 
 import type {
+  MessageAuthor,
   PermissionActionOption,
   PermissionRequest,
   RewindScope,
   StreamItem,
   ToolCallDetail,
   ToolCallStatus,
+  VoiceTranscriptEntry,
 } from "../../contracts/models";
 import type { AgentStreamState } from "../../contracts/stores";
 import { list, num, obj, str } from "../wire";
@@ -93,20 +95,83 @@ export function toToolDetail(
 
 const cache = new WeakMap<TimelineRow, StreamItem | null>();
 
+function toImageSources(body: Extract<TimelineRow["body"], { kind: "user_message" }>): readonly string[] | undefined {
+  const raw =
+    Array.isArray(body.imageSources)
+      ? body.imageSources
+      : list(obj(body.wire).imageSources).filter((one): one is string => typeof one === "string");
+  const cleaned = raw.map((one) => one.trim()).filter((one) => one.length > 0);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function toVoiceTranscript(
+  body: Extract<TimelineRow["body"], { kind: "user_message" }>,
+): readonly VoiceTranscriptEntry[] | undefined {
+  const raw = Array.isArray(body.voiceTranscript)
+    ? body.voiceTranscript
+    : list(obj(body.wire).voiceTranscript);
+  const entries: VoiceTranscriptEntry[] = [];
+  for (const entry of raw) {
+    const rec = obj(entry);
+    const text = str(rec.text);
+    if (text === undefined) continue;
+    const role = rec.role === "user" || rec.role === "assistant" ? rec.role : "unknown";
+    entries.push({ role, text });
+  }
+  return entries.length > 0 ? entries : undefined;
+}
+
+function toMessageAuthor(
+  body: Extract<TimelineRow["body"], { kind: "user_message" }>,
+): MessageAuthor | undefined {
+  const raw = body.author ?? obj(body.wire).author;
+  if (!raw || typeof raw !== "object") return undefined;
+  const rec = obj(raw);
+  if (rec.kind === "owner") return { kind: "owner" };
+  if (rec.kind === "agent") {
+    const shortId = str(rec.shortId);
+    return shortId ? { kind: "agent", shortId } : undefined;
+  }
+  if (rec.kind === "guest") {
+    const userId = str(rec.userId);
+    const shareId = str(rec.shareId);
+    if (!userId || !shareId) return undefined;
+    return {
+      kind: "guest",
+      userId,
+      shareId,
+      ...(str(rec.ownerId) ? { ownerId: str(rec.ownerId) } : {}),
+      ...(str(rec.displayName) ? { displayName: str(rec.displayName) } : {}),
+      ...(str(rec.groupId) ? { groupId: str(rec.groupId) } : {}),
+      ...(str(rec.groupName) ? { groupName: str(rec.groupName) } : {}),
+      ...(str(rec.deviceId) ? { deviceId: str(rec.deviceId) } : {}),
+      ...(str(rec.deviceName) ? { deviceName: str(rec.deviceName) } : {}),
+    };
+  }
+  return undefined;
+}
+
 function convert(row: TimelineRow): StreamItem | null {
   const base = { id: row.id, turnId: row.turnId ?? "", createdAt: row.atMs };
   const body = row.body;
   switch (body.kind) {
-    case "user_message":
+    case "user_message": {
+      const imageSources = toImageSources(body);
+      const voiceTranscript = toVoiceTranscript(body);
+      const author = toMessageAuthor(body);
       return {
         ...base,
         kind: "user_message",
         text: body.text,
         clientMessageId: body.messageId ?? undefined,
         optimistic: body.delivery !== "delivered" || undefined,
+        ...(imageSources ? { imageSources } : {}),
+        ...(voiceTranscript ? { voiceTranscript } : {}),
+        ...(author ? { author } : {}),
         sourceLabel: body.origin ?? undefined,
         rewindScopes: body.rewindModes as RewindScope[],
       };
+    }
     case "assistant_message":
       return { ...base, kind: "assistant_message", markdown: body.text, streaming: body.streaming };
     case "thought":
