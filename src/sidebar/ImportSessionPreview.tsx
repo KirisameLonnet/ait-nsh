@@ -1,10 +1,11 @@
-// Read-only history preview pane shown before confirming session import.
-// Mirrors upstream `importSession.sessionPreview` strings and behavior.
+// Strictly read-only history preview pane for external provider sessions.
+// Mirrors upstream `session-preview-sheet.tsx`: no import, resume, or writer activation here.
 
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
+import { TextView } from "nsh/base";
 
 import type { ImportableSession } from "@/contracts";
-import { Badge, Button, Spinner } from "@/ui";
+import { ArrowLeftIcon, Badge, Button, EyeIcon, Icon, Spinner } from "@/ui";
 
 import {
   type ImportPreviewEntry,
@@ -14,9 +15,7 @@ import {
 export interface ImportSessionPreviewProps {
   readonly serverId: string;
   readonly session: ImportableSession;
-  readonly importing: boolean;
   readonly onBack: () => void;
-  readonly onConfirmImport: () => void;
 }
 
 function toolStatusLabel(status: Extract<ImportPreviewEntry, { kind: "tool" }>["status"]): string {
@@ -67,7 +66,7 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
         providerHandleId: props.session.providerHandleId,
         cwd: props.session.cwd,
         cursor,
-        limit: 20,
+        limit: 50,
       });
       if (reqGen !== generation) return;
       entries.set(isOlder ? [...result.entries, ...entries()] : result.entries);
@@ -105,34 +104,33 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
 
   return (
     <View class="gap-3">
-      <View class="flex-row items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 flex-row items-center gap-2">
-          <Button size="sm" variant="ghost" onPress={props.onBack}>
-            Back
-          </Button>
-          <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {props.session.title || "Untitled session"}
-          </Text>
-          <Badge size="sm" variant="outline">
-            {props.session.providerLabel ?? props.session.providerId}
-          </Badge>
-        </View>
+      <View class="flex-row items-center gap-2">
+        <Button size="sm" variant="ghost" icon={ArrowLeftIcon} onPress={props.onBack}>
+          Back
+        </Button>
+        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+          {props.session.title || "Untitled session"}
+        </Text>
+        <Badge size="sm" tone="neutral">
+          {props.session.providerLabel ?? props.session.providerId}
+        </Badge>
       </View>
 
       <If when={active()}>
-        <View class="rounded-md bg-muted px-3 py-2">
-          <Text class="text-xs text-muted-foreground">
+        <View class="flex-row items-center gap-2 rounded-lg bg-muted/45 px-3 py-2">
+          <Icon icon={EyeIcon} size={14} tint={token("muted-foreground")} />
+          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">
             This session has an unfinished turn. Preview is read-only and does not resume it.
           </Text>
         </View>
       </If>
 
-      <Scroll class="max-h-[300px] rounded-lg bg-ait-card-header">
-        <View class="gap-2 p-3">
+      <Scroll class="max-h-[380px] rounded-xl bg-muted/35">
+        <View class="gap-3 p-3.5">
           <If
             when={supported()}
             else={
-              <Text class="py-6 text-center text-xs text-muted-foreground">
+              <Text class="py-8 text-center text-xs text-muted-foreground">
                 This host does not support read-only session previews.
               </Text>
             }
@@ -149,13 +147,13 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
               <If
                 when={!error()}
                 else={
-                  <View class="items-center gap-2 py-6">
+                  <View class="items-center gap-2 py-8">
                     <Text class="text-center text-xs text-destructive">
                       {error() ?? "Could not read the session history."}
                     </Text>
                     <Button
                       size="sm"
-                      variant="outline"
+                      variant="secondary"
                       onPress={() => retryTick.update((n) => n + 1)}
                     >
                       Retry
@@ -180,7 +178,7 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
                 <If
                   when={entries().length > 0}
                   else={
-                    <Text class="py-6 text-center text-xs text-muted-foreground">
+                    <Text class="py-8 text-center text-xs text-muted-foreground">
                       No displayable history in this session.
                     </Text>
                   }
@@ -189,29 +187,58 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
                     {(entry) => (
                       <View class="gap-1">
                         <If when={entry().kind === "user"}>
-                          <View class="gap-0.5 rounded-md bg-muted/60 px-3 py-2">
-                            <Text class="text-[11px] font-medium text-muted-foreground">You</Text>
-                            <Text class="text-xs text-foreground" style={{ userSelect: "text" }}>
+                          <View class="gap-0.5 rounded-lg bg-muted/60 px-3 py-2">
+                            <Text class="text-xs font-medium text-muted-foreground">You</Text>
+                            <Text class="text-sm text-foreground" style={{ userSelect: "text" }}>
                               {(entry() as Extract<ImportPreviewEntry, { kind: "user" }>).text}
                             </Text>
                           </View>
                         </If>
                         <If when={entry().kind === "assistant"}>
-                          <View class="gap-0.5 px-1 py-1">
-                            <Text class="text-[11px] font-medium text-muted-foreground">
+                          <View class="gap-1 px-1 py-0.5">
+                            <Text class="text-xs font-medium text-muted-foreground">
                               Assistant
                             </Text>
-                            <Text class="text-xs text-foreground" style={{ userSelect: "text" }}>
-                              {(entry() as Extract<ImportPreviewEntry, { kind: "assistant" }>).text}
+                            <TextView
+                              markdown={
+                                (entry() as Extract<ImportPreviewEntry, { kind: "assistant" }>).text
+                              }
+                              selectable
+                            />
+                          </View>
+                        </If>
+                        <If when={entry().kind === "reasoning"}>
+                          <View class="px-2 py-1">
+                            <Text
+                              class="text-xs italic text-muted-foreground"
+                              style={{ userSelect: "text" }}
+                            >
+                              {(entry() as Extract<ImportPreviewEntry, { kind: "reasoning" }>).text}
                             </Text>
+                          </View>
+                        </If>
+                        <If when={entry().kind === "todo"}>
+                          <View class="gap-0.5 px-2 py-1">
+                            <Each
+                              of={
+                                (entry() as Extract<ImportPreviewEntry, { kind: "todo" }>).items
+                              }
+                              key={(item, idx) => item.id ?? String(idx)}
+                            >
+                              {(todo) => (
+                                <Text class="text-xs text-muted-foreground">
+                                  {`${todo().completed ? "• " : "◦ "}${todo().text}`}
+                                </Text>
+                              )}
+                            </Each>
                           </View>
                         </If>
                         <If when={entry().kind === "tool"}>
                           <View class="flex-row items-center gap-2 px-1 py-0.5">
-                            <Text class="text-xs font-mono text-muted-foreground">
+                            <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
                               {(entry() as Extract<ImportPreviewEntry, { kind: "tool" }>).name}
                             </Text>
-                            <Text class="text-[11px] text-muted-foreground">
+                            <Text class="shrink-0 text-xs text-muted-foreground">
                               {toolStatusLabel(
                                 (entry() as Extract<ImportPreviewEntry, { kind: "tool" }>).status,
                               )}
@@ -219,7 +246,7 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
                           </View>
                         </If>
                         <If when={entry().kind === "compacted"}>
-                          <Text class="py-1 text-center text-[11px] text-muted-foreground">
+                          <Text class="py-1 text-center text-xs text-muted-foreground">
                             Earlier context was compacted
                           </Text>
                         </If>
@@ -237,21 +264,6 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
           </If>
         </View>
       </Scroll>
-
-      <View class="flex-row items-center justify-end gap-2">
-        <Button size="sm" variant="ghost" onPress={props.onBack}>
-          Back
-        </Button>
-        <Button
-          size="sm"
-          variant="default"
-          pending={props.importing}
-          disabled={props.importing}
-          onPress={props.onConfirmImport}
-        >
-          Import
-        </Button>
-      </View>
     </View>
   );
 }

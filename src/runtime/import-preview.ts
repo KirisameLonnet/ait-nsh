@@ -37,6 +37,27 @@ export function toPreviewEntry(raw: unknown): ImportPreviewEntry | null {
       if (!text) return null;
       return { key, kind: "assistant", text, timestamp };
     }
+    case "reasoning": {
+      const text = str(item.text);
+      if (!text) return null;
+      return { key, kind: "reasoning", text, timestamp };
+    }
+    case "todo": {
+      const items = list(item.items)
+        .map((rawTodo) => {
+          const t = obj(rawTodo);
+          const text = str(t.text);
+          if (!text) return null;
+          return {
+            id: str(t.id),
+            text,
+            completed: t.completed === true || str(t.status) === "completed",
+          };
+        })
+        .filter((t): t is NonNullable<typeof t> => t !== null);
+      if (items.length === 0) return null;
+      return { key, kind: "todo", items, timestamp };
+    }
     case "tool_call": {
       const name = str(item.name) ?? "Tool";
       const summary = str(item.detail) ? undefined : str(obj(item.metadata).summary);

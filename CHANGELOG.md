@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Session import can filter by provider and preview reasoning and task lists. Task cards keep approval
+  actions together at smaller widths.
+
 - Markdown tables use lighter headers, follow text size settings and scroll within the reading column.
 
 - Exited terminals close reliably. Canceling a pane close keeps the pane zoomed, and drafts stay

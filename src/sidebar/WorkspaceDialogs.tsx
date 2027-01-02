@@ -7,6 +7,7 @@ import { FileDialog, isAvailable as desktopAvailable } from "nsh/desktop";
 import { AitStoreContext, DaemonClientContext, type ImportableSession, type ProjectDescriptor, type WorkspaceLabel } from "@/contracts";
 import { AddHostMethodModal } from "@/hosts";
 import { closeShareSheet, ShareResourceSheet, shareSheetTarget, type ShareResourceTarget } from "@/sharing";
+import { PANE_ROW } from "@/theme";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Badge,
+  BotIcon,
   Button,
   Dialog,
   DialogContent,
@@ -24,16 +26,37 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  EyeIcon,
+  hasProviderIcon,
+  Icon,
   IconButton,
   Input,
+  ProviderIcon,
+  RefreshCwIcon,
   SearchInput,
   SegmentedControl,
   SegmentedControlItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Spinner,
   toast,
+  tooltipBubble,
 } from "@/ui";
 
 import { IconX } from "./icons";
+import {
+  formatImportDirectory,
+  hasMoreImportSessions,
+  IMPORT_ALL_PROVIDERS,
+  IMPORT_INITIAL_LIMIT,
+  nextImportPageLimit,
+  resolveImportEmptyMessage,
+  resolveImportTarget,
+  sessionDisplayTitle,
+} from "./import-model";
 import { ImportSessionPreview } from "./ImportSessionPreview";
 import { SUPER_WORKSPACE_MAX_PROJECTS } from "./isolation";
 import { archiveWarning, relativeTime } from "./model";
@@ -807,10 +830,24 @@ function ImportSessionDialog() {
       };
     });
   });
+
   const query = linkedSignal(() => {
     importSessionTarget();
     return "";
   });
+  const showAll = linkedSignal(() => {
+    importSessionTarget();
+    return false;
+  });
+  const selectedProvider = linkedSignal(() => {
+    importSessionTarget();
+    return IMPORT_ALL_PROVIDERS;
+  });
+  const limit = linkedSignal(() => {
+    importSessionTarget();
+    return IMPORT_INITIAL_LIMIT;
+  });
+  const refreshTick = signal(0);
   const importingId = signal<string | null>(null);
   const previewing = linkedSignal<ImportableSession | null>(() => {
     importSessionTarget();
@@ -822,27 +859,90 @@ function ImportSessionDialog() {
   });
 
   const serverId = computed(() => pinned()?.serverId ?? "");
-  const cwd = computed(() => pinned()?.cwd);
+  const scopedCwd = computed(() => pinned()?.cwd);
+  const effectiveCwd = computed(() => (showAll() ? undefined : scopedCwd()));
+  const hostOnline = computed(() => {
+    const sid = serverId();
+    if (!sid) return false;
+    const snap = store.hostSnapshot(sid);
+    return snap == null || snap.status === "online";
+  });
+  const hostLabel = computed(
+    () => store.hosts().find((h) => h.id === serverId())?.name ?? serverId(),
+  );
+
+  const importableProviders = computed(() => {
+    const list = store
+      .providers(serverId())
+      .filter((p) => p.enabled !== false && p.supportsSessionImport !== false && p.status !== "not_installed");
+    return list;
+  });
 
   const sessions = resource(
-    () => (pinned() != null ? `${serverId()}|${cwd() ?? ""}|${query()}` : null),
+    () =>
+      pinned() != null && hostOnline()
+        ? `${serverId()}|${effectiveCwd() ?? ""}|${selectedProvider()}|${query()}|${limit()}|${refreshTick()}`
+        : null,
     async () => {
       const bound = pinned();
       const srvId = bound?.serverId ?? "";
       const client = srvId ? daemon.forServer(srvId) : daemon;
+      const prov = selectedProvider();
       return client.listImportableSessions({
-        cwd: bound?.cwd,
+        cwd: effectiveCwd(),
+        providerIds: prov !== IMPORT_ALL_PROVIDERS ? [prov] : undefined,
         query: query().trim() || undefined,
-        limit: 30,
+        limit: limit(),
       });
     },
   );
+
+  const providerLabelById = computed(() => {
+    const map = new Map<string, string>();
+    for (const p of store.providers(serverId())) map.set(p.id, p.name);
+    for (const e of sessions()?.entries ?? []) {
+      if (e.providerLabel) map.set(e.providerId, e.providerLabel);
+    }
+    return map;
+  });
+  const providerOptions = computed(() => {
+    const map = new Map<string, string>();
+    for (const p of importableProviders()) map.set(p.id, p.name);
+    for (const e of sessions()?.entries ?? []) {
+      if (!map.has(e.providerId)) map.set(e.providerId, e.providerLabel ?? e.providerId);
+    }
+    return [...map.entries()].map(([id, label]) => ({ id, label }));
+  });
+
+  const entries = computed(() => sessions()?.entries ?? []);
+  const providerErrors = computed(() => sessions()?.providerErrors ?? []);
+  const canLoadMore = computed(() => hasMoreImportSessions(entries().length, limit()));
+  const hostProjects = computed(() => store.projects(serverId()));
+  const hasImportableProviders = computed(
+    () => store.providers(serverId()).length === 0 || importableProviders().length > 0 || entries().length > 0,
+  );
+  const emptyMessage = computed(() => {
+    const prov = selectedProvider();
+    return resolveImportEmptyMessage({
+      hostOnline: hostOnline(),
+      hasImportableProviders: hasImportableProviders(),
+      query: query(),
+      selectedProviderLabel:
+        prov !== IMPORT_ALL_PROVIDERS ? (providerLabelById().get(prov) ?? prov) : undefined,
+      filteredAlreadyImportedCount: sessions()?.filteredAlreadyImportedCount ?? 0,
+    });
+  });
 
   const handleImport = async (entry: ImportableSession) => {
     if (importingId()) return;
     const bound = pinned();
     const srvId = bound?.serverId ?? "";
-    const wsId = bound?.workspaceId;
+    const target = resolveImportTarget({
+      entryCwd: entry.cwd,
+      workspaceCwd: bound?.cwd,
+      workspaceId: bound?.workspaceId,
+      isScopedListing: Boolean(effectiveCwd()),
+    });
     batch(() => {
       importingId.set(entry.providerHandleId);
       error.set(null);
@@ -854,13 +954,12 @@ function ImportSessionDialog() {
         providerHandleId: entry.providerHandleId,
         sessionId: entry.sessionId,
         cwd: entry.cwd,
-        workspaceId: wsId,
+        workspaceId: target.workspaceId,
       });
       store.upsertAgent(agent);
       previewing.set(null);
       setImportSessionTarget(null);
-      // From History with no workspace selected there is no tab bar yet to open it in.
-      if (!store.activeWorkspaceId() && agent.workspaceId) {
+      if ((target.crossWorkspace || !store.activeWorkspaceId()) && agent.workspaceId) {
         store.selectWorkspace(agent.serverId, agent.workspaceId);
       }
       store.openWorkspaceTarget(
@@ -886,101 +985,223 @@ function ImportSessionDialog() {
         }
       }}
     >
-      <DialogContent width={560}>
+      <DialogContent width={640}>
         <DialogHeader>
-          <DialogTitle>{previewing() ? "Session preview" : "Import external session"}</DialogTitle>
-          <DialogDescription>
-            {previewing()
-              ? "Review the read-only history before importing into this workspace."
-              : "Bring an existing Claude Code or Codex session into this workspace."}
-          </DialogDescription>
+          <View class="flex-row items-center justify-between gap-2">
+            <View class="min-w-0 flex-1 gap-0.5">
+              <DialogTitle>
+                {previewing()
+                  ? "Session preview"
+                  : scopedCwd() && !showAll()
+                    ? "Import session"
+                    : "Import from host"}
+              </DialogTitle>
+              <DialogDescription>
+                {previewing()
+                  ? "Read-only preview of session history."
+                  : scopedCwd() && !showAll()
+                    ? "This workspace"
+                    : `Sessions on ${hostLabel()}`}
+              </DialogDescription>
+            </View>
+            <If when={!previewing()}>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                icon={RefreshCwIcon}
+                accessibilityLabel="Refresh sessions"
+                tooltip={tooltipBubble("Refresh sessions")}
+                disabled={sessions.loading()}
+                onPress={() => refreshTick.update((n) => n + 1)}
+              />
+            </If>
+          </View>
         </DialogHeader>
         <If
           when={previewing()}
           else={
             <View class="gap-3">
-              <SearchInput
-                autoFocus
-                size="sm"
-                placeholder="Filter sessions…"
-                accessibilityLabel="Filter external sessions"
-                value={query()}
-                onValueChange={(v) => query.set(v)}
-              />
+              {/* Single aligned filter row: Search + Provider filter + Show all */}
+              <View class="flex-row flex-wrap items-center gap-2">
+                <View class="min-w-[180px] flex-1">
+                  <SearchInput
+                    autoFocus
+                    size="md"
+                    placeholder="Search sessions..."
+                    accessibilityLabel="Filter external sessions"
+                    value={query()}
+                    onValueChange={(v) => {
+                      query.set(v);
+                      limit.set(IMPORT_INITIAL_LIMIT);
+                    }}
+                  />
+                </View>
+                <If when={providerOptions().length > 1}>
+                  <View class="shrink-0" style={{ width: 152 }}>
+                    <Select
+                      value={selectedProvider()}
+                      onValueChange={(val) => {
+                        selectedProvider.set(val ?? IMPORT_ALL_PROVIDERS);
+                        limit.set(IMPORT_INITIAL_LIMIT);
+                      }}
+                    >
+                      <SelectTrigger size="md" accessibilityLabel="Filter by provider">
+                        <SelectValue placeholder="All providers" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={IMPORT_ALL_PROVIDERS}>All providers</SelectItem>
+                        <Each of={providerOptions()} key={(p) => p.id}>
+                          {(prov) => <SelectItem value={prov().id}>{prov().label}</SelectItem>}
+                        </Each>
+                      </SelectContent>
+                    </Select>
+                  </View>
+                </If>
+                <If when={scopedCwd() != null}>
+                  <Button
+                    size="md"
+                    variant={showAll() ? "secondary" : "ghost"}
+                    onPress={() => {
+                      showAll.update((v) => !v);
+                      limit.set(IMPORT_INITIAL_LIMIT);
+                    }}
+                  >
+                    Show all
+                  </Button>
+                </If>
+              </View>
+
               <If when={error()}>
                 {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
               </If>
-              <Scroll class="max-h-[340px]">
+
+              <If when={providerErrors().length > 0}>
+                <View class="gap-1.5 rounded-xl bg-muted/45 px-3 py-2.5">
+                  <Each of={providerErrors()} key={(e) => e.providerId}>
+                    {(provErr) => (
+                      <View class="flex-row items-center justify-between gap-2">
+                        <Text class="min-w-0 flex-1 text-xs text-destructive">
+                          {`Could not load ${providerLabelById().get(provErr().providerId) ?? provErr().providerId} sessions`}
+                        </Text>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onPress={() => refreshTick.update((n) => n + 1)}
+                        >
+                          Retry
+                        </Button>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </If>
+
+              <Scroll class="max-h-[380px]">
                 <If
-                  when={!sessions.loading()}
+                  when={!(sessions.loading() && entries().length === 0)}
                   else={
-                    <View class="items-center py-6">
+                    <View class="items-center gap-2 py-8">
                       <Spinner size="sm" tint={token("muted-foreground")} />
+                      <Text class="text-xs text-muted-foreground">Loading recent sessions…</Text>
                     </View>
                   }
                 >
                   <If
-                    when={(sessions()?.entries.length ?? 0) > 0}
+                    when={entries().length > 0}
                     else={
-                      <Text class="py-6 text-center text-xs text-muted-foreground">
-                        No importable sessions found.
-                      </Text>
+                      <View class="items-center gap-2 py-8">
+                        <Text class="text-center text-xs text-muted-foreground">
+                          {emptyMessage()}
+                        </Text>
+                      </View>
                     }
                   >
-                    <View class="gap-1.5">
-                      <Each of={sessions()?.entries ?? []} key={(s) => `${s.providerId}:${s.providerHandleId}`}>
-                        {(entry) => (
-                          <View class="flex-row items-center gap-3 rounded-lg bg-ait-card-header px-3 py-2.5">
+                    <View class="gap-1">
+                      <Each of={entries()} key={(s) => `${s.providerId}:${s.providerHandleId}`}>
+                        {(entry) => {
+                          const isImporting = () => importingId() === entry().providerHandleId;
+                          const dirLabel = () => formatImportDirectory(entry().cwd, hostProjects());
+                          const metaLine = () =>
+                            [
+                              dirLabel(),
+                              entry().messageCount != null ? `${entry().messageCount} msgs` : null,
+                              relativeTime(entry().updatedAt, Date.now()),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ");
+
+                          return (
                             <View
-                              role="button"
-                              accessibilityLabel={`Preview ${entry().title}`}
-                              onPress={() => previewing.set(entry())}
-                              class="min-w-0 flex-1 gap-0.5"
+                              class={`flex-row items-center gap-2 rounded-xl px-3 py-2.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
                             >
-                              <View class="flex-row items-center gap-2">
-                                <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                                  {entry().title}
-                                </Text>
-                                <Badge size="sm" variant="outline">
-                                  {entry().providerLabel ?? entry().providerId}
-                                </Badge>
-                              </View>
-                              <If when={entry().lastPrompt}>
-                                {(prompt) => (
-                                  <Text class="truncate text-xs text-muted-foreground">{prompt()}</Text>
-                                )}
-                              </If>
-                              <Text class="text-[11px] text-muted-foreground">
-                                {[
-                                  entry().messageCount != null ? `${entry().messageCount} msgs` : null,
-                                  relativeTime(entry().updatedAt, Date.now()),
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </Text>
-                            </View>
-                            <View class="flex-row items-center gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                accessibilityLabel={`Preview session ${entry().title}`}
-                                onPress={() => previewing.set(entry())}
-                              >
-                                Preview
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                pending={importingId() === entry().providerHandleId}
+                              <View
+                                role="button"
+                                accessibilityLabel={`Import ${sessionDisplayTitle(entry())}`}
                                 disabled={importingId() != null}
                                 onPress={() => void handleImport(entry())}
+                                class="min-w-0 flex-1 flex-row items-start gap-2.5"
                               >
-                                Import
-                              </Button>
+                                <View class="mt-0.5 shrink-0">
+                                  <If
+                                    when={hasProviderIcon(entry().providerId)}
+                                    else={<Icon icon={BotIcon} size={14} tint={token("muted-foreground")} />}
+                                  >
+                                    <ProviderIcon
+                                      providerId={entry().providerId}
+                                      size={14}
+                                      tint={String(token("muted-foreground"))}
+                                    />
+                                  </If>
+                                </View>
+                                <View class="min-w-0 flex-1 gap-0.5">
+                                  <View class="flex-row items-center gap-2">
+                                    <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                                      {sessionDisplayTitle(entry())}
+                                    </Text>
+                                    <If when={isImporting()}>
+                                      <Text class="shrink-0 text-xs text-muted-foreground">
+                                        Importing…
+                                      </Text>
+                                    </If>
+                                  </View>
+                                  <If when={entry().lastPrompt}>
+                                    {(prompt) => (
+                                      <Text class="truncate text-xs text-muted-foreground">
+                                        {prompt()}
+                                      </Text>
+                                    )}
+                                  </If>
+                                  <Text class="truncate text-xs text-muted-foreground/75">
+                                    {metaLine()}
+                                  </Text>
+                                </View>
+                              </View>
+                              <IconButton
+                                size="sm"
+                                variant="ghost"
+                                icon={EyeIcon}
+                                accessibilityLabel={`Preview ${sessionDisplayTitle(entry())}`}
+                                tooltip={tooltipBubble("Preview session history (read-only)")}
+                                disabled={importingId() != null}
+                                onPress={() => previewing.set(entry())}
+                              />
                             </View>
-                          </View>
-                        )}
+                          );
+                        }}
                       </Each>
+
+                      <If when={canLoadMore()}>
+                        <View class="items-center pt-2 pb-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={sessions.loading()}
+                            onPress={() => limit.update((cur) => nextImportPageLimit(cur))}
+                          >
+                            {sessions.loading() ? "Loading…" : "Load more"}
+                          </Button>
+                        </View>
+                      </If>
                     </View>
                   </If>
                 </If>
@@ -989,21 +1210,14 @@ function ImportSessionDialog() {
           }
         >
           {(selected) => (
-            <View class="gap-2">
-              <If when={error()}>
-                {(msg) => <Text class="text-xs text-destructive">{msg()}</Text>}
-              </If>
-              <ImportSessionPreview
-                serverId={serverId()}
-                session={selected()}
-                importing={importingId() === selected().providerHandleId}
-                onBack={() => {
-                  error.set(null);
-                  previewing.set(null);
-                }}
-                onConfirmImport={() => void handleImport(selected())}
-              />
-            </View>
+            <ImportSessionPreview
+              serverId={serverId()}
+              session={selected()}
+              onBack={() => {
+                error.set(null);
+                previewing.set(null);
+              }}
+            />
           )}
         </If>
       </DialogContent>

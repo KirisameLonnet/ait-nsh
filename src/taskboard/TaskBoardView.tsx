@@ -258,7 +258,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
     <View class="min-w-0 flex-1 flex-row items-center gap-1">
       <View class="min-w-0 flex-1">
         <SearchInput
-          size="sm"
+          size={compact() ? "sm" : "md"}
           accessibilityLabel="Search tasks"
           placeholder="Search tasks, projects or models…"
           value={search()}

@@ -27,7 +27,7 @@ describe("SidebarDialogs host scoping", () => {
     await app.press("Open import active");
     await app.waitFor("S1 Session");
     await app.waitFor("text:active:s2/w2");
-    await app.press("text:Import");
+    await app.press("label:Import S1 Session");
     await app.waitUntil(() =>
       app.texts("label:log").join("\n").includes("importSession:s1:s1/w1"),
     );
@@ -39,10 +39,22 @@ describe("SidebarDialogs host scoping", () => {
     await app.press("Select s2/w2");
     await app.press("Open import s1 only");
     await app.waitFor("S1 Session");
-    await app.press("text:Import");
+    await app.press("label:Import S1 Session");
     await app.waitUntil(() =>
       app.texts("label:log").join("\n").includes("importSession:s1:none"),
     );
+    app.dispose();
+  });
+
+  test("ImportSessionDialog toggles Show all and refreshes", async () => {
+    const app = await open("./dialogs-host.fixture.tsx", OPEN);
+    await app.press("Open import active");
+    await app.waitFor("S1 Session");
+    expect(app.texts()).toContain("Show all");
+    expect(app.texts("label:log").join("\n")).toContain("listImport:s1:/repo1");
+
+    await app.press("Show all");
+    await app.waitUntil(() => app.texts("label:log").join("\n").includes("listImport:s1:none"));
     app.dispose();
   });
 
@@ -66,7 +78,7 @@ describe("SidebarDialogs host scoping", () => {
     await app.type("label:Filter external sessions", "narrow");
     expect(app.value("label:Filter external sessions")).toBe("narrow");
     await app.keyboard.press("escape");
-    await app.waitUntil(() => !app.shows("Import external session"));
+    await app.waitUntil(() => !app.shows("Import session"));
 
     await app.press("Open import active");
     await app.waitFor("label:Filter external sessions");

@@ -38,7 +38,17 @@ const port: ImportSessionPreviewPort = {
       active: true,
       entries: [
         { key: "e1", kind: "user", text: "Fix lexer bug", timestamp: "2026-01-02T00:00:00Z" },
-        { key: "e2", kind: "assistant", text: "Found the issue in token.ts", timestamp: "2026-01-02T00:00:05Z" },
+        { key: "e2", kind: "reasoning", text: "Checking token boundary handling", timestamp: "2026-01-02T00:00:02Z" },
+        {
+          key: "e3",
+          kind: "todo",
+          items: [
+            { id: "t1", text: "Inspect lexer state", completed: true },
+            { id: "t2", text: "Add regression test", completed: false },
+          ],
+          timestamp: "2026-01-02T00:00:03Z",
+        },
+        { key: "e4", kind: "assistant", text: "Found the issue in `token.ts`", timestamp: "2026-01-02T00:00:05Z" },
       ],
       olderCursor: "older-1",
       hasOlder: true,
@@ -59,9 +69,7 @@ mount(() => (
           title: "Refactor parser",
           updatedAt: Date.now(),
         }}
-        importing={false}
         onBack={() => logSig.update((prev) => [...prev, "back"])}
-        onConfirmImport={() => logSig.update((prev) => [...prev, "import"])}
       />
       <View class="flex-row gap-2">
         <View role="button" onPress={() => failSig.update((v) => !v)}>
