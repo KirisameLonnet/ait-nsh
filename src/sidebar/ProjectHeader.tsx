@@ -1,6 +1,6 @@
 // A project's section header: fold, "new workspace here" and the project menu.
 
-import { platform, Text, token, View } from "nsh";
+import { platform, signal, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable, openPath } from "nsh/desktop";
 
 import { AitStoreContext, type ProjectDescriptor } from "@/contracts";
@@ -23,6 +23,7 @@ import {
   OverflowText,
   PinIcon,
   PinOffIcon,
+  ProjectIcon,
   SettingsIcon,
   Share2Icon,
   Trash2Icon,
@@ -48,8 +49,11 @@ export function ProjectHeader(props: {
   count: number;
 }) {
   const store = AitStoreContext();
+  const hovered = signal(false);
   const pinned = () => pinnedProjects().has(props.sectionKey);
   const mayCreate = () => mayWrite(store, props.project, "workspace.create.request");
+  const showHoverChevron = () =>
+    !props.grouping && platform.desktop && !isMobileLayout() && hovered();
 
   const foldContent = () => (
     <View
@@ -59,12 +63,32 @@ export function ProjectHeader(props: {
           : `min-h-[28px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2.5 py-1 ${PANE_ROW.hover}`
       }
     >
-      <AnimatedChevron
-        expanded={!props.collapsed}
-        icon={IconChevronRight}
-        size={isMobileLayout() ? 14 : 12}
-        tint={token("muted-foreground")}
-      />
+      <View
+        class="shrink-0 items-center justify-center"
+        style={{ width: isMobileLayout() ? 18 : 16, height: 20 }}
+      >
+        <If
+          when={props.grouping || showHoverChevron()}
+          else={
+            <ProjectIcon
+              serverId={props.project.serverId}
+              projectId={props.project.id}
+              name={props.title}
+              rootPath={props.project.rootPath}
+              iconRevision={props.project.iconRevision}
+              customIconRevision={props.project.customIconRevision}
+              size={isMobileLayout() ? 18 : 16}
+            />
+          }
+        >
+          <AnimatedChevron
+            expanded={!props.collapsed}
+            icon={IconChevronRight}
+            size={isMobileLayout() ? 14 : 12}
+            tint={token("muted-foreground")}
+          />
+        </If>
+      </View>
       <OverflowText
         text={props.title}
         align="start"
@@ -94,6 +118,8 @@ export function ProjectHeader(props: {
 
   return (
     <View
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
       class={
         isMobileLayout()
           ? "group mx-3 flex-row items-center gap-2 pt-5 pb-1 pr-1"

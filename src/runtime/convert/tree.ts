@@ -159,6 +159,8 @@ export function toProject(view: ProjectView): ProjectDescriptor {
     rootPath: view.rootPath,
     git: wire.projectKind === "git",
     superGroup: view.projectId === SUPER_PROJECT_KEY || wire.projectKey === SUPER_PROJECT_KEY,
+    iconRevision: str(wire.projectIconRevision),
+    customIconRevision: str(wire.projectCustomIconRevision) ?? null,
   };
 }
 

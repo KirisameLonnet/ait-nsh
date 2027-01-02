@@ -12,6 +12,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  ProjectIcon,
   SegmentedControl,
   SegmentedControlItem,
   Sheet,
@@ -244,6 +245,17 @@ function FiltersPage(props: { store: AitStorePort; onBack: () => void }) {
             <ChoiceRow
               title={project().name}
               hint={hostName(project().serverId)}
+              leading={
+                <ProjectIcon
+                  serverId={project().serverId}
+                  projectId={project().id}
+                  name={project().name}
+                  rootPath={project().rootPath}
+                  iconRevision={project().iconRevision}
+                  customIconRevision={project().customIconRevision}
+                  size={16}
+                />
+              }
               selected={
                 prefs().projectFilterId === project().id &&
                 prefs().hostFilterId === project().serverId

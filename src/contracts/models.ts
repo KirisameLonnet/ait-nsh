@@ -181,6 +181,10 @@ export interface ProjectDescriptor {
   readonly git?: boolean;
   /** The Host's synthetic project that only groups super workspaces. */
   readonly superGroup?: boolean;
+  /** Effective icon revision reported by the Host (custom or automatic), used as cache key. */
+  readonly iconRevision?: string;
+  /** Custom icon revision when the user uploaded one. */
+  readonly customIconRevision?: string | null;
 }
 
 /** One project of a super workspace, with its own worktree in the workspace directory. */

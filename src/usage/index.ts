@@ -31,7 +31,14 @@ export {
 
 export {
   collectPinnedUsageItems,
+  groupPinnedUsageByProvider,
+  resolveUsageProviderIconId,
+  usageTone,
+  UsageDetailPopoverBody,
   type PinnedUsageItem,
+  type PinnedUsageProviderGroup,
+  type PinnedUsageWindowEntry,
+  type UsageTone,
   StatusBarUsageItems,
   type StatusBarUsageItemsProps,
   UsageSidebarItem,
