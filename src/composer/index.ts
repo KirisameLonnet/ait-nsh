@@ -14,7 +14,9 @@ export { ContextWindowMeter } from "./ContextWindowMeter";
 export {
   clearDraftText,
   composerAttachmentFile,
+  hasDraftAttachments,
   hasDraftText,
+  setDraftAttachmentCount,
   setDraftText,
 } from "./drafts";
 export { CapsuleDock } from "./CapsuleDock";

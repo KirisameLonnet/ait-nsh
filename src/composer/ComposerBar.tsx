@@ -50,6 +50,7 @@ import {
   realtimeOwner,
   rememberSource,
   setDictationOwner,
+  setDraftAttachmentCount,
   setDraftText,
   setRealtimeOwner,
 } from "./drafts";
@@ -237,6 +238,7 @@ export function ComposerBar(props: ComposerBarProps) {
     const id = own.draftId;
     if (!isDraft() || !id) return;
     setDraftText(id, field.text());
+    setDraftAttachmentCount(id, field.view()?.attachments.length ?? 0);
   });
   const sending = () => field.view()?.sending === true || own.submitting === true;
   const running = () => isAgentBusy(agent()?.status);

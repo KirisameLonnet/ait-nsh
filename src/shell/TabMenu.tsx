@@ -215,6 +215,7 @@ export function TabBarOverflowMenu(props: {
   readonly maximizeAction?: { readonly zoomed: boolean; readonly onToggle: () => void };
   readonly onSplitRight: () => void;
   readonly onSplitDown: () => void;
+  readonly onClosePane?: () => void;
 }) {
   return (
     <Menu>
@@ -254,6 +255,16 @@ export function TabBarOverflowMenu(props: {
         <MenuItem icon={Rows2Icon} onSelect={() => props.onSplitDown()}>
           Split pane down
         </MenuItem>
+        <If when={props.onClosePane}>
+          {(close) => (
+            <>
+              <MenuSeparator />
+              <MenuItem icon={CloseIcon} onSelect={() => close()()}>
+                Close pane
+              </MenuItem>
+            </>
+          )}
+        </If>
       </MenuContent>
     </Menu>
   );

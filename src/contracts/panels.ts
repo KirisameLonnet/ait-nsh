@@ -89,6 +89,8 @@ export interface OpenWorkspacePanel {
   readonly zone: PanelHostZone;
   readonly target: WorkspaceTabTarget;
   readonly title?: string;
+  /** Previous panelId when this tab was replaced in place (draft -> agent, /clear, terminal request -> real id). */
+  readonly replacedFromPanelId?: string;
 }
 
 export interface SheetStackEntry {

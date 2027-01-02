@@ -82,6 +82,18 @@ describe("a tab of one terminal", () => {
     expect(app.shows("text:shown none")).toBe(true);
     app.dispose();
   });
+
+  test("swaps its timestamp request id for the created real terminal id in place", async () => {
+    const app = await tab();
+    try {
+      await app.press("open created");
+      await app.press("list arrives");
+      await app.waitFor("text:panel created-real-1");
+      expect(app.shows("text:closed created-real-1")).toBe(false);
+    } finally {
+      app.dispose();
+    }
+  });
 });
 
 describe("a tab of one terminal", () => {

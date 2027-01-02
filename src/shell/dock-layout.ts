@@ -8,6 +8,7 @@ import type { PanelHostZone } from "@/contracts";
 export interface LayoutPanel {
   readonly panelId: string;
   readonly zone: PanelHostZone;
+  readonly replacedFromPanelId?: string;
 }
 
 export type AllowedZonesResolver = (panelId: string) => readonly PanelHostZone[] | undefined;
@@ -482,6 +483,66 @@ export function enforceAllowedZones(
   };
 }
 
+function renameInNode(node: DockNode, fromId: string, toId: string): DockNode {
+  if (node.type === "tabs") {
+    if (!node.panels.includes(fromId)) return node;
+    const panels = node.panels.map((id) => (id === fromId ? toId : id));
+    return { ...node, panels };
+  }
+  let changed = false;
+  const children = node.children.map((child) => {
+    const next = renameInNode(child, fromId, toId);
+    if (next !== child) changed = true;
+    return next;
+  });
+  return changed ? { ...node, children } : node;
+}
+
+/**
+ * Renames `fromPanelId` to `toPanelId` in place across all regions of `layout`, keeping the exact
+ * same group, tab position, and selection (`activeIndex`). Returns `layout` by identity if absent.
+ */
+export function renamePanelInLayout(
+  layout: DockAreaLayout,
+  fromPanelId: string,
+  toPanelId: string,
+): DockAreaLayout {
+  if (!fromPanelId || fromPanelId === toPanelId) return layout;
+  const center = renameInNode(layout.center, fromPanelId, toPanelId);
+  const left = layout.left
+    ? (() => {
+        const next = renameInNode(layout.left!.layout, fromPanelId, toPanelId);
+        return next === layout.left!.layout ? layout.left : { ...layout.left, layout: next };
+      })()
+    : undefined;
+  const right = layout.right
+    ? (() => {
+        const next = renameInNode(layout.right!.layout, fromPanelId, toPanelId);
+        return next === layout.right!.layout ? layout.right : { ...layout.right, layout: next };
+      })()
+    : undefined;
+  const bottom = layout.bottom
+    ? (() => {
+        const next = renameInNode(layout.bottom!.layout, fromPanelId, toPanelId);
+        return next === layout.bottom!.layout ? layout.bottom : { ...layout.bottom, layout: next };
+      })()
+    : undefined;
+  if (
+    center === layout.center &&
+    left === layout.left &&
+    right === layout.right &&
+    bottom === layout.bottom
+  ) {
+    return layout;
+  }
+  return {
+    center,
+    ...(left ? { left } : {}),
+    ...(right ? { right } : {}),
+    ...(bottom ? { bottom } : {}),
+  };
+}
+
 /** Returns `previous` itself when nothing changed, so callers can compare by identity. */
 export function reconcileLayout(
   previous: DockAreaLayout | undefined,
@@ -489,10 +550,22 @@ export function reconcileLayout(
   options: ReconcileOptions,
 ): DockAreaLayout {
   const keep = new Set(panels.map((p) => p.panelId));
-  let center: DockNode = (previous && prune(previous.center, keep)) || emptyCenterNode();
-  let right = pruneRegion(previous?.right, keep);
-  let bottom = pruneRegion(previous?.bottom, keep);
-  let left = pruneRegion(previous?.left, keep);
+  let base = previous;
+  if (base) {
+    for (const panel of panels) {
+      if (
+        panel.replacedFromPanelId &&
+        panel.replacedFromPanelId !== panel.panelId &&
+        !keep.has(panel.replacedFromPanelId)
+      ) {
+        base = renamePanelInLayout(base, panel.replacedFromPanelId, panel.panelId);
+      }
+    }
+  }
+  let center: DockNode = (base && prune(base.center, keep)) || emptyCenterNode();
+  let right = pruneRegion(base?.right, keep);
+  let bottom = pruneRegion(base?.bottom, keep);
+  let left = pruneRegion(base?.left, keep);
 
   if (options.allowedZones) {
     const validated = enforceAllowedZones(

@@ -11,6 +11,7 @@ const realtimeOwnerSig = signal<string | null>(null);
 const sourcesSig = signal<Readonly<Record<string, ComposerAttachment>>>({});
 const pickedFiles = new Map<string, File>();
 const draftTexts = new Map<string, string>();
+const draftAttachmentCounts = new Map<string, number>();
 let sequence = 0;
 
 /** Records the latest unsent text of a draft tab (used by layout close rules to detect empty drafts). */
@@ -19,13 +20,25 @@ export function setDraftText(draftId: string, text: string): void {
   else draftTexts.delete(draftId);
 }
 
+/** Records the latest core attachment count of a mounted draft tab. */
+export function setDraftAttachmentCount(draftId: string, count: number): void {
+  if (count > 0) draftAttachmentCounts.set(draftId, count);
+  else draftAttachmentCounts.delete(draftId);
+}
+
 /** True when `draftId` has non-whitespace unsent text. */
 export function hasDraftText(draftId: string): boolean {
   return (draftTexts.get(draftId)?.trim().length ?? 0) > 0;
 }
 
+/** True when `draftId` has any attachments in its mounted composer model. */
+export function hasDraftAttachments(draftId: string): boolean {
+  return (draftAttachmentCounts.get(draftId) ?? 0) > 0;
+}
+
 export function clearDraftText(draftId: string): void {
   draftTexts.delete(draftId);
+  draftAttachmentCounts.delete(draftId);
 }
 
 /** The UI's attachment behind an attachment of the core. */

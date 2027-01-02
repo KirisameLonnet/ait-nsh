@@ -69,6 +69,8 @@ export interface InteractionPort {
   composer(agentId: string): ComposerPort;
   /** The same composer at every call; a changed `config` is taken over. */
   draft(serverId: string, draftId: string, config: DraftConfig): ComposerPort;
+  /** True when the draft's live or persisted composer state has non-whitespace text or any attachment. */
+  hasDraftContent?(serverId: string, draftId: string): boolean;
   /** Creates the agent with the draft's text and attachments; resolves with its id. */
   createFromDraft(serverId: string, draftId: string, workspaceId: string, config: AgentConfig): Promise<string>;
   /** What the composer's `attach` takes for an attachment of the UI; `file` holds picked bytes. */
