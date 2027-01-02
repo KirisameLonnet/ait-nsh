@@ -85,7 +85,7 @@ test(
 
     const openSsh = async () => {
       // The Host picker of the settings.
-      await app.press("role:combobox");
+      await app.press("role:combobox >> nth=0");
       await app.press("Add host");
       await app.waitFor("Remote SSH", slow);
       await app.press("Remote SSH");
