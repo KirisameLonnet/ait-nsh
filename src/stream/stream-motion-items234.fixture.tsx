@@ -23,8 +23,13 @@ import {
 } from "@/contracts";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 
+import { ListChevronsDownUpIcon } from "@/ui";
+
 import { AgentStreamView } from "./AgentStreamView";
-import { createDisclosureMotion } from "./stream-disclosure-motion";
+import {
+  createDisclosureMotion,
+  type DisclosureMotionState,
+} from "./stream-disclosure-motion";
 import {
   createStreamMotionCoordinator,
   resetStreamEntranceMemory,
@@ -33,6 +38,8 @@ import {
   StreamRowEnter,
 } from "./stream-enter-motion";
 import { createStreamFollowMotion } from "./stream-follow-motion";
+import { ToolCallRow, TraceQuietRow } from "./tools";
+import { TurnChangesCard } from "./TurnChangesFooter";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 resetStreamEntranceMemory();
@@ -71,6 +78,37 @@ const veilReadoutSig = signal("veil:0.00");
 const discReadoutSig = signal("disc:0.00:false:false:false:false");
 const shrinkReadoutSig = signal("shrink:0.00");
 const dotReadoutSig = signal("dot:0.00");
+const compactReadoutSig = signal("compact:0.00:false");
+const toolCardReadoutSig = signal("toolcard:0.00:false");
+const changesReadoutSig = signal("changes:0.00:false");
+
+const compactOpenSig = signal(false);
+const toolCardOpenSig = signal(false);
+
+let compactProbe: DisclosureMotionState | null = null;
+let toolCardProbe: DisclosureMotionState | null = null;
+let changesProbe: DisclosureMotionState | null = null;
+
+const sampleToolItem: Extract<StreamItem, { kind: "tool_call" }> = {
+  kind: "tool_call",
+  id: "probe-tool-1",
+  createdAt: 1000,
+  turnId: "probe-t",
+  source: "agent",
+  toolName: "shell",
+  status: "done",
+  durationMs: 320,
+  summary: "nsh test src/stream",
+  detail: { kind: "shell", command: "nsh test src/stream", output: "83 passed" },
+};
+
+const sampleChanges = {
+  turnId: "probe-t-changes",
+  totalAdditions: 18,
+  totalDeletions: 3,
+  checkpointAvailable: false,
+  files: [{ path: "src/stream/ThinkingTrace.tsx", status: "modified" as const, additions: 18, deletions: 3 }],
+};
 
 function ProbeHarness() {
   return (
@@ -100,7 +138,10 @@ function ProbeHarnessInner() {
       disc.contentOpacity.getValue(),
       probeCoord.readWorkingGlideY(),
       probeFollow.readShiftY(),
-    ]).then(([r, veil, discOp, dot, shrink]) => {
+      compactProbe ? compactProbe.contentOpacity.getValue() : Promise.resolve(0),
+      toolCardProbe ? toolCardProbe.contentOpacity.getValue() : Promise.resolve(0),
+      changesProbe ? changesProbe.contentOpacity.getValue() : Promise.resolve(0),
+    ]).then(([r, veil, discOp, dot, shrink, compOp, tcOp, chOp]) => {
       rowReadoutSig.set(`row:${r.opacity.toFixed(2)}:${r.translateY.toFixed(2)}`);
       veilReadoutSig.set(`veil:${veil.toFixed(2)}`);
       discReadoutSig.set(
@@ -108,6 +149,9 @@ function ProbeHarnessInner() {
       );
       dotReadoutSig.set(`dot:${dot.toFixed(2)}`);
       shrinkReadoutSig.set(`shrink:${shrink.toFixed(2)}`);
+      compactReadoutSig.set(`compact:${compOp.toFixed(2)}:${compactProbe?.boxOpen() ?? false}`);
+      toolCardReadoutSig.set(`toolcard:${tcOp.toFixed(2)}:${toolCardProbe?.boxOpen() ?? false}`);
+      changesReadoutSig.set(`changes:${chOp.toFixed(2)}:${changesProbe?.boxOpen() ?? false}`);
     });
   }
 
@@ -248,6 +292,9 @@ function ProbeHarnessInner() {
         <Text>{discReadoutSig()}</Text>
         <Text>{shrinkReadoutSig()}</Text>
         <Text>{dotReadoutSig()}</Text>
+        <Text>{compactReadoutSig()}</Text>
+        <Text>{toolCardReadoutSig()}</Text>
+        <Text>{changesReadoutSig()}</Text>
       </View>
 
       <StreamRowEnter
@@ -268,6 +315,43 @@ function ProbeHarnessInner() {
       >
         <Text>{probeMarkdownSig()}</Text>
       </StreamingTextReveal>
+
+      <TraceQuietRow
+        testID="probe-compaction"
+        icon={ListChevronsDownUpIcon}
+        title="Context compacted"
+        detail="42K → 12K tokens"
+        expandable
+        open={compactOpenSig()}
+        onOpenChange={(o) => compactOpenSig.set(o)}
+        onMotionProbe={(m) => {
+          compactProbe = m;
+        }}
+      >
+        <Text>Compacted probe summary body</Text>
+      </TraceQuietRow>
+
+      <ToolCallRow
+        testID="probe-tool-row"
+        tool={sampleToolItem}
+        agentId="agent-e2e"
+        dense
+        open={toolCardOpenSig()}
+        onOpenChange={(o) => toolCardOpenSig.set(o)}
+        onMotionProbe={(m) => {
+          toolCardProbe = m;
+        }}
+      />
+
+      <View testID="probe-changes-wrap">
+        <TurnChangesCard
+          agentId="agent-e2e"
+          changes={sampleChanges}
+          onMotionProbe={(m) => {
+            changesProbe = m;
+          }}
+        />
+      </View>
     </View>
   );
 }
@@ -498,6 +582,84 @@ function App() {
                   }}
                 >
                   <Text>E2E Finish Turn</Text>
+                </View>
+                <View
+                  role="button"
+                  onPress={() => {
+                    // User interjects while turn `e2e-t1` is still running: `e2e-t1` commands
+                    // must remain flat and NOT auto-collapse until the turn truly finishes.
+                    e2eStreamSig.update((s) => ({
+                      ...s,
+                      runningTurnIds: ["e2e-t1", "e2e-t2"],
+                      tail: [
+                        ...s.tail,
+                        {
+                          kind: "user_message",
+                          id: "e2e-steer-u2",
+                          createdAt: 3600,
+                          turnId: "e2e-t2",
+                          text: "Also check the dark theme contrast.",
+                        },
+                        {
+                          kind: "tool_call",
+                          id: "e2e-tc-steer-2",
+                          createdAt: 3650,
+                          turnId: "e2e-t2",
+                          source: "agent",
+                          toolName: "shell",
+                          status: "running",
+                          summary: "nsh test src/stream/tools",
+                          detail: { kind: "shell", command: "nsh test src/stream/tools", output: "" },
+                        },
+                      ],
+                    }));
+                  }}
+                >
+                  <Text>E2E Steer User</Text>
+                </View>
+                <View
+                  role="button"
+                  onPress={() => {
+                    e2eStreamSig.update((s) => ({
+                      ...s,
+                      tail: [
+                        ...s.tail,
+                        {
+                          kind: "compaction",
+                          id: "e2e-comp-live",
+                          createdAt: 3700,
+                          turnId: "e2e-t1",
+                          status: "completed",
+                          trigger: "auto",
+                          tokensBefore: 64_000,
+                          tokensAfter: 18_000,
+                          summary: "Compacted earlier turns cleanly.",
+                        },
+                        {
+                          kind: "turn_changes",
+                          id: "e2e-changes-live",
+                          createdAt: 3750,
+                          turnId: "e2e-t1",
+                          changes: {
+                            turnId: "e2e-t1",
+                            totalAdditions: 24,
+                            totalDeletions: 6,
+                            checkpointAvailable: false,
+                            files: [
+                              {
+                                path: "src/stream/stream-disclosure-motion.tsx",
+                                status: "modified",
+                                additions: 24,
+                                deletions: 6,
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    }));
+                  }}
+                >
+                  <Text>E2E Append Cards</Text>
                 </View>
                 <View
                   role="button"

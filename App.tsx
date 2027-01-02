@@ -1,6 +1,6 @@
 import { DesktopHost } from "ait-desktop-host";
 import type { JSX } from "nsh";
-import { cleanup, ErrorBoundary, mount, Text, View } from "nsh";
+import { cleanup, effect, ErrorBoundary, mount, Text, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
 
 import {
@@ -48,7 +48,8 @@ import {
   ProjectCreatePortContext,
 } from "@/sidebar";
 import { type AssistantImagePort, AssistantImagePortContext } from "@/stream";
-import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import { applyAppearancePreferences, BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
+import { listInstalledSystemFonts } from "@/settings/system-fonts";
 import { ProjectIconLoaderContext } from "@/ui";
 import { VoiceControlsContext, type VoiceControlsPort } from "@/voice";
 
@@ -100,6 +101,26 @@ export function createAitAppRoot(ports: AitAppPorts) {
   });
 
   return function AitAppRoot() {
+    let pendingSync = false;
+    effect(() => {
+      const s = store.settings();
+      const snapshot = {
+        uiFontFamily: s.uiFontFamily,
+        monoFontFamily: s.monoFontFamily,
+        uiFontSize: s.uiFontSize,
+        uiDensity: s.uiDensity,
+      };
+      if (pendingSync) return;
+      pendingSync = true;
+      queueMicrotask(() => {
+        pendingSync = false;
+        applyAppearancePreferences({
+          ...snapshot,
+          installedFonts: listInstalledSystemFonts(),
+        });
+      });
+    });
+
     return (
       <ErrorBoundary
         fallback={(error, reset) => (

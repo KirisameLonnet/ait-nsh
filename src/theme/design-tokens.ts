@@ -5,11 +5,42 @@
 // - Motion: self-defined iOS-standard spring physics; honors `reduceMotion()`.
 // Mobile and desktop specs are completely decoupled: changing one never alters the other.
 
-import { horizontalSizeClass, safeArea } from "nsh";
+import { horizontalSizeClass, safeArea, signal } from "nsh";
 import type { ThemePatch } from "shadcn-nsh/theme";
+
+import { DEFAULT_UI_DENSITY, normalizeUiDensity, type UiDensity } from "@/contracts";
 
 export type FormFactor = "mobile" | "desktop";
 export type ControlStep = "sm" | "md" | "lg";
+
+/** Multiplier for each component size / interface density tier (`default` is exact 1.0 baseline). */
+export const UI_DENSITY_SCALE: Readonly<Record<UiDensity, number>> = Object.freeze({
+  compact: 0.875,
+  default: 1,
+  comfortable: 1.125,
+  large: 1.25,
+});
+
+const uiDensitySig = signal<UiDensity>(DEFAULT_UI_DENSITY);
+
+/** Current reactive interface size / component density tier. */
+export function uiDensity(): UiDensity {
+  return uiDensitySig();
+}
+
+/** Updates the active interface density tier across all reactive token readers. */
+export function setUiDensity(density: unknown): UiDensity {
+  const next = normalizeUiDensity(density);
+  if (uiDensitySig() !== next) {
+    uiDensitySig.set(next);
+  }
+  return next;
+}
+
+/** Numeric scale factor for the active (or given) interface density tier. */
+export function uiDensityScale(density?: UiDensity): number {
+  return UI_DENSITY_SCALE[density ?? uiDensitySig()];
+}
 
 export interface FormFactorTokens {
   readonly formFactor: FormFactor;
@@ -188,9 +219,85 @@ export function isMobileLayout(): boolean {
   return horizontalSizeClass() === "compact";
 }
 
-/** Returns the active form factor's token table (reactive when `ff` is omitted). */
+function scalePt(base: number, factor: number, min = 1): number {
+  return Math.max(min, Math.round(base * factor));
+}
+
+function buildScaledTokens(base: FormFactorTokens, density: UiDensity): FormFactorTokens {
+  if (density === "default") return base;
+  const s = UI_DENSITY_SCALE[density];
+  const mobile = base.formFactor === "mobile";
+  const minControlGap = mobile ? 8 : 4;
+  const minRowHeight = mobile ? base.minHitTarget : 26;
+  return Object.freeze({
+    ...base,
+    // Hit target floor never shrinks below platform minimum.
+    minHitTarget: base.minHitTarget,
+    buttonHeight: Object.freeze({
+      sm: scalePt(base.buttonHeight.sm, s, mobile ? 32 : 20),
+      md: scalePt(base.buttonHeight.md, s, mobile ? 38 : 24),
+      lg: scalePt(base.buttonHeight.lg, s, mobile ? 42 : 30),
+    }),
+    buttonPaddingX: Object.freeze({
+      sm: scalePt(base.buttonPaddingX.sm, s, 6),
+      md: scalePt(base.buttonPaddingX.md, s, 8),
+      lg: scalePt(base.buttonPaddingX.lg, s, 10),
+    }),
+    iconButtonSize: Object.freeze({
+      sm: scalePt(base.iconButtonSize.sm, s, mobile ? 32 : 20),
+      md: scalePt(base.iconButtonSize.md, s, mobile ? 36 : 24),
+      lg: scalePt(base.iconButtonSize.lg, s, mobile ? 40 : 28),
+    }),
+    iconSize: Object.freeze({
+      sm: scalePt(base.iconSize.sm, s, 11),
+      md: scalePt(base.iconSize.md, s, 14),
+      lg: scalePt(base.iconSize.lg, s, 16),
+    }),
+    roundActionDiameter: scalePt(base.roundActionDiameter, s, mobile ? 34 : 24),
+    controlGap: scalePt(base.controlGap, s, minControlGap),
+    toolbarGap: scalePt(base.toolbarGap, s, mobile ? 6 : 3),
+    edgePaddingX: scalePt(base.edgePaddingX, s, 8),
+    cardPadding: scalePt(base.cardPadding, s, 12),
+    sheetPaddingX: scalePt(base.sheetPaddingX, s, 12),
+    composerMinInputHeight: scalePt(base.composerMinInputHeight, s, mobile ? 42 : 36),
+    bubblePaddingX: scalePt(base.bubblePaddingX, s, 12),
+    bubblePaddingY: scalePt(base.bubblePaddingY, s, 8),
+    listRowMinHeight: scalePt(base.listRowMinHeight, s, minRowHeight),
+    listRowTwoLineMinHeight: scalePt(base.listRowTwoLineMinHeight, s, mobile ? 56 : 40),
+    listRowPaddingX: scalePt(base.listRowPaddingX, s, 8),
+    listRowPaddingY: scalePt(base.listRowPaddingY, s, 4),
+    sectionHeaderTop: scalePt(base.sectionHeaderTop, s, 10),
+    sectionHeaderBottom: scalePt(base.sectionHeaderBottom, s, 3),
+    inputHeight: Object.freeze({
+      sm: scalePt(base.inputHeight.sm, s, mobile ? 36 : 24),
+      md: scalePt(base.inputHeight.md, s, mobile ? 38 : 24),
+      lg: scalePt(base.inputHeight.lg, s, mobile ? 42 : 30),
+    }),
+  });
+}
+
+const SCALED_MOBILE_TOKENS: Readonly<Record<UiDensity, FormFactorTokens>> = Object.freeze({
+  compact: buildScaledTokens(MOBILE_TOKENS, "compact"),
+  default: MOBILE_TOKENS,
+  comfortable: buildScaledTokens(MOBILE_TOKENS, "comfortable"),
+  large: buildScaledTokens(MOBILE_TOKENS, "large"),
+});
+
+const SCALED_DESKTOP_TOKENS: Readonly<Record<UiDensity, FormFactorTokens>> = Object.freeze({
+  compact: buildScaledTokens(DESKTOP_TOKENS, "compact"),
+  default: DESKTOP_TOKENS,
+  comfortable: buildScaledTokens(DESKTOP_TOKENS, "comfortable"),
+  large: buildScaledTokens(DESKTOP_TOKENS, "large"),
+});
+
+/** Returns the frozen token table for a form factor and density (`default` returns the exact baseline table). */
+export function tokensForDensity(ff: FormFactor, density: UiDensity): FormFactorTokens {
+  return ff === "mobile" ? SCALED_MOBILE_TOKENS[density] : SCALED_DESKTOP_TOKENS[density];
+}
+
+/** Returns the active form factor's token table (reactive to viewport size and interface density). */
 export function designTokens(ff?: FormFactor): FormFactorTokens {
-  return (ff ?? formFactor()) === "mobile" ? MOBILE_TOKENS : DESKTOP_TOKENS;
+  return tokensForDensity(ff ?? formFactor(), uiDensitySig());
 }
 
 /** Computes symmetric `hitSlop` padding needed to reach `minTarget` from a visual side length. */
@@ -200,97 +307,125 @@ export function hitSlopFor(visualSize: number, minTarget: number): number | unde
 }
 
 /**
- * Tiered `shadcn-nsh` metrics injected via `defineTheme()` in `theme-bus.ts`.
+ * Builds tiered `shadcn-nsh` metrics for a given interface density tier.
+ * At `"default"`, produces the exact baseline pointer/touch measurements.
+ */
+export function buildThemeMetrics(density: UiDensity = DEFAULT_UI_DENSITY): ThemePatch["metrics"] {
+  const desk = tokensForDensity("desktop", density);
+  const mob = tokensForDensity("mobile", density);
+  const s = UI_DENSITY_SCALE[density];
+  return {
+    height: {
+      pointer: {
+        sm: desk.buttonHeight.sm,
+        md: desk.buttonHeight.md,
+        lg: desk.buttonHeight.lg,
+      },
+      touch: {
+        sm: mob.buttonHeight.sm,
+        md: mob.buttonHeight.md,
+        lg: mob.buttonHeight.lg,
+      },
+    },
+    icon: {
+      pointer: {
+        sm: desk.iconSize.sm,
+        md: desk.iconSize.md,
+        lg: desk.iconSize.lg,
+      },
+      touch: {
+        sm: mob.iconSize.sm,
+        md: mob.iconSize.md,
+        lg: mob.iconSize.lg,
+      },
+    },
+    density: {
+      pointer: { pad: desk.edgePaddingX, gap: scalePt(12, s, 8) },
+      touch: { pad: mob.edgePaddingX, gap: scalePt(16, s, 12) },
+    },
+    control: {
+      pointer: { padding: desk.buttonPaddingX.md, gap: desk.controlGap },
+      touch: { padding: mob.buttonPaddingX.md, gap: mob.controlGap },
+    },
+    item: {
+      pointer: {
+        inset: scalePt(6, s, 4),
+        pad: desk.listRowPaddingX,
+        bleed: scalePt(6, s, 4),
+      },
+      touch: {
+        inset: scalePt(8, s, 6),
+        pad: mob.listRowPaddingX,
+        bleed: scalePt(8, s, 6),
+      },
+    },
+    hit: {
+      pointer: desk.minHitTarget,
+      touch: mob.minHitTarget,
+    },
+  };
+}
+
+/**
+ * Tiered `shadcn-nsh` metrics injected via `defineTheme()` in `theme-bus.ts` (default density).
  * `pointer` reflects measured desktop `DESKTOP_TOKENS`; `touch` reflects measured `MOBILE_TOKENS`.
  */
-export const AIT_THEME_METRICS: ThemePatch["metrics"] = {
-  height: {
-    pointer: {
-      sm: DESKTOP_TOKENS.buttonHeight.sm,
-      md: DESKTOP_TOKENS.buttonHeight.md,
-      lg: DESKTOP_TOKENS.buttonHeight.lg,
+export const AIT_THEME_METRICS: ThemePatch["metrics"] = buildThemeMetrics("default");
+
+/** Builds tiered control geometry scaled cleanly for `density`. */
+export function buildThemeControls(density: UiDensity = DEFAULT_UI_DENSITY): ThemePatch["controls"] {
+  const s = UI_DENSITY_SCALE[density];
+  const switchW = density === "default" ? 36 : scalePt(36, s, 32);
+  const switchH = density === "default" ? 20 : scalePt(20, s, 18);
+  const thumbSize = density === "default" ? 16 : scalePt(16, s, 14);
+  return {
+    button: {
+      corner: {
+        sm: { pointer: DESKTOP_TOKENS.buttonRadius.sm, touch: MOBILE_TOKENS.buttonRadius.sm },
+        md: { pointer: DESKTOP_TOKENS.buttonRadius.md, touch: MOBILE_TOKENS.buttonRadius.md },
+        lg: { pointer: DESKTOP_TOKENS.buttonRadius.lg, touch: MOBILE_TOKENS.buttonRadius.lg },
+      },
     },
-    touch: {
-      sm: MOBILE_TOKENS.buttonHeight.sm,
-      md: MOBILE_TOKENS.buttonHeight.md,
-      lg: MOBILE_TOKENS.buttonHeight.lg,
+    choice: {
+      // Visible unchecked checkbox/radio outline (>= 3:1 contrast) in both dark and light themes.
+      edge: { color: "muted-foreground", width: 1.5, disabled: "border" },
     },
-  },
-  icon: {
-    pointer: {
-      sm: DESKTOP_TOKENS.iconSize.sm,
-      md: DESKTOP_TOKENS.iconSize.md,
-      lg: DESKTOP_TOKENS.iconSize.lg,
+    switch: {
+      size: { pointer: [switchW, switchH] },
+      // Visible off-state track on both light and dark cards (>= 1.5:1 vs card surface, distinct from on-state).
+      trackOffFace: {
+        light: { color: "foreground", alpha: 0.26 },
+        dark: { color: "foreground", alpha: 0.28 },
+      },
+      // The knob is white (the `thumb` token's value; the switch recipe takes no such color name) on
+      // and off. The Apple base paints it with `primary-foreground`,
+      // which is black on a dark palette's light primary.
+      thumb: { size: { pointer: thumbSize }, face: "#ffffff", checked: { face: "#ffffff" } },
     },
-    touch: {
-      sm: MOBILE_TOKENS.iconSize.sm,
-      md: MOBILE_TOKENS.iconSize.md,
-      lg: MOBILE_TOKENS.iconSize.lg,
+    // The system accent colors primary actions, on switches, focus rings and marks only. Rows in
+    // menus, lists and pickers take a translucent wash (white in dark, black in light) and keep
+    // their own text color.
+    list: {
+      item: {
+        highlight: { color: "foreground", alpha: 0.06 },
+        hover: { color: "foreground", alpha: 0.06 },
+        selected: { color: "foreground", alpha: 0.12 },
+        selectedHover: { color: "foreground", alpha: 0.16 },
+        // AppKit's selection material is tinted with the accent; `null` keeps the wash.
+        selectedMaterial: null as unknown as undefined,
+      },
+      option: {
+        highlight: { color: "foreground", alpha: 0.06 },
+        selected: { color: "foreground", alpha: 0.12 },
+      },
     },
-  },
-  density: {
-    pointer: { pad: DESKTOP_TOKENS.edgePaddingX, gap: 12 },
-    touch: { pad: MOBILE_TOKENS.edgePaddingX, gap: 16 },
-  },
-  control: {
-    pointer: { padding: DESKTOP_TOKENS.buttonPaddingX.md, gap: DESKTOP_TOKENS.controlGap },
-    touch: { padding: MOBILE_TOKENS.buttonPaddingX.md, gap: MOBILE_TOKENS.controlGap },
-  },
-  item: {
-    pointer: { inset: 6, pad: DESKTOP_TOKENS.listRowPaddingX, bleed: 6 },
-    touch: { inset: 8, pad: MOBILE_TOKENS.listRowPaddingX, bleed: 8 },
-  },
-  hit: {
-    pointer: 0,
-    touch: MOBILE_TOKENS.minHitTarget,
-  },
-};
+    // A dark field (and a picker's trigger) is a faint lift of what is under it, not a black box.
+    field: { face: { dark: { color: "foreground", alpha: 0.06 } } },
+  };
+}
 
 /** Tiered control geometry (desktop switch 36x20 / thumb 16; button corners 6/8 desktop, 10/12/14 mobile). */
-export const AIT_THEME_CONTROLS: ThemePatch["controls"] = {
-  button: {
-    corner: {
-      sm: { pointer: DESKTOP_TOKENS.buttonRadius.sm, touch: MOBILE_TOKENS.buttonRadius.sm },
-      md: { pointer: DESKTOP_TOKENS.buttonRadius.md, touch: MOBILE_TOKENS.buttonRadius.md },
-      lg: { pointer: DESKTOP_TOKENS.buttonRadius.lg, touch: MOBILE_TOKENS.buttonRadius.lg },
-    },
-  },
-  choice: {
-    // Visible unchecked checkbox/radio outline (>= 3:1 contrast) in both dark and light themes.
-    edge: { color: "muted-foreground", width: 1.5, disabled: "border" },
-  },
-  switch: {
-    size: { pointer: [36, 20] },
-    // Visible off-state track on both light and dark cards (>= 1.5:1 vs card surface, distinct from on-state).
-    trackOffFace: {
-      light: { color: "foreground", alpha: 0.26 },
-      dark: { color: "foreground", alpha: 0.28 },
-    },
-    // The knob is white (the `thumb` token's value; the switch recipe takes no such color name) on
-    // and off. The Apple base paints it with `primary-foreground`,
-    // which is black on a dark palette's light primary.
-    thumb: { size: { pointer: 16 }, face: "#ffffff", checked: { face: "#ffffff" } },
-  },
-  // The system accent colors primary actions, on switches, focus rings and marks only. Rows in
-  // menus, lists and pickers take a translucent wash (white in dark, black in light) and keep
-  // their own text color.
-  list: {
-    item: {
-      highlight: { color: "foreground", alpha: 0.06 },
-      hover: { color: "foreground", alpha: 0.06 },
-      selected: { color: "foreground", alpha: 0.12 },
-      selectedHover: { color: "foreground", alpha: 0.16 },
-      // AppKit's selection material is tinted with the accent; `null` keeps the wash.
-      selectedMaterial: null as unknown as undefined,
-    },
-    option: {
-      highlight: { color: "foreground", alpha: 0.06 },
-      selected: { color: "foreground", alpha: 0.12 },
-    },
-  },
-  // A dark field (and a picker's trigger) is a faint lift of what is under it, not a black box.
-  field: { face: { dark: { color: "foreground", alpha: 0.06 } } },
-};
+export const AIT_THEME_CONTROLS: ThemePatch["controls"] = buildThemeControls("default");
 
 /** Only the default dark palette needs a darker checked switch track beneath its white thumb. */
 export function needsDarkDefaultSwitchTrackContrast(isDefaultTheme: boolean, dark: boolean): boolean {

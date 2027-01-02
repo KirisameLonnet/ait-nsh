@@ -26,7 +26,7 @@ import {
   orderHostsLocalFirst,
   useLocalDaemon,
 } from "@/hosts";
-import { DESKTOP_TOKENS, IS_APPLE_PLATFORM, PANE_ROW } from "@/theme";
+import { DESKTOP_TOKENS, designTokens, IS_APPLE_PLATFORM, PANE_ROW } from "@/theme";
 import {
   ArrowLeftIcon,
   BellIcon,
@@ -155,13 +155,18 @@ function NavRow(props: { icon: IconNode; label: string; selected?: boolean; onPr
       accessibilityLabel={props.label}
       accessibilityState={{ selected: props.selected === true }}
       onPress={() => props.onPress()}
-      class={`min-h-[32px] flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${
+      class={`flex-row items-center gap-2.5 rounded-lg ${
         props.selected ? PANE_ROW.selected : PANE_ROW.hover
       } ${PANE_ROW.pressed}`}
+      style={{
+        minHeight: designTokens().listRowMinHeight,
+        paddingHorizontal: designTokens().listRowPaddingX,
+        paddingVertical: designTokens().listRowPaddingY,
+      }}
     >
       <Icon
         icon={props.icon}
-        size={16}
+        size={designTokens().iconSize.md}
         tint={token(props.selected ? "foreground" : "muted-foreground")}
       />
       <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.label}</Text>

@@ -1,17 +1,28 @@
 import type { Bounds, JSX } from "nsh";
 import { cleanup, Clipboard, computed, Image, openUrl, Scroll, signal, Text, token, View } from "nsh";
-import type { TextViewCodeBlock, TextViewLinkPressEvent, TextViewRange, TextViewRef } from "nsh/base";
+import type {
+  TextViewCodeBlock,
+  TextViewLinkPressEvent,
+  TextViewRange,
+  TextViewRef,
+  TextViewStyles,
+} from "nsh/base";
 
 import {
   AitStoreContext,
+  compensateUiFontScale,
   DaemonClientContext,
+  DEFAULT_BODY_FONT_SIZE,
+  DEFAULT_CODE_FONT_SIZE,
+  DEFAULT_UI_FONT_SIZE,
+  userMessageTargetFontSize,
   type ComposerAttachment,
   type PanelHostZone,
   type RewindScope,
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { isMobileLayout, SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme";
+import { effectiveMonoFontFamily, isMobileLayout, SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme";
 import {
   Attachment,
   AttachmentContent,
@@ -33,6 +44,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Editor,
   IconAction,
   iconActionGap,
   Menu,
@@ -44,19 +56,16 @@ import {
   ReadingCanvas,
   Spinner,
   TextView,
-  TraceDescription,
-  TraceLine,
-  TraceTitle,
   toast,
   CopyIcon,
   CheckIcon,
   FileTextIcon,
   LayersIcon,
+  ListChevronsDownUpIcon,
   MessageSquareIcon,
   Undo2Icon,
 } from "@/ui";
 
-import { StreamTraceDisclosure } from "./stream-disclosure-motion";
 import { StreamingTextReveal } from "./stream-enter-motion";
 
 import {
@@ -65,6 +74,7 @@ import {
   ToolCallGroup,
   WorkGroup,
 } from "./ThinkingTrace";
+import { TraceQuietRow } from "./tools";
 import {
   groupStreamItemsToRows,
   type TimelineRow,
@@ -268,8 +278,16 @@ function StreamCodeBlock(props: {
   readonly streaming?: boolean;
   readonly onQuoteCode?: (code: string, language?: string | null) => void;
 }) {
+  const store = AitStoreContext();
   const isMermaid = computed(
     () => (props.block.language ?? "").trim().toLowerCase() === "mermaid",
+  );
+  const customCodeSize = computed(
+    () => store.settings().codeFontSize !== DEFAULT_CODE_FONT_SIZE,
+  );
+  const codeLineHeight = computed(() => Math.round(store.settings().codeFontSize * 1.5));
+  const codeLineCount = computed(() =>
+    Math.max(1, props.block.code.replace(/\n$/, "").split("\n").length),
   );
 
   return (
@@ -310,14 +328,47 @@ function StreamCodeBlock(props: {
                   : undefined
               }
             >
-              <CodeBlockContent
-                language={props.block.language || undefined}
-                wrap={props.block.wrap}
-                fadingEdgeLength={isMobileLayout() ? { start: 12, end: 24 } : 0}
-                style={isMobileLayout() ? { marginRight: 10 } : undefined}
+              <If
+                when={customCodeSize() && Boolean(props.block.language)}
+                else={
+                  <CodeBlockContent
+                    language={props.block.language || undefined}
+                    wrap={props.block.wrap}
+                    fadingEdgeLength={isMobileLayout() ? { start: 12, end: 24 } : 0}
+                    style={isMobileLayout() ? { marginRight: 10 } : undefined}
+                  >
+                    {props.block.code}
+                  </CodeBlockContent>
+                }
               >
-                {props.block.code}
-              </CodeBlockContent>
+                <View class="px-2.5 py-2">
+                  <Editor
+                    value={props.block.code.replace(/\n$/, "")}
+                    language={props.block.language || undefined}
+                    readOnly
+                    highlighting
+                    lineNumbers={false}
+                    softWrap={props.block.wrap}
+                    minRows={1}
+                    activeLine={false}
+                    indentGuides={false}
+                    scrollBeyondLastLine={false}
+                    folding={false}
+                    fontFamily={effectiveMonoFontFamily()}
+                    fontSize={store.settings().codeFontSize}
+                    lineHeight={codeLineHeight()}
+                    accessibilityLabel={props.block.language || "Code block"}
+                    style={{
+                      height: codeLineCount() * codeLineHeight() + 4,
+                      backgroundColor: "transparent",
+                      borderWidth: 0,
+                      borderRadius: 0,
+                      boxShadow: "none",
+                      outlineWidth: 0,
+                    }}
+                  />
+                </View>
+              </If>
               <If when={isMobileLayout() && !props.block.wrap && !SUPPORTS_MASK_IMAGE}>
                 <View
                   style={{
@@ -570,12 +621,34 @@ function UserMessageView(props: {
         </If>
 
         <If when={hasText()}>
-          <Text
-            class={isMobileLayout() ? "text-[15px] leading-[22px] text-foreground" : "text-[15px] leading-[21px] text-foreground"}
-            style={{ userSelect: "text" }}
-          >
-            {props.item.text}
-          </Text>
+          {(() => {
+            const bodySize = () => store.settings().bodyFontSize;
+            const uiSize = () => store.settings().uiFontSize;
+            const isDefault = () =>
+              bodySize() === DEFAULT_BODY_FONT_SIZE && uiSize() === DEFAULT_UI_FONT_SIZE;
+            const targetSize = () => userMessageTargetFontSize(bodySize());
+            return (
+              <Text
+                allowFontScaling={uiSize() === DEFAULT_UI_FONT_SIZE}
+                class={
+                  isMobileLayout()
+                    ? "text-[15px] leading-[22px] text-foreground"
+                    : "text-[15px] leading-[21px] text-foreground"
+                }
+                style={
+                  isDefault()
+                    ? { userSelect: "text" }
+                    : {
+                        userSelect: "text",
+                        fontSize: targetSize(),
+                        lineHeight: Math.round(targetSize() * (isMobileLayout() ? 1.47 : 1.4)),
+                      }
+                }
+              >
+                {props.item.text}
+              </Text>
+            );
+          })()}
         </If>
 
         <If when={props.item.transcript}>
@@ -815,6 +888,33 @@ function AssistantMessageView(props: {
     }
   }
 
+  const assistantTextStyles = computed<TextViewStyles | undefined>(() => {
+    const settings = store.settings();
+    const mono = effectiveMonoFontFamily();
+    const isDefault =
+      settings.bodyFontSize === DEFAULT_BODY_FONT_SIZE &&
+      settings.uiFontSize === DEFAULT_UI_FONT_SIZE &&
+      settings.codeFontSize === DEFAULT_CODE_FONT_SIZE &&
+      !mono;
+    if (isDefault) return undefined;
+    const bodyPt = compensateUiFontScale(settings.bodyFontSize, settings.uiFontSize);
+    const codePt = compensateUiFontScale(settings.codeFontSize, settings.uiFontSize);
+    return {
+      root: {
+        fontSize: bodyPt,
+        lineHeight: Math.round(bodyPt * 1.5),
+      },
+      code: {
+        fontSize: Math.max(9, Number((codePt * 0.92).toFixed(2))),
+        ...(mono ? { fontFamily: mono } : {}),
+      },
+      codeBlockCode: {
+        fontSize: codePt,
+        ...(mono ? { fontFamily: mono } : {}),
+      },
+    };
+  });
+
   return (
     <ReadingCanvas variant="canvas" class="gap-2">
       <View>
@@ -825,6 +925,7 @@ function AssistantMessageView(props: {
             selectable
             links="report"
             options={{ streaming: props.item.streaming }}
+            styles={assistantTextStyles()}
             searchMatches={searchMatches()}
             currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
             contextMenu={[
@@ -1051,48 +1152,33 @@ function CompactionItemView(props: {
 }) {
   const expandedSig = signal(false);
   const tokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
-  const title = () =>
-    props.item.status === "loading"
-      ? "Compacting context"
-      : props.item.status === "failed"
-        ? "Context compaction failed"
-        : "Context compacted";
+  const title = () => {
+    if (props.item.status === "loading") return "Compacting context";
+    if (props.item.status === "failed") return "Context compaction failed";
+    if (props.item.trigger === "auto") return "Context automatically compacted";
+    if (props.item.trigger === "manual") return "Context manually compacted";
+    return "Context compacted";
+  };
   const size = computed(() => {
     const { tokensBefore: before, tokensAfter: after } = props.item;
     if (!before) return "";
     return after ? `${tokens(before)} → ${tokens(after)} tokens` : `${tokens(before)} tokens`;
   });
-  const line = () => (
-    <TraceLine
-      status={props.item.status === "loading" ? "running" : undefined}
-      style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-    >
-      <TraceTitle class="text-sm text-muted-foreground" style={{ fontSize: 14, lineHeight: 20 }}>
-        {title()}
-      </TraceTitle>
-      <If when={size()}>
-        <TraceDescription
-          class="min-w-0 truncate text-muted-foreground/80"
-          style={{ fontSize: 13, lineHeight: 20 }}
-        >
-          {size()}
-        </TraceDescription>
-      </If>
-    </TraceLine>
-  );
 
   return (
-    <If when={props.item.summary} else={line()}>
-      <StreamTraceDisclosure
-        open={expandedSig()}
-        onOpenChange={(open) => expandedSig.set(open)}
-        trigger={line()}
-      >
-        <View class="pl-3 pt-1.5 pb-1">
-          <TextView markdown={props.item.summary ?? ""} selectable />
-        </View>
-      </StreamTraceDisclosure>
-    </If>
+    <TraceQuietRow
+      testID={`compaction-row-${props.item.id}`}
+      icon={ListChevronsDownUpIcon}
+      title={title()}
+      detail={size() || null}
+      running={props.item.status === "loading"}
+      error={props.item.status === "failed"}
+      expandable={Boolean(props.item.summary)}
+      open={expandedSig()}
+      onOpenChange={(open) => expandedSig.set(open)}
+    >
+      <TextView markdown={props.item.summary ?? ""} selectable />
+    </TraceQuietRow>
   );
 }
 
@@ -1238,6 +1324,14 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
             return <NotificationItemView item={item} />;
           case "compaction":
             return <CompactionItemView item={item} />;
+          case "turn_changes":
+            return (
+              <TurnChangesCard
+                agentId={props.agentId}
+                changes={item.changes}
+                onOpenTarget={props.onOpenTarget}
+              />
+            );
           case "voice":
             return <VoiceItemView item={item} />;
         }

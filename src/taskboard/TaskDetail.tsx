@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { isMobileLayout } from "@/theme";
+import { PANE_ROW } from "@/theme";
 import {
   Button,
   createScrollEdgeBounds,
@@ -12,12 +12,20 @@ import {
 } from "@/ui";
 
 import type { TaskOperations } from "./actions";
-import { IconArchive, IconCheck, IconClose, IconOpen, IconStop, IconSubtasks } from "./icons";
+import {
+  IconArchive,
+  IconCheck,
+  IconClose,
+  IconMonitor,
+  IconOpen,
+  IconStop,
+  IconSubtasks,
+} from "./icons";
 import { type BoardTask, taskActions, taskDescendants } from "./model";
-import { STATUS_LABELS, TaskDot, taskPlace, taskRuntime, taskTitle } from "./status";
+import { STATUS_LABELS, statusTextClass, TaskDot, taskPlace, taskTitle } from "./status";
 import { TaskApprovals } from "./TaskApprovals";
 import type { TaskBoardPort } from "./taskboard-port";
-import { TaskTime } from "./TaskTime";
+import { TaskRuntimeBadges } from "./TaskCard";
 
 /** How often the latest reply of a running task is read again. */
 const REPLY_REFRESH_MS = 15_000;
@@ -55,13 +63,13 @@ function LatestReply(props: {
 
   // A new value only when the reply may have changed, so unrelated updates do not re-read it.
   const source = computed(
-    () => `${props.task.key}|${props.task.ownLane}|${props.online ? "online" : "offline"}`,
+    () => `${props.task.key}|${props.task.ownState}|${props.online ? "online" : "offline"}`,
   );
   effect(() => {
     void source();
     if (!untracked(() => props.online)) return;
     untracked(() => void read());
-    if (untracked(() => props.task.ownLane) !== "running") return;
+    if (untracked(() => props.task.ownState) !== "running") return;
     const timer = setInterval(() => void read(), REPLY_REFRESH_MS);
     cleanup(() => clearInterval(timer));
   });
@@ -78,7 +86,7 @@ function LatestReply(props: {
       <If when={failed()}>
         <View class="items-start gap-2">
           <Text class="text-xs text-muted-foreground">Could not load the latest reply.</Text>
-          <Button size="sm" variant="outline" disabled={!props.online} onPress={() => void read()}>
+          <Button size="sm" variant="secondary" disabled={!props.online} onPress={() => void read()}>
             Retry
           </Button>
         </View>
@@ -110,6 +118,8 @@ export interface TaskDetailProps {
 export function TaskDetail(props: TaskDetailProps) {
   const bounds = createScrollEdgeBounds();
   const descendants = computed(() => taskDescendants(props.task));
+  const managedChildren = computed(() => descendants().filter((child) => !child.observed));
+  const providerSubagents = computed(() => descendants().filter((child) => child.observed));
   const allowed = computed(() => taskActions(props.task, props.online));
   const busy = () => props.operations.pending(props.task.key) != null;
   const observation = () => {
@@ -144,93 +154,131 @@ export function TaskDetail(props: TaskDetailProps) {
           onScroll={bounds.onScroll}
           onLayout={bounds.onLayout}
         >
-        <View class="gap-6 p-4">
-          <If when={props.parent}>
-            {(parent) => (
-              <SpringPress
-                compact
-                class="flex-row items-center gap-2 self-start rounded-md py-1"
-                accessibilityLabel={`Parent task: ${taskTitle(parent())}`}
-                onPress={() => props.onSelect(parent().key)}
-              >
-                <Icon icon={IconSubtasks} size={12} tint={token("muted-foreground")} />
-                <Text class="truncate text-xs text-muted-foreground">{taskTitle(parent())}</Text>
-              </SpringPress>
-            )}
-          </If>
-
-          <View class="gap-2">
-            <Text class="text-xs text-muted-foreground">{taskPlace(props.task)}</Text>
-            <Text class="text-base font-semibold text-foreground">{taskTitle(props.task)}</Text>
-            <View class="flex-row items-center gap-2">
-              <TaskDot lane={props.task.ownLane} />
-              <Text class="text-xs text-foreground">{STATUS_LABELS[props.task.ownLane]}</Text>
-              <TaskTime task={props.task} now={props.now} />
-            </View>
-            <If when={observation()}>
-              {(note) => <Text class="text-xs text-muted-foreground">{note()}</Text>}
+          <View class="gap-5 p-4">
+            <If when={props.parent}>
+              {(parent) => (
+                <SpringPress
+                  compact
+                  class={`flex-row items-center gap-2 self-start rounded-md px-1.5 py-1 ${PANE_ROW.hover}`}
+                  accessibilityLabel={`Parent task: ${taskTitle(parent())}`}
+                  onPress={() => props.onSelect(parent().key)}
+                >
+                  <Icon icon={IconSubtasks} size={12} tint={token("muted-foreground")} />
+                  <Text class="truncate text-xs text-muted-foreground">{taskTitle(parent())}</Text>
+                </SpringPress>
+              )}
             </If>
-            <Text class="text-xs text-muted-foreground">{taskRuntime(props.task)}</Text>
-            <Text class="text-xs text-muted-foreground">{props.task.hostLabel}</Text>
-            <If when={!props.online}>
-              <Text class="text-xs text-warning">
-                Host disconnected. Reconnect to manage this task.
-              </Text>
-            </If>
-          </View>
 
-          <If when={props.task.detail.lastError}>
-            <Text class="text-xs text-destructive" style={{ userSelect: "text" }}>
-              {props.task.detail.lastError}
-            </Text>
-          </If>
-
-          <If when={allowed().approve}>
             <View class="gap-2">
-              <If when={props.task.permissions.length > 0}>
-                <Text class="text-sm font-medium text-foreground">Needs your input</Text>
+              <Text class="text-xs text-muted-foreground">{taskPlace(props.task)}</Text>
+              <Text class="text-base font-semibold text-foreground">{taskTitle(props.task)}</Text>
+              <View class="flex-row items-center gap-2">
+                <TaskDot lane={props.task.ownState} live />
+                <Text class={`text-xs font-medium ${statusTextClass(props.task.ownState)}`}>
+                  {STATUS_LABELS[props.task.ownState]}
+                </Text>
+              </View>
+              <If when={observation()}>
+                {(note) => <Text class="text-xs text-muted-foreground">{note()}</Text>}
               </If>
-              <TaskApprovals
-                port={props.port}
-                serverId={props.task.serverId}
-                agentId={props.task.agentId}
-                onViewSession={() => props.onOpen(props.task)}
-              />
+              <TaskRuntimeBadges task={props.task} />
+              <View class="flex-row items-center gap-1.5">
+                <Icon
+                  icon={IconMonitor}
+                  size={12}
+                  tint={token(props.online ? "muted-foreground" : "warning")}
+                />
+                <Text class="text-xs text-muted-foreground">{props.task.hostLabel}</Text>
+              </View>
+              <If when={!props.online}>
+                <Text class="text-xs text-warning">
+                  Host disconnected. Reconnect to manage this task.
+                </Text>
+              </If>
             </View>
-          </If>
 
-          <If when={descendants().length > 0}>
-            <View class="gap-2">
-              <Text class="text-sm font-medium text-foreground">
-                {`Subtasks ${descendants().length}`}
+            <If when={props.task.detail.lastError}>
+              <Text class="text-xs text-destructive" style={{ userSelect: "text" }}>
+                {props.task.detail.lastError}
               </Text>
-              <Each of={descendants()} key={(child) => child.key}>
-                {(child) => (
-                  <SpringPress
-                    compact
-                    class="flex-row items-center gap-2.5 rounded-md py-1.5"
-                    accessibilityLabel={`${taskTitle(child())}, ${STATUS_LABELS[child().lane]}`}
-                    onPress={() => props.onSelect(child().key)}
-                  >
-                    <TaskDot lane={child().lane} />
-                    <Text class="truncate min-w-0 flex-1 text-sm text-foreground">
-                      {taskTitle(child())}
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">{STATUS_LABELS[child().lane]}</Text>
-                  </SpringPress>
-                )}
-              </Each>
-            </View>
-          </If>
+            </If>
 
-          <LatestReply port={props.port} task={props.task} online={props.online} />
-        </View>
-      </Scroll>
+            <If when={allowed().approve}>
+              <View class="gap-2">
+                <If when={props.task.permissions.length > 0}>
+                  <Text class="text-sm font-medium text-foreground">Needs your input</Text>
+                </If>
+                <TaskApprovals
+                  port={props.port}
+                  serverId={props.task.serverId}
+                  agentId={props.task.agentId}
+                  onViewSession={() => props.onOpen(props.task)}
+                />
+              </View>
+            </If>
+
+            <If when={managedChildren().length > 0}>
+              <View class="gap-1.5">
+                <View class="flex-row items-center gap-2">
+                  <Icon icon={IconSubtasks} size={14} tint={token("muted-foreground")} />
+                  <Text class="text-sm font-medium text-foreground">Subtasks</Text>
+                  <Text class="text-xs text-muted-foreground">{`${managedChildren().length}`}</Text>
+                </View>
+                <Each of={managedChildren()} key={(child) => child.key}>
+                  {(child) => (
+                    <SpringPress
+                      compact
+                      class={`flex-row items-center gap-2.5 rounded-lg px-2 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                      accessibilityLabel={`${taskTitle(child())}, ${STATUS_LABELS[child().state]}`}
+                      onPress={() => props.onSelect(child().key)}
+                    >
+                      <TaskDot lane={child().state} live />
+                      <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
+                        {taskTitle(child())}
+                      </Text>
+                      <Text class={`shrink-0 text-xs ${statusTextClass(child().state)}`}>
+                        {STATUS_LABELS[child().state]}
+                      </Text>
+                    </SpringPress>
+                  )}
+                </Each>
+              </View>
+            </If>
+
+            <If when={providerSubagents().length > 0}>
+              <View class="gap-1.5">
+                <Text class="text-sm font-medium text-foreground">
+                  {`Subagents · ${props.task.providerId}`}
+                </Text>
+                <Each of={providerSubagents()} key={(child) => child.key}>
+                  {(child) => (
+                    <SpringPress
+                      compact
+                      class={`flex-row items-center gap-2.5 rounded-lg px-2 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                      accessibilityLabel={`${taskTitle(child())}, ${STATUS_LABELS[child().ownState]}`}
+                      onPress={() => props.onSelect(child().key)}
+                    >
+                      <TaskDot lane={child().ownState} live />
+                      <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
+                        {taskTitle(child())}
+                      </Text>
+                      <Text class={`shrink-0 text-xs ${statusTextClass(child().ownState)}`}>
+                        {STATUS_LABELS[child().ownState]}
+                      </Text>
+                    </SpringPress>
+                  )}
+                </Each>
+              </View>
+            </If>
+
+            <LatestReply port={props.port} task={props.task} online={props.online} />
+          </View>
+        </Scroll>
         <ScrollEdgeFade edge="top" floating active={!bounds.atTop()} />
         <ScrollEdgeFade edge="bottom" floating active={!bounds.atBottom()} />
       </View>
 
-      <View class={isMobileLayout() ? "gap-2.5 border-t border-border p-4" : "gap-2.5 px-4 pt-3 pb-4"}>
+      <View class="gap-2.5 px-4 pt-3 pb-4">
         <If when={props.operations.error(props.task.key)}>
           {(message) => <Text class="text-xs text-destructive">{message()}</Text>}
         </If>
@@ -241,7 +289,7 @@ export function TaskDetail(props: TaskDetailProps) {
           <If when={allowed().stop}>
             <Button
               size="sm"
-              variant="outline"
+              variant="secondary"
               icon={IconStop}
               disabled={busy()}
               onPress={() => void props.operations.run(props.task, "stop")}
@@ -252,7 +300,7 @@ export function TaskDetail(props: TaskDetailProps) {
           <If when={allowed().markRead}>
             <Button
               size="sm"
-              variant="outline"
+              variant="secondary"
               icon={IconCheck}
               disabled={busy()}
               onPress={() => void props.operations.run(props.task, "markRead")}

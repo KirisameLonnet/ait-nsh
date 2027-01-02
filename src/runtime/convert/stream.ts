@@ -30,7 +30,14 @@ export function toToolDetail(
   const text = (name: string) => str(d[name]) ?? "";
   switch (d.type) {
     case "shell":
-      return { kind: "shell", command: text("command"), cwd: str(d.cwd), output: str(d.output), exitCode: num(d.exitCode) };
+      return {
+        kind: "shell",
+        command: text("command"),
+        description: str(d.description),
+        cwd: str(d.cwd),
+        output: str(d.output),
+        exitCode: num(d.exitCode),
+      };
     case "edit":
       return {
         kind: "edit",
@@ -71,6 +78,7 @@ export function toToolDetail(
       return {
         kind: "sub_agent",
         subagentId: str(d.childSessionId),
+        subAgentType: str(d.subAgentType),
         title: str(d.description) ?? str(d.subAgentType) ?? "Subagent",
         activities: list(d.actions).map((one) => ({
           tool: str(obj(one).toolName) ?? "",
@@ -82,7 +90,7 @@ export function toToolDetail(
       return { kind: "worktree_setup", step: str(last.command) ?? "", branch: str(d.branchName), output: str(d.log) };
     }
     case "plain_text":
-      return { kind: "plain_text", label: str(d.label), text: text("text") };
+      return { kind: "plain_text", label: str(d.label), icon: str(d.icon), text: text("text") };
     case "plan":
       return { kind: "plain_text", text: text("text") };
     default:
@@ -214,7 +222,13 @@ function convert(row: TimelineRow): StreamItem | null {
     case "error":
       return { ...base, kind: "notification", level: "error", title: body.message };
     case "compaction":
-      return { ...base, kind: "compaction", status: body.status, tokensBefore: body.preTokens ?? undefined };
+      return {
+        ...base,
+        kind: "compaction",
+        status: body.status,
+        trigger: body.trigger === "auto" || body.trigger === "manual" ? body.trigger : undefined,
+        tokensBefore: body.preTokens ?? undefined,
+      };
     case "voice": {
       const wire = obj(body.wire);
       return {
@@ -264,26 +278,62 @@ function withFooter(item: StreamItem, footer: TimelineRow): StreamItem {
   return next;
 }
 
+/** An item from a turn without a `turnId`, given its response's stable synthetic key. */
+const keyed = new WeakMap<StreamItem, { turnId: string; item: StreamItem }>();
+
+function withTurnKey(item: StreamItem, turnId: string): StreamItem {
+  if (!turnId || item.turnId === turnId) return item;
+  const hit = keyed.get(item);
+  if (hit?.turnId === turnId) return hit.item;
+  const next: StreamItem = { ...item, turnId };
+  keyed.set(item, { turnId, item: next });
+  return next;
+}
+
 /** An answer with the files the Host recorded for its turn, cached by both rows. */
 const changed = new WeakMap<StreamItem, { row: TimelineRow; item: StreamItem }>();
+const standaloneChanged = new WeakMap<TimelineRow, { turnId: string; item: StreamItem }>();
+
+function buildChangesSummary(turnId: string, row: TimelineRow) {
+  if (row.body.kind !== "plugin") return undefined;
+  const files = readTurnSnapshot(row.body.wire);
+  if (!files?.length) return undefined;
+  return {
+    turnId: turnId || row.id,
+    anchorId: row.id,
+    files: files.map(({ patch: _, ...file }) => file),
+    totalAdditions: files.reduce((sum, file) => sum + file.additions, 0),
+    totalDeletions: files.reduce((sum, file) => sum + file.deletions, 0),
+  };
+}
 
 function withChanges(item: StreamItem, row: TimelineRow): StreamItem {
   if (item.kind !== "assistant_message" || row.body.kind !== "plugin") return item;
   const hit = changed.get(item);
   if (hit?.row === row) return hit.item;
-  const files = readTurnSnapshot(row.body.wire);
-  if (!files?.length) return item;
-  const next: StreamItem = {
-    ...item,
-    changes: {
-      turnId: item.turnId,
-      files: files.map(({ patch: _, ...file }) => file),
-      totalAdditions: files.reduce((sum, file) => sum + file.additions, 0),
-      totalDeletions: files.reduce((sum, file) => sum + file.deletions, 0),
-    },
-  };
+  const changes = buildChangesSummary(item.turnId, row);
+  if (!changes) return item;
+  const next: StreamItem = { ...item, changes };
   changed.set(item, { row, item: next });
   return next;
+}
+
+function standaloneTurnChanges(row: TimelineRow, turnId: string): StreamItem | null {
+  const effectiveTurnId = turnId || row.id;
+  const hit = standaloneChanged.get(row);
+  if (hit?.turnId === effectiveTurnId) return hit.item;
+  const changes = buildChangesSummary(effectiveTurnId, row);
+  if (!changes) return null;
+  const item: StreamItem = {
+    id: row.id,
+    turnId: effectiveTurnId,
+    createdAt: row.atMs,
+    ...(row.seq != null ? { seq: row.seq } : {}),
+    kind: "turn_changes",
+    changes,
+  };
+  standaloneChanged.set(row, { turnId: effectiveTurnId, item });
+  return item;
 }
 
 export function toStreamState(snapshot: {
@@ -297,27 +347,80 @@ export function toStreamState(snapshot: {
 }): AgentStreamState {
   const tail: StreamItem[] = [];
   const head: StreamItem[] = [];
-  let last: { list: StreamItem[]; index: number; turnId: string } | undefined;
+  let last:
+    | { list: StreamItem[]; index: number; turnId: string; explicitTurnId: string; segmentKey: string }
+    | undefined;
+  let pendingChanges: { list: StreamItem[]; index: number; row: TimelineRow } | undefined;
+  let segmentKey = "";
+  let segmentExplicitTurnId = "";
   const runningTurnIds: string[] = [];
   for (const row of snapshot.rows) {
     if (row.body.kind === "turn_footer") {
-      if (row.body.running && row.turnId) runningTurnIds.push(row.turnId);
-      if (last && last.turnId === (row.turnId ?? "")) {
+      const footerTurnId = row.turnId || segmentKey;
+      if (row.body.running && footerTurnId) runningTurnIds.push(footerTurnId);
+      if (last && (last.turnId === footerTurnId || (!row.turnId && last.segmentKey === segmentKey))) {
         last.list[last.index] = withFooter(last.list[last.index]!, row);
       }
       continue;
     }
     if (row.body.kind === "plugin") {
-      if (last && (!row.turnId || last.turnId === row.turnId)) {
+      const rowTurnId = row.turnId ?? "";
+      const sameTurn =
+        !rowTurnId || !segmentExplicitTurnId || segmentExplicitTurnId === rowTurnId;
+      if (last && sameTurn && (!rowTurnId || !last.explicitTurnId || last.explicitTurnId === rowTurnId)) {
         last.list[last.index] = withChanges(last.list[last.index]!, row);
+      } else {
+        const card = standaloneTurnChanges(row, rowTurnId || (sameTurn ? segmentKey : row.id));
+        if (card) {
+          const into = row.lane === "head" ? head : tail;
+          into.push(card);
+          if (sameTurn) pendingChanges = { list: into, index: into.length - 1, row };
+        }
       }
       continue;
     }
-    const item = cached(row);
-    if (!item) continue;
+    const rawItem = cached(row);
+    if (!rawItem) continue;
+    const rowTurnId = row.turnId ?? "";
+    const startsNewSegment =
+      segmentKey === "" ||
+      (rawItem.kind === "user_message" && (!rowTurnId || rowTurnId !== segmentExplicitTurnId)) ||
+      (rowTurnId !== "" && segmentExplicitTurnId !== "" && rowTurnId !== segmentExplicitTurnId);
+    if (startsNewSegment) {
+      last = undefined;
+      pendingChanges = undefined;
+      segmentExplicitTurnId = rowTurnId;
+      segmentKey = rowTurnId || row.id;
+    } else if (!segmentExplicitTurnId && rowTurnId) {
+      segmentExplicitTurnId = rowTurnId;
+    }
+    const item = rowTurnId ? rawItem : withTurnKey(rawItem, segmentKey);
     const into = row.lane === "head" ? head : tail;
+    if (item.kind === "assistant_message" && pendingChanges) {
+      // Fold an earlier turn-changes card in the same response onto the assistant message.
+      pendingChanges.list.splice(pendingChanges.index, 1);
+      const attached = withChanges(item, pendingChanges.row);
+      pendingChanges = undefined;
+      into.push(attached);
+      last = {
+        list: into,
+        index: into.length - 1,
+        turnId: attached.turnId,
+        explicitTurnId: rowTurnId,
+        segmentKey,
+      };
+      continue;
+    }
     into.push(item);
-    if (item.kind === "assistant_message") last = { list: into, index: into.length - 1, turnId: item.turnId };
+    if (item.kind === "assistant_message") {
+      last = {
+        list: into,
+        index: into.length - 1,
+        turnId: item.turnId,
+        explicitTurnId: rowTurnId,
+        segmentKey,
+      };
+    }
   }
   return {
     tail,

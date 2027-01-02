@@ -7,7 +7,7 @@ import { cleanup, computed, openUrl, signal, Text, View } from "nsh";
 
 import { AitStoreContext, type WorkspaceTerminals } from "@/contracts";
 import { notify } from "@/notifications";
-import { activeThemePreset, resolvedColorScheme } from "@/theme/theme-bus";
+import { activeThemePreset, effectiveMonoFontFamily, resolvedColorScheme } from "@/theme/theme-bus";
 
 /** The terminal colors of the active theme; the renderer's own when it has none. */
 function themeColors(): TerminalColors | null {
@@ -94,6 +94,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
           }}
           feed={view().feed}
           colors={colors()}
+          fontFamily={effectiveMonoFontFamily()}
           fontSize={store.settings().codeFontSize}
           scrollback={store.settings().terminalScrollback}
           readOnly={props.readOnly}

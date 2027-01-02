@@ -13,10 +13,10 @@ import {
 } from "./stream-enter-motion";
 import type { TimelineRow } from "./work-details";
 
-const OPEN = { width: 960, height: 760, platform: "linux", clock: {} } as const;
+const OPEN = { width: 960, height: 960, platform: "linux", clock: {} } as const;
 const OPEN_REDUCED = {
   width: 960,
-  height: 760,
+  height: 960,
   platform: "linux",
   clock: {},
   reducedMotion: true,
@@ -72,6 +72,16 @@ function parseNumber(texts: readonly string[], prefix: string): number {
   const line = texts.find((t) => t.startsWith(prefix));
   if (!line) throw new Error(`${prefix} missing: ${texts.join(" | ")}`);
   return Number(line.slice(prefix.length));
+}
+
+function parsePair(
+  texts: readonly string[],
+  prefix: string,
+): { opacity: number; boxOpen: boolean } {
+  const line = texts.find((t) => t.startsWith(prefix));
+  if (!line) throw new Error(`${prefix} missing: ${texts.join(" | ")}`);
+  const [, op, box] = line.split(":");
+  return { opacity: Number(op), boxOpen: box === "true" };
 }
 
 function parseDisc(texts: readonly string[]): {
@@ -358,7 +368,7 @@ describe("Message stream motion Items 2, 3, 4 (virtual clock)", () => {
       expect(app.layout("label:Working >> nth=1")).toBeNull();
 
       await app.press("E2E Append Step");
-      await app.waitFor("text:Edited file-1.ts");
+      await app.waitFor("id:tool-row-e2e-tc-live-1");
       expect(app.layout("label:Working >> nth=1")).toBeNull();
 
       await app.press("E2E Append Row");
@@ -375,11 +385,116 @@ describe("Message stream motion Items 2, 3, 4 (virtual clock)", () => {
       await app.clock!.runFor(COLLAPSE_FADE_LEAD_MS + 420);
       expect(app.layout("id:stream-working")).toBeNull();
       await app.waitFor("text:Edited 1 file, ran 1 command");
-      expect(app.texts().join("\n")).not.toContain("Edited file-1.ts");
+      expect(app.layout("id:tool-row-e2e-tc-live-1")).toBeNull();
 
       // Older history load keeps earlier rows visible without errors.
       await app.press("E2E Load Older");
       await app.waitFor("text:Earlier history prompt.");
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test("Compaction row, standalone turn_changes card, and ToolExpandedCard share the same two-phase disclosure and row entrance motion", async () => {
+    const app = await open("./stream-motion-items234.fixture.tsx", OPEN);
+    try {
+      await app.waitFor("id:probe-compaction");
+      app.clock!.pause();
+
+      // 1. Compaction row (`TraceQuietRow`): expand fades 0 -> 1, collapse holds box open
+      //    during fade lead (`36ms < COLLAPSE_FADE_LEAD_MS`) then closes after lead.
+      await app.press("id:probe-compaction");
+      expect(parsePair(await readProbes(app), "compact:")).toEqual({ opacity: 0, boxOpen: true });
+      await app.clock!.runFor(Math.round(MOTION.standard.duration.enter / 2));
+      const compMid = parsePair(await readProbes(app), "compact:");
+      expect(compMid.boxOpen).toBe(true);
+      expect(compMid.opacity).toBeGreaterThan(0.15);
+      expect(compMid.opacity).toBeLessThan(0.95);
+      await app.clock!.runFor(MOTION.standard.duration.enter + 40);
+      expect(parsePair(await readProbes(app), "compact:")).toEqual({ opacity: 1, boxOpen: true });
+
+      await app.press("id:probe-compaction");
+      await app.clock!.runFor(36);
+      const compFadeLead = parsePair(await readProbes(app), "compact:");
+      expect(compFadeLead.boxOpen).toBe(true);
+      expect(compFadeLead.opacity).toBeLessThan(0.95);
+      await app.clock!.runFor(COLLAPSE_FADE_LEAD_MS + MOTION.quick.duration.exit + 40);
+      expect(parsePair(await readProbes(app), "compact:")).toEqual({ opacity: 0, boxOpen: false });
+
+      // 2. Tool expanded card (`ToolCallRow` -> `ToolExpandedCard`): same two-phase disclosure.
+      await app.press("id:probe-tool-row");
+      expect(parsePair(await readProbes(app), "toolcard:")).toEqual({ opacity: 0, boxOpen: true });
+      await app.clock!.runFor(Math.round(MOTION.standard.duration.enter / 2));
+      const tcMid = parsePair(await readProbes(app), "toolcard:");
+      expect(tcMid.boxOpen).toBe(true);
+      expect(tcMid.opacity).toBeGreaterThan(0.15);
+      expect(tcMid.opacity).toBeLessThan(0.95);
+      await app.clock!.runFor(MOTION.standard.duration.enter + 40);
+      expect(parsePair(await readProbes(app), "toolcard:")).toEqual({ opacity: 1, boxOpen: true });
+      expect(app.layout("id:probe-tool-row-card")).not.toBeNull();
+
+      await app.press("id:probe-tool-row");
+      await app.clock!.runFor(36);
+      const tcFadeLead = parsePair(await readProbes(app), "toolcard:");
+      expect(tcFadeLead.boxOpen).toBe(true);
+      expect(tcFadeLead.opacity).toBeLessThan(0.95);
+      await app.clock!.runFor(COLLAPSE_FADE_LEAD_MS + MOTION.quick.duration.exit + 40);
+      expect(parsePair(await readProbes(app), "toolcard:")).toEqual({ opacity: 0, boxOpen: false });
+
+      // 3. Standalone `TurnChangesCard` (`StreamBoxDisclosure`): same two-phase disclosure.
+      await app.press("text:+18 >> nth=0");
+      expect(parsePair(await readProbes(app), "changes:")).toEqual({ opacity: 0, boxOpen: true });
+      await app.clock!.runFor(Math.round(MOTION.standard.duration.enter / 2));
+      const chMid = parsePair(await readProbes(app), "changes:");
+      expect(chMid.boxOpen).toBe(true);
+      expect(chMid.opacity).toBeGreaterThan(0.15);
+      expect(chMid.opacity).toBeLessThan(0.95);
+      await app.clock!.runFor(MOTION.standard.duration.enter + 40);
+      expect(parsePair(await readProbes(app), "changes:")).toEqual({ opacity: 1, boxOpen: true });
+
+      await app.press("text:+18 >> nth=0");
+      await app.clock!.runFor(36);
+      const chFadeLead = parsePair(await readProbes(app), "changes:");
+      expect(chFadeLead.boxOpen).toBe(true);
+      expect(chFadeLead.opacity).toBeLessThan(0.95);
+      await app.clock!.runFor(COLLAPSE_FADE_LEAD_MS + MOTION.quick.duration.exit + 40);
+      expect(parsePair(await readProbes(app), "changes:")).toEqual({ opacity: 0, boxOpen: false });
+
+      // 4. Live-appended standalone `compaction` and `turn_changes` rows inside AgentStreamView
+      //    enter and render through the shared row pipeline.
+      await app.press("E2E Append Cards");
+      await app.waitFor("id:compaction-row-e2e-comp-live");
+      await app.waitFor("text:+24");
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test("Running commands stay flat and do not collapse when the user steers mid-turn, collapsing only once the turn finishes", async () => {
+    const app = await open("./stream-motion-items234.fixture.tsx", OPEN);
+    try {
+      await app.waitFor("id:tool-row-e2e-tc1");
+      app.clock!.pause();
+
+      // Add a second completed command in turn `e2e-t1` so the work group has multiple steps.
+      await app.press("E2E Append Step");
+      await app.waitFor("id:tool-row-e2e-tc-live-1");
+
+      // User interjects while the turn is still running (`runningTurnIds: ["e2e-t1", "e2e-t2"]`):
+      // already-displayed commands in `e2e-t1` must stay flat and NOT auto-collapse.
+      await app.press("E2E Steer User");
+      await app.waitFor("text:Also check the dark theme contrast.");
+      await app.clock!.runFor(COLLAPSE_FADE_LEAD_MS + 500);
+      expect(app.layout("id:tool-row-e2e-tc1")).not.toBeNull();
+      expect(app.layout("id:tool-row-e2e-tc-live-1")).not.toBeNull();
+      expect(app.layout("id:tool-row-e2e-tc-steer-2")).not.toBeNull();
+      expect(app.layout("id:work-group-summary-work-group-e2e-t1-e2e-th1")).toBeNull();
+
+      // Once the turn actually finishes, `e2e-t1` collapses cleanly into its 1-line summary.
+      await app.press("E2E Finish Turn");
+      await app.clock!.runFor(COLLAPSE_FADE_LEAD_MS + 420);
+      await app.waitFor("text:Edited 1 file, ran 1 command");
+      expect(app.layout("id:tool-row-e2e-tc-live-1")).toBeNull();
     } finally {
       app.dispose();
     }

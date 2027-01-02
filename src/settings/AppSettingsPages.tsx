@@ -122,9 +122,9 @@ import {
 } from "./app-prefs";
 import {
   AppearanceDiffPreview,
-  FontFamilySettingsRows,
   SidebarNavSettingsSection,
   SyntaxThemeRow,
+  TypographyAndSizeCard,
 } from "./AppearanceExtras";
 import { collectAppDiagnosticReport, playTestAudioTone } from "./diagnostics";
 import { MicrophonePermissionRow, MicrophoneTestCard } from "./Microphone";
@@ -546,84 +546,7 @@ export function AppearanceSettingsPage() {
 
       <SidebarNavSettingsSection />
 
-      {/* Typography & Reading Width Sliders */}
-      <SettingsCard class="gap-5 p-5">
-        <Text class="text-sm font-semibold text-foreground">Typography & Reading Width</Text>
-
-        <FontFamilySettingsRows />
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-medium text-foreground">Interface font size</Text>
-            <Text class="text-xs text-muted-foreground">{store.settings().uiFontSize}pt</Text>
-          </View>
-          <Slider
-            min={10}
-            max={21}
-            step={1}
-            value={store.settings().uiFontSize}
-            accessibilityLabel="Interface font size"
-            onValueChange={(v) => store.updateSettings({ uiFontSize: v })}
-          />
-        </View>
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-medium text-foreground">Body reading font size</Text>
-            <Text class="text-xs text-muted-foreground">{store.settings().bodyFontSize}pt</Text>
-          </View>
-          <Slider
-            min={10}
-            max={21}
-            step={1}
-            value={store.settings().bodyFontSize}
-            accessibilityLabel="Body reading font size"
-            onValueChange={(v) => store.updateSettings({ bodyFontSize: v })}
-          />
-        </View>
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-medium text-foreground">Code & terminal font size</Text>
-            <Text class="text-xs text-muted-foreground">{store.settings().codeFontSize}pt</Text>
-          </View>
-          <Slider
-            min={9}
-            max={22}
-            step={1}
-            value={store.settings().codeFontSize}
-            accessibilityLabel="Code font size"
-            onValueChange={(v) => store.updateSettings({ codeFontSize: v })}
-          />
-        </View>
-
-        <View class="gap-1.5">
-          <View class="flex-row items-center justify-between gap-2">
-            <Text class="text-xs font-medium text-foreground">Content width</Text>
-            <View class="flex-row items-center gap-2">
-              <If when={store.settings().readingMaxWidth !== 820}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  accessibilityLabel="Reset content width to default"
-                  onPress={() => store.updateSettings({ readingMaxWidth: 820 })}
-                >
-                  Reset
-                </Button>
-              </If>
-              <Text class="text-xs text-muted-foreground">{store.settings().readingMaxWidth}px</Text>
-            </View>
-          </View>
-          <Slider
-            min={600}
-            max={4000}
-            step={20}
-            value={store.settings().readingMaxWidth}
-            accessibilityLabel="Content width in pixels"
-            onValueChange={(v) => store.updateSettings({ readingMaxWidth: v })}
-          />
-        </View>
-      </SettingsCard>
+      <TypographyAndSizeCard />
 
       {/* Syntax Highlighting & Live Diff Preview */}
       <SettingsCard class="gap-3 p-5">

@@ -8,7 +8,7 @@ import { type BoardTask, formatClock, formatElapsed, formatTaskAge } from "./mod
  */
 export function TaskTime(props: { readonly task: BoardTask; readonly now: number }) {
   const started = computed(() =>
-    props.task.ownLane === "running" ? props.task.detail.turnStartedAt : undefined,
+    props.task.ownState === "running" ? props.task.detail.turnStartedAt : undefined,
   );
   const tick = signal(Date.now());
 

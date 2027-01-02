@@ -281,6 +281,7 @@ export interface StreamBoxDisclosureProps {
   readonly modeKey?: string | number;
   readonly protectFocus?: boolean;
   readonly header?: JSX.Element;
+  readonly onMotionProbe?: (state: DisclosureMotionState) => void;
   readonly children?: JSX.Element;
 }
 
@@ -296,6 +297,7 @@ export function StreamBoxDisclosure(props: StreamBoxDisclosureProps) {
     protectFocus: () => props.protectFocus !== false,
     onOpenChange: (next) => props.onOpenChange?.(next),
   });
+  props.onMotionProbe?.(state);
 
   return (
     <BaseCollapsible

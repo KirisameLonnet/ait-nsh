@@ -27,7 +27,10 @@ import {
   ChevronDownIcon,
 } from "@/ui";
 
-import { StreamBoxDisclosure } from "./stream-disclosure-motion";
+import {
+  StreamBoxDisclosure,
+  type DisclosureMotionState,
+} from "./stream-disclosure-motion";
 import { formatDurationMs } from "./ThinkingTrace";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -77,6 +80,7 @@ export interface TurnChangesCardProps {
   readonly agentId: string;
   readonly changes: TurnChangesSummary;
   readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
+  readonly onMotionProbe?: (state: DisclosureMotionState) => void;
 }
 
 /**
@@ -116,6 +120,7 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
           open={expandedSig()}
           protectFocus={false}
           onOpenChange={(open) => expandedSig.set(open)}
+          onMotionProbe={props.onMotionProbe}
           header={
             <View
               role="button"

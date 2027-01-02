@@ -1,31 +1,27 @@
 import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
+import type { TextViewStyles } from "nsh/base";
 
 import {
   AitStoreContext,
+  compensateUiFontScale,
+  DEFAULT_BODY_FONT_SIZE,
+  DEFAULT_UI_FONT_SIZE,
+  reasoningTargetFontSize,
   type PanelHostZone,
-  type ToolCallStatus,
   type ToolDetailDensity,
   type WorkDetailLevel,
   type WorkspaceTabTarget,
 } from "@/contracts";
+import { effectiveMonoFontFamily } from "@/theme";
 import {
-  ExternalLinkIcon,
-  IconButton,
-  OverflowText,
+  BrainIcon,
   TextView,
   Trace,
-  TraceButton,
-  TraceDescription,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-  TriangleAlertIcon,
-  type TraceStatus,
 } from "@/ui";
 
-import { StreamTraceDisclosure } from "./stream-disclosure-motion";
 import { StreamRowEnter } from "./stream-enter-motion";
-import { createToolSheetState, ToolDetailBody, ToolDetailSheet } from "./ToolDetailViews";
+import { createToolSheetState, ToolDetailSheet } from "./ToolDetailViews";
+import { ToolCallRow, TraceQuietRow } from "./tools";
 import {
   effectiveAutoExpandReasoning,
   extractReasoningFirstLine,
@@ -49,33 +45,32 @@ export {
   type ToolCallStreamItem,
 };
 
-function toolFilePath(item: ToolCallStreamItem): string | null {
-  const d = item.detail;
-  if (d.kind === "read" || d.kind === "edit" || d.kind === "write") {
-    return d.path || null;
+function computeReasoningStyles(
+  bodyFontSize: number,
+  uiFontSize: number,
+): TextViewStyles | undefined {
+  const mono = effectiveMonoFontFamily();
+  if (
+    bodyFontSize === DEFAULT_BODY_FONT_SIZE &&
+    uiFontSize === DEFAULT_UI_FONT_SIZE &&
+    !mono
+  ) {
+    return undefined;
   }
-  return null;
-}
-
-function mapTraceStatus(status: ToolCallStatus): TraceStatus | undefined {
-  switch (status) {
-    case "running":
-      return "running";
-    case "pending":
-      return "pending";
-    case "error":
-      return "error";
-    default:
-      return undefined;
-  }
-}
-
-function toolMeta(tool: ToolCallStreamItem): string {
-  const parts: string[] = [];
-  if (tool.source === "orchestrator") parts.push("orchestrator");
-  const dur = formatDurationMs(tool.durationMs);
-  if (dur) parts.push(dur);
-  return parts.join(" · ");
+  const target = reasoningTargetFontSize(bodyFontSize);
+  const pt = compensateUiFontScale(target, uiFontSize);
+  return {
+    root: {
+      fontSize: pt,
+      lineHeight: Math.round(pt * 1.5),
+    },
+    ...(mono
+      ? {
+          code: { fontFamily: mono },
+          codeBlockCode: { fontFamily: mono },
+        }
+      : {}),
+  };
 }
 
 function thoughtTitle(thought: ThoughtStreamItem): string {
@@ -150,6 +145,29 @@ export function WorkGroup(props: WorkGroupProps) {
   };
 
   const isCompact = computed(() => horizontalSizeClass() === "compact");
+
+  const workspaceCwd = computed(() => {
+    const agent = store.agentById(props.agentId);
+    if (!agent) return undefined;
+    return store.workspaceById(agent.workspaceId)?.path;
+  });
+
+  const resolveAgentTitle = (targetId: string): string | undefined => {
+    const owner = store.agentById(props.agentId);
+    const direct = store.agentById(targetId, owner?.serverId);
+    if (direct?.title) return direct.title;
+    if (owner) {
+      const scoped = store.agentById(`${owner.serverId}/${targetId}`, owner.serverId);
+      if (scoped?.title) return scoped.title;
+      const suffix = `/${targetId}`;
+      for (const candidate of store.agentsForWorkspace(owner.workspaceId, owner.serverId)) {
+        if (candidate.id === targetId || candidate.id.endsWith(suffix)) {
+          if (candidate.title) return candidate.title;
+        }
+      }
+    }
+    return undefined;
+  };
 
   const level = computed<WorkDetailLevel>(
     () =>
@@ -255,58 +273,40 @@ export function WorkGroup(props: WorkGroupProps) {
     };
 
     return (
-      <StreamTraceDisclosure
-        open={Boolean(isOpen())}
+      <TraceQuietRow
+        testID={`thought-row-${thought().id}`}
+        icon={BrainIcon}
+        title={thoughtTitle(thought())}
+        detail={preview()}
+        running={thought().streaming}
+        expandable
         modeKey={level()}
+        open={Boolean(isOpen())}
         onOpenChange={(open) => openSig().set(open)}
-        trigger={
-          <TraceLine
-            status={thought().streaming ? "running" : undefined}
-            style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-          >
-            <TraceTitle
-              class="text-sm text-muted-foreground"
-              style={{ fontSize: 14, lineHeight: 20 }}
-            >
-              {thoughtTitle(thought())}
-            </TraceTitle>
-            <If when={preview() != null}>
-              <TraceDescription
-                class="min-w-0 flex-1 truncate text-muted-foreground/80"
-                style={{ fontSize: 13, lineHeight: 20 }}
-              >
-                {preview() ?? ""}
-              </TraceDescription>
-            </If>
-          </TraceLine>
-        }
       >
-        <View class="pl-3 pt-1.5 pb-1">
-          <TextView
-            markdown={thought().text.trim()}
-            selectable
-            options={{ streaming: thought().streaming }}
-            class="text-xs text-muted-foreground"
-          />
-        </View>
-      </StreamTraceDisclosure>
+        <TextView
+          markdown={thought().text.trim()}
+          selectable
+          options={{ streaming: thought().streaming }}
+          styles={computeReasoningStyles(
+            store.settings().bodyFontSize,
+            store.settings().uiFontSize,
+          )}
+          class="text-xs text-muted-foreground"
+        />
+      </TraceQuietRow>
     );
   }
 
   function renderToolRow(
     tool: () => ToolCallStreamItem,
     opts?: {
-      readonly titleOverride?: () => string;
       readonly dense?: () => boolean;
       readonly controlledOpen?: () => boolean;
       readonly onOpenChange?: (open: boolean) => void;
     },
   ) {
     const dense = () => (opts?.dense ? opts.dense() : projection().denseToolTitles);
-    const title = () =>
-      opts?.titleOverride ? opts.titleOverride() : formatToolTitle(tool(), dense());
-    const compactLabelTitle = () => formatToolTitle(tool(), false);
-    const meta = () => toolMeta(tool());
     const openSig = () => itemOpenSig(tool().id);
     const isOpen = () =>
       opts?.controlledOpen ? opts.controlledOpen() : (openSig()() ?? false);
@@ -316,104 +316,19 @@ export function WorkGroup(props: WorkGroupProps) {
     };
 
     return (
-      <If
-        when={isCompact()}
-        else={
-          <StreamTraceDisclosure
-            open={Boolean(isOpen())}
-            modeKey={level()}
-            onOpenChange={setOpen}
-            triggerRow={(triggerEl) => (
-              <View class="flex-row items-center gap-1">
-                <View class="min-w-0 flex-1">{triggerEl}</View>
-                <If when={toolFilePath(tool()) && props.onOpenTarget != null}>
-                  <IconButton
-                    size="sm"
-                    variant="ghost"
-                    icon={ExternalLinkIcon}
-                    accessibilityLabel="Open file"
-                    onPress={() => {
-                      const path = toolFilePath(tool());
-                      if (path) {
-                        props.onOpenTarget?.({ kind: "file", path }, "center");
-                      }
-                    }}
-                  />
-                </If>
-              </View>
-            )}
-            trigger={
-              <TraceLine
-                status={mapTraceStatus(tool().status)}
-                style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-              >
-                <If when={tool().status === "error"}>
-                  <TraceIcon icon={TriangleAlertIcon} />
-                </If>
-                <OverflowText
-                  text={title()}
-                  align="start"
-                  shrink
-                  trigger="hover"
-                  class="text-sm text-muted-foreground"
-                  style={{ fontSize: 14, lineHeight: 20 }}
-                  fadeWidth={20}
-                  surfaceToken="background"
-                />
-                <If when={meta().length > 0}>
-                  <TraceDescription
-                    class="text-muted-foreground"
-                    style={{ fontSize: 13, lineHeight: 20 }}
-                  >
-                    {meta()}
-                  </TraceDescription>
-                </If>
-              </TraceLine>
-            }
-          >
-            <View class="pl-3 pt-1.5 pb-1">
-              <Scroll style={{ maxHeight: 400 }}>
-                <ToolDetailBody
-                  detail={tool().detail}
-                  agentId={props.agentId}
-                  onOpenTarget={props.onOpenTarget}
-                  maxHeight={360}
-                />
-              </Scroll>
-            </View>
-          </StreamTraceDisclosure>
-        }
-      >
-        <TraceButton
-          status={mapTraceStatus(tool().status)}
-          hitSlop={4}
-          style={{ minHeight: 32, paddingVertical: 4 }}
-          accessibilityLabel={`Inspect ${compactLabelTitle()}${tool().status === "running" ? ", running" : ""}`}
-          onPress={() => sheet.open(title(), tool().detail, meta() || undefined)}
-        >
-          <If when={tool().status === "error"}>
-            <TraceIcon icon={TriangleAlertIcon} />
-          </If>
-          <OverflowText
-            text={title()}
-            align="start"
-            shrink
-            trigger="hover"
-            class="text-sm text-muted-foreground"
-            style={{ fontSize: 14, lineHeight: 20 }}
-            fadeWidth={20}
-            surfaceToken="background"
-          />
-          <If when={meta().length > 0}>
-            <TraceDescription
-              class="text-muted-foreground"
-              style={{ fontSize: 13, lineHeight: 20 }}
-            >
-              {meta()}
-            </TraceDescription>
-          </If>
-        </TraceButton>
-      </If>
+      <ToolCallRow
+        tool={tool()}
+        agentId={props.agentId}
+        dense={dense()}
+        open={Boolean(isOpen())}
+        modeKey={level()}
+        onOpenChange={setOpen}
+        compact={isCompact()}
+        cwd={workspaceCwd()}
+        resolveAgentTitle={resolveAgentTitle}
+        onOpenTarget={props.onOpenTarget}
+        onInspectCompact={(title, detail, subtitle) => sheet.open(title, detail, subtitle)}
+      />
     );
   }
 
@@ -452,8 +367,15 @@ export function WorkGroup(props: WorkGroupProps) {
                     {/* Unified collapsible for multi-item groups: Detailed active -> completed
                         transitions in place so steps fade out then collapse on the exit spring
                         and keyboard focus inside any step protects against auto-collapse. */}
-                    <StreamTraceDisclosure
+                    <TraceQuietRow
+                      testID={`work-group-summary-${props.groupId}`}
+                      alwaysChevron
                       hideTrigger={isFlat()}
+                      contentClass={isFlat() ? "gap-0.5" : "pl-6 pt-1.5 pb-1"}
+                      title={combinedHeaderText()}
+                      meta={projection().durationLabel || null}
+                      running={projection().status === "running"}
+                      expandable
                       reveal={
                         !projection().surfacesOnCollapse &&
                         projection().headerReasoningPreview == null
@@ -461,33 +383,8 @@ export function WorkGroup(props: WorkGroupProps) {
                       modeKey={level()}
                       open={isFlat() ? true : projection().groupExpanded}
                       onOpenChange={(open) => groupOpenSig().set(open)}
-                      trigger={
-                        <TraceLine
-                          status={projection().status === "error" ? undefined : projection().status}
-                          style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-                        >
-                          <OverflowText
-                            text={combinedHeaderText()}
-                            align="start"
-                            shrink
-                            trigger="hover"
-                            class="text-sm text-muted-foreground"
-                            style={{ fontSize: 14, lineHeight: 20 }}
-                            fadeWidth={20}
-                            surfaceToken="background"
-                          />
-                          <If when={projection().durationLabel.length > 0}>
-                            <TraceDescription
-                              class="text-muted-foreground"
-                              style={{ fontSize: 13, lineHeight: 20 }}
-                            >
-                              {projection().durationLabel}
-                            </TraceDescription>
-                          </If>
-                        </TraceLine>
-                      }
                     >
-                      <View class={isFlat() ? "gap-0.5" : "pl-3 pt-1 gap-0.5"}>
+                      <View class="gap-0.5">
                         <If
                           when={useScrollableGroupBody()}
                           else={
@@ -507,7 +404,7 @@ export function WorkGroup(props: WorkGroupProps) {
                           </Scroll>
                         </If>
                       </View>
-                    </StreamTraceDisclosure>
+                    </TraceQuietRow>
                   </Trace>
 
                   <If
@@ -517,14 +414,14 @@ export function WorkGroup(props: WorkGroupProps) {
                       projection().headerReasoningPreview != null
                     }
                   >
-                    <Text class="truncate pl-3 text-xs text-muted-foreground/80">
+                    <Text class="truncate pl-6 text-xs text-muted-foreground/80">
                       {projection().headerReasoningPreview ?? ""}
                     </Text>
                   </If>
 
                   {/* Errors, waiting approvals, and questions stay visible even when collapsed. */}
                   <If when={projection().surfacedItems.length > 0}>
-                    <View class="pl-3">
+                    <View class="pl-6">
                       <Trace>
                         <Each of={projection().surfacedItems} key={(t) => t.id}>
                           {(tool) =>
@@ -541,8 +438,6 @@ export function WorkGroup(props: WorkGroupProps) {
             >
               <Trace>
                 {renderToolRow(() => singleTool()!, {
-                  titleOverride: () =>
-                    isFlat() ? formatToolTitle(singleTool()!, true) : combinedHeaderText(),
                   controlledOpen: () =>
                     isFlat()
                       ? (itemOpenSig(singleTool()!.id)() ?? false)
@@ -560,49 +455,29 @@ export function WorkGroup(props: WorkGroupProps) {
             when={isFlat()}
             else={
               <Trace>
-                <StreamTraceDisclosure
+                <TraceQuietRow
+                  testID={`thought-group-${props.groupId}`}
+                  icon={BrainIcon}
+                  title={projection().headerTitle}
+                  detail={projection().headerReasoningPreview}
+                  meta={thoughtCount() > 1 ? `${thoughtCount()}` : null}
+                  running={isAnyThoughtStreaming()}
+                  expandable
                   modeKey={level()}
                   open={projection().groupExpanded}
                   onOpenChange={(open) => groupOpenSig().set(open)}
-                  trigger={
-                    <TraceLine
-                      status={projection().status}
-                      style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-                    >
-                      <TraceTitle
-                        class="text-sm text-muted-foreground"
-                        style={{ fontSize: 14, lineHeight: 20 }}
-                      >
-                        {projection().headerTitle}
-                      </TraceTitle>
-                      <If when={thoughtCount() > 1}>
-                        <TraceDescription
-                          class="text-muted-foreground"
-                          style={{ fontSize: 13, lineHeight: 20 }}
-                        >
-                          {`${thoughtCount()}`}
-                        </TraceDescription>
-                      </If>
-                      <If when={projection().headerReasoningPreview != null}>
-                        <TraceDescription
-                          class="min-w-0 flex-1 truncate text-muted-foreground/80"
-                          style={{ fontSize: 13, lineHeight: 20 }}
-                        >
-                          {projection().headerReasoningPreview ?? ""}
-                        </TraceDescription>
-                      </If>
-                    </TraceLine>
-                  }
                 >
-                  <View class="pl-3 pt-1.5 pb-1">
-                    <TextView
-                      markdown={combinedThoughtText()}
-                      selectable
-                      options={{ streaming: isAnyThoughtStreaming() }}
-                      class="text-xs text-muted-foreground"
-                    />
-                  </View>
-                </StreamTraceDisclosure>
+                  <TextView
+                    markdown={combinedThoughtText()}
+                    selectable
+                    options={{ streaming: isAnyThoughtStreaming() }}
+                    styles={computeReasoningStyles(
+                      store.settings().bodyFontSize,
+                      store.settings().uiFontSize,
+                    )}
+                    class="text-xs text-muted-foreground"
+                  />
+                </TraceQuietRow>
               </Trace>
             }
           >
@@ -682,49 +557,28 @@ export function ThinkingGroup(props: ThinkingGroupProps) {
     <If when={props.thoughts.length > 0}>
       <View>
         <Trace>
-          <StreamTraceDisclosure
-            open={isOpen()}
+          <TraceQuietRow
+            icon={BrainIcon}
+            title={headerTitle()}
+            detail={preview()}
+            meta={props.thoughts.length > 1 ? `${props.thoughts.length}` : null}
+            running={isStreaming()}
+            expandable
             modeKey={level()}
+            open={isOpen()}
             onOpenChange={(open) => expandSig.set(open)}
-            trigger={
-              <TraceLine
-                status={isStreaming() ? "running" : undefined}
-                style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
-              >
-                <TraceTitle
-                  class="text-sm text-muted-foreground"
-                  style={{ fontSize: 14, lineHeight: 20 }}
-                >
-                  {headerTitle()}
-                </TraceTitle>
-                <If when={props.thoughts.length > 1}>
-                  <TraceDescription
-                    class="text-muted-foreground"
-                    style={{ fontSize: 13, lineHeight: 20 }}
-                  >
-                    {`${props.thoughts.length}`}
-                  </TraceDescription>
-                </If>
-                <If when={preview() != null}>
-                  <TraceDescription
-                    class="min-w-0 flex-1 truncate text-muted-foreground/80"
-                    style={{ fontSize: 13, lineHeight: 20 }}
-                  >
-                    {preview() ?? ""}
-                  </TraceDescription>
-                </If>
-              </TraceLine>
-            }
           >
-            <View class="pl-3 pt-1.5 pb-1">
-              <TextView
-                markdown={combinedText()}
-                selectable
-                options={{ streaming: isStreaming() }}
-                class="text-xs text-muted-foreground"
-              />
-            </View>
-          </StreamTraceDisclosure>
+            <TextView
+              markdown={combinedText()}
+              selectable
+              options={{ streaming: isStreaming() }}
+              styles={computeReasoningStyles(
+                store.settings().bodyFontSize,
+                store.settings().uiFontSize,
+              )}
+              class="text-xs text-muted-foreground"
+            />
+          </TraceQuietRow>
         </Trace>
       </View>
     </If>
