@@ -1,15 +1,19 @@
 // Which model writes titles, branch names, commit messages and pull request drafts:
 // `metadataGeneration.providers` of the Host's configuration, first entry first.
 
-import { computed, signal, View } from "nsh";
+import { computed, signal } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { SegmentedControl, SegmentedControlItem } from "@/ui";
 
-import { ConfigGate, HostCard, HostRow, HostSectionHeader } from "./common";
-import { ChoiceSelect } from "./select";
+import {
+  SettingsChoiceRow,
+  SettingsGroup,
+  SettingsPageBody,
+  SettingsRow,
+} from "../settings-ui";
+import { ConfigGate } from "./common";
 import { useDaemonConfig } from "./state";
-import { SettingsDivider } from "../settings-ui";
 
 /** Joins a provider and its model into one select value. */
 const key = (provider: string, model: string) => `${provider}\n${model}`;
@@ -47,13 +51,16 @@ export function HostMetadataSettingsPage(props: { readonly serverId: string }) {
   };
 
   return (
-    <View class="gap-7">
-      <HostSectionHeader description="Choose the model Ait uses for workspace titles, branch names, commit messages, and pull request drafts" />
+    <SettingsPageBody>
       <ConfigGate config={host} unavailable="Connect to this host to manage metadata generation">
-        <HostCard class="px-5 py-2">
-          <HostRow
+        <SettingsGroup
+          title="Metadata generation"
+          description="Choose the model Ait uses for workspace titles, branch names, commit messages, and pull request drafts."
+        >
+          <SettingsRow
             title="Model selection"
             description={mode() === "automatic" ? "Ait picks a fast available model" : "Choose the model Ait uses"}
+            wrapDescription
             trailing={
               <SegmentedControl
                 size="sm"
@@ -70,29 +77,22 @@ export function HostMetadataSettingsPage(props: { readonly serverId: string }) {
             }
           />
           <If when={mode() === "preferred"}>
-            <SettingsDivider />
-            <HostRow
+            <SettingsChoiceRow
               title="Model"
               description="If it is unavailable, Ait falls back to another available model"
-              trailing={
-                <View class="w-64">
-                  <ChoiceSelect
-                    label="Model"
-                    placeholder="Select a model"
-                    disabled={host.writer.busy()}
-                    value={first() ? key(first()!.provider, first()!.model ?? "") : null}
-                    options={models()}
-                    onChange={(next) => {
-                      const [provider = "", model = ""] = next.split("\n");
-                      void save([{ provider, ...(model ? { model } : {}) }, ...configured().slice(1)]);
-                    }}
-                  />
-                </View>
-              }
+              wrapDescription
+              placeholder="Select a model"
+              disabled={host.writer.busy()}
+              value={first() ? key(first()!.provider, first()!.model ?? "") : null}
+              options={models()}
+              onChange={(next) => {
+                const [provider = "", model = ""] = next.split("\n");
+                void save([{ provider, ...(model ? { model } : {}) }, ...configured().slice(1)]);
+              }}
             />
           </If>
-        </HostCard>
+        </SettingsGroup>
       </ConfigGate>
-    </View>
+    </SettingsPageBody>
   );
 }

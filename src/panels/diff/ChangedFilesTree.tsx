@@ -1,12 +1,15 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 
 import type { DiffFileSummary } from "@/contracts";
 import { baseName } from "@/panels/files";
 import {
+  ChevronRightIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
+  FileTypeIcon,
+  Icon,
   Tree,
   type TreeEntry,
   type TreeItem,
@@ -123,6 +126,11 @@ export function ChangedFilesTree(props: ChangedFilesTreeProps) {
     const node = () => index().get(row.entry.id);
     const content = () => (
       <View class="flex-row items-center gap-2.5 px-2.5 py-1.5" style={{ paddingLeft: 10 + row.entry.depth * 16 }}>
+        <If when={row.entry.folder} else={<FileTypeIcon name={row.entry.label} size={15} />}>
+          <View class="size-[15px] items-center justify-center group-aria-expanded:rotate-90">
+            <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
+          </View>
+        </If>
         <Text
           class={`min-w-0 flex-1 truncate text-sm ${row.entry.folder ? "text-muted-foreground" : "text-foreground"}`}
         >

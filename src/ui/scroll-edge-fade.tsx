@@ -3,16 +3,24 @@
 //
 // Policy lives in `src/theme/surface-gate.ts` (`computeScrollEdgeFade`), gated by a single native
 // backdrop-blur capability (`supportsBackdropFilter`):
-// - Edges with `blur !== false` on native-blur platforms: 5-layer masked `ProgressiveBlur`
+// - Phone edges, and desktop edges that ask for it (`blur`, `bare`), on native-blur platforms: 5-layer masked `ProgressiveBlur`
 //   (system compositor blur, never `ShaderEffect`) + optional color veil (omitted when `bare`).
-// - Edges with `blur={false}` (e.g. desktop chat top edge) or platforms without native blur:
+// - Desktop panes and menus, `blur={false}` (the chat's top edge), platforms without native blur:
 //   linear fade veil only (or `scrollEdgeMask` dissolve alone when `bare`).
 
 import { computed, token, View } from "nsh";
 import { ProgressiveBlur } from "shadcn-nsh";
 
 import { isMobileLayout } from "@/theme/design-tokens";
-import { edgeVeilGradient, type ScrollEdge, scrollEdgeFade } from "@/theme/surface-gate";
+import {
+  DESKTOP_PANE_EDGE_FADE,
+  edgeVeilGradient,
+  type ScrollEdge,
+  scrollEdgeFade,
+  SUPPORTS_MASK_IMAGE,
+} from "@/theme/surface-gate";
+
+import type { ScrollEdgeBounds } from "./scroll-bounds";
 
 export interface ScrollEdgeFadeProps {
   readonly edge: ScrollEdge;
@@ -23,7 +31,10 @@ export interface ScrollEdgeFadeProps {
    * it does not take the few lines there are.
    */
   readonly viewport?: number;
-  /** Surface token used for the translucent veil. Defaults to `"background"`. */
+  /**
+   * Surface token used for the translucent veil. Defaults to `"background"`. With `popover` and
+   * `card`, give the scroll view `menuEdgeMask(bounds)` too.
+   */
   readonly surfaceToken?: "background" | "card" | "popover" | "ait-sidebar";
   /** Hide the fade when the scroll view is already at this edge. Defaults to `true`. */
   readonly active?: boolean;
@@ -32,7 +43,10 @@ export interface ScrollEdgeFadeProps {
    * window's edge at any width.
    */
   readonly floating?: boolean;
-  /** Whether to apply system-native progressive blur when supported. Defaults to `true`. */
+  /**
+   * System-native progressive blur where supported. Defaults to `true` on a phone and with `bare`;
+   * otherwise a desktop pane or menu gets a short plain fade.
+   */
   readonly blur?: boolean;
   /** No color veil: over a translucent material a veil would paint a block of its own color. */
   readonly bare?: boolean;
@@ -69,6 +83,23 @@ export function scrollEdgeMask(height: number, top: number, bottom: number): str
   return `linear-gradient(to bottom, ${from}, ${to})`;
 }
 
+/**
+ * For a list in a menu or card: the menu is translucent, so a veil of its color would show as a
+ * block. The list's own text dissolves instead where masks are supported; elsewhere those surfaces
+ * are opaque and `ScrollEdgeFade` draws its veil.
+ */
+export function menuEdgeMask(
+  bounds: Pick<ScrollEdgeBounds, "atTop" | "atBottom" | "height">,
+  supported: boolean = SUPPORTS_MASK_IMAGE,
+): { maskImage?: string } {
+  const height = bounds.height();
+  if (!supported || height <= 0 || (bounds.atTop() && bounds.atBottom())) return {};
+  const run = DESKTOP_PANE_EDGE_FADE;
+  const from = bounds.atTop() ? "black 0px" : `transparent 0px, black ${run}px`;
+  const to = bounds.atBottom() ? `black ${height}px` : `black ${height - run}px, transparent ${height}px`;
+  return { maskImage: `linear-gradient(to bottom, ${from}, ${to})` };
+}
+
 /** How far a fade of `full` points runs past the chrome in a view `viewport` points tall. */
 export function scrollEdgeRun(full: number, viewport: number | undefined): number {
   if (!viewport || viewport <= 0) return full;
@@ -90,10 +121,13 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const spec = computed(() =>
     scrollEdgeFade(props.edge, mobile() ? "mobile" : "desktop", {
       floating: props.floating === true,
-      blur: props.blur,
+      blur: props.blur ?? (props.bare || undefined),
     }),
   );
-  const active = () => props.active !== false;
+  // The list in it carries `menuEdgeMask`.
+  const masked = () =>
+    SUPPORTS_MASK_IMAGE && (props.surfaceToken === "popover" || props.surfaceToken === "card");
+  const active = () => props.active !== false && !masked();
   const band = () => inset() + scrollEdgeRun(spec().extension, props.viewport);
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
   const surface = () => String(token(props.surfaceToken ?? "background"));

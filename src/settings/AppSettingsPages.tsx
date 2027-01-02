@@ -134,9 +134,12 @@ import {
   SettingsAction,
   SettingsCard,
   SettingsChoiceRow,
+  SettingsDivider,
+  SettingsGroup,
+  SettingsPageBody,
   SettingsRow,
   SettingsSegmentedRow,
-  SettingsDivider,
+  settingsCardPadX,
 } from "./settings-ui";
 
 export type AppSettingsSectionId =
@@ -210,11 +213,13 @@ export function GeneralSettingsPage() {
   };
 
   return (
-    <View class="gap-7">
-      <SettingsCard class="px-5 py-2">
+    <SettingsPageBody>
+      <SettingsGroup title="General">
         <SettingsSegmentedRow
           title="Default send"
           description={SEND_BEHAVIOR_DESCRIPTIONS[store.settings().defaultSendBehavior]}
+          wrapDescription
+          size="sm"
           value={store.settings().defaultSendBehavior}
           options={[
             { value: "interrupt", label: "Interrupt" },
@@ -226,8 +231,6 @@ export function GeneralSettingsPage() {
           }
         />
 
-        <SettingsDivider />
-
         <SettingsChoiceRow
           title="Language"
           description="App language"
@@ -237,11 +240,10 @@ export function GeneralSettingsPage() {
         />
 
         <If when={platform.desktop}>
-          <SettingsDivider />
-
           <SettingsSegmentedRow
             title="Service URLs"
             description="Where to open URLs from running scripts"
+            size="sm"
             value={serviceUrlMode()}
             options={[
               { value: "in-app", label: "In-app" },
@@ -252,8 +254,6 @@ export function GeneralSettingsPage() {
             }
           />
         </If>
-
-        <SettingsDivider />
 
         <SettingsChoiceRow
           title="Terminal scrollback"
@@ -267,101 +267,101 @@ export function GeneralSettingsPage() {
           ]}
           onChange={(val) => store.updateSettings({ terminalScrollback: Number.parseInt(val, 10) })}
         />
-      </SettingsCard>
+      </SettingsGroup>
 
       <If when={platform.desktop}>
-        <View class="gap-2">
-          <Text class="text-xs font-semibold text-muted-foreground">Browser</Text>
-          <SettingsCard class="px-5 py-2">
-            <SettingsChoiceRow
-              title="Default search engine"
-              value={searchEngine()}
-              options={BROWSER_SEARCH_ENGINES.map((engine) => ({ value: engine, label: engine }))}
-              onChange={(val) => {
-                customUrlInvalidSig.set(false);
-                store.updateSettings({ browserSearchEngine: val as BrowserSearchEngine });
-              }}
-            />
+        <SettingsGroup title="Browser">
+          <SettingsChoiceRow
+            title="Default search engine"
+            value={searchEngine()}
+            options={BROWSER_SEARCH_ENGINES.map((engine) => ({ value: engine, label: engine }))}
+            onChange={(val) => {
+              customUrlInvalidSig.set(false);
+              store.updateSettings({ browserSearchEngine: val as BrowserSearchEngine });
+            }}
+          />
 
-            <If when={searchEngine() === "Custom"}>
-              <SettingsDivider />
-              <View class="gap-1.5 py-3">
-                <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <View class="min-w-[140px] flex-1 gap-0.5">
-                    <Text class="text-sm font-medium text-foreground">Search URL</Text>
-                    <Text class="text-xs text-muted-foreground">
-                      Use %s where the search terms go
-                    </Text>
-                  </View>
-                  <View class={isNarrow() ? "w-full flex-row items-center gap-2" : "w-[280px] flex-row items-center gap-2"}>
-                    <View class="flex-1">
-                      <Input
-                        size="sm"
-                        accessibilityLabel="Search URL"
-                        value={customUrlDraftSig()}
-                        placeholder="https://duckduckgo.com/?q=%s"
-                        onValueChange={(next) => {
-                          customUrlDraftSig.set(next);
-                          if (customUrlInvalidSig() && (next.trim() === "" || isBrowserSearchTemplate(next))) {
-                            customUrlInvalidSig.set(false);
-                          }
-                        }}
-                        onBlur={commitCustomUrl}
-                        onSubmit={commitCustomUrl}
-                      />
-                    </View>
-                    <Button
-                      size="sm"
-                      variant={isNarrow() ? "ghost" : "outline"}
-                      disabled={customUrlDraftSig().trim() === savedCustomUrl()}
-                      onPress={commitCustomUrl}
-                    >
-                      Save
-                    </Button>
-                  </View>
-                </View>
-                <If when={customUrlInvalidSig()}>
-                  <Text class="text-xs text-destructive">
-                    Enter an http or https URL that contains %s
+          <If when={searchEngine() === "Custom"}>
+            <View class="min-h-[52px] justify-center gap-1.5 py-2.5">
+              <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <View class="min-w-[140px] flex-1 gap-0.5">
+                  <Text class="text-sm font-medium text-foreground">Search URL</Text>
+                  <Text class="text-xs text-muted-foreground">
+                    Use %s where the search terms go
                   </Text>
-                </If>
-              </View>
-            </If>
-
-            <SettingsDivider />
-
-            <SettingsRow
-              title="Show agent cursor"
-              trailing={
-                <Switch
-                  checked={showAgentCursor()}
-                  accessibilityLabel="Show agent cursor"
-                  onCheckedChange={(checked) =>
-                    store.updateSettings({ browserShowAgentCursor: checked })
+                </View>
+                <View
+                  class={
+                    isNarrow()
+                      ? "w-full flex-row items-center gap-2"
+                      : "w-[280px] flex-row items-center gap-2"
                   }
-                />
-              }
-            />
+                >
+                  <View class="flex-1">
+                    <Input
+                      size="sm"
+                      accessibilityLabel="Search URL"
+                      value={customUrlDraftSig()}
+                      placeholder="https://duckduckgo.com/?q=%s"
+                      onValueChange={(next) => {
+                        customUrlDraftSig.set(next);
+                        if (
+                          customUrlInvalidSig() &&
+                          (next.trim() === "" || isBrowserSearchTemplate(next))
+                        ) {
+                          customUrlInvalidSig.set(false);
+                        }
+                      }}
+                      onBlur={commitCustomUrl}
+                      onSubmit={commitCustomUrl}
+                    />
+                  </View>
+                  <Button
+                    size="sm"
+                    variant={isNarrow() ? "ghost" : "outline"}
+                    disabled={customUrlDraftSig().trim() === savedCustomUrl()}
+                    onPress={commitCustomUrl}
+                  >
+                    Save
+                  </Button>
+                </View>
+              </View>
+              <If when={customUrlInvalidSig()}>
+                <Text class="text-xs text-destructive">
+                  Enter an http or https URL that contains %s
+                </Text>
+              </If>
+            </View>
+          </If>
 
-            <SettingsDivider />
+          <SettingsRow
+            title="Show agent cursor"
+            trailing={
+              <Switch
+                checked={showAgentCursor()}
+                accessibilityLabel="Show agent cursor"
+                onCheckedChange={(checked) =>
+                  store.updateSettings({ browserShowAgentCursor: checked })
+                }
+              />
+            }
+          />
 
-            <SettingsRow
-              title="Private browser sessions"
-              description="Applies to new browser tabs"
-              trailing={
-                <Switch
-                  checked={browserIncognito()}
-                  accessibilityLabel="Private browser sessions"
-                  onCheckedChange={(checked) => store.updateSettings({ browserIncognito: checked })}
-                />
-              }
-            />
-          </SettingsCard>
-        </View>
+          <SettingsRow
+            title="Private browser sessions"
+            description="Applies to new browser tabs"
+            trailing={
+              <Switch
+                checked={browserIncognito()}
+                accessibilityLabel="Private browser sessions"
+                onCheckedChange={(checked) => store.updateSettings({ browserIncognito: checked })}
+              />
+            }
+          />
+        </SettingsGroup>
 
         <View class="gap-2">
-          <Text class="text-xs font-semibold text-muted-foreground">Browser data</Text>
-          <SettingsCard class="px-5 py-2">
+          <SettingsGroup title="Browser data">
             <SettingsRow
               title="Cookies and site data"
               description="Browser tabs share sign-ins and site data across Ait."
@@ -373,11 +373,13 @@ export function GeneralSettingsPage() {
                 />
               }
             />
-          </SettingsCard>
+          </SettingsGroup>
 
           <If when={clearResultSig()}>
             {(result) => (
-              <Text class={`text-xs ${result().ok ? "text-muted-foreground" : "text-destructive"}`}>
+              <Text
+                class={`${settingsCardPadX()} text-xs ${result().ok ? "text-muted-foreground" : "text-destructive"}`}
+              >
                 {result().message}
               </Text>
             )}
@@ -407,7 +409,7 @@ export function GeneralSettingsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </View>
+    </SettingsPageBody>
   );
 }
 

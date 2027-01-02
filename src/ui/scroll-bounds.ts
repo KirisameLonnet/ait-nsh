@@ -42,6 +42,8 @@ export interface ScrollEdgeBounds {
   readonly atTop: () => boolean;
   readonly atBottom: () => boolean;
   readonly canScroll: () => boolean;
+  /** Height of the scroll view (points), 0 until it is laid out. */
+  readonly height: () => number;
   readonly onScroll: (event: ScrollEvent) => void;
   readonly onLayout: (event: { readonly bounds: { readonly size: { readonly height: number } } }) => void;
   readonly onContentLayout: (event: { readonly bounds: { readonly size: { readonly height: number } } }) => void;
@@ -57,6 +59,7 @@ export function createScrollEdgeBounds(options?: {
   const atTopSig = signal(!options?.initialAtBottom);
   const atBottomSig = signal(true);
   const canScrollSig = signal(false);
+  const heightSig = signal(0);
 
   let offsetY = 0;
   let viewportHeight = 0;
@@ -73,14 +76,17 @@ export function createScrollEdgeBounds(options?: {
     atTop: () => atTopSig(),
     atBottom: () => atBottomSig(),
     canScroll: () => canScrollSig(),
+    height: () => heightSig(),
     onScroll: (event) => {
       offsetY = event.offset.y;
       viewportHeight = event.size.height;
+      heightSig.set(viewportHeight);
       contentHeight = event.contentSize.height;
       sync();
     },
     onLayout: (event) => {
       viewportHeight = event.bounds.size.height;
+      heightSig.set(viewportHeight);
       if (contentHeight > 0) sync();
     },
     onContentLayout: (event) => {

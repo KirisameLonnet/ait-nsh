@@ -3,7 +3,7 @@ import { Scroll, Text, token, View } from "nsh";
 import type { AgentFeature, AgentSelectOption } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import { PANE_ROW } from "@/theme/surface-gate";
-import { ChevronLeftIcon, ChevronRightIcon, createScrollEdgeBounds, Icon, OverflowText, ScrollEdgeFade, Switch } from "@/ui";
+import { ChevronLeftIcon, ChevronRightIcon, createScrollEdgeBounds, Icon, OverflowText, menuEdgeMask, ScrollEdgeFade, Switch } from "@/ui";
 
 import { CheckIcon } from "./icons";
 
@@ -125,7 +125,7 @@ export function AgentFeaturePage(props: AgentFeaturesProps) {
         <Text class="text-sm font-medium text-foreground">{title()}</Text>
       </View>
       <View class="relative">
-        <Scroll style={{ maxHeight: 360 }} onScroll={bounds.onScroll} onLayout={bounds.onLayout}>
+        <Scroll style={{ ...menuEdgeMask(bounds), maxHeight: 360 }} onScroll={bounds.onScroll} onLayout={bounds.onLayout}>
           <If
             when={select()}
             else={
