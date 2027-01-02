@@ -58,6 +58,10 @@ export interface FormFactorTokens {
   /** Single-line input / select / segmented control heights and radius (pt). */
   readonly inputHeight: Readonly<Record<ControlStep, number>>;
   readonly inputRadius: number;
+  /** Desktop inset gap between floating solid panels and window edges / sibling panels (pt). */
+  readonly windowPaneGap: number;
+  /** Corner radius of floating solid content panels resting on the window backdrop (pt). */
+  readonly windowPaneRadius: number;
 }
 
 /**
@@ -95,6 +99,8 @@ export const MOBILE_TOKENS: FormFactorTokens = Object.freeze({
   sectionHeaderBottom: 8,
   inputHeight: Object.freeze({ sm: 40, md: 44, lg: 48 }),
   inputRadius: 12,
+  windowPaneGap: 0,
+  windowPaneRadius: 0,
 });
 
 /**
@@ -133,6 +139,8 @@ export const DESKTOP_TOKENS: FormFactorTokens = Object.freeze({
   sectionHeaderBottom: 4,
   inputHeight: Object.freeze({ sm: 28, md: 28, lg: 36 }),
   inputRadius: 8,
+  windowPaneGap: 8,
+  windowPaneRadius: 12,
 });
 
 export interface SpringPhysics {
@@ -241,8 +249,14 @@ export const AIT_THEME_CONTROLS: ThemePatch["controls"] = {
       lg: { pointer: DESKTOP_TOKENS.buttonRadius.lg, touch: MOBILE_TOKENS.buttonRadius.lg },
     },
   },
+  choice: {
+    // Visible unchecked checkbox/radio outline (>= 3:1 contrast) in both dark and light themes.
+    edge: { color: "muted-foreground", width: 1.5, disabled: "border" },
+  },
   switch: {
     size: { pointer: [36, 20] },
+    // Visible off-state track on light surfaces (foreground wash) while keeping dark inset well.
+    trackOffFace: { light: { color: "foreground", alpha: 0.26 }, dark: { surface: "inset" } },
     // The knob is white (the `thumb` token's value; the switch recipe takes no such color name) on
     // and off. The Apple base paints it with `primary-foreground`,
     // which is black on a dark palette's light primary.

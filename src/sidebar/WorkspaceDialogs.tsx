@@ -143,30 +143,28 @@ function ArchiveDialog() {
     if (target) archiveWithUndo(store, target);
   };
 
-  // The platform draws this box: title, message and buttons are all it takes.
   return (
-    <AlertDialog
+    <Dialog
       open={archiveTarget() != null}
       onOpenChange={(open) => {
         if (!open) setArchiveTarget(null);
       }}
-      onAction={(id) => {
-        if (id === "archive") confirm();
-      }}
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{`Archive ${archiveTarget()?.title ?? "workspace"}?`}</AlertDialogTitle>
-          <AlertDialogDescription>{description()}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction id="archive" role="destructive">
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{`Archive ${archiveTarget()?.title ?? "workspace"}?`}</DialogTitle>
+          <DialogDescription>{description()}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onPress={() => setArchiveTarget(null)}>
+            Cancel
+          </Button>
+          <Button variant="destructive" onPress={confirm}>
             Archive
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

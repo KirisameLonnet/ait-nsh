@@ -101,10 +101,22 @@ export function QuickOpenModal() {
 
   return (
     <Dialog open={openSig()} onOpenChange={(open) => openSig.set(open)}>
-      <DialogContent width={560} class="p-0" accessibilityLabel={scopeSig() === "files" ? "Search files" : "Command center"}>
+      <DialogContent
+        width={560}
+        scroll={false}
+        style={{ padding: 0, gap: 0, overflow: "hidden" }}
+        accessibilityLabel={scopeSig() === "files" ? "Search files" : "Command center"}
+      >
         <View class="h-96">
           <Command
-            class="flex-1"
+            class="flex-1 bg-transparent"
+            style={{
+              backgroundColor: "transparent",
+              borderWidth: 0,
+              borderColor: "transparent",
+              borderRadius: 0,
+              boxShadow: "none",
+            }}
             items={items()}
             query={query()}
             onQueryChange={(event) => query.set(event.query)}

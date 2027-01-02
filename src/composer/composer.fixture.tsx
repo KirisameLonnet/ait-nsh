@@ -67,6 +67,7 @@ const other: Agent = { ...running, id: "agent-other", subagents: [] };
 const cloud: Agent = { ...other, id: "agent-cloud", modelLocked: true };
 const shownAgent = signal<string | undefined>(running.id);
 const shownDraft = signal<string | undefined>(undefined);
+const boxWidth = signal<number | undefined>(undefined);
 const store = {
   ...base,
   dictationState: () => dictation(),
@@ -157,19 +158,23 @@ mount(() => (
               ),
             });
           })}
+          {control("Set width 320", () => boxWidth.set(320))}
+          {control("Set width 200", () => boxWidth.set(200))}
           {control("Lose the receipt", () => {
             const target = composer(shownAgent()!);
             target.setText("kept words");
             target.patch({ error: { code: "core_connection_lost", message: "lost", retryable: false } });
           })}
-          <ComposerBar
-            agentId={shownAgent()}
-            draftId={shownDraft()}
-            serverId="host-local"
-            workspaceId="wks-foundation"
-            onAgentCreated={(id) => record(`created:${id}`)}
-            voice={voice}
-          />
+          <View style={boxWidth() != null ? { width: boxWidth() } : undefined}>
+            <ComposerBar
+              agentId={shownAgent()}
+              draftId={shownDraft()}
+              serverId="host-local"
+              workspaceId="wks-foundation"
+              onAgentCreated={(id) => record(`created:${id}`)}
+              voice={voice}
+            />
+          </View>
         </View>
       </InteractionContext.Provider>
     </DaemonClientContext.Provider>

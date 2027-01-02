@@ -23,7 +23,7 @@ import {
   IconSettings,
   IconUsers,
 } from "./icons";
-import { IconFolderPlus, IconImport, IconLogOut, IconServer, IconUser } from "./footer-icons";
+import { IconFolderPlus, IconImport, IconKeyboard, IconLogOut, IconServer, IconUser } from "./footer-icons";
 import { type BuiltinSidebarNavId, resolveSidebarNavItems } from "./nav-order";
 import { setImportSessionTarget, setNewProjectOpen } from "./state";
 
@@ -118,7 +118,7 @@ export function SidebarFooter() {
 
   const helpItems = () => (
     <>
-      <MenuItem onSelect={() => void registry.execute("shell.shortcuts")}>
+      <MenuItem icon={IconKeyboard} onSelect={() => void registry.execute("shell.shortcuts")}>
         Keyboard shortcuts
       </MenuItem>
       <MenuItem icon={IconGift} onSelect={() => changelogOpen.set(true)}>
@@ -166,7 +166,7 @@ export function SidebarFooter() {
                   </Text>
                 </View>
               </MenuTrigger>
-              <MenuContent align="start">
+              <MenuContent side="top" align="start">
                 <MenuItem icon={IconSettings} onSelect={() => store.openSettings()}>
                   Settings
                 </MenuItem>
@@ -185,10 +185,10 @@ export function SidebarFooter() {
         </View>
         <Menu>
           <MenuTrigger variant="ghost" size={size()} icon={IconServer} accessibilityLabel="Hosts" />
-          <MenuContent align="end">
+          <MenuContent side="top" align="end">
             <Each of={store.hosts()} key={(host) => host.id}>
               {(host) => (
-                <MenuItem onSelect={() => store.openSettings("host", host().id)}>
+                <MenuItem icon={IconServer} onSelect={() => store.openSettings("host", host().id)}>
                   {`${host().name} · ${hostState(host().id, host().daemonVersion)}`}
                 </MenuItem>
               )}
@@ -213,7 +213,7 @@ export function SidebarFooter() {
               icon={IconHelp}
               accessibilityLabel="Help and support"
             />
-            <MenuContent align="end">
+            <MenuContent side="top" align="end">
               <MenuItem icon={IconImport} onSelect={importSession}>
                 Import session
               </MenuItem>

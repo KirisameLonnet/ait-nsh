@@ -6,6 +6,7 @@ import {
   platform,
   signal,
   Text,
+  token,
   View,
 } from "nsh";
 
@@ -38,6 +39,7 @@ import {
   SURFACE_TIER,
   SYSTEM_THEME_ID,
   systemThemeSwatch,
+  withAlpha,
 } from "@/theme";
 import {
   Badge,
@@ -345,6 +347,38 @@ export function AppearanceSettingsPage() {
     }
   };
 
+  const swatchDotStyle = (swatch?: string) => ({
+    ...(swatch ? { backgroundColor: swatch } : {}),
+    borderWidth: 1,
+    borderColor: withAlpha(String(token("foreground")), 0.32),
+  });
+
+  type PaletteCell =
+    | { readonly kind: "system"; readonly id: string }
+    | { readonly kind: "preset"; readonly id: string; readonly preset: RegisteredThemePreset }
+    | { readonly kind: "spacer"; readonly id: string };
+
+  const paletteRows = computed<readonly (readonly PaletteCell[])[]>(() => {
+    const cols = isMobileLayout() || isNarrow() ? 2 : 4;
+    const cells: PaletteCell[] = [
+      ...(isSystemThemeAvailable() ? [{ kind: "system" as const, id: SYSTEM_THEME_ID }] : []),
+      ...BUILTIN_THEME_PRESETS.map((preset) => ({
+        kind: "preset" as const,
+        id: preset.id,
+        preset,
+      })),
+    ];
+    const rows: PaletteCell[][] = [];
+    for (let i = 0; i < cells.length; i += cols) {
+      const row = cells.slice(i, i + cols);
+      while (row.length < cols) {
+        row.push({ kind: "spacer", id: `spacer-${i}-${row.length}` });
+      }
+      rows.push(row);
+    }
+    return rows;
+  });
+
   const renderSwatchTile = (preset: RegisteredThemePreset) => {
     const isActive = computed(() => activeThemeId() === preset.id);
     return (
@@ -356,8 +390,8 @@ export function AppearanceSettingsPage() {
         }}
         class={`${
           isMobileLayout()
-            ? "min-h-[44px] w-[48%] flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5"
-            : "w-36 flex-row items-center gap-2.5 rounded-md border px-2.5 py-2"
+            ? "min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5"
+            : "min-w-0 flex-1 flex-row items-center gap-2.5 rounded-md border px-2.5 py-2"
         } ${
           isActive()
             ? "border-primary bg-ait-selected"
@@ -366,16 +400,43 @@ export function AppearanceSettingsPage() {
               : "border-ait-divider bg-card hover:bg-ait-hover"
         }`}
       >
-        <View
-          class="h-4 w-4 shrink-0 rounded-full border border-border"
-          style={preset.swatch ? { backgroundColor: preset.swatch } : undefined}
-        />
+        <View class="h-4 w-4 shrink-0 rounded-full" style={swatchDotStyle(preset.swatch)} />
         <Text class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
           {preset.label}
         </Text>
       </SpringPress>
     );
   };
+
+  const renderSystemSwatchTile = () => (
+    <SpringPress
+      compact
+      accessibilityLabel="System accent palette"
+      onPress={() => {
+        applySystemTheme();
+        importSuccessSig.set(null);
+      }}
+      class={`${
+        isMobileLayout()
+          ? "min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5"
+          : "min-w-0 flex-1 flex-row items-center gap-2.5 rounded-md border px-2.5 py-2"
+      } ${
+        activeThemeId() === SYSTEM_THEME_ID
+          ? "border-primary bg-accent"
+          : isNarrow()
+            ? "border-transparent bg-card"
+            : "border-ait-divider bg-card hover:bg-ait-hover"
+      }`}
+    >
+      <View
+        class="h-4 w-4 shrink-0 rounded-full"
+        style={swatchDotStyle(systemThemeSwatch() ?? undefined)}
+      />
+      <Text class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+        System
+      </Text>
+    </SpringPress>
+  );
 
   const renderImportBody = () => (
     <View class="gap-3.5">
@@ -443,11 +504,10 @@ export function AppearanceSettingsPage() {
   return (
     <View class="gap-7">
 
-      {/* Mode & Surface Tier */}
+      {/* Color scheme */}
       <SettingsCard class="px-5 py-2">
         <SettingsSegmentedRow
           title="Color scheme"
-          description={`Surface: ${SURFACE_TIER}`}
           value={appearanceMode()}
           options={[
             { value: "system", label: "System" },
@@ -459,7 +519,7 @@ export function AppearanceSettingsPage() {
       </SettingsCard>
 
       {/* Built-in Theme Palette Grid (Ait Quiet Default + 24 ELY) */}
-      <SettingsCard class="p-5">
+      <SettingsCard class="gap-3.5 p-5">
         <View class="flex-row flex-wrap items-center justify-between gap-2">
           <Text class="text-sm font-semibold text-foreground">
             Palettes ({BUILTIN_THEME_PRESETS.length})
@@ -497,32 +557,31 @@ export function AppearanceSettingsPage() {
           )}
         </If>
 
-        <View class="flex-row flex-wrap gap-2">
-          <If when={isSystemThemeAvailable()}>
-            <SpringPress
-              compact
-              accessibilityLabel="System accent palette"
-              onPress={() => {
-                applySystemTheme();
-                importSuccessSig.set(null);
-              }}
-              class={`w-36 flex-row items-center gap-2.5 rounded-md border px-2.5 py-2 ${
-                activeThemeId() === SYSTEM_THEME_ID
-                  ? "border-primary bg-accent"
-                  : `bg-card ${isNarrow() ? "border-transparent" : "border-border"}`
-              }`}
-            >
-              <View
-                class="h-4 w-4 shrink-0 rounded-full border border-border"
-                style={systemThemeSwatch() ? { backgroundColor: systemThemeSwatch()! } : undefined}
-              />
-              <Text class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                System
-              </Text>
-            </SpringPress>
-          </If>
-          <Each of={BUILTIN_THEME_PRESETS} key={(p) => p.id}>
-            {(preset) => renderSwatchTile(preset())}
+        <View testID="appearance-palette-grid" class="gap-2">
+          <Each of={paletteRows()} key={(row) => row[0]?.id ?? ""}>
+            {(row) => (
+              <View class="flex-row gap-2">
+                <Each of={row()} key={(cell) => cell.id}>
+                  {(cell) => (
+                    <>
+                      <If when={cell().kind === "spacer"}>
+                        <View class="min-w-0 flex-1" />
+                      </If>
+                      <If when={cell().kind === "system"}>
+                        {renderSystemSwatchTile()}
+                      </If>
+                      <If when={cell().kind === "preset" ? cell() : null}>
+                        {(presetCell) =>
+                          renderSwatchTile(
+                            (presetCell() as Extract<PaletteCell, { kind: "preset" }>).preset,
+                          )
+                        }
+                      </If>
+                    </>
+                  )}
+                </Each>
+              </View>
+            )}
           </Each>
         </View>
 
@@ -538,8 +597,8 @@ export function AppearanceSettingsPage() {
                   >
                     <View class="flex-row items-center gap-2">
                       <View
-                        class="h-3.5 w-3.5 rounded-full border border-border"
-                        style={preset().swatch ? { backgroundColor: preset().swatch } : undefined}
+                        class="h-3.5 w-3.5 rounded-full"
+                        style={swatchDotStyle(preset().swatch)}
                       />
                       <Text class="text-xs font-medium text-foreground">{preset().label}</Text>
                       <If when={activeThemeId() === preset().id}>

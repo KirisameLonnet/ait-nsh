@@ -3,20 +3,32 @@
 // `src/theme/design-tokens.ts` so neither layout leaks dimensions into the other.
 
 import type { InputStyle, JSX, ViewProps, ViewStyle } from "nsh";
-import { colorScheme, computed, split, Text, token, View } from "nsh";
+import { batch, cleanup, colorScheme, computed, linkedSignal, signal, split, Text, token, View } from "nsh";
 import {
   Attachment as BaseAttachment,
   type AttachmentProps,
   Button as BaseButton,
   type ButtonProps as BaseButtonProps,
+  Checkbox as BaseCheckbox,
+  type CheckboxProps as BaseCheckboxProps,
+  ContextMenu as BaseContextMenu,
+  ContextMenuContent as BaseContextMenuContent,
+  type ContextMenuContentProps as BaseContextMenuContentProps,
+  type ContextMenuProps as BaseContextMenuProps,
   DialogContent as BaseDialogContent,
   type DialogContentProps,
+  HoverCard as BaseHoverCard,
+  HoverCardContent as BaseHoverCardContent,
+  type HoverCardContentProps as BaseHoverCardContentProps,
+  type HoverCardProps as BaseHoverCardProps,
   IconButton as BaseIconButton,
   type IconButtonProps as BaseIconButtonProps,
   Icon,
   type IconNode,
   Input as BaseInput,
   type InputProps,
+  Menu as BaseMenu,
+  type MenuProps as BaseMenuProps,
   MenuCheckboxItem as BaseMenuCheckboxItem,
   type MenuCheckboxItemProps,
   MenuContent as BaseMenuContent,
@@ -42,6 +54,10 @@ import {
   type RoundButtonProps,
   SegmentedControl as BaseSegmentedControl,
   type SegmentedControlProps,
+  Select as BaseSelect,
+  SelectContent as BaseSelectContent,
+  type SelectContentProps as BaseSelectContentProps,
+  type SelectProps as BaseSelectProps,
   Switch as BaseSwitch,
   type SwitchProps as BaseSwitchProps,
   SelectTrigger as BaseSelectTrigger,
@@ -60,8 +76,9 @@ import {
   IS_APPLE_PLATFORM,
   activeThemeId,
   DEFAULT_THEME_ID,
+  modalSurfaceStyle,
   needsDarkDefaultSwitchTrackContrast,
-  overlaySurfaceStyle,
+  overlayBackdropSurface,
 } from "@/theme";
 
 import { CheckIcon } from "./icons";
@@ -380,19 +397,19 @@ export function SegmentedControl(props: SegmentedControlProps) {
 export function SheetContent(props: SheetContentProps) {
   const [own, rest] = split(props, ["side", "style"]);
   const sheetStyle = (): ViewStyle => {
-    if (!isMobileLayout()) return overlaySurfaceStyle();
+    if (!isMobileLayout()) return modalSurfaceStyle();
     const side = own.side ?? "bottom";
     const t = designTokens("mobile");
     const curve: ViewStyle = IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {};
     if (side === "bottom") {
       return {
-        ...overlaySurfaceStyle(),
+        ...modalSurfaceStyle(),
         borderTopLeftRadius: t.sheetTopRadius,
         borderTopRightRadius: t.sheetTopRadius,
         ...curve,
       };
     }
-    return { ...overlaySurfaceStyle(), ...curve };
+    return { ...modalSurfaceStyle(), ...curve };
   };
   return <BaseSheetContent {...rest} side={own.side} style={[sheetStyle(), own.style ?? null]} />;
 }
@@ -400,7 +417,7 @@ export function SheetContent(props: SheetContentProps) {
 export function DialogContent(props: DialogContentProps) {
   const [own, rest] = split(props, ["style"]);
   const dialogStyle = (): ViewStyle => ({
-    ...overlaySurfaceStyle(),
+    ...modalSurfaceStyle(),
     borderRadius: designTokens().dialogRadius,
     ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
   });
@@ -410,8 +427,29 @@ export function DialogContent(props: DialogContentProps) {
 export type PopoverContentProps = BasePopoverContentProps;
 
 export function PopoverContent(props: PopoverContentProps) {
-  const [own, rest] = split(props, ["style"]);
-  return <BasePopoverContent {...rest} style={[overlaySurfaceStyle(), own.style ?? null]} />;
+  const [own, rest] = split(props, ["style", "popupMacos"]);
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BasePopoverContent
+      {...rest}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      style={[surface().style, own.style ?? null]}
+    />
+  );
+}
+
+export type HoverCardContentProps = BaseHoverCardContentProps;
+
+export function HoverCardContent(props: HoverCardContentProps) {
+  const [own, rest] = split(props, ["style", "popupMacos"]);
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BaseHoverCardContent
+      {...rest}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      style={[surface().style, own.style ?? null]}
+    />
+  );
 }
 
 // ============================================================================
@@ -549,6 +587,126 @@ export function SectionHeader(props: SectionHeaderProps) {
   );
 }
 
+const openMenusSig = signal(0);
+const menuEpochSig = signal(0);
+
+/** True while any Menu, ContextMenu, or Select dropdown is open across the app. */
+export const anyMenuOpen = () => openMenusSig() > 0;
+
+function createMenuOpenTracker() {
+  let counted = false;
+  const setOpen = (open: boolean) => {
+    if (open === counted) return;
+    counted = open;
+    batch(() => {
+      openMenusSig.update((n) => Math.max(0, n + (open ? 1 : -1)));
+      if (open) menuEpochSig.update((n) => n + 1);
+    });
+  };
+  cleanup(() => setOpen(false));
+  return setOpen;
+}
+
+export type MenuProps = BaseMenuProps;
+
+export function Menu(props: MenuProps) {
+  const track = createMenuOpenTracker();
+  const [own, rest] = split(props, ["onOpenChange", "onOpen", "onClose"]);
+  return (
+    <BaseMenu
+      {...rest}
+      onOpenChange={(open, details) => {
+        track(open);
+        own.onOpenChange?.(open, details);
+      }}
+      onOpen={() => {
+        track(true);
+        own.onOpen?.();
+      }}
+      onClose={() => {
+        track(false);
+        own.onClose?.();
+      }}
+    />
+  );
+}
+
+export type ContextMenuProps = BaseContextMenuProps;
+
+export function ContextMenu(props: ContextMenuProps) {
+  const track = createMenuOpenTracker();
+  const [own, rest] = split(props, ["onOpenChange", "onOpen", "onClose"]);
+  return (
+    <BaseContextMenu
+      {...rest}
+      onOpenChange={(open, details) => {
+        track(open);
+        own.onOpenChange?.(open, details);
+      }}
+      onOpen={() => {
+        track(true);
+        own.onOpen?.();
+      }}
+      onClose={() => {
+        track(false);
+        own.onClose?.();
+      }}
+    />
+  );
+}
+
+export type SelectProps = BaseSelectProps;
+
+export function Select(props: SelectProps) {
+  const track = createMenuOpenTracker();
+  const [own, rest] = split(props, ["onOpenChange", "onOpen", "onClose"]);
+  return (
+    <BaseSelect
+      {...rest}
+      onOpenChange={(open, details) => {
+        track(open);
+        own.onOpenChange?.(open, details);
+      }}
+      onOpen={() => {
+        track(true);
+        own.onOpen?.();
+      }}
+      onClose={() => {
+        track(false);
+        own.onClose?.();
+      }}
+    />
+  );
+}
+
+export type HoverCardProps = BaseHoverCardProps;
+
+/**
+ * Dismisses immediately whenever any menu opens and stays suppressed while a menu is open.
+ */
+export function HoverCard(props: HoverCardProps) {
+  const [own, rest] = split(props, ["open", "defaultOpen", "onOpenChange"]);
+  const internalOpen = linkedSignal(() => {
+    menuEpochSig();
+    return false;
+  });
+  if (own.defaultOpen && !anyMenuOpen()) internalOpen.set(true);
+  const effectiveOpen = () =>
+    anyMenuOpen() ? false : own.open != null ? own.open : internalOpen();
+
+  return (
+    <BaseHoverCard
+      {...rest}
+      open={effectiveOpen()}
+      onOpenChange={(next, details) => {
+        if (next && anyMenuOpen()) return;
+        internalOpen.set(next);
+        own.onOpenChange?.(next, details);
+      }}
+    />
+  );
+}
+
 const MOBILE_MENU_ROW: ViewStyle = {
   minHeight: 38,
   paddingHorizontal: 10,
@@ -558,20 +716,64 @@ const MOBILE_MENU_ROW: ViewStyle = {
 };
 
 export function MenuContent(props: MenuContentProps) {
-  const [own, rest] = split(props, ["sideOffset", "collisionPadding", "minWidth", "popupStyle"]);
+  const [own, rest] = split(props, [
+    "sideOffset",
+    "collisionPadding",
+    "minWidth",
+    "popupStyle",
+    "popupMacos",
+  ]);
   const mobile = () => isMobileLayout();
+  const surface = computed(() => overlayBackdropSurface());
   return (
     <BaseMenuContent
       {...rest}
       sideOffset={own.sideOffset ?? (mobile() ? 8 : 4)}
       collisionPadding={own.collisionPadding ?? (mobile() ? 16 : undefined)}
       minWidth={own.minWidth ?? (mobile() ? 210 : undefined)}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
       popupStyle={[
         mobile()
-          ? { ...overlaySurfaceStyle(), padding: 6, maxWidth: 264, borderRadius: 14 }
-          : overlaySurfaceStyle(),
+          ? { ...surface().style, padding: 6, maxWidth: 264, borderRadius: 14 }
+          : surface().style,
         own.popupStyle ?? null,
       ]}
+    />
+  );
+}
+
+export type ContextMenuContentProps = BaseContextMenuContentProps;
+
+export function ContextMenuContent(props: ContextMenuContentProps) {
+  const [own, rest] = split(props, ["sideOffset", "collisionPadding", "popupStyle", "popupMacos"]);
+  const mobile = () => isMobileLayout();
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BaseContextMenuContent
+      {...rest}
+      sideOffset={own.sideOffset ?? (mobile() ? 8 : 4)}
+      collisionPadding={own.collisionPadding ?? (mobile() ? 16 : undefined)}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      popupStyle={[
+        mobile()
+          ? { ...surface().style, padding: 6, maxWidth: 264, borderRadius: 14 }
+          : surface().style,
+        own.popupStyle ?? null,
+      ]}
+    />
+  );
+}
+
+export type SelectContentProps = BaseSelectContentProps;
+
+export function SelectContent(props: SelectContentProps) {
+  const [own, rest] = split(props, ["popupStyle", "popupMacos"]);
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BaseSelectContent
+      {...rest}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      popupStyle={[surface().style, own.popupStyle ?? null]}
     />
   );
 }
@@ -599,6 +801,24 @@ export function Switch(props: SwitchProps) {
     <BaseSwitch
       {...props}
       trackClass={`${contrastTrack() ? "checked:bg-muted-foreground" : ""} ${props.trackClass ?? ""}`.trim()}
+    />
+  );
+}
+
+export type CheckboxProps = BaseCheckboxProps;
+
+/** Guarantees unchecked checkbox borders meet >= 3:1 contrast against surfaces in light and dark modes. */
+export function Checkbox(props: CheckboxProps) {
+  const [own, rest] = split(props, ["indicatorClass", "indicatorStyle"]);
+  const edgeClass = () =>
+    rest.invalid
+      ? "border-destructive"
+      : "border-muted-foreground checked:border-primary indeterminate:border-primary";
+  return (
+    <BaseCheckbox
+      {...rest}
+      indicatorClass={`${edgeClass()} ${own.indicatorClass ?? ""}`.trim()}
+      indicatorStyle={[{ borderWidth: 1.5 }, own.indicatorStyle ?? null]}
     />
   );
 }

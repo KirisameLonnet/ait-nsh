@@ -273,6 +273,15 @@ describe("switch thumb", () => {
     expect(needsDarkDefaultSwitchTrackContrast(false, true)).toBe(false);
     expect(needsDarkDefaultSwitchTrackContrast(true, false)).toBe(false);
   });
+
+  test("light switch off-track uses a visible foreground wash rather than near-white", () => {
+    initThemeBus(BUILTIN_THEME_PRESETS);
+    expect(applyThemeById(AIT_DEFAULT_PRESET.id)).toBe(true);
+    setColorScheme("light");
+    const offFace = control("switch").trackOffFace;
+    expect(offFace).toContain("color-mix");
+    expect(offFace).toContain("26%");
+  });
 });
 
 describe("upstream Ait presets, syntax themes, and sidebar nav model", () => {

@@ -1,6 +1,17 @@
 import { describe, expect, test } from "nsh/test";
 
 import {
+  applyViewportConstraintsToDockLayout,
+  canDesktopAppSidebarShare,
+  clampSplitSizes,
+  MIN_DESKTOP_CENTER_WIDTH,
+  MIN_EXPLORER_SIDEBAR_WIDTH,
+  resolveDesktopAppContentMinimum,
+  resolveDesktopSidebarWidth,
+  resolveExplorerSidebarWidth,
+  shouldYieldExplorerToNavigation,
+} from "./desktop-layout";
+import {
   closeDocks,
   displayedPanels,
   keepDockOpenState,
@@ -8,6 +19,7 @@ import {
   reconcileLayout,
   tabGroups,
 } from "./dock-layout";
+import { resolveStatusBarDensity } from "./StatusBar";
 
 const center = (panelId: string) => ({ panelId, zone: "center" as const });
 const right = (panelId: string) => ({ panelId, zone: "right" as const });
@@ -69,5 +81,75 @@ describe("dock layout", () => {
     expect(
       reconcileLayout(hidden, panels, { activeId: "files", reveal: true }).right?.open,
     ).toBe(true);
+  });
+
+  test("enforces center >= 400, right >= 240, and split min size >= 0.1 at narrow widths", () => {
+    expect(MIN_DESKTOP_CENTER_WIDTH).toBe(400);
+    expect(MIN_EXPLORER_SIDEBAR_WIDTH).toBe(240);
+    // At 900px with 300px sidebar and explorer open, 900 - 300 = 600 < 640: sidebar cannot share.
+    expect(
+      canDesktopAppSidebarShare({
+        contentMinimumWidth: resolveDesktopAppContentMinimum({
+          isSettingsRoute: false,
+          explorerOpen: true,
+        }),
+        requestedSidebarWidth: 300,
+        viewportWidth: 900,
+      }),
+    ).toBe(false);
+    expect(
+      shouldYieldExplorerToNavigation({
+        isCompact: false,
+        explorerOpen: true,
+        requestedSidebarWidth: 300,
+        viewportWidth: 900,
+      }),
+    ).toBe(true);
+    // At 960px with 300px sidebar and explorer open, 960 - 300 = 660 >= 640: both fit.
+    expect(
+      canDesktopAppSidebarShare({
+        contentMinimumWidth: 640,
+        requestedSidebarWidth: 300,
+        viewportWidth: 960,
+      }),
+    ).toBe(true);
+    // Sidebar width clamps so center keeps >= 400.
+    expect(resolveDesktopSidebarWidth({ requestedWidth: 600, viewportWidth: 720 })).toBe(320);
+    // Explorer clamps to >= 240 and <= container - 400.
+    expect(resolveExplorerSidebarWidth({ requestedWidth: 100, containerWidth: 1200 })).toBe(240);
+    expect(resolveExplorerSidebarWidth({ requestedWidth: 500, containerWidth: 700 })).toBe(300);
+    // Dock layout constraints clamp right dock size and hide it if container < 640.
+    const layout = reconcileLayout(undefined, [center("a"), right("files")], { activeId: "a" });
+    const tightFit = applyViewportConstraintsToDockLayout(layout, 680);
+    expect(tightFit.right?.open).toBe(true);
+    expect(tightFit.right?.size).toBe(280);
+    const tooTight = applyViewportConstraintsToDockLayout(layout, 600);
+    expect(tooTight.right?.open).toBe(false);
+    // Split sizes never drop below MIN_SPLIT_SIZE (0.1).
+    const clamped = clampSplitSizes([0.02, 0.98], 2)!;
+    expect(clamped[0]).toBeCloseTo(0.1, 4);
+    expect(clamped[1]).toBeCloseTo(0.9, 4);
+  });
+
+  test("status bar density hides lower-priority items progressively as bar narrows", () => {
+    const wide = resolveStatusBarDensity(1100, "auto");
+    expect(wide.showDisk).toBe(true);
+    expect(wide.showSync).toBe(true);
+    expect(wide.showPr).toBe(true);
+    expect(wide.showDiff).toBe(true);
+    expect(wide.usageMode).toBe("both");
+
+    const medium = resolveStatusBarDensity(600, "auto");
+    expect(medium.showDisk).toBe(false);
+    expect(medium.showSync).toBe(false);
+    expect(medium.showPr).toBe(false);
+    expect(medium.showDiff).toBe(true);
+    expect(medium.showCpuMem).toBe(true);
+    expect(medium.usageMode).toBe("percent");
+
+    const tight = resolveStatusBarDensity(450, "auto");
+    expect(tight.showDiff).toBe(false);
+    expect(tight.showCpuMem).toBe(false);
+    expect(tight.showBranch).toBe(true);
   });
 });

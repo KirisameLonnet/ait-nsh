@@ -10,9 +10,16 @@ export interface SurfacePlatformContext {
   readonly os: SurfacePlatformOs;
   readonly version: string;
   readonly dark?: boolean;
+  /** System "Reduce transparency" preference: falls back to opaque sidebar surface. */
+  readonly reducedTransparency?: boolean;
+  /** System "Increase contrast" preference: falls back to opaque sidebar surface. */
+  readonly highContrast?: boolean;
+  /** Sidebar surface hex color override (defaults to active theme's `ait-sidebar` token). */
+  readonly sidebarColor?: string;
 }
 
 export type FloatingChromeRole =
+  | "window-backdrop"
   | "header"
   | "composer"
   | "sidebar"
@@ -71,16 +78,18 @@ export const SUPPORTS_INTERACTIVE_GLASS = supportsInteractiveGlassFor(
 );
 
 const MACOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, MacOsBackdrop> = {
+  "window-backdrop": { material: "sidebar", blending: "behindWindow", state: "active" },
   header: { material: "headerView", blending: "withinWindow", state: "active" },
   composer: { material: "hudWindow", blending: "withinWindow", state: "active" },
   sidebar: { material: "sidebar", blending: "behindWindow", state: "active" },
   "dock-pill": { material: "hudWindow", blending: "withinWindow", state: "active" },
   "header-bubble": { material: "hudWindow", blending: "withinWindow", state: "active" },
-  popover: { material: "popover", blending: "behindWindow", state: "active" },
+  popover: { material: "sidebar", blending: "behindWindow", state: "active" },
   sheet: { material: "sheet", blending: "withinWindow", state: "active" },
 };
 
 const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
+  "window-backdrop": "regular",
   header: "regular",
   composer: "regular",
   sidebar: "regular",
@@ -90,11 +99,55 @@ const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
   sheet: "thick",
 };
 
+/** Approved translucent tint alphas over the window/sidebar/menu backdrop material. */
+export const BACKDROP_TINT_ALPHA = {
+  dark: 0.72,
+  light: 0.66,
+} as const;
+
 /** Laid over a pane's material: near black in the dark, white in the light. */
 export const PANE_TINT = {
   dark: "rgba(12, 12, 14, 0.72)",
   light: "rgba(255, 255, 255, 0.66)",
 } as const;
+
+/** Ait's own sidebar colors, as `ait-sidebar` resolves in the default theme. */
+const DEFAULT_SIDEBAR = { dark: "#19191b", light: "#fafafa" } as const;
+
+/** Reads optional runtime accessibility flags when exposed by the host runtime. */
+export function prefersOpaqueSurface(ctx?: Pick<SurfacePlatformContext, "reducedTransparency" | "highContrast">): boolean {
+  if (ctx?.reducedTransparency || ctx?.highContrast) return true;
+  const g = globalThis as Record<string, unknown>;
+  const rt = typeof g.reduceTransparency === "function" ? Boolean((g.reduceTransparency as () => unknown)()) : false;
+  const hc = typeof g.highContrast === "function" ? Boolean((g.highContrast as () => unknown)()) : false;
+  return rt || hc;
+}
+
+/**
+ * Computes the tint laid over the shared backdrop material from the active theme's `ait-sidebar`
+ * token, keeping the approved dark/light alphas and falling back to 100% opaque when transparency
+ * is disabled or on non-Apple platforms.
+ */
+export function computeBackdropTint(
+  dark: boolean,
+  sidebarColor: string,
+  opaque: boolean,
+): string {
+  const fallback = dark ? DEFAULT_SIDEBAR.dark : DEFAULT_SIDEBAR.light;
+  const base = sidebarColor && /^#[0-9a-fA-F]{6,8}$/.test(sidebarColor.trim())
+    ? sidebarColor.trim()
+    : fallback;
+  if (opaque) return base.length === 9 ? base.slice(0, 7) : base;
+  // Ait's own theme keeps the tint approved on real Mac windows; other palettes tint with their own.
+  if (base.toLowerCase() === fallback) return dark ? PANE_TINT.dark : PANE_TINT.light;
+  return withAlpha(base, dark ? BACKDROP_TINT_ALPHA.dark : BACKDROP_TINT_ALPHA.light);
+}
+
+function activeSidebarColor(override?: string): string {
+  if (override) return override;
+  const raw = String(token("ait-sidebar") ?? "");
+  return raw;
+}
 
 /**
  * Row states on a pane: translucent layers of the foreground, so they lift off any material (light
@@ -119,38 +172,45 @@ export function computeFloatingChromeSurface(
   options?: { readonly interactive?: boolean; readonly clear?: boolean },
 ): GatedSurfaceProps {
   const tier = resolveSurfaceTier(ctx.os, ctx.version);
+  const opaque = tier === "flat-crisp" || prefersOpaqueSurface(ctx);
+  const dark = ctx.dark ?? colorScheme() === "dark";
+  const sidebarBase = activeSidebarColor(ctx.sidebarColor);
 
-  // 1. Non-Apple (windows / linux / android / web): strictly flat 1px crisp borders, zero glass/blur.
-  // Prevents Android 13+ AGSL RuntimeShaderEffect overhead and Windows/Web backdrop blur cost.
-  if (tier === "flat-crisp") {
+  // 1. Non-Apple (windows / linux / android / web) or reduced transparency / increased contrast:
+  // strictly flat solid surface with zero glass/blur.
+  if (opaque) {
+    const isBackdrop = role === "window-backdrop" || role === "sidebar";
     const bgClass =
       role === "popover"
-        ? "bg-popover"
-        : role === "sidebar"
+        ? "bg-ait-sidebar"
+        : isBackdrop
           ? "bg-ait-sidebar"
           : "bg-card";
     // A pane is told apart by its fill alone: no rule between it and what is beside it.
     const borderClass =
       role === "header"
         ? "border-b border-ait-divider"
-        : role === "sidebar"
+        : isBackdrop
           ? ""
           : "border border-ait-divider";
     return {
       tier,
       class: `glass-none ${bgClass} ${borderClass}`.trim(),
-      style: { glassEffect: "none" },
+      style: {
+        glassEffect: "none",
+        ...(isBackdrop || role === "popover"
+          ? { backgroundColor: computeBackdropTint(dark, sidebarBase, true) }
+          : {}),
+      },
       platformProps: {},
       enablesScrollRefraction: false,
     };
   }
 
-  const dark = ctx.dark ?? colorScheme() === "dark";
-
-  // A sidebar is one sheet of material from the window's top to its bottom: no edge, and a
-  // tint of the theme's own so the wallpaper only leaves a trace of its hue. It stays "active"
-  // so an unfocused window does not turn it into a flat light gray.
-  if (role === "sidebar") {
+  // Unified window backdrop (mounted once at the desktop window root, and also used by standalone
+  // sidebar sheets): one sheet of material tinted by the active theme's `ait-sidebar` token so the
+  // entire window frame and all gaps share one continuous surface.
+  if (role === "window-backdrop" || role === "sidebar") {
     // 26+ draws Liquid Glass; older systems the frosted material behind the window.
     const liquid = tier === "apple-liquid-glass";
     return {
@@ -159,7 +219,7 @@ export function computeFloatingChromeSurface(
       style: {
         glassEffect: liquid ? "regular" : "none",
         borderCurve: "continuous",
-        backgroundColor: dark ? PANE_TINT.dark : PANE_TINT.light,
+        backgroundColor: computeBackdropTint(dark, sidebarBase, false),
       },
       platformProps:
         ctx.os === "ios"
@@ -222,12 +282,68 @@ export function computeFloatingChromeSurface(
   };
 }
 
+export interface OverlayBackdropSurface {
+  readonly style: ViewStyle;
+  readonly popupMacos?: { readonly backdrop: MacOsBackdrop };
+  readonly ios?: { readonly backdropMaterial: BackdropMaterial };
+}
+
 /**
- * Dialogs, forms, menus and popovers need a stable reading surface above scrolling content: the theme's own
- * opaque popover color, so every palette keeps its contrast with `popover-foreground`.
+ * Menus, context menus, submenus, select dropdowns, popovers, and hover cards share the exact same
+ * backdrop material and `ait-sidebar` tint as the window backdrop, with a hairline border.
+ * Falls back to opaque `ait-sidebar` on non-Apple platforms or reduced transparency / high contrast.
  */
-export function overlaySurfaceStyle(): ViewStyle {
+export function computeOverlayBackdropSurface(ctx: SurfacePlatformContext): OverlayBackdropSurface {
+  const tier = resolveSurfaceTier(ctx.os, ctx.version);
+  const opaque = tier === "flat-crisp" || prefersOpaqueSurface(ctx);
+  const dark = ctx.dark ?? colorScheme() === "dark";
+  const sidebarBase = activeSidebarColor(ctx.sidebarColor);
+  const backgroundColor = computeBackdropTint(dark, sidebarBase, opaque);
+
+  if (opaque) {
+    return {
+      style: {
+        glassEffect: "none",
+        backgroundColor,
+        borderColor: token("border"),
+      },
+    };
+  }
+
+  const liquid = tier === "apple-liquid-glass";
+  return {
+    style: {
+      glassEffect: liquid ? "regular" : "none",
+      borderCurve: "continuous",
+      backgroundColor,
+      borderColor: token("border"),
+    },
+    ...(ctx.os === "macos" && !liquid
+      ? { popupMacos: { backdrop: MACOS_MATERIAL_BY_ROLE.popover } }
+      : {}),
+    ...(ctx.os === "ios" ? { ios: { backdropMaterial: IOS_MATERIAL_BY_ROLE.popover } } : {}),
+  };
+}
+
+/** Reactive overlay backdrop surface for menus, context menus, submenus, selects, and popovers. */
+export function overlayBackdropSurface(): OverlayBackdropSurface {
+  return computeOverlayBackdropSurface({
+    os: platform.os,
+    version: platform.version,
+    dark: colorScheme() === "dark",
+  });
+}
+
+/**
+ * Dialogs and form overlays keep a solid opaque reading surface: `token("popover")`.
+ */
+export function modalSurfaceStyle(): ViewStyle {
   return { backgroundColor: token("popover") };
+}
+
+/** Backwards-compatible alias for solid modal dialog/sheet surfaces. */
+export function overlaySurfaceStyle(): ViewStyle {
+  return modalSurfaceStyle();
 }
 
 /**
@@ -276,17 +392,40 @@ export function solidReadingSurface(variant: "canvas" | "elevated" = "canvas"): 
 export function computeThemeSurfacesFor(
   os: SurfacePlatformOs,
   version: string,
+  options?: { readonly reducedTransparency?: boolean; readonly highContrast?: boolean },
 ): ThemePatch["surfaces"] {
   const tier = resolveSurfaceTier(os, version);
-  if (tier !== "flat-crisp") {
+  const opaque = tier === "flat-crisp" || prefersOpaqueSurface(options);
+  const solidModal = {
+    material: null,
+    background: "popover" as const,
+    border: "border" as const,
+    light: { border: "border" as const },
+    dark: { border: "border" as const },
+  };
+  if (!opaque) {
+    const mat = tier === "apple-liquid-glass" ? "glass-regular" : "acrylic";
+    const frostedOverlay = {
+      material: mat as "glass-regular" | "acrylic",
+      border: "border" as const,
+      light: { border: "border" as const },
+      dark: { border: "border" as const },
+    };
     return {
-      chrome: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
-      dock: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
-      overlay: { material: "acrylic", intensity: 1 },
-      modal: { material: "acrylic", intensity: 1 },
-      hint: { material: "acrylic" },
+      chrome: { material: mat },
+      dock: { material: mat },
+      overlay: frostedOverlay,
+      modal: solidModal,
+      hint: frostedOverlay,
     };
   }
+  const flatOverlay = {
+    material: null,
+    background: "popover" as const,
+    border: "border" as const,
+    light: { border: "border" as const },
+    dark: { border: "border" as const },
+  };
   return {
     chrome: {
       material: null,
@@ -300,9 +439,9 @@ export function computeThemeSurfacesFor(
       light: { background: "muted" },
       dark: { background: "card" },
     },
-    overlay: { material: null, border: "border" },
-    modal: { material: null, border: "border" },
-    hint: { material: null, border: "border" },
+    overlay: flatOverlay,
+    modal: solidModal,
+    hint: flatOverlay,
   };
 }
 

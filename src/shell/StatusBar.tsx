@@ -151,7 +151,46 @@ const HOST_DOT: Record<HostConnectionStatus, string> = {
 };
 
 const USAGE_METERS_MIN_WIDTH = 860;
-const SECONDARY_ITEMS_MIN_WIDTH = 640;
+
+export interface StatusBarDensity {
+  readonly usageMode: Exclude<StatusBarUsageMode, "auto">;
+  readonly showNetwork: boolean;
+  readonly showAppVersion: boolean;
+  readonly showDisk: boolean;
+  readonly showSync: boolean;
+  readonly showPr: boolean;
+  readonly showDiff: boolean;
+  readonly showCpuMem: boolean;
+  readonly showBranch: boolean;
+  readonly branchMaxWidth: number;
+  readonly hostMaxWidth: number;
+}
+
+/**
+ * Priority-based visibility for the desktop status bar as its container narrows.
+ * Always keeps host (left) and tasks/pinned usage (right) unclipped; hides lower-priority
+ * metrics first so right-end controls stay intact at 900px and narrower widths.
+ */
+export function resolveStatusBarDensity(
+  width: number,
+  setting: StatusBarUsageMode | undefined,
+): StatusBarDensity {
+  const w = width > 0 ? width : 1280;
+  const autoUsage: "percent" | "both" = w >= USAGE_METERS_MIN_WIDTH ? "both" : "percent";
+  return {
+    usageMode: setting && setting !== "auto" ? setting : autoUsage,
+    showNetwork: w >= 780,
+    showAppVersion: w >= 760,
+    showDisk: w >= 700,
+    showSync: w >= 660,
+    showPr: w >= 620,
+    showDiff: w >= 580,
+    showCpuMem: w >= 500,
+    showBranch: w >= 400,
+    branchMaxWidth: w >= 760 ? 180 : w >= 600 ? 120 : 90,
+    hostMaxWidth: w >= 600 ? 160 : 120,
+  };
+}
 
 function formatPercent(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -202,15 +241,6 @@ function memoryPercent(metrics: HostSystemMetrics | undefined): number | null {
   return (metrics.memoryUsedBytes / metrics.memoryTotalBytes) * 100;
 }
 
-function resolveUsageMode(
-  width: number,
-  setting: StatusBarUsageMode | undefined,
-): "percent" | "meter" | "both" {
-  const mode = setting ?? "auto";
-  if (mode !== "auto") return mode;
-  return width >= USAGE_METERS_MIN_WIDTH ? "both" : "percent";
-}
-
 type MonitorState = "offline" | "upgrade" | "failed" | "loading" | null;
 
 export function StatusBar() {
@@ -252,11 +282,12 @@ export function StatusBar() {
   const sysDisk = computed(() => systemDisk(liveMetrics()));
   const diskPct = computed(() => diskUsedPercent(sysDisk()));
 
-  const width = computed(() => windowSize().width);
-  const showSecondary = computed(() => width() >= SECONDARY_ITEMS_MIN_WIDTH);
-  const usageDrawMode = computed(() =>
-    resolveUsageMode(width(), store.settings().statusBarUsageMode),
+  const barWidth = signal(0);
+  const effectiveWidth = computed(() => (barWidth() > 0 ? barWidth() : windowSize().width));
+  const density = computed(() =>
+    resolveStatusBarDensity(effectiveWidth(), store.settings().statusBarUsageMode),
   );
+  const usageDrawMode = computed(() => density().usageMode);
 
   const shows = (id: StatusBarItemKey) => id === "host" || statusItemsMapSig()[id];
 
@@ -313,18 +344,26 @@ export function StatusBar() {
       <ContextMenuTrigger
         role="toolbar"
         focusable={false}
-        class="min-h-[30px] flex-row items-center gap-3 px-3 py-1"
+        onLayout={(event) => {
+          const w = Math.round(event.bounds.size.width);
+          if (w > 0) barWidth.set(w);
+        }}
+        class="min-h-[30px] flex-row items-center gap-2 overflow-hidden bg-transparent py-1 pr-2 pl-1"
       >
+        <View class="min-w-0 flex-1 flex-row items-center gap-3 overflow-hidden">
         {/* Host group: host (always on), cpu, memory, disk, network */}
         <Popover>
           <PopoverTrigger>
             <View
               role="button"
               accessibilityLabel={`Host status: ${host()?.name ?? "No host"}`}
-              class="min-h-[24px] flex-row items-center gap-2 rounded-md px-2 py-0.5 hover:bg-ait-hover"
+              class="min-h-[24px] shrink-0 flex-row items-center gap-2 rounded-md px-2 py-0.5 hover:bg-ait-hover"
             >
               <View class={HOST_DOT[snapshot()?.status ?? "offline"]} />
-              <Text class="line-clamp-1 max-w-[160px] text-xs font-medium text-foreground">
+              <Text
+                class="line-clamp-1 text-xs font-medium text-foreground"
+                style={{ maxWidth: density().hostMaxWidth }}
+              >
                 {host()?.name ?? "No host"}
               </Text>
             </View>
@@ -437,11 +476,11 @@ export function StatusBar() {
           </PopoverContent>
         </Popover>
 
-        <If when={shows("cpu") && cpuPct() != null}>
+        <If when={shows("cpu") && (density().showCpuMem || cpuAlert()) && cpuPct() != null}>
           <View
             accessible
             accessibilityLabel={`CPU ${formatPercent(cpuPct())}`}
-            class="flex-row items-center gap-1"
+            class="shrink-0 flex-row items-center gap-1"
           >
             <Icon icon={CpuIcon} size={12} tint={token("muted-foreground")} />
             <Text
@@ -452,32 +491,32 @@ export function StatusBar() {
           </View>
         </If>
 
-        <If when={shows("memory") && memPct() != null}>
+        <If when={shows("memory") && density().showCpuMem && memPct() != null}>
           <View
             accessible
             accessibilityLabel={`Memory ${formatPercent(memPct())}`}
-            class="flex-row items-center gap-1"
+            class="shrink-0 flex-row items-center gap-1"
           >
             <Icon icon={MemoryStickIcon} size={12} tint={token("muted-foreground")} />
             <Text class="text-xs text-muted-foreground">{formatPercent(memPct())}</Text>
           </View>
         </If>
 
-        <If when={shows("disk") && showSecondary() && diskPct() != null}>
+        <If when={shows("disk") && density().showDisk && diskPct() != null}>
           <View
             accessible
             accessibilityLabel={`Disk ${formatPercent(diskPct())}`}
-            class="flex-row items-center gap-1"
+            class="shrink-0 flex-row items-center gap-1"
           >
             <Icon icon={HardDriveIcon} size={12} tint={token("muted-foreground")} />
             <Text class="text-xs text-muted-foreground">{formatPercent(diskPct())}</Text>
           </View>
         </If>
 
-        <If when={shows("network")}>
+        <If when={shows("network") && density().showNetwork}>
           <Text
             accessibilityLabel={`Network download ${formatRate(liveMetrics()?.netRxBytesPerSec)} upload ${formatRate(liveMetrics()?.netTxBytesPerSec)}`}
-            class="text-xs text-muted-foreground"
+            class="shrink-0 text-xs text-muted-foreground"
           >
             ↓{formatRate(liveMetrics()?.netRxBytesPerSec)} ↑
             {formatRate(liveMetrics()?.netTxBytesPerSec)}
@@ -485,20 +524,23 @@ export function StatusBar() {
         </If>
 
         {/* Workspace group: branch, sync, diff, pr */}
-        <If when={shows("branch") && workspace()?.branch}>
-          <View class="flex-row items-center gap-1">
+        <If when={shows("branch") && density().showBranch && workspace()?.branch}>
+          <View class="min-w-0 shrink flex-row items-center gap-1">
             <Icon icon={GitBranchIcon} size={12} tint={token("muted-foreground")} />
-            <Text class="line-clamp-1 max-w-[180px] text-xs text-muted-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+            <Text
+              class="min-w-0 shrink line-clamp-1 text-xs text-muted-foreground"
+              style={{ maxWidth: density().branchMaxWidth, numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+            >
               {workspace()?.branch ?? ""}
             </Text>
           </View>
         </If>
 
-        <If when={shows("sync") && showSecondary() && (ahead() > 0 || behind() > 0)}>
+        <If when={shows("sync") && density().showSync && (ahead() > 0 || behind() > 0)}>
           <View
             accessible
             accessibilityLabel={`${ahead()} ahead of remote, ${behind()} behind`}
-            class="flex-row items-center gap-1"
+            class="shrink-0 flex-row items-center gap-1"
           >
             <If when={ahead() > 0}>
               <Icon icon={ArrowUpIcon} size={11} tint={token("muted-foreground")} />
@@ -511,20 +553,20 @@ export function StatusBar() {
           </View>
         </If>
 
-        <If when={shows("diff") && hasDiff()}>
-          <View class="flex-row items-center gap-1">
+        <If when={shows("diff") && density().showDiff && hasDiff()}>
+          <View class="shrink-0 flex-row items-center gap-1">
             <Text class="text-xs text-success">+{workspace()?.diffStats?.additions ?? 0}</Text>
             <Text class="text-xs text-destructive">−{workspace()?.diffStats?.deletions ?? 0}</Text>
           </View>
         </If>
 
-        <If when={shows("pr") ? workspace()?.pr : undefined}>
+        <If when={shows("pr") && density().showPr ? workspace()?.pr : undefined}>
           {(pr) => (
             <View
               role="link"
               accessibilityLabel={`Pull request #${pr().number}`}
               onPress={() => void openUrl(pr().url)}
-              class="flex-row items-center gap-1 rounded px-1 py-0.5 hover:bg-ait-hover"
+              class="shrink-0 flex-row items-center gap-1 rounded px-1 py-0.5 hover:bg-ait-hover"
             >
               <Icon icon={GitPullRequestIcon} size={12} tint={token("muted-foreground")} />
               <Text class="text-xs text-muted-foreground">#{pr().number}</Text>
@@ -540,10 +582,10 @@ export function StatusBar() {
             </View>
           )}
         </If>
+        </View>
 
-        <View class="flex-1" />
-
-        {/* Global group: tasks, usage, appVersion */}
+        {/* Global group: tasks, usage, appVersion — pinned right, never clipped */}
+        <View class="shrink-0 flex-row items-center gap-2">
         <If when={shows("tasks")}>
           <View
             role="button"
@@ -613,9 +655,10 @@ export function StatusBar() {
           </View>
         </If>
 
-        <If when={shows("appVersion")}>
+        <If when={shows("appVersion") && density().showAppVersion}>
           <Text class="text-xs text-muted-foreground">{version()}</Text>
         </If>
+        </View>
       </ContextMenuTrigger>
 
       <ContextMenuContent>

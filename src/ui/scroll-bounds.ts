@@ -44,6 +44,7 @@ export interface ScrollEdgeBounds {
   readonly canScroll: () => boolean;
   readonly onScroll: (event: ScrollEvent) => void;
   readonly onLayout: (event: { readonly bounds: { readonly size: { readonly height: number } } }) => void;
+  readonly onContentLayout: (event: { readonly bounds: { readonly size: { readonly height: number } } }) => void;
 }
 
 /**
@@ -81,6 +82,10 @@ export function createScrollEdgeBounds(options?: {
     onLayout: (event) => {
       viewportHeight = event.bounds.size.height;
       if (contentHeight > 0) sync();
+    },
+    onContentLayout: (event) => {
+      contentHeight = event.bounds.size.height;
+      if (viewportHeight > 0) sync();
     },
   };
 }

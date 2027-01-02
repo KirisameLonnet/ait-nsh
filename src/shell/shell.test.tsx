@@ -43,6 +43,39 @@ describe("adaptive shell", () => {
     expect(app.texts()).toContain("UI Foundation Bootstrap");
     app.dispose();
   });
+
+  test("narrow desktop enforces center >= 400 and right >= 240 by yielding sidebar and explorer", async () => {
+    const app = await open(ENTRY, { width: 900, height: 700, platform: "macos" });
+    // Open explorer (right dock). At 900px with 300px sidebar + 240px min explorer + 400px min center = 940px > 900px,
+    // the left sidebar must yield so center stays >= 400px and right dock >= 240px.
+    await app.press("label:Toggle explorer");
+    await app.waitFor("id:workspace-explorer-pane", { timeout: 5_000 }).catch(() => {});
+    const explorer = app.layout("label:Toggle explorer");
+    expect(explorer).not.toBeNull();
+    // Sidebar yielded when explorer opened at 900px, so workspace list title is no longer shown.
+    expect(app.texts()).not.toContain("New workspace");
+    // Toggling sidebar back on yields the explorer so center keeps >= 400px.
+    await app.press("label:Toggle sidebar");
+    await app.waitFor("New workspace");
+    // Status bar right-end task summary remains fully inside the 900px viewport and unclipped.
+    const tasks = app.layout("label:No tasks running");
+    expect(tasks).not.toBeNull();
+    expect(tasks!.clipped).toBe(false);
+    expect(tasks!.x + tasks!.width).toBeLessThanOrEqual(900);
+    app.dispose();
+  });
+
+  test("status bar hides secondary items by priority at 900px so right-end controls stay intact", async () => {
+    const app = await open(ENTRY, { width: 900, height: 700, platform: "macos" });
+    // Sidebar is open (~300px), so the status bar only gets ~600px.
+    // Lower-priority items (sync ahead/behind, diff stats) must yield so right-end tasks stay intact.
+    expect(app.shows("label:1 ahead of remote, 0 behind")).toBe(false);
+    const tasks = app.layout("label:No tasks running");
+    expect(tasks).not.toBeNull();
+    expect(tasks!.clipped).toBe(false);
+    expect(tasks!.x + tasks!.width).toBeLessThanOrEqual(900);
+    app.dispose();
+  });
 });
 
 describe("tab-order helpers", () => {

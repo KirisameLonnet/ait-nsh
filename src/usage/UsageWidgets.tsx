@@ -109,7 +109,7 @@ function UsageDetailPopoverBody(props: {
 
                 <Progress
                   value={displayPct()}
-                  trackClass="h-1.5 rounded-full bg-border"
+                  trackClass="h-1.5 rounded-full bg-foreground/20"
                   indicatorClass={`h-1.5 rounded-full ${usageToneBarClass(pct(), warning())}`}
                 />
 
@@ -200,7 +200,7 @@ export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
               <View class="w-7">
                 <Progress
                   value={primaryPct()}
-                  trackClass="h-1 rounded-full bg-border"
+                  trackClass="h-1 rounded-full bg-foreground/20"
                   indicatorClass={`h-1 rounded-full ${usageToneBarClass(primaryPct(), primaryWarning())}`}
                 />
               </View>
@@ -287,7 +287,7 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
               <View class="min-w-0 flex-1">
                 <Progress
                   value={pct()}
-                  trackClass="h-1 rounded-full bg-border"
+                  trackClass="h-1 rounded-full bg-foreground/20"
                   indicatorClass={`h-1 rounded-full ${usageToneBarClass(pct(), hasWarning())}`}
                 />
               </View>
