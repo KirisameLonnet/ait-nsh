@@ -78,7 +78,7 @@ describe("the composer against a real daemon", () => {
     await step("a picked file goes with the message", async () => {
       app.onPick(() => [{ name: "notes.txt", data: new TextEncoder().encode("attached notes\n") }]);
       await app.press("label:Attach");
-      await app.press("Files…");
+      await app.press("Upload file");
       await app.waitFor("label:Remove notes.txt", slow);
       await app.type("label:Message", "with a file");
       await app.waitUntil(() => app.enabled("label:Send"), slow);
@@ -150,8 +150,8 @@ describe("the composer against a real daemon", () => {
     });
     await step("a connection lost while creating still makes one agent", async () => {
       await app.press("label:New tab");
-      await app.waitFor("text:New agent", slow);
-      await app.press("text:New agent");
+      await app.waitFor("text:Agent", slow);
+      await app.press("text:Agent");
       await app.waitUntil(() => times("New Agent") > 0, slow);
       ask("lose-create-reply");
       await send("second agent");

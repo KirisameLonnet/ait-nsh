@@ -47,11 +47,11 @@ describe("the app against a real daemon", () => {
     });
     await step("rename and pin", async () => {
       await app.press("label:Workspace actions");
-      await app.waitFor("Pin", slow);
-      await app.press("Pin");
+      await app.waitFor("Pin to top", slow);
+      await app.press("Pin to top");
       await app.press("label:Workspace actions");
       await app.waitFor("Unpin", slow);
-      await app.press("Rename…");
+      await app.press("Rename workspace");
       await app.clear("id:rename-workspace");
       await app.type("id:rename-workspace", "Renamed space");
       await app.submit("id:rename-workspace");
@@ -74,7 +74,7 @@ describe("the app against a real daemon", () => {
       await app.waitFor("Unpin", slow);
       await app.press("Unpin");
       await app.press("label:Workspace actions");
-      await app.waitFor("Pin", slow);
+      await app.waitFor("Pin to top", slow);
     });
   }, 300_000);
 });
