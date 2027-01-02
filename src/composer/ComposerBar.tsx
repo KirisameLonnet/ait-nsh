@@ -19,7 +19,7 @@ import { Input as MessageInput } from "nsh/base";
 
 import type { ComposerAttachment, ComposerPort, DraftAgentConfig, StreamItem } from "@/contracts";
 import { AitStoreContext, DaemonClientContext, InteractionContext } from "@/contracts";
-import { DESKTOP_TOKENS, isMobileLayout } from "@/theme";
+import { DESKTOP_TOKENS, designTokens, isMobileLayout } from "@/theme";
 import {
   Button,
   Dialog,
@@ -56,7 +56,13 @@ import {
 } from "./drafts";
 import { createField } from "./field";
 import { ArrowUpIcon, MicIcon, StopIcon, WaveIcon } from "./icons";
-import { hideComposerFailure, isNewSendFailure, showComposerFailure, sideQuestionFailure } from "./failure";
+import {
+  hideComposerFailure,
+  isNewSendFailure,
+  showComposerFailure,
+  showComposerFailureLine,
+  sideQuestionFailure,
+} from "./failure";
 import { isAgentBusy, resolveComposerToolbarLayout, SEND_BEHAVIOR_LABEL } from "./logic";
 import { readLocalFiles } from "./local-files";
 import { CapsuleDock, type TodoItem } from "./CapsuleDock";
@@ -171,18 +177,16 @@ export function ComposerBar(props: ComposerBarProps) {
   // Local state resets on an agent/draft switch only, not whenever the caller's expression re-runs.
   const composerKey = computed(() => own.agentId ?? own.draftId ?? "");
   const isDraft = () => !own.agentId && !!own.draftId;
+  const currentScope = () => ({
+    serverId: serverId() || undefined,
+    workspaceId: workspaceId() || undefined,
+    agentId: own.agentId,
+  });
   const fail = (title: string, cause?: unknown) =>
-    showComposerFailure(composerKey(), title, cause, {
-      serverId: serverId() || undefined,
-      workspaceId: workspaceId() || undefined,
-      agentId: own.agentId,
-    });
+    showComposerFailure(composerKey(), title, cause, currentScope());
   /** From the controls, which say what failed and why in one line. */
-  const failLine = (message: string) => {
-    const at = message.indexOf(": ");
-    if (at < 0) fail(message);
-    else fail(message.slice(0, at), message.slice(at + 2));
-  };
+  const failLine = (message: string) =>
+    showComposerFailureLine(composerKey(), message, currentScope());
   const dictating = () =>
     (store.dictationState().active || !!store.dictationState().error) &&
     (dictationOwner() ?? composerKey()) === composerKey();
@@ -295,8 +299,11 @@ export function ComposerBar(props: ComposerBarProps) {
   effect(() => {
     const failure = sendError();
     const key = composerKey();
+    const scope = currentScope();
     untracked(() => {
-      if (isNewSendFailure(key, failure)) queueMicrotask(() => failLine(failure));
+      if (isNewSendFailure(key, failure)) {
+        queueMicrotask(() => showComposerFailureLine(key, failure, scope));
+      }
     });
   });
 
@@ -463,10 +470,20 @@ export function ComposerBar(props: ComposerBarProps) {
     const sent = () => {
       if (hasReview) store.clearReviewCommentDrafts(workspaceKey, host);
     };
-    hideComposerFailure(composerKey());
+    const key = composerKey();
+    const scope = currentScope();
+    hideComposerFailure(key);
     fullscreen.set(false);
-    // What became of a message that failed shows in the composer's view.
-    const failed = () => {};
+    // If the send rejects without transitioning `sendError` through `""` (e.g. retrying with the
+    // same error or a synchronous pre-send rejection), show the failure card once here.
+    const failed = (cause: unknown) => {
+      const fromView = untracked(sendError);
+      const message =
+        fromView || `Not sent: ${(cause instanceof Error ? cause.message : String(cause)).replace(/^Error:\s*/u, "")}`;
+      if (isNewSendFailure(key, message)) {
+        showComposerFailureLine(key, message, scope);
+      }
+    };
     const draftId = own.draftId;
     if (!isDraft() || !draftId) {
       void current.submit(behavior).then(sent, failed);
@@ -543,6 +560,13 @@ export function ComposerBar(props: ComposerBarProps) {
         return;
       case "clientCommand":
         return void runCommand(action.name, action.arguments);
+      case "resolveCommand": {
+        const current = port();
+        if (current?.resolveCommand) {
+          void current.resolveCommand(action.behavior).then((next) => run(next));
+        }
+        return;
+      }
     }
   }
 
@@ -714,10 +738,13 @@ export function ComposerBar(props: ComposerBarProps) {
                 pasteMaxSize={ATTACHMENT_MAX_BYTES}
                 class={
                   isMobileLayout()
-                    ? "min-h-12 max-h-48 bg-transparent px-4 pt-3.5 pb-2 text-[15px] text-foreground"
-                    : "min-h-11 max-h-48 bg-transparent px-2.5 py-2 text-[15px] leading-[21px] text-foreground"
+                    ? "max-h-48 bg-transparent px-4 pt-3.5 pb-2 text-[15px] text-foreground"
+                    : "max-h-48 bg-transparent px-2.5 py-2 text-[15px] leading-[21px] text-foreground"
                 }
-                style={{ placeholderColor: token("ait-placeholder") }}
+                style={{
+                  minHeight: designTokens().composerMinInputHeight,
+                  placeholderColor: token("ait-placeholder"),
+                }}
                 onChange={({ value }) => {
                   hideComposerFailure(composerKey());
                   field.type(value);

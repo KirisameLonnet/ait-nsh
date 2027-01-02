@@ -1,4 +1,7 @@
 import type { QuestionItemSpec } from "@/ui/questionnaire";
+import type { UiDensity } from "./appearance";
+
+export * from "./appearance";
 
 // ============================================================================
 // 1. Hosts & Connections
@@ -558,6 +561,8 @@ export type ToolCallDetail =
 
 export interface TurnChangesSummary {
   readonly turnId: string;
+  /** Timeline row id of the recorded `turn-changes` snapshot, when present. */
+  readonly anchorId?: string;
   readonly files: readonly DiffFileSummary[];
   readonly totalAdditions: number;
   readonly totalDeletions: number;
@@ -663,9 +668,14 @@ export type StreamItem =
   | (StreamItemBase & {
       readonly kind: "compaction";
       readonly status: "loading" | "completed" | "failed";
+      readonly trigger?: "auto" | "manual";
       readonly tokensBefore?: number;
       readonly tokensAfter?: number;
       readonly summary?: string;
+    })
+  | (StreamItemBase & {
+      readonly kind: "turn_changes";
+      readonly changes: TurnChangesSummary;
     })
   | (StreamItemBase & {
       readonly kind: "voice";
@@ -975,6 +985,8 @@ export interface AgentHistoryEntry {
   readonly cwd: string;
   readonly projectName?: string;
   readonly workspaceName?: string;
+  readonly branch?: string;
+  readonly pendingPermissionCount?: number;
   readonly archivedAt?: number;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -1268,6 +1280,7 @@ export interface AppSettings {
   readonly uiFontSize: number;
   readonly bodyFontSize: number;
   readonly codeFontSize: number;
+  readonly uiDensity?: UiDensity;
   readonly readingMaxWidth: number;
   readonly terminalScrollback: number;
   readonly experimentalFeatures: boolean;

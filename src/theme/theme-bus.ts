@@ -1,4 +1,14 @@
-import { accentColor, colorScheme, computed, effect, platform, setColorScheme, signal, Storage } from "nsh";
+import {
+  accentColor,
+  colorScheme,
+  computed,
+  effect,
+  platform,
+  setColorScheme,
+  setFontScale,
+  signal,
+  Storage,
+} from "nsh";
 import {
   type AppTheme,
   type CorePalette,
@@ -10,10 +20,21 @@ import appleBase from "shadcn-nsh/themes/apple";
 import shadcnBase from "shadcn-nsh/themes/shadcn";
 
 import {
-  AIT_THEME_CONTROLS,
+  DEFAULT_UI_DENSITY,
+  DEFAULT_UI_FONT_SIZE,
+  isFontFamilyInstalled,
+  normalizeFontFamily,
+  normalizeUiDensity,
+  resolveUiFontScale,
+  type UiDensity,
+} from "@/contracts";
+
+import {
   AIT_THEME_FEEDBACK,
-  AIT_THEME_METRICS,
   AIT_THEME_MOTION,
+  buildThemeControls,
+  buildThemeMetrics,
+  setUiDensity,
 } from "./design-tokens";
 import {
   applyGrayscaleHierarchy,
@@ -119,6 +140,9 @@ const DEFAULT_DARK_SYNTAX: SyntaxThemeMap = {
 const activeThemeIdSig = signal<string>("ait-quiet-default");
 const appearanceModeSig = signal<AppearanceMode>("system");
 const syntaxThemeIdSig = signal<SyntaxThemeId | null>(null);
+const uiFontFamilyOverrideSig = signal<string>("");
+const monoFontFamilyOverrideSig = signal<string>("");
+const uiDensityOverrideSig = signal<UiDensity>(DEFAULT_UI_DENSITY);
 const materialConfigSig = signal<MaterialPaletteConfig>({
   seedHex: DEFAULT_MATERIAL_SEED,
   variant: DEFAULT_MATERIAL_VARIANT,
@@ -134,6 +158,12 @@ export const activeThemeId = () => activeThemeIdSig();
 export const appearanceMode = () => appearanceModeSig();
 export const resolvedColorScheme = () => colorScheme();
 export const syntaxThemeId = () => syntaxThemeIdSig();
+export const activeUiFontFamilyOverride = () => uiFontFamilyOverrideSig();
+export const activeMonoFontFamilyOverride = () => monoFontFamilyOverrideSig();
+export const activeUiDensityOverride = () => uiDensityOverrideSig();
+export const effectiveUiFontFamily = (): string | undefined => uiFontFamilyOverrideSig() || undefined;
+export const effectiveMonoFontFamily = (): string | undefined =>
+  monoFontFamilyOverrideSig() || undefined;
 export const materialConfig = () => materialConfigSig();
 export const materialSeedHex = () => materialConfigSig().seedHex;
 export const materialVariant = () => materialConfigSig().variant;
@@ -254,6 +284,12 @@ function isSyntaxMap(val: unknown): val is SyntaxThemeMap {
   return typeof val === "object" && val !== null && !Array.isArray(val);
 }
 
+export interface ThemeTypographyOverrides {
+  readonly uiFontFamily?: string;
+  readonly monoFontFamily?: string;
+  readonly uiDensity?: UiDensity;
+}
+
 /**
  * Compiles a standard shadcn / tweakcn / ELY JSON theme into a platform-gated
  * `shadcn-nsh` `AppTheme`, preserving NSH 0.12 `syntax` highlighting palettes.
@@ -263,15 +299,29 @@ export function compileThemeJson(
   label: string,
   json: StandardShadcnThemeJson,
   syntaxOverride?: SyntaxThemeId | null,
+  typography?: ThemeTypographyOverrides,
 ): AppTheme {
   const base = IS_APPLE_PLATFORM ? appleBase : shadcnBase;
   const radius = parseRadiusPoints(json.cssVars.theme?.radius);
-  const fontSans = json.cssVars.theme?.["font-sans"]
+  const presetFontSans = json.cssVars.theme?.["font-sans"]
     ? String(json.cssVars.theme["font-sans"])
     : undefined;
-  const fontMono = json.cssVars.theme?.["font-mono"]
+  const presetFontMono = json.cssVars.theme?.["font-mono"]
     ? String(json.cssVars.theme["font-mono"])
     : undefined;
+  const overrideSans = normalizeFontFamily(
+    typography?.uiFontFamily !== undefined ? typography.uiFontFamily : uiFontFamilyOverrideSig(),
+  );
+  const overrideMono = normalizeFontFamily(
+    typography?.monoFontFamily !== undefined
+      ? typography.monoFontFamily
+      : monoFontFamilyOverrideSig(),
+  );
+  const fontSans = overrideSans || presetFontSans;
+  const fontMono = overrideMono || presetFontMono;
+  const density = normalizeUiDensity(
+    typography?.uiDensity !== undefined ? typography.uiDensity : uiDensityOverrideSig(),
+  );
 
   const compiled = defineTheme({
     id,
@@ -306,8 +356,8 @@ export function compileThemeJson(
             },
           }),
     },
-    metrics: AIT_THEME_METRICS,
-    controls: AIT_THEME_CONTROLS,
+    metrics: buildThemeMetrics(density),
+    controls: buildThemeControls(density),
     feedback: AIT_THEME_FEEDBACK,
     motion: AIT_THEME_MOTION,
     surfaces: surfaceGateThemeSurfaces(),
@@ -344,7 +394,7 @@ function busApplyKey(activeId: string): string {
     activeId,
     syntaxThemeId: syntaxThemeIdSig(),
   });
-  return `${base}|${cfg.seedHex}|${cfg.variant}|${cfg.contrast}`;
+  return `${base}|${cfg.seedHex}|${cfg.variant}|${cfg.contrast}|${uiFontFamilyOverrideSig()}|${monoFontFamilyOverrideSig()}|${uiDensityOverrideSig()}`;
 }
 
 function persistMaterialConfig(): void {
@@ -512,6 +562,61 @@ export function setSyntaxTheme(id: SyntaxThemeId, persist = true): boolean {
   }
   const effective = resolveBusEffectivePreset(activeThemeIdSig(), allThemePresets());
   return effective ? commitEffectiveTheme(activeThemeIdSig(), effective, false) : false;
+}
+
+export interface AppearancePreferencesInput {
+  readonly uiFontFamily?: unknown;
+  readonly monoFontFamily?: unknown;
+  readonly uiFontSize?: unknown;
+  readonly uiDensity?: unknown;
+  readonly installedFonts?: readonly { readonly family: string }[];
+}
+
+/**
+ * Applies user font family, UI font scale (`setFontScale`), and component density preferences
+ * app-wide in a single atomic frame. Safe on invalid/out-of-range inputs and idempotent when
+ * nothing changed.
+ */
+export function applyAppearancePreferences(input: AppearancePreferencesInput): boolean {
+  const rawUiFont = normalizeFontFamily(input.uiFontFamily);
+  const rawMonoFont = normalizeFontFamily(input.monoFontFamily);
+  const installed = input.installedFonts ?? [];
+  const nextUiFont =
+    installed.length > 0 && !isFontFamilyInstalled(rawUiFont, installed) ? "" : rawUiFont;
+  const nextMonoFont =
+    installed.length > 0 && !isFontFamilyInstalled(rawMonoFont, installed) ? "" : rawMonoFont;
+  const nextDensity = normalizeUiDensity(input.uiDensity);
+
+  // Apply text scale immediately (default 13pt -> "system" so mobile respects OS text sizing).
+  const scale = resolveUiFontScale(input.uiFontSize ?? DEFAULT_UI_FONT_SIZE);
+  setFontScale(scale);
+
+  // Apply density token signal so reactive `designTokens()` readers update immediately.
+  setUiDensity(nextDensity);
+
+  const themeChanged =
+    uiFontFamilyOverrideSig() !== nextUiFont ||
+    monoFontFamilyOverrideSig() !== nextMonoFont ||
+    uiDensityOverrideSig() !== nextDensity;
+
+  if (!themeChanged) return true;
+
+  uiFontFamilyOverrideSig.set(nextUiFont);
+  monoFontFamilyOverrideSig.set(nextMonoFont);
+  uiDensityOverrideSig.set(nextDensity);
+
+  const effective = resolveBusEffectivePreset(activeThemeIdSig(), allThemePresets());
+  return effective ? commitEffectiveTheme(activeThemeIdSig(), effective, false) : true;
+}
+
+/** Restores font family, UI text scale, and density overrides back to their untouched defaults. */
+export function resetAppearancePreferences(): boolean {
+  return applyAppearancePreferences({
+    uiFontFamily: "",
+    monoFontFamily: "",
+    uiFontSize: DEFAULT_UI_FONT_SIZE,
+    uiDensity: DEFAULT_UI_DENSITY,
+  });
 }
 
 /**

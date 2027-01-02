@@ -159,6 +159,8 @@ function rowSearchText(row: TimelineRow): string {
       return `${item.title}\n${item.body ?? ""}`;
     case "compaction":
       return item.summary ?? "Context compacted";
+    case "turn_changes":
+      return item.changes.files.map((file) => file.path).join(" ");
     case "voice":
       return item.transcript ?? "";
   }

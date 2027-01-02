@@ -2,6 +2,7 @@
 
 pub mod binary;
 pub mod environment;
+pub mod fonts;
 pub mod listen;
 pub mod log;
 pub mod manager;
@@ -34,7 +35,7 @@ use self::settings::SettingsStore;
 use self::ssh::SshConnector;
 use crate::{
     DaemonBinary, DaemonPhase, DaemonSettings, DaemonStatus, EditorTargetInfo, OpenEditorRequest,
-    ShellEnvReport, StopConfirmation,
+    ShellEnvReport, StopConfirmation, SystemFontInfo,
 };
 
 /// Whether this desktop OS supports running the bundled local `aitd` daemon.
@@ -389,6 +390,13 @@ impl HostRuntime {
     pub fn check_directory(&self, path: String) -> bool {
         let _ = self;
         opener::check_directory(&path)
+    }
+
+    /// Lists installed font families on this machine, sorted alphabetically.
+    pub fn list_system_fonts(&self) -> Vec<SystemFontInfo> {
+        let env = self.environment().current();
+        let home = home_dir_from_env(&env);
+        fonts::list_system_fonts(&env, &home)
     }
 }
 

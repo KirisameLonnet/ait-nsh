@@ -13,7 +13,11 @@ import {
   type QueuedMessageItem,
   type SubagentSummary,
 } from "@/contracts";
-import { NotificationToaster } from "@/notifications";
+import {
+  defaultNotificationStore,
+  dismissNotification,
+  NotificationToaster,
+} from "@/notifications";
 import { initThemeBus } from "@/theme/theme-bus";
 import { BUILTIN_THEME_PRESETS } from "@/theme/presets";
 
@@ -86,6 +90,7 @@ const store = {
 const daemon = {
   ...createMockDaemonClient(),
   async removeQueuedMessage(_id: string, queuedId: string) {
+    if (queuedId === "q2") throw new Error("queue locked");
     record(`remove:${queuedId}`);
   },
   async stopSubagent(_parent: string, id: string) {
@@ -180,6 +185,28 @@ mount(() => (
             const target = composer(shownAgent()!);
             target.setText("kept words");
             target.patch({ error: { code: "core_connection_lost", message: "lost", retryable: false } });
+          })}
+          {control("Fail send immediately", () => {
+            const target = composer(shownAgent()!);
+            target.setText("retry me");
+            target.submit = async () => {
+              target.patch({ error: { code: "core_offline", message: "Host offline", retryable: true } });
+              throw new Error("Host offline");
+            };
+          })}
+          {control("Dismiss card only", () => {
+            dismissNotification(`composer:${shownAgent()!}`);
+          })}
+          {control("Fail then switch agent", () => {
+            const target = composer(shownAgent()!);
+            target.patch({ error: { code: "core_offline", message: "Switch race", retryable: true } });
+            queueMicrotask(() => shownAgent.set(other.id));
+          })}
+          {control("Record last notification scope", () => {
+            const latest = defaultNotificationStore.records()[0];
+            record(
+              `scope:${latest?.scope?.serverId ?? ""}/${latest?.scope?.workspaceId ?? ""}/${latest?.scope?.agentId ?? ""}`,
+            );
           })}
           <View style={boxWidth() != null ? { width: boxWidth() } : undefined}>
             <ComposerBar

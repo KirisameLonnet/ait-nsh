@@ -2,11 +2,13 @@ import { describe, expect, test } from "nsh/test";
 
 import { applyTimeline, applyTree } from "./bind";
 import { toSchedule, toUsage } from "./convert/catalog";
-import { readTurnSnapshot, snapshotDiff, toDiffResult, turnDiff } from "./convert/diff";
+import { findTurnDiffInRows, readTurnSnapshot, snapshotDiff, toDiffResult, turnDiff } from "./convert/diff";
 import { toPermission, toStreamState, toToolDetail } from "./convert/stream";
 import { toAgent, toAgentStatus, toFeatureFlags, toMetrics, toWorkspace } from "./convert/tree";
 import { gitRequest } from "./daemon-workspace";
 import { agentView, sampleTree } from "./testing";
+import { computeTurnStates, projectWorkGroup, turnStateFor } from "../stream/work-details";
+import type { ProcessStreamItem } from "../stream/work-details";
 
 const row = (id: string, body: unknown, lane = "tail") =>
   ({ id, lane, turnId: "t1", seq: 1, atMs: 1, body }) as never;
@@ -107,6 +109,172 @@ describe("conversions", () => {
       `diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n${patch}`,
     );
     expect(snapshotDiff(files, "src/b.ts")).toBe(undefined);
+  });
+
+  test("turn-changes in a tool-only turn never attach to the previous turn's answer", () => {
+    const untagged = (id: string, body: unknown, turnId: string | null = null) =>
+      ({ id, lane: "tail", turnId, seq: 1, atMs: 1, body }) as never;
+    const wire = (path: string) => ({
+      type: "plugin",
+      pluginId: "ait",
+      kind: "turn-changes",
+      version: 1,
+      id: `tc-${path}`,
+      data: {
+        files: [{ path, added: false, deleted: false, additions: 1, deletions: 0, patch: "@@ -1,1 +1,2 @@\n+x\n" }],
+      },
+    });
+    const rows = [
+      untagged("msg:1", { kind: "user_message", text: "first", messageId: "1", delivery: "delivered", imageCount: 0, imageSources: [], voiceTranscript: [], author: null, origin: null, rewindModes: [], wire: {} }),
+      untagged("seq:2", { kind: "assistant_message", text: "done", streaming: false }),
+      untagged("turn:msg:1", { kind: "turn_footer", running: false, startedAtMs: 1, endedAtMs: 2, outcome: "completed" }),
+      untagged("msg:2", { kind: "user_message", text: "second", messageId: "2", delivery: "delivered", imageCount: 0, imageSources: [], voiceTranscript: [], author: null, origin: null, rewindModes: [], wire: {} }),
+      untagged("tool:1", { kind: "tool_call", call: { callId: "c1", name: "edit", status: "completed", summary: "edit", detail: { type: "edit", filePath: "src/b.ts" }, error: null, expanded: false } }),
+      untagged("seq:5", { kind: "plugin", wire: wire("src/b.ts") }),
+    ];
+    const state = toStreamState(snapshot(rows));
+    const prevAnswer = state.tail.find((item) => item.id === "seq:2");
+    expect((prevAnswer as { changes?: unknown })?.changes).toBe(undefined);
+    const turnChanges = state.tail.find((item) => item.kind === "turn_changes");
+    expect(turnChanges).toMatchObject({
+      kind: "turn_changes",
+      changes: {
+        files: [{ path: "src/b.ts", status: "modified", additions: 1, deletions: 0 }],
+        totalAdditions: 1,
+        totalDeletions: 0,
+      },
+    });
+    // Diff lookup finds untagged turn-changes by its synthetic turnId, by empty turnId, and when
+    // the answer has a turnId while the plugin row does not.
+    const syntheticTurnId = (turnChanges as { changes: { turnId: string } }).changes.turnId;
+    expect(findTurnDiffInRows(rows, syntheticTurnId, "src/b.ts")?.patch).toContain("src/b.ts");
+    expect(findTurnDiffInRows(rows, "", "src/b.ts")?.patch).toContain("src/b.ts");
+    const mixedRows = [
+      untagged("a1", { kind: "assistant_message", text: "hi", streaming: false }, "t-mixed"),
+      untagged("p1", { kind: "plugin", wire: wire("src/c.ts") }, null),
+    ];
+    expect(findTurnDiffInRows(mixedRows, "t-mixed", "src/c.ts")?.patch).toContain("src/c.ts");
+  });
+
+  test("compaction rows preserve trigger (auto/manual) and status", () => {
+    const autoRow = row("c1", { kind: "compaction", status: "completed", trigger: "auto", preTokens: 12000 });
+    const manualRow = row("c2", { kind: "compaction", status: "completed", trigger: "manual", preTokens: null });
+    const state = toStreamState(snapshot([autoRow, manualRow]));
+    expect(state.tail[0]).toMatchObject({ kind: "compaction", status: "completed", trigger: "auto", tokensBefore: 12000 });
+    expect(state.tail[1]).toMatchObject({ kind: "compaction", status: "completed", trigger: "manual" });
+  });
+
+  test("steered turn steps stay flat end-to-end from Rust-projected rows with and without turnId", () => {
+    for (const withTurnId of [true, false]) {
+      const tid = (id: string) => (withTurnId ? id : null);
+      const r = (id: string, turnId: string | null, body: unknown) =>
+        ({ id, lane: "tail", turnId, seq: 1, atMs: 100, body }) as never;
+      const userBody = (text: string, messageId: string) => ({
+        kind: "user_message",
+        text,
+        messageId,
+        delivery: "delivered",
+        imageCount: 0,
+        imageSources: [],
+        voiceTranscript: [],
+        author: null,
+        origin: null,
+        rewindModes: [],
+        wire: {},
+      });
+      const toolBody = (callId: string, command: string) => ({
+        kind: "tool_call",
+        call: {
+          callId,
+          name: "shell",
+          status: "completed",
+          summary: command,
+          detail: { type: "shell", command, exitCode: 0 },
+          error: null,
+          expanded: false,
+        },
+      });
+      const runningRows = [
+        r("msg:a", tid("t0"), userBody("old", "a")),
+        r("tool:0", tid("t0"), toolBody("0", "echo old")),
+        r("seq:3", tid("t0"), { kind: "assistant_message", text: "finished", streaming: false }),
+        r(withTurnId ? "turn:t0" : "turn:msg:a", tid("t0"), {
+          kind: "turn_footer",
+          running: false,
+          startedAtMs: 10,
+          endedAtMs: 20,
+          outcome: "completed",
+        }),
+        r("msg:b", tid("t1"), userBody("two", "b")),
+        r("tool:1", tid("t1"), toolBody("1", "ls")),
+        r(withTurnId ? "turn:t1" : "turn:msg:b", tid("t1"), {
+          kind: "turn_footer",
+          running: true,
+          startedAtMs: 100,
+          endedAtMs: null,
+          outcome: null,
+        }),
+        r("msg:c", tid("t2"), userBody("also", "c")),
+        r("tool:2", tid("t2"), toolBody("2", "pwd")),
+        r(withTurnId ? "turn:t2" : "turn:msg:c", tid("t2"), {
+          kind: "turn_footer",
+          running: true,
+          startedAtMs: 100,
+          endedAtMs: null,
+          outcome: null,
+        }),
+      ];
+      const runningState = toStreamState(snapshot(runningRows));
+      const runningStates = computeTurnStates(runningState.tail, {
+        agentStatus: "running",
+        runningTurnIds: runningState.runningTurnIds,
+      });
+      const oldTool = runningState.tail.find((i) => i.id === "tool:0") as ProcessStreamItem;
+      const steeredTool = runningState.tail.find((i) => i.id === "tool:1") as ProcessStreamItem;
+      expect(
+        projectWorkGroup({
+          items: [oldTool],
+          level: "detailed",
+          turnState: turnStateFor(runningStates, oldTool.turnId),
+          closedByFollowingItem: true,
+          autoExpandReasoning: false,
+          manualGroupOpen: null,
+        }).presentation,
+      ).toBe("collapsible");
+      expect(
+        projectWorkGroup({
+          items: [steeredTool],
+          level: "detailed",
+          turnState: turnStateFor(runningStates, steeredTool.turnId),
+          closedByFollowingItem: true,
+          autoExpandReasoning: false,
+          manualGroupOpen: null,
+        }).presentation,
+      ).toBe("flat");
+
+      const idleRows = runningRows.map((one: Record<string, unknown>) => {
+        const body = one.body as Record<string, unknown>;
+        return (body.kind === "turn_footer" && body.running
+          ? { ...one, body: { ...body, running: false, endedAtMs: 200, outcome: "completed" } }
+          : one) as never;
+      });
+      const idleState = toStreamState(snapshot(idleRows));
+      const idleStates = computeTurnStates(idleState.tail, {
+        agentStatus: "idle",
+        runningTurnIds: idleState.runningTurnIds,
+      });
+      const settledTool = idleState.tail.find((i) => i.id === "tool:1") as ProcessStreamItem;
+      expect(
+        projectWorkGroup({
+          items: [settledTool],
+          level: "detailed",
+          turnState: turnStateFor(idleStates, settledTool.turnId),
+          closedByFollowingItem: true,
+          autoExpandReasoning: false,
+          manualGroupOpen: null,
+        }).presentation,
+      ).toBe("collapsible");
+    }
   });
 
   test("user messages carry imageSources, voiceTranscript, and author", () => {

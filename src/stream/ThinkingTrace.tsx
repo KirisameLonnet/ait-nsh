@@ -1,12 +1,18 @@
 import { computed, horizontalSizeClass, Scroll, signal, Text, View } from "nsh";
+import type { TextViewStyles } from "nsh/base";
 
 import {
   AitStoreContext,
+  compensateUiFontScale,
+  DEFAULT_BODY_FONT_SIZE,
+  DEFAULT_UI_FONT_SIZE,
+  reasoningTargetFontSize,
   type PanelHostZone,
   type ToolDetailDensity,
   type WorkDetailLevel,
   type WorkspaceTabTarget,
 } from "@/contracts";
+import { effectiveMonoFontFamily } from "@/theme";
 import {
   BrainIcon,
   TextView,
@@ -37,6 +43,34 @@ export {
   type ThoughtStreamItem,
   type ToolCallStreamItem,
 };
+
+function computeReasoningStyles(
+  bodyFontSize: number,
+  uiFontSize: number,
+): TextViewStyles | undefined {
+  const mono = effectiveMonoFontFamily();
+  if (
+    bodyFontSize === DEFAULT_BODY_FONT_SIZE &&
+    uiFontSize === DEFAULT_UI_FONT_SIZE &&
+    !mono
+  ) {
+    return undefined;
+  }
+  const target = reasoningTargetFontSize(bodyFontSize);
+  const pt = compensateUiFontScale(target, uiFontSize);
+  return {
+    root: {
+      fontSize: pt,
+      lineHeight: Math.round(pt * 1.5),
+    },
+    ...(mono
+      ? {
+          code: { fontFamily: mono },
+          codeBlockCode: { fontFamily: mono },
+        }
+      : {}),
+  };
+}
 
 function thoughtTitle(thought: ThoughtStreamItem): string {
   if (thought.streaming) return "Thinking...";
@@ -252,6 +286,10 @@ export function WorkGroup(props: WorkGroupProps) {
           markdown={thought().text.trim()}
           selectable
           options={{ streaming: thought().streaming }}
+          styles={computeReasoningStyles(
+            store.settings().bodyFontSize,
+            store.settings().uiFontSize,
+          )}
           class="text-xs text-muted-foreground"
         />
       </TraceQuietRow>
@@ -410,6 +448,10 @@ export function WorkGroup(props: WorkGroupProps) {
                     markdown={combinedThoughtText()}
                     selectable
                     options={{ streaming: isAnyThoughtStreaming() }}
+                    styles={computeReasoningStyles(
+                      store.settings().bodyFontSize,
+                      store.settings().uiFontSize,
+                    )}
                     class="text-xs text-muted-foreground"
                   />
                 </TraceQuietRow>
@@ -506,6 +548,10 @@ export function ThinkingGroup(props: ThinkingGroupProps) {
               markdown={combinedText()}
               selectable
               options={{ streaming: isStreaming() }}
+              styles={computeReasoningStyles(
+                store.settings().bodyFontSize,
+                store.settings().uiFontSize,
+              )}
               class="text-xs text-muted-foreground"
             />
           </TraceQuietRow>
