@@ -284,6 +284,8 @@ pub(crate) fn build_frame_instances(
         let abs_row = snapshot.viewport_top + row;
         let row_y = (row as f32) * ch;
         let mut col = 0usize;
+        // A run without a ligature is drawn cell by cell: not looked at again from each of them.
+        let mut plain_until = 0usize;
         while col < cols {
             let cell_index = row * cols + col;
             let cell = &snapshot.cells[cell_index];
@@ -307,7 +309,11 @@ pub(crate) fn build_frame_instances(
             };
 
             // Try shaping a contiguous same-style ASCII run for programming ligatures.
-            if ligatures_enabled && !is_cursor_cell && is_ligature_run_cell(cell) {
+            if ligatures_enabled
+                && col >= plain_until
+                && !is_cursor_cell
+                && is_ligature_run_cell(cell)
+            {
                 let run_end = find_ligature_run_end(
                     snapshot,
                     row,
@@ -368,6 +374,7 @@ pub(crate) fn build_frame_instances(
                         continue;
                     }
                 }
+                plain_until = run_end;
             }
 
             let cell_x = (col as f32) * cw;

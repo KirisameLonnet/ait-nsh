@@ -637,7 +637,9 @@ impl PureVtEmulator {
 
         let is_skin_tone = matches!(ch, '\u{1f3fb}'..='\u{1f3ff}');
         let is_regional = matches!(ch, '\u{1f1e6}'..='\u{1f1ff}');
-        let prev_ends_zwj = prev_marks.ends_with('\u{200d}');
+        // Only a pictograph joins: a letter or box glyph after a joiner keeps its own cell.
+        let prev_ends_zwj = prev_marks.ends_with('\u{200d}')
+            && matches!(ch, '\u{2190}'..='\u{24ff}' | '\u{25a0}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}');
         let completes_flag =
             is_regional && matches!(prev_ch, '\u{1f1e6}'..='\u{1f1ff}') && prev_marks.is_empty();
         let is_vs16 = ch == '\u{fe0f}';

@@ -17,7 +17,7 @@ fn input_sink_forwards_deltas_handles_ime_and_never_replays_after_reset() {
     assert_eq!(sink.on_change("ls -la"), " -la");
 
     // Clearing resets the input buffer without emitting spurious backspaces or replaying history.
-    sink.clearing = true;
+    sink.clearing = Some(sink.sent.len());
     assert_eq!(sink.on_change(""), "");
     assert_eq!(sink.on_change("pwd"), "pwd");
 
@@ -29,6 +29,28 @@ fn input_sink_forwards_deltas_handles_ime_and_never_replays_after_reset() {
     assert_eq!(sink.on_change("pwni"), "");
     assert_eq!(sink.on_change("pw你"), "");
     assert_eq!(sink.on_composition(false), "你");
+
+    // Replaced text is rubbed out first.
+    assert_eq!(sink.on_change("px"), "\u{7f}\u{7f}x");
+}
+
+#[test]
+fn input_sink_keeps_what_is_typed_right_after_enter() {
+    let cleared = |text: &str| {
+        let mut sink = InputSinkState::default();
+        sink.on_change(text);
+        sink.clearing = Some(text.len());
+        sink
+    };
+    // The clear and the next key arrive as one change.
+    assert_eq!(cleared("ls").on_change("x"), "x");
+    assert_eq!(cleared("ls").on_change("l"), "l");
+
+    // A key that lands before the clear is sent once.
+    let mut sink = cleared("ls");
+    assert_eq!(sink.on_change("lsx"), "x");
+    assert_eq!(sink.on_change("x"), "");
+    assert_eq!(sink.on_change("xy"), "y");
 }
 
 #[test]

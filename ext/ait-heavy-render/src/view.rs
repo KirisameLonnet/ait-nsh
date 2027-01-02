@@ -81,7 +81,8 @@ struct InputSinkState {
     sent: String,
     composing: bool,
     pending_compose: Option<String>,
-    clearing: bool,
+    /// Length of the sent text that a requested clear takes off the front of the field.
+    clearing: Option<usize>,
 }
 
 impl InputSinkState {
@@ -105,15 +106,13 @@ impl InputSinkState {
     }
 
     fn commit(&mut self, text: &str) -> String {
-        if self.clearing && !text.starts_with(self.sent.as_str()) {
-            self.clearing = false;
-            text.clone_into(&mut self.sent);
-            return String::new();
-        }
-        if text.len() < self.sent.len() && self.sent.starts_with(text) {
-            let removed = self.sent[text.len()..].chars().count();
-            text.clone_into(&mut self.sent);
-            return std::iter::repeat_n('\u{7f}', removed).collect();
+        // The clear has landed. What was typed since may arrive in the same change, so only the
+        // cleared front is dropped from what counts as sent.
+        if let Some(cleared) = self.clearing
+            && !text.starts_with(self.sent.as_str())
+        {
+            self.clearing = None;
+            self.sent.drain(..cleared);
         }
         let shared: usize = self
             .sent
@@ -122,7 +121,10 @@ impl InputSinkState {
             .take_while(|(a, b)| a == b)
             .map(|(a, _)| a.len_utf8())
             .sum();
-        let typed = text[shared..].to_owned();
+        // What the field no longer holds is rubbed out before its replacement is typed.
+        let removed = self.sent[shared..].chars().count();
+        let mut typed: String = std::iter::repeat_n('\u{7f}', removed).collect();
+        typed.push_str(&text[shared..]);
         text.clone_into(&mut self.sent);
         typed
     }
@@ -137,6 +139,8 @@ pub(crate) struct TerminalHandle {
     screen_text_rev: Signal<u64>,
     screen_text_seq: Rc<Cell<u64>>,
     screen_text_settling: Rc<Cell<bool>>,
+    /// The component's own scope: work started from a key or focus handler outlives that handler.
+    owner: Owner,
     closed: Rc<Cell<bool>>,
     focused: Signal<bool>,
     sink_ref: ElementRef,
@@ -179,7 +183,7 @@ impl TerminalHandle {
             return;
         }
         let utf16_len = u32::try_from(state.sent.encode_utf16().count()).unwrap_or(u32::MAX);
-        state.clearing = true;
+        state.clearing = Some(state.sent.len());
         drop(state);
         self.sink_ref.set_selection(0, utf16_len);
         self.sink_ref.insert_text("");
@@ -253,7 +257,7 @@ impl TerminalHandle {
         }
         self.screen_text_settling.set(true);
         let handle = self.clone();
-        spawn(async move {
+        let settle = async move {
             let mut deferred_steps = 0u32;
             loop {
                 let seen = handle.screen_text_seq.get();
@@ -280,7 +284,8 @@ impl TerminalHandle {
                     deferred_steps = 0;
                 }
             }
-        });
+        };
+        self.owner.run(move || drop(spawn(settle)));
     }
 
     /// Writes output into the `Text` terminal, keeping it while that is not mounted yet.
@@ -371,6 +376,7 @@ pub(crate) fn build_terminal_view(
         screen_text_rev,
         screen_text_seq,
         screen_text_settling,
+        owner: Owner::current(),
         closed: Rc::clone(&closed),
         focused,
         sink_ref,
@@ -711,6 +717,8 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
         .child(when(
             move || !props.read_only.get(),
             move || {
+                // A new field starts empty, whatever the one before it had sent.
+                handle_for_sink_change.sink_state.take();
                 let change_handle = handle_for_sink_change.clone();
                 let compose_handle = handle_for_sink_compose.clone();
                 let paste_handle = handle_for_sink_paste.clone();

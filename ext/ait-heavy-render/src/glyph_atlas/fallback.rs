@@ -2,7 +2,7 @@
 //! (CJK, emoji, symbols), with negative caching so missing codepoints are never re-queried.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, mpsc},
 };
@@ -14,7 +14,7 @@ const MAX_LOOKUPS: usize = 512;
 /// Maximum number of negative-cached missing `(char, prefer_emoji)` entries.
 const MAX_NEGATIVE_CACHE: usize = 4096;
 /// Maximum queued wakers waiting for a background fallback load to finish.
-const MAX_PENDING_WAKERS: usize = 64;
+const MAX_PENDING_WAKERS: usize = 1024;
 
 /// Result of querying a fallback system font face without blocking the render thread.
 pub(super) enum FallbackLookup {
@@ -65,10 +65,52 @@ impl Face {
     }
 }
 
+/// What a font file that did not help covers, kept instead of its many megabytes.
+struct Coverage {
+    is_emoji: bool,
+    /// Inclusive, sorted codepoint ranges.
+    ranges: Vec<(u32, u32)>,
+}
+
+impl Coverage {
+    fn of(face: &Face) -> Self {
+        let mut codepoints = Vec::new();
+        if let Some(font) = face.font() {
+            font.charmap().enumerate(|codepoint, glyph| {
+                if glyph != 0 {
+                    codepoints.push(codepoint);
+                }
+            });
+        }
+        codepoints.sort_unstable();
+        let mut ranges: Vec<(u32, u32)> = Vec::new();
+        for codepoint in codepoints {
+            match ranges.last_mut() {
+                Some((_, last)) if codepoint <= last.saturating_add(1) => *last = codepoint,
+                _ => ranges.push((codepoint, codepoint)),
+            }
+        }
+        Self {
+            is_emoji: face.is_emoji,
+            ranges,
+        }
+    }
+
+    fn has(&self, ch: char) -> bool {
+        let codepoint = u32::from(ch);
+        let after = self
+            .ranges
+            .partition_point(|&(first, _)| first <= codepoint);
+        after > 0 && codepoint <= self.ranges[after - 1].1
+    }
+}
+
 /// Shared state for fallback faces loaded across all terminal instances.
 struct FallbackState {
     faces: Vec<Face>,
     loaded_files: HashSet<(PathBuf, usize)>,
+    /// Files read for a character they lack.
+    unhelpful: HashMap<(PathBuf, usize), Coverage>,
     missing: HashSet<(char, bool)>,
     pending: HashSet<(char, bool)>,
     wakers: Vec<GpuWaker>,
@@ -80,6 +122,7 @@ impl FallbackState {
         Self {
             faces: Vec::new(),
             loaded_files: HashSet::new(),
+            unhelpful: HashMap::new(),
             missing: HashSet::new(),
             pending: HashSet::new(),
             wakers: Vec::new(),
@@ -220,6 +263,9 @@ fn process_lookup(ch: char, prefer_emoji: bool) {
             let skip = {
                 let state = mutex.lock().unwrap_or_else(PoisonError::into_inner);
                 state.loaded_files.contains(&file_key)
+                    || state.unhelpful.get(&file_key).is_some_and(|coverage| {
+                        !coverage.has(ch) || (prefer_emoji && !coverage.is_emoji)
+                    })
             };
             if skip {
                 continue;
@@ -227,10 +273,18 @@ fn process_lookup(ch: char, prefer_emoji: bool) {
             let Some(face) = Face::load(&path, index) else {
                 continue;
             };
-            let matched = face.has(ch) && (!prefer_emoji || face.is_emoji);
+            // A plain face that has an emoji still stands in for it when no emoji face does.
+            let covers = face.has(ch);
+            let matched = covers && (!prefer_emoji || face.is_emoji);
+            let coverage = (!covers).then(|| Coverage::of(&face));
             let mut state = mutex.lock().unwrap_or_else(PoisonError::into_inner);
-            if state.loaded_files.insert(file_key) {
-                state.faces.push(face);
+            if let Some(coverage) = coverage {
+                state.unhelpful.insert(file_key, coverage);
+            } else {
+                state.unhelpful.remove(&file_key);
+                if state.loaded_files.insert(file_key) {
+                    state.faces.push(face);
+                }
             }
             drop(state);
             if matched {
