@@ -463,7 +463,7 @@ export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
               <View class="w-7">
                 <Progress
                   value={primaryPct()}
-                  height={4}
+                  height={6}
                   tone={() => usageToneProgressTone(primaryTone())}
                   trackClass="rounded-full bg-foreground/20"
                   indicatorClass="rounded-full"
@@ -478,7 +478,7 @@ export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
             </SpringPress>
           </PopoverTrigger>
 
-          <PopoverContent side="top" align="end" width={isMobileLayout() ? 276 : 300}>
+          <PopoverContent side="top" align="end" sideOffset={10} width={isMobileLayout() ? 276 : 300}>
             <UsageDetailPopoverBody
               items={pinnedItems()}
               showRemaining={showRemainingSig()}
@@ -558,7 +558,7 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
               <View class="min-w-0 flex-1">
                 <Progress
                   value={pct()}
-                  height={4}
+                  height={6}
                   tone={() => usageToneProgressTone(tone())}
                   trackClass="rounded-full bg-foreground/20"
                   indicatorClass="rounded-full"
@@ -573,7 +573,7 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
             </SpringPress>
           </PopoverTrigger>
 
-          <PopoverContent side="top" align="start" width={isMobileLayout() ? 276 : 300}>
+          <PopoverContent side="top" align="start" sideOffset={10} width={isMobileLayout() ? 276 : 300}>
             <UsageDetailPopoverBody
               items={pinnedItems()}
               showRemaining={showRemainingSig()}

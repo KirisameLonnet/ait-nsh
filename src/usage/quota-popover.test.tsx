@@ -87,6 +87,8 @@ describe("Quota Windows popover layout & zero-overflow", () => {
       const body = app.layout("id:quota-popover-body")!;
       expect(body).not.toBeNull();
       const bodyRight = body.x + body.width;
+      // The card floats clear of the quota row it opened from.
+      expect(app.layout("id:sidebar-usage-trigger")!.y - (body.y + body.height)).toBeGreaterThanOrEqual(8);
 
       // Every percentage readout stays strictly inside the card right edge.
       for (const metric of ["12% used", "82% used", "95% used", "44% used"]) {
