@@ -10,17 +10,23 @@ import {
   type HostRuntimeSnapshot,
   type InteractionPort,
   type ProjectDescriptor,
+  type WorkspaceDescriptor,
 } from "@/contracts";
 import { fakeComposer } from "@/composer/fake-port";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 
 import { NewWorkspacePage } from "./NewWorkspaceFlow";
-import { newWorkspaceOpen, openNewWorkspace, setNewProjectOpen } from "./state";
+import { newWorkspaceOpen, openNewWorkspace, setNewProjectOpen, setNewWorkspaceOpen } from "./state";
 import { SidebarDialogs } from "./WorkspaceDialogs";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 
-const store = createMockAitStore();
+const baseStore = createMockAitStore();
+const lateWorkspaces = signal<readonly WorkspaceDescriptor[]>([]);
+const store = {
+  ...baseStore,
+  workspaces: () => [...baseStore.workspaces(), ...lateWorkspaces()],
+};
 const baseDaemon = createMockDaemonClient();
 const callsSig = signal<string[]>([]);
 const record = (entry: string) => callsSig.update((all) => [...all, entry]);
@@ -46,6 +52,10 @@ const offlineSnap: HostRuntimeSnapshot = {
     scripts: false,
   },
 };
+
+/** `late`: answers before its list names the workspace. `slow`: answers once told to. */
+const hostMode = signal<"answers" | "late" | "slow" | "refuses">("answers");
+let answer = () => {};
 
 const daemon = {
   ...baseDaemon,
@@ -86,8 +96,20 @@ const daemon = {
     return { id: `proj-${name}`, serverId: "host-local", name, rootPath, git: true };
   },
   async createWorkspace(payload: Parameters<typeof baseDaemon.createWorkspace>[0]) {
-    record(`createWorkspace:${payload.projectId}:${payload.isolation}:${payload.baseBranch ?? ""}`);
-    return { workspaceId: "wks-foundation" };
+    const pr = payload.changeRequest;
+    record(
+      `createWorkspace:${payload.projectId}:${payload.isolation}:${payload.baseBranch ?? ""}${pr ? `:${pr.forge}#${pr.number}:${pr.headRefName}` : ""}`,
+    );
+    if (hostMode() === "refuses") throw new Error("Disk is full");
+    if (hostMode() === "slow") await new Promise<void>((done) => (answer = done));
+    return { workspaceId: hostMode() === "answers" ? "wks-foundation" : "wks-late" };
+  },
+  async createAgent(workspaceId: string, config: Parameters<typeof baseDaemon.createAgent>[1]) {
+    record(`createAgent:${workspaceId}`);
+    return baseDaemon.createAgent("wks-foundation", config);
+  },
+  async sendPrompt(_agentId: string, payload: { readonly text: string }) {
+    record(`sendPrompt:${payload.text}`);
   },
 };
 
@@ -124,7 +146,7 @@ function StartFlowFixture() {
       <DaemonClientContext.Provider value={daemon}>
         <InteractionContext.Provider value={interaction}>
           <View class="flex-1 bg-background">
-            <View class="flex-row gap-2 p-2">
+            <View class="flex-row flex-wrap gap-2 p-2">
               <View
                 role="button"
                 onPress={() => {
@@ -166,11 +188,36 @@ function StartFlowFixture() {
               >
                 <Text>mode-add-project-offline</Text>
               </View>
+              <Each of={["late", "slow", "refuses"] as const} key={(mode) => mode}>
+                {(mode) => (
+                  <View role="button" onPress={() => hostMode.set(mode())}>
+                    <Text>{`host-${mode()}`}</Text>
+                  </View>
+                )}
+              </Each>
+              <View role="button" onPress={() => answer()}>
+                <Text>host-replies</Text>
+              </View>
+              <View
+                role="button"
+                onPress={() => {
+                  const made = store.workspaces().find((w) => w.id === "wks-foundation")!;
+                  lateWorkspaces.set([{ ...made, id: "wks-late", title: "Late space" }]);
+                }}
+              >
+                <Text>host-lists-it</Text>
+              </View>
+              <View role="button" onPress={() => setNewWorkspaceOpen(false)}>
+                <Text>leave-page</Text>
+              </View>
+              <Text accessibilityLabel="active-workspace">{store.activeWorkspaceId() ?? "none"}</Text>
               <Text accessibilityLabel="open-state">{newWorkspaceOpen() ? "nw:open" : "nw:closed"}</Text>
               <Text accessibilityLabel="calls">{callsSig().join("|")}</Text>
             </View>
             <View class="min-h-0 flex-1">
-              <NewWorkspacePage />
+              <If when={newWorkspaceOpen()}>
+                <NewWorkspacePage />
+              </If>
             </View>
             <SidebarDialogs />
           </View>

@@ -25,8 +25,8 @@ const record = (entry: string) => eventsSig.update((all) => [...all, entry]);
 
 const store = {
   ...base,
-  retryHost(serverId: string) {
-    record(`retryHost:${serverId}`);
+  retryHostConnection(serverId: string) {
+    record(`retryHostConnection:${serverId}`);
   },
   openSettings(section?: string, serverId?: string) {
     record(`openSettings:${section ?? ""}:${serverId ?? ""}`);

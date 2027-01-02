@@ -29,6 +29,7 @@ import {
 import {
   ActionCluster,
   Button,
+  CloseIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
@@ -37,6 +38,8 @@ import {
   FloatingChrome,
   Icon,
   IconButton,
+  MaximizeIcon,
+  MinimizeIcon,
   SplitView,
   tooltipBubble,
 } from "@/ui";
@@ -62,6 +65,8 @@ import {
   keepRequestedDockSize,
   pickedPanel,
   reconcileLayout,
+  splitOff,
+  tabGroups,
 } from "./dock-layout";
 import { PanelHost, panelTitle } from "./PanelHost";
 import {
@@ -445,6 +450,7 @@ function DockWorkspace(props: {
   });
 
   const dockWidth = signal(0);
+  const zoomedGroup = signal<number | null>(null);
   const effectiveDetailWidth = () => (dockWidth() > 0 ? dockWidth() : props.detailWidth);
 
   const layout = computed(() => {
@@ -452,6 +458,29 @@ function DockWorkspace(props: {
     const base = store.settings().focusMode ? closeDocks(saved) : saved;
     return applyViewportConstraintsToDockLayout(base, effectiveDetailWidth());
   });
+  const centerPaneCount = computed(() => tabGroups({ center: layout().center }).length);
+  const togglePaneMaximized = (group: number) => {
+    area?.toggleZoom(group);
+    zoomedGroup.update((current) => (current === group ? null : group));
+    void area?.zoomedGroup().then((next) => zoomedGroup.set(next));
+  };
+  const splitPane = (anchorId: string, direction: "right" | "down") => {
+    // A maximized pane would cover the new one.
+    const zoomed = untracked(() => zoomedGroup());
+    if (zoomed != null) togglePaneMaximized(zoomed);
+    batch(() => {
+      const before = new Set(store.openPanels(workspaceId, serverId).map((p) => p.panelId));
+      shell.newDraft(anchorId);
+      const nextPanels = store.openPanels(workspaceId, serverId);
+      const added = nextPanels.find((p) => !before.has(p.panelId));
+      if (!added) return;
+      const next = reconcileLayout(getDockLayout(workspaceId, serverId), nextPanels, {
+        activeId: added.panelId,
+        anchorId,
+      });
+      setDockLayout(workspaceId, splitOff(next, added.panelId, direction), serverId);
+    });
+  };
 
   const onLayoutChange = (reported: DockAreaLayout) => {
     const shown = layout();
@@ -668,7 +697,6 @@ function DockWorkspace(props: {
                 <TabMenuItems
                   panel={entry()}
                   siblings={siblings(tab.panel)}
-                  onZoom={() => area?.toggleZoom(tab.group)}
                 />
               </ContextMenuContent>
             </ContextMenu>
@@ -695,7 +723,39 @@ function DockWorkspace(props: {
             </If>
             <View class="h-full min-w-6 flex-1" />
             <If when={center()}>
-              <TabBarOverflowMenu panel={byId(tab.panel)} />
+              <If
+                when={store.settings().focusMode}
+                else={
+                  <>
+                    <If when={centerPaneCount() > 1 || zoomedGroup() === tab.group}>
+                      <IconButton
+                        size="md"
+                        icon={zoomedGroup() === tab.group ? MinimizeIcon : MaximizeIcon}
+                        variant={zoomedGroup() === tab.group ? "secondary" : "ghost"}
+                        accessibilityLabel={
+                          zoomedGroup() === tab.group ? "Restore pane" : "Maximize pane"
+                        }
+                        tooltip={tooltipBubble(
+                          zoomedGroup() === tab.group ? "Restore pane" : "Maximize pane",
+                        )}
+                        onPress={() => togglePaneMaximized(tab.group)}
+                      />
+                    </If>
+                    <TabBarOverflowMenu
+                      onSplitRight={() => splitPane(tab.panel, "right")}
+                      onSplitDown={() => splitPane(tab.panel, "down")}
+                    />
+                  </>
+                }
+              >
+                <IconButton
+                  size="md"
+                  icon={CloseIcon}
+                  accessibilityLabel="Exit focus mode"
+                  tooltip={tooltipBubble("Exit focus mode")}
+                  onPress={shell.toggleFocusMode}
+                />
+              </If>
             </If>
             <If when={rightmost(tab.panel)}>
               <OpenInEditorButton filePath={filePathOf(byId(tab.panel))} />

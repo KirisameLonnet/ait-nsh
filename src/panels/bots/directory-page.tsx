@@ -10,8 +10,11 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
   createScrollEdgeBounds,
+  MessageSquareIcon,
+  PanelsTopLeftIcon,
   ReadingCanvas,
   ScrollEdgeFade,
   Select,
@@ -19,7 +22,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SettingsIcon,
 } from "@/ui";
+
+import { requestBotSettingsOpen } from "./BotPanel";
 
 import { Hint, Loading } from "./common";
 import { copy, fill } from "./copy";
@@ -127,6 +133,12 @@ export function BotDirectory(props: { onNavigate?: () => void }) {
     store.selectWorkspace(row.serverId, row.workspaceId);
     props.onNavigate?.();
   };
+  const openSettings = (row: BotDirectoryRow) => {
+    requestBotSettingsOpen(keyOf(row));
+    store.selectWorkspace(row.serverId, row.workspaceId);
+    store.openWorkspaceTarget({ kind: "bots", workspaceId: row.workspaceId, serverId: row.serverId }, "center");
+    props.onNavigate?.();
+  };
   const scrollBounds = createScrollEdgeBounds();
 
   return (
@@ -206,10 +218,16 @@ export function BotDirectory(props: { onNavigate?: () => void }) {
                     </ContextMenuTrigger>
                     <ContextMenuContent>
                       <If when={row().active}>
-                        <ContextMenuItem onSelect={() => open(row())}>{copy.directory.openChat}</ContextMenuItem>
+                        <ContextMenuItem icon={MessageSquareIcon} onSelect={() => open(row())}>
+                          {copy.directory.openChat}
+                        </ContextMenuItem>
                       </If>
-                      <ContextMenuItem onSelect={() => openWorkspace(row())}>
+                      <ContextMenuItem icon={PanelsTopLeftIcon} onSelect={() => openWorkspace(row())}>
                         {copy.directory.openWorkspace}
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem icon={SettingsIcon} onSelect={() => openSettings(row())}>
+                        {copy.directory.openSettings}
                       </ContextMenuItem>
                     </ContextMenuContent>
                   </ContextMenu>

@@ -26,6 +26,7 @@ import {
   DialogTitle,
   IconButton,
   Input,
+  SearchInput,
   SegmentedControl,
   SegmentedControlItem,
   Spinner,
@@ -44,7 +45,7 @@ import {
   normalizeDirectoryPath,
   recommendedParentDirectories,
 } from "./NewProjectModes";
-import { ChoiceRow, RecoveryDialog } from "./NewWorkspaceFlow";
+import { ChoiceRow, NewWorkspaceLaunches, RecoveryDialog } from "./NewWorkspaceFlow";
 import { useProjectCreatePort } from "./project-create-port";
 import {
   archiveTarget,
@@ -78,6 +79,7 @@ import { labelDotClass } from "./WorkspaceRow";
 export function SidebarDialogs() {
   return (
     <>
+      <NewWorkspaceLaunches />
       <RenameDialog />
       <ArchiveDialog />
       <LabelManagerDialog />
@@ -891,7 +893,7 @@ function ImportSessionDialog() {
           when={previewing()}
           else={
             <View class="gap-3">
-              <Input
+              <SearchInput
                 autoFocus
                 size="sm"
                 placeholder="Filter sessions…"

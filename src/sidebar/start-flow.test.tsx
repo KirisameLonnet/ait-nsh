@@ -140,4 +140,54 @@ describe("NewWorkspacePage and Add Project dialog", () => {
     await app.waitFor("text:nw:open");
     app.dispose();
   });
+
+  const openPage = async () => {
+    const app = await open("./start-flow.fixture.tsx", { width: 1300, height: 820, platform: "linux" });
+    await app.waitFor("Recent");
+    return { app, calls: () => app.texts("label:calls").join("") };
+  };
+
+  test("the first message is sent even when the Host lists the workspace after the page closed", async () => {
+    const { app, calls } = await openPage();
+    await app.press("text:host-late");
+    await app.type("label:Message", "Fix the login redirect");
+    await app.press("label:Create");
+    await app.waitFor("text:nw:closed");
+    expect(calls()).not.toContain("createAgent");
+    await app.press("text:host-lists-it");
+    await app.waitUntil(() => calls().includes("sendPrompt:Fix the login redirect"));
+    expect(calls()).toContain("createAgent:wks-late");
+    expect(app.texts("label:active-workspace")).toEqual(["wks-late"]);
+    app.dispose();
+  });
+
+  test("leaving while the Host creates it still sends the message but does not pull the user back", async () => {
+    const { app, calls } = await openPage();
+    await app.press("text:host-slow");
+    const before = app.texts("label:active-workspace");
+    await app.type("label:Message", "Fix the login redirect");
+    await app.press("label:Create");
+    await app.waitUntil(() => calls().includes("createWorkspace"));
+    await app.press("text:leave-page");
+    await app.press("text:host-lists-it");
+    await app.press("text:host-replies");
+    await app.waitUntil(() => calls().includes("sendPrompt:Fix the login redirect"));
+    expect(app.texts("label:active-workspace")).toEqual(before);
+    app.dispose();
+  });
+
+  test("a pull request is checked out, and a refused terminal launch keeps its command", async () => {
+    const { app, calls } = await openPage();
+    await app.press("text:host-refuses");
+    await app.press("ait-nsh >> nth=1");
+    await app.press("#42 Fix login redirect");
+    await app.press("Chat");
+    await app.press("Default Shell");
+    await app.type("label:Message", "npm run dev");
+    await app.press("label:Launch");
+    await app.waitFor("Disk is full");
+    expect(calls()).toContain("createWorkspace:proj-ait-nsh:worktree::github#42:fix/login-redirect");
+    expect(app.value("label:Message")).toBe("npm run dev");
+    app.dispose();
+  });
 });

@@ -26,9 +26,7 @@ import {
   detailedRows,
   effectiveLabels,
   setDetailedRows,
-  setImportSessionTarget,
   setLabelManagerOpen,
-  setNewProjectOpen,
   setRecoveryOpen,
 } from "./state";
 
@@ -179,22 +177,6 @@ function PrefsPanel(props: { store: AitStorePort }) {
             </Text>
             <Icon icon={IconChevronRight} size={14} tint={token("muted-foreground")} />
           </View>
-          <Button size="sm" variant="ghost" onPress={() => setNewProjectOpen(true)}>
-            New project…
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() =>
-              setImportSessionTarget({
-                serverId: props.store.activeServerId() ?? undefined,
-                workspaceId: props.store.activeWorkspaceId() ?? undefined,
-                cwd: props.store.activeWorkspace()?.path,
-              })
-            }
-          >
-            Import external session…
-          </Button>
           <Button size="sm" variant="ghost" onPress={() => setRecoveryOpen(true)}>
             Archived workspaces…
           </Button>

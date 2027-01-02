@@ -138,6 +138,16 @@ export function checkChromeDividers(file, text) {
   );
 }
 
+const SEARCH_FIELD = /<Input\b[^>]*?placeholder="(?:Search|Filter) (?!director|parent|or )/g;
+
+/** Search and filter fields have no border: `SearchInput`. Path and URL entries are plain fields. */
+export function checkSearchFields(file, text) {
+  if (!file.startsWith("src/") || !file.endsWith(".tsx")) return [];
+  return [...text.matchAll(SEARCH_FIELD)].map(
+    (hit) => `${file}:${text.slice(0, hit.index).split("\n").length}: use SearchInput for a search field`,
+  );
+}
+
 function trackedFiles() {
   const result = spawnSync(
     "git",
@@ -166,6 +176,7 @@ function scan(files) {
     problems.push(...checkIconSource(file, text));
     if (rust) problems.push(...checkRustLayout(file, text));
     if (chrome) problems.push(...checkChromeDividers(file, text));
+    if (file.startsWith("src/")) problems.push(...checkSearchFields(file, text));
     const count = pattern ? countRealTimeWaits(text, pattern) : 0;
     if (count > 0) counts[file] = count;
   }

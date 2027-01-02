@@ -1,7 +1,7 @@
 // Projects, workspaces, git, files, terminals, scripts, usage and schedules.
 
 import type { ForgeSearchItem, ScheduleEntry } from "../contracts/models";
-import type { DaemonClientPort, DiffResult, GitActionKind } from "../contracts/transport";
+import type { CreateWorkspacePayload, DaemonClientPort, DiffResult, GitActionKind } from "../contracts/transport";
 import { toSchedule, toScheduleRun } from "./convert/catalog";
 import { toDiffResult, turnDiff } from "./convert/diff";
 import type { Context } from "./context";
@@ -55,6 +55,19 @@ const split = (path: string): [dir: string, name: string] => {
   const at = path.lastIndexOf("/");
   return at < 0 ? [".", path] : [path.slice(0, at) || "/", path.slice(at + 1)];
 };
+
+/** A worktree on a pull or merge request's own head; the number alone serves Hosts before `checkoutSource`. */
+const checkoutChangeRequest = (one: NonNullable<CreateWorkspacePayload["changeRequest"]>) => ({
+  action: "checkout",
+  refName: one.headRefName,
+  checkoutSource: compact({
+    kind: "change_request",
+    forge: one.forge,
+    number: one.number,
+    projectPath: one.projectPath,
+  }),
+  githubPrNumber: one.forge === "github" ? one.number : undefined,
+});
 
 /** The diff subscriptions of the workspaces on screen. */
 export type DiffWatches = Map<string, { listeners: Set<() => void>; stop?: () => void }>;
@@ -234,9 +247,13 @@ export function createWorkspaceActions(
                 kind: "worktree",
                 projectId,
                 cwd: project.rootPath,
-                action: payload.baseBranch || payload.branchName ? "branch-off" : undefined,
-                baseBranch: payload.baseBranch,
-                branchName: payload.branchName,
+                ...(payload.changeRequest
+                  ? checkoutChangeRequest(payload.changeRequest)
+                  : {
+                      action: payload.baseBranch || payload.branchName ? "branch-off" : undefined,
+                      baseBranch: payload.baseBranch,
+                      branchName: payload.branchName,
+                    }),
                 sandbox: payload.isolation === "sandboxed-worktree" ? "worktree_writes" : undefined,
               }
             : {

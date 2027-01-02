@@ -75,6 +75,13 @@ export interface CreateWorkspacePayload {
   readonly branchName?: string;
   readonly isolation: WorkspaceIsolationMode;
   readonly initialPrompt?: string;
+  /** Check out this pull or merge request instead of cutting a new branch. */
+  readonly changeRequest?: {
+    readonly forge: string;
+    readonly number: number;
+    readonly projectPath?: string;
+    readonly headRefName?: string;
+  };
   /** The members of a super workspace, as project ids of the UI. */
   readonly superProjectIds?: readonly string[];
 }

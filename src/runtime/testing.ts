@@ -449,6 +449,9 @@ export async function exerciseDaemon(client: DaemonClientPort): Promise<Set<stri
   await port.runGitAction(w, "merge_branch", { strategy: "squash", baseRef: "main" });
   await port.runGitAction(w, "reset_workspace", { initialBranch: "main" });
   await port.searchForge(w, "bug", { kinds: ["issue"], state: "open", limit: 5 });
+  await port.searchForgeByCwd?.("s1", "/repo", "bug", { kinds: ["change_request"], state: "open", limit: 5 });
+  await port.suggestBranches?.("s1", "/repo", "ma", 5);
+  await port.suggestHostDirectories?.("s1", "/re", 5);
   await port.listDirectory(w, "");
   await port.suggestPaths(w, "a");
   await port.readFile(w, "a.txt");

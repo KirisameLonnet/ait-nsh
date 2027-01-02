@@ -46,6 +46,7 @@ export {
   PopoverTrigger,
   type PopoverTriggerProps,
   RoundButton,
+  SearchInput,
   SectionHeader,
   type SectionHeaderProps,
   SegmentedControl,

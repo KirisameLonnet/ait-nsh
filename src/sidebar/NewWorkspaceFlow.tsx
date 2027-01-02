@@ -3,6 +3,7 @@
 
 import {
   batch,
+  cleanup,
   computed,
   effect,
   horizontalSizeClass,
@@ -45,7 +46,6 @@ import {
   GitPullRequestIcon,
   Icon,
   type IconNode,
-  Input,
   LayersIcon,
   LockIcon,
   Menu,
@@ -60,6 +60,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   ScrollEdgeFade,
+  SearchInput,
   ShieldCheckIcon,
   Spinner,
   SquareTerminalIcon,
@@ -109,8 +110,9 @@ export type StartingRefChoice =
       readonly kind: "pr";
       readonly number: number;
       readonly title: string;
+      readonly forge: string;
+      readonly projectPath?: string;
       readonly headRefName?: string | null;
-      readonly baseRefName?: string | null;
     };
 
 export interface RecentSessionItem {
@@ -189,6 +191,8 @@ export function ChoiceRow(props: {
 interface PendingPostCreate {
   readonly serverId: string;
   readonly workspaceId: string;
+  /** Show it. Off when the user went elsewhere while the Host was creating it. */
+  readonly follow: boolean;
   readonly launch:
     | {
         readonly kind: "chat";
@@ -199,6 +203,101 @@ interface PendingPostCreate {
         readonly text: string;
         readonly profile: TerminalProfile | null;
       };
+}
+
+/** Workspaces the Host has created whose first agent or terminal still has to start. */
+const pendingLaunches = signal<readonly PendingPostCreate[]>([]);
+
+/**
+ * Starts what New Workspace asked for once the Host lists the new workspace. Mounted for the whole
+ * session: the page closes as soon as the workspace exists, and its first message must not go with it.
+ */
+export function NewWorkspaceLaunches() {
+  const store = AitStoreContext();
+  const daemon = DaemonClientContext();
+
+  // Execute post-creation agent or terminal launch once the workspace is available in the store.
+  const runPostCreate = async (pending: PendingPostCreate) => {
+    const { serverId: host, workspaceId, launch } = pending;
+    const hostClient = daemon.forServer(host);
+    if (pending.follow) store.selectWorkspace(host, workspaceId);
+    if (launch.kind === "chat") {
+      const { text, attachments, attachmentFiles, providerId, draftConfig, clear } = launch.payload;
+      const trimmed = text.trim();
+      const hasCustomConfig = Boolean(
+        draftConfig.providerId ||
+          draftConfig.modelId ||
+          draftConfig.modeId ||
+          draftConfig.thinkingOptionId ||
+          draftConfig.speedOptionId ||
+          draftConfig.profileId ||
+          (draftConfig.featureValues && Object.keys(draftConfig.featureValues).length > 0),
+      );
+      if (trimmed.length > 0 || attachments.length > 0 || hasCustomConfig) {
+        try {
+          const createdAgent = await hostClient.createAgent(workspaceId, {
+            providerId: draftConfig.providerId || providerId || undefined,
+            modelId: draftConfig.modelId,
+            modeId: draftConfig.modeId,
+            thinkingOptionId: draftConfig.thinkingOptionId,
+            speedOptionId: draftConfig.speedOptionId,
+            featureValues: draftConfig.featureValues,
+            profileId: draftConfig.profileId,
+            title: trimmed ? (trimmed.length > 48 ? `${trimmed.slice(0, 48)}…` : trimmed) : undefined,
+          });
+          store.upsertAgent(createdAgent);
+          if (trimmed.length > 0 || attachments.length > 0) {
+            await hostClient.sendPrompt(createdAgent.id, {
+              text: trimmed,
+              attachments: attachments.length > 0 ? attachments : undefined,
+              attachmentFiles,
+              mode: "send",
+            });
+          }
+          if (pending.follow) store.openWorkspaceTarget({ kind: "agent", agentId: createdAgent.id }, "center", {
+            serverId: host,
+            workspaceId,
+          });
+          clear();
+        } catch (cause) {
+          toast.error("Workspace created, but could not start agent", {
+            description: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      }
+      return;
+    }
+
+    // Terminal launch
+    try {
+      const terminals = hostClient.terminals(workspaceId);
+      const terminalId = await terminals.create(launch.profile ?? undefined);
+      const cmd = launch.text.trim();
+      if (cmd) {
+        terminals.open(terminalId).write(`${cmd}\r`);
+      }
+      if (pending.follow) store.openWorkspaceTarget({ kind: "terminal", terminalId }, "center", {
+        serverId: host,
+        workspaceId,
+      });
+    } catch (cause) {
+      toast.error("Workspace created, but could not start terminal", {
+        description: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+  };
+
+  effect(() => {
+    const known = store.workspaces();
+    const ready = pendingLaunches().filter((one) => known.some((w) => w.id === one.workspaceId));
+    if (ready.length === 0) return;
+    untracked(() => {
+      pendingLaunches.update((all) => all.filter((one) => !ready.includes(one)));
+      for (const one of ready) void runPostCreate(one);
+    });
+  });
+
+  return <></>;
 }
 
 const CHIP_CLASS =
@@ -231,7 +330,6 @@ export function NewWorkspacePage() {
   const projectSearch = signal("");
   const refPickerOpen = signal(false);
   const refSearch = signal("");
-  const pendingLaunch = signal<PendingPostCreate | null>(null);
 
   const hosts = computed(() => orderHostsLocalFirst(visibleHosts(store.hosts())));
 
@@ -459,97 +557,31 @@ export function NewWorkspacePage() {
     return selectRecentSessions(items, RECENT_SESSION_LIMIT);
   });
 
-  // Execute post-creation agent or terminal launch once the workspace is available in the store.
-  const runPostCreate = async (pending: PendingPostCreate) => {
-    const { serverId: host, workspaceId, launch } = pending;
-    const hostClient = daemon.forServer(host);
-    store.selectWorkspace(host, workspaceId);
-    setNewWorkspaceOpen(false);
-    if (launch.kind === "chat") {
-      const { text, attachments, attachmentFiles, providerId, draftConfig, clear } = launch.payload;
-      const trimmed = text.trim();
-      const hasCustomConfig = Boolean(
-        draftConfig.providerId ||
-          draftConfig.modelId ||
-          draftConfig.modeId ||
-          draftConfig.thinkingOptionId ||
-          draftConfig.speedOptionId ||
-          draftConfig.profileId ||
-          (draftConfig.featureValues && Object.keys(draftConfig.featureValues).length > 0),
-      );
-      if (trimmed.length > 0 || attachments.length > 0 || hasCustomConfig) {
-        try {
-          const createdAgent = await hostClient.createAgent(workspaceId, {
-            providerId: draftConfig.providerId || providerId || undefined,
-            modelId: draftConfig.modelId,
-            modeId: draftConfig.modeId,
-            thinkingOptionId: draftConfig.thinkingOptionId,
-            speedOptionId: draftConfig.speedOptionId,
-            featureValues: draftConfig.featureValues,
-            profileId: draftConfig.profileId,
-            title: trimmed ? (trimmed.length > 48 ? `${trimmed.slice(0, 48)}…` : trimmed) : undefined,
-          });
-          store.upsertAgent(createdAgent);
-          if (trimmed.length > 0 || attachments.length > 0) {
-            await hostClient.sendPrompt(createdAgent.id, {
-              text: trimmed,
-              attachments: attachments.length > 0 ? attachments : undefined,
-              attachmentFiles,
-              mode: "send",
-            });
-          }
-          store.openWorkspaceTarget({ kind: "agent", agentId: createdAgent.id }, "center", {
-            serverId: host,
-            workspaceId,
-          });
-          clear();
-        } catch (cause) {
-          toast.error("Workspace created, but could not start agent", {
-            description: cause instanceof Error ? cause.message : String(cause),
-          });
-        }
-      }
-      return;
-    }
-
-    // Terminal launch
-    try {
-      const terminals = hostClient.terminals(workspaceId);
-      const terminalId = await terminals.create(launch.profile ?? undefined);
-      const cmd = launch.text.trim();
-      if (cmd) {
-        terminals.open(terminalId).write(`${cmd}\r`);
-      }
-      store.openWorkspaceTarget({ kind: "terminal", terminalId }, "center", {
-        serverId: host,
-        workspaceId,
-      });
-    } catch (cause) {
-      toast.error("Workspace created, but could not start terminal", {
-        description: cause instanceof Error ? cause.message : String(cause),
-      });
-    }
-  };
-
-  effect(() => {
-    const pending = pendingLaunch();
-    if (!pending) return;
-    if (!store.workspaces().some((w) => w.id === pending.workspaceId)) return;
-    untracked(() => {
-      pendingLaunch.set(null);
-      void runPostCreate(pending);
-    });
-  });
-
   const resolvedBaseBranch = (): string | undefined => {
     if (copies() || effective() === "super-workspace") return undefined;
     const chosen = selectedRef();
     if (chosen?.kind === "branch") return chosen.name.trim() || undefined;
-    if (chosen?.kind === "pr") return chosen.headRefName?.trim() || chosen.baseRefName?.trim() || undefined;
+    if (chosen?.kind === "pr") return undefined;
     return project()?.defaultBranch || undefined;
   };
 
-  const createAndLaunch = async (launch: PendingPostCreate["launch"]) => {
+  const resolvedChangeRequest = () => {
+    const chosen = selectedRef();
+    if (!showRefPicker() || chosen?.kind !== "pr") return undefined;
+    return {
+      forge: chosen.forge,
+      number: chosen.number,
+      projectPath: chosen.projectPath,
+      headRefName: chosen.headRefName?.trim() || undefined,
+    };
+  };
+
+  let closed = false;
+  cleanup(() => {
+    closed = true;
+  });
+
+  const createAndLaunch = async (launch: PendingPostCreate["launch"], clear: () => void) => {
     const host = serverId();
     const chosenProject = projectId();
     if (creating()) return;
@@ -567,6 +599,8 @@ export function NewWorkspacePage() {
       return;
     }
 
+    const opening = openingSig();
+    const abandoned = () => closed || opening !== openingSig() || !newWorkspaceOpen();
     batch(() => {
       creating.set(true);
       error.set(null);
@@ -579,22 +613,22 @@ export function NewWorkspacePage() {
         projectId: chosenProject,
         isolation: mode,
         baseBranch: resolvedBaseBranch(),
+        changeRequest: resolvedChangeRequest(),
         superProjectIds: mode === "super-workspace" ? members() : undefined,
         initialPrompt,
       });
-      const next: PendingPostCreate = { serverId: host, workspaceId, launch };
-      if (store.workspaces().some((w) => w.id === workspaceId)) {
-        await runPostCreate(next);
-      } else {
-        // Navigate into the workspace right away; post-launch runs as soon as the snapshot arrives.
-        pendingLaunch.set(next);
-        store.selectWorkspace(host, workspaceId);
-        setNewWorkspaceOpen(false);
-      }
+      // The chat draft clears once its agent has it; a terminal command has nowhere else to fail.
+      if (launch.kind === "terminal") clear();
+      const follow = !abandoned();
+      batch(() => {
+        pendingLaunches.update((all) => [...all, { serverId: host, workspaceId, follow, launch }]);
+        if (follow) setNewWorkspaceOpen(false);
+      });
       toast("Workspace created");
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
-      error.set(message);
+      if (abandoned()) toast.error("Could not create the workspace", { description: message });
+      else error.set(message);
     } finally {
       creating.set(false);
     }
@@ -603,15 +637,13 @@ export function NewWorkspacePage() {
   const handleComposerSubmit = async (payload: ComposerCustomSubmitPayload) => {
     const target = launchTarget();
     if (target.kind === "terminal") {
-      await createAndLaunch({
-        kind: "terminal",
-        text: payload.text,
-        profile: selectedTerminalProfile(),
-      });
-      payload.clear();
+      await createAndLaunch(
+        { kind: "terminal", text: payload.text, profile: selectedTerminalProfile() },
+        payload.clear,
+      );
       return;
     }
-    await createAndLaunch({ kind: "chat", payload });
+    await createAndLaunch({ kind: "chat", payload }, payload.clear);
   };
 
   const projectTriggerLabel = () => {
@@ -716,7 +748,7 @@ export function NewWorkspacePage() {
         </View>
       </PopoverTrigger>
       <PopoverContent align="start" width={280} class="gap-2 p-2">
-        <Input
+        <SearchInput
           size="sm"
           placeholder="Search projects"
           accessibilityLabel="Search projects"
@@ -850,7 +882,7 @@ export function NewWorkspacePage() {
           </View>
         </PopoverTrigger>
         <PopoverContent align="start" width={300} class="gap-2 p-2">
-          <Input
+          <SearchInput
             size="sm"
             placeholder="Search branches and PRs"
             accessibilityLabel="Search branches and PRs"
@@ -908,8 +940,9 @@ export function NewWorkspacePage() {
                             kind: "pr",
                             number: pr().number,
                             title: pr().title,
+                            forge: pr().forge ?? "github",
+                            projectPath: pr().projectPath,
                             headRefName: pr().headRefName,
-                            baseRefName: pr().baseRefName,
                           });
                           refPickerOpen.set(false);
                         }}

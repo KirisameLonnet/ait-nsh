@@ -83,7 +83,7 @@ describe("HomeScreen and PanelHost route gates", () => {
     await app.waitFor("Local Workstation is offline");
     await app.waitFor("Socket closed");
     await app.press("Retry");
-    await app.waitUntil(() => app.texts().join("\n").includes("retryHost:host-local"));
+    await app.waitUntil(() => app.texts().join("\n").includes("retryHostConnection:host-local"));
     await app.press("Manage host");
     await app.waitUntil(() => app.texts().join("\n").includes("openSettings:overview:host-local"));
 

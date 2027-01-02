@@ -62,3 +62,23 @@ describe("creating a workspace over a lost connection", () => {
     expect(creations()[2]?.params.idempotencyKey === keys[0]).toBe(false);
   });
 });
+
+test("a pull request is checked out at its own head, not branched off from its branch name", async () => {
+  const { core, sent } = recordingCore();
+  const client = createDaemonClient({ core, tree: () => sampleTree, activeServerId: () => "s1" });
+  await client.createWorkspace({
+    ...ask,
+    changeRequest: { forge: "github", number: 42, headRefName: "fix/login" },
+  });
+  const { source } = sent.find((one) => one.method === "workspace.create.request")!.params as {
+    source: Record<string, unknown>;
+  };
+  expect(source).toMatchObject({
+    kind: "worktree",
+    action: "checkout",
+    refName: "fix/login",
+    checkoutSource: { kind: "change_request", forge: "github", number: 42 },
+    githubPrNumber: 42,
+  });
+  expect(source.baseBranch).toBe(undefined);
+});

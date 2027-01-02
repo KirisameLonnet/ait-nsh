@@ -172,10 +172,10 @@ describe("visual shots", () => {
       async prepare(app, viewport) {
         if (viewport === "1280") {
           await app.press("label:New tab");
-          await app.waitFor("New terminal", { timeout: 5_000 });
+          await app.waitFor("Terminal", { timeout: 5_000 });
         } else {
           await app.press("label:More");
-          await app.waitFor("Schedules", { timeout: 5_000 });
+          await app.waitFor("New schedule", { timeout: 5_000 });
         }
       },
     });
@@ -219,7 +219,7 @@ describe("visual shots", () => {
 
     await shot("new-session", async (app) => {
       await app.press("label:New tab");
-      await app.press("New agent");
+      await app.press("Agent");
     });
     await shot("chat-middle", async (app) => app.scroll("id:agent-timeline", 320));
     await shot("chat-files");
@@ -236,7 +236,7 @@ describe("visual shots", () => {
     await shot("task-board", async (app) => app.press("Task Board"));
     await shot("terminal", async (app) => {
       await app.press("label:New tab");
-      await app.press("New terminal");
+      await app.press("Terminal");
     });
     await shot("settings-general", async (app) => app.keyboard.press("mod+,"));
     await shot("settings-appearance", async (app) => {
@@ -253,7 +253,7 @@ describe("visual shots", () => {
     });
     await shot("confirmation", async (app) => {
       await app.rightClick("NSH UI Foundation >> nth=0");
-      await app.press("Archive…");
+      await app.press("Archive");
     });
     await shot("form-overlay", async (app) => {
       await app.press("label:Hosts");

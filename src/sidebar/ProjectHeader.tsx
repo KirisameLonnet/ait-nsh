@@ -8,7 +8,26 @@ import { isGuestHost, mayWrite } from "@/hosts";
 import { openProjectSettings } from "@/settings";
 import { openShareSheet } from "@/sharing";
 import { isMobileLayout, PANE_ROW } from "@/theme";
-import { AnimatedChevron, ContextMenu, ContextMenuContent, ContextMenuTrigger, Icon, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, OverflowText, toast } from "@/ui";
+import {
+  AnimatedChevron,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  FolderOpenIcon,
+  Icon,
+  IconButton,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  OverflowText,
+  PinIcon,
+  PinOffIcon,
+  SettingsIcon,
+  Share2Icon,
+  Trash2Icon,
+  toast,
+} from "@/ui";
 
 import { IconChevronRight, IconEllipsis, IconPin, IconPlus } from "./icons";
 import {
@@ -150,19 +169,14 @@ function ProjectMenuItems(props: {
   };
   return (
     <>
-      <If when={may("workspace.create.request")}>
-        <MenuItem
-          onSelect={() =>
-            openNewWorkspace({ serverId: props.project.serverId, projectId: props.project.id })
-          }
-        >
-          New workspace
-        </MenuItem>
-      </If>
-      <MenuItem onSelect={() => toggleProjectPin(props.sectionKey)}>
+      <MenuItem
+        icon={pinned() ? PinOffIcon : PinIcon}
+        onSelect={() => toggleProjectPin(props.sectionKey)}
+      >
         {pinned() ? "Unpin" : "Pin to top"}
       </MenuItem>
       <MenuItem
+        icon={SettingsIcon}
         onSelect={() =>
           openProjectSettings(store, props.project.serverId, props.project.id)
         }
@@ -171,6 +185,7 @@ function ProjectMenuItems(props: {
       </MenuItem>
       <If when={!isGuestHost(host())}>
         <MenuItem
+          icon={Share2Icon}
           onSelect={() =>
             openShareSheet({
               serverId: props.project.serverId,
@@ -184,12 +199,13 @@ function ProjectMenuItems(props: {
         </MenuItem>
       </If>
       <If when={desktopAvailable && local() && props.project.rootPath}>
-        <MenuItem onSelect={openFolder}>Open in file manager</MenuItem>
+        <MenuItem icon={FolderOpenIcon} onSelect={openFolder}>
+          Open in file manager
+        </MenuItem>
       </If>
       <If when={may("project.remove.request")}>
-        <MenuSeparator />
         <MenuItem
-          destructive
+          icon={Trash2Icon}
           disabled={!canRemove()}
           onSelect={() => setRemoveProjectTarget(props.project)}
         >

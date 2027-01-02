@@ -1,7 +1,7 @@
 // The workspace's Bot tab: its chat while active, its settings otherwise, first setup without one.
 
 import type { JSX } from "nsh";
-import { computed, signal, Text, View, Scroll } from "nsh";
+import { computed, effect, signal, Text, View, Scroll } from "nsh";
 
 import {
   AitStoreContext,
@@ -26,6 +26,15 @@ export interface BotPanelProps {
   serverId?: string;
   workspaceId?: string;
   ctx?: PanelRenderContext;
+}
+
+let botSettingsSeq = 0;
+const botSettingsRequest = signal<{ ws: string; seq: number } | null>(null);
+
+/** Requests the Bot panel for `ws` to open directly on its settings view. */
+export function requestBotSettingsOpen(ws: string) {
+  botSettingsSeq += 1;
+  botSettingsRequest.set({ ws, seq: botSettingsSeq });
 }
 
 /** The `bots` target without a workspace is the Bots page. */
@@ -99,6 +108,13 @@ function BotWorkspace(props: {
   let last: BotView | null | undefined;
   const view = computed(() => (bot.data() !== undefined ? (last = bot.data()) : host().online ? undefined : last));
   const settingsShown = signal(false);
+  effect(() => {
+    const req = botSettingsRequest();
+    if (req && req.ws === props.ws) {
+      settingsShown.set(true);
+      botSettingsRequest.set(null);
+    }
+  });
   const current = () => {
     const found = view();
     return found && found.state.kind !== "retired" ? found : null;

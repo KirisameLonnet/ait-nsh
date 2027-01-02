@@ -175,10 +175,14 @@ export function createQueueDock(props: QueueDockProps): {
                               </If>
                             </ContextMenuTrigger>
                             <ContextMenuContent>
-                              <MenuItem onSelect={() => editing.set({ id: item().id, text: item().text })}>
+                              <MenuItem
+                                icon={PencilIcon}
+                                onSelect={() => editing.set({ id: item().id, text: item().text })}
+                              >
                                 Edit
                               </MenuItem>
                               <MenuItem
+                                icon={SteerIcon}
                                 disabled={!running() || pendingId() !== null}
                                 onSelect={() => steer(item())}
                               >
@@ -186,6 +190,7 @@ export function createQueueDock(props: QueueDockProps): {
                               </MenuItem>
                               <MenuSeparator />
                               <MenuItem
+                                icon={UndoIcon}
                                 disabled={pendingId() !== null}
                                 onSelect={() => withdraw(item())}
                               >

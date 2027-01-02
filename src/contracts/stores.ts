@@ -89,8 +89,8 @@ export interface AitStorePort {
   readonly reloadResource?: (name: string, scopeId: string) => void;
   /** Requests an immediate refresh of host resource statistics. */
   readonly retryHostStats?: (serverId: string) => void;
-  /** Retries connecting to an offline or errored Host immediately. */
-  readonly retryHost?: (serverId: string) => void;
+  /** Requests an immediate reconnect attempt for an offline Host. */
+  readonly retryHostConnection?: (serverId: string) => void;
 
   // Projects
   readonly projects: (serverId?: string) => readonly ProjectDescriptor[];

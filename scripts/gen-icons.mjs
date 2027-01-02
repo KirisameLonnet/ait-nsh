@@ -7,19 +7,19 @@ import { readFileSync, writeFileSync } from "node:fs";
 import * as lucide from "lucide";
 
 const NAMES = `
-  Archive ArrowDown ArrowDownUp ArrowLeft ArrowRight ArrowUp ArrowUpRight AudioLines Bell Blocks
-  BookOpen Bookmark Bot Boxes Brain Bug CalendarClock Check ChevronDown ChevronLeft ChevronRight
-  ChevronUp ChevronsLeft ChevronsRight CircleAlert CircleCheck CircleDot CircleQuestionMark CircleUserRound CircleX
-  Cloud Code CodeXml Compass Copy Cpu Crosshair Database Download Ellipsis ExternalLink Eye EyeOff
-  Feather File FileDiff FilePlus FileText Files FlaskConical Focus Folder FolderGit2 FolderOpen
+  Archive ArrowDown ArrowDownUp ArrowLeft ArrowLeftToLine ArrowRight ArrowRightToLine ArrowUp ArrowUpRight AudioLines Bell Blocks
+  BookOpen Bookmark Bot Boxes Brain Bug CalendarClock Camera Check ChevronDown ChevronLeft ChevronRight
+  ChevronUp ChevronsLeft ChevronsRight Circle CircleAlert CircleCheck CircleDot CircleQuestionMark CircleUserRound CircleX
+  ClipboardPaste Cloud Code CodeXml Columns2 Compass Copy CopyPlus CopyX Cpu Crosshair Database Download Ellipsis ExternalLink Eye EyeOff
+  Feather File FileDiff FilePlus FileText Files FlaskConical Focus Folder FolderGit2 FolderMinus FolderOpen
   FolderPlus FolderTree Gauge Gift GitBranch GitCommitHorizontal GitFork GitPullRequest Globe Hammer
-  HardDrive History Import Info Keyboard Layers LayoutDashboard ListChevronsDownUp
-  ListChevronsUpDown Link2 ListTodo Lock LogOut Maximize2 MemoryStick Menu MessageCircleQuestionMark
-  MessageSquare Mic MicOff Microscope Monitor MonitorSmartphone MousePointer2 Network Package
-  Palette PanelLeft PanelRight PanelsTopLeft Paperclip Pencil Pilcrow Pin Play Plus Power RefreshCw
-  Rocket RotateCw Save Search Send Server Settings Settings2 Share2 Shield ShieldAlert ShieldCheck
+  HardDrive History Image Import Info Keyboard Layers LayoutDashboard ListChevronsDownUp
+  ListChevronsUpDown Link2 ListTodo Lock LogOut Maximize Maximize2 MemoryStick Menu MessageCircleQuestionMark
+  MessageSquare MessageSquarePlus Mic MicOff Microscope Minimize Monitor MonitorSmartphone MousePointer2 Network Package
+  Palette PanelLeft PanelRight PanelsTopLeft Paperclip Pencil Pilcrow Pin PinOff Play Plus Power Quote RefreshCw
+  Rocket RotateCw Rows2 Save Search Send Server Settings Settings2 Share2 Shield ShieldAlert ShieldCheck
   ShieldEllipsis ShieldOff SlidersHorizontal Sparkles Split Square SquarePen SquareTerminal Star
-  StickyNote Stethoscope Terminal TestTube TextAlignStart Trash2 TriangleAlert Undo2 Upload Users
+  StickyNote Stethoscope Tag Terminal TestTube TextAlignStart Trash2 TriangleAlert Undo2 Upload Users
   User WrapText Wrench X Zap ShieldPlus
 `
   .split(/\s+/)

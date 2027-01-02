@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, Image, Picker, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, effect, Image, Picker, Scroll, signal, Text, token, View } from "nsh";
 
 import type { AttachmentView } from "ait-client-core";
 
@@ -7,18 +7,26 @@ import { AitStoreContext, DaemonClientContext } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import {
   Button,
+  CameraIcon,
+  ClipboardPasteIcon,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  ExpandIcon,
   Icon,
   IconButton,
+  ImageIcon,
   ImageViewer,
-  Input,
   Menu,
   MenuContent,
   MenuItem,
+  MenuSeparator,
   MenuTrigger,
+  MousePointer2Icon,
+  PaperclipIcon,
+  QuoteIcon,
+  SearchInput,
   Spinner,
   tooltipBubble,
 } from "@/ui";
@@ -72,7 +80,6 @@ export interface AttachmentMenuProps {
 export function AttachmentMenu(props: AttachmentMenuProps) {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
-  const reviews = computed(() => store.reviewCommentDrafts(props.workspaceId, props.serverId));
   const forgeOpen = signal(false);
   const forgeQuery = signal("");
   const forgeResults = signal<readonly ForgeSearchItem[]>([]);
@@ -170,23 +177,6 @@ export function AttachmentMenu(props: AttachmentMenuProps) {
       return file ? [imageAttachment(file, "Photo")] : [];
     });
 
-  const review = () => {
-    const comments = reviews();
-    if (!comments.length) return;
-    for (const old of store.composerAttachments(props.agentId, props.serverId)) {
-      if (old.kind === "review") store.removeComposerAttachment(props.agentId, old.id, props.serverId);
-    }
-    store.addComposerAttachment(
-      props.agentId,
-      {
-        id: nextComposerId("review"),
-        kind: "review",
-        comments,
-      },
-      props.serverId,
-    );
-  };
-
   const attachForgeItem = (item: ForgeSearchItem) => {
     store.addComposerAttachment(
       props.agentId,
@@ -214,24 +204,38 @@ export function AttachmentMenu(props: AttachmentMenuProps) {
           tooltip={tooltipBubble("Attach")}
         />
         <MenuContent side="top" align="start">
-          <MenuItem onSelect={() => void images()}>Images…</MenuItem>
+          <MenuItem icon={ImageIcon} onSelect={() => void images()}>
+            Add image
+          </MenuItem>
           <If when={props.onTakePhoto}>
-            <MenuItem onSelect={() => void photo()}>Take photo</MenuItem>
+            <MenuItem icon={CameraIcon} onSelect={() => void photo()}>
+              Take photo
+            </MenuItem>
           </If>
-          <MenuItem onSelect={() => void files()}>Files…</MenuItem>
-          <MenuItem onSelect={() => void clipboardImage()}>Paste image</MenuItem>
-          <MenuItem onSelect={() => void quote()}>Quote clipboard</MenuItem>
+          <MenuItem icon={ClipboardPasteIcon} onSelect={() => void clipboardImage()}>
+            Paste image
+          </MenuItem>
           <If when={props.workspaceId !== ""}>
-            <MenuItem onSelect={() => forgeOpen.set(true)}>Issue / PR…</MenuItem>
+            <MenuItem icon={GitPullRequestIcon} onSelect={() => forgeOpen.set(true)}>
+              Add issue or PR
+            </MenuItem>
           </If>
-          <If when={reviews().length > 0}>
-            <MenuItem onSelect={review}>{`Review comments (${reviews().length})`}</MenuItem>
-          </If>
+          <MenuItem icon={PaperclipIcon} onSelect={() => void files()}>
+            Upload file
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem icon={QuoteIcon} onSelect={() => void quote()}>
+            Quote clipboard
+          </MenuItem>
           <If when={props.onPickBrowserElement}>
-            <MenuItem onSelect={() => props.onPickBrowserElement?.()}>Browser element…</MenuItem>
+            <MenuItem icon={MousePointer2Icon} onSelect={() => props.onPickBrowserElement?.()}>
+              Browser element…
+            </MenuItem>
           </If>
           <If when={props.onExpandEditor}>
-            <MenuItem onSelect={() => props.onExpandEditor?.()}>Expand editor</MenuItem>
+            <MenuItem icon={ExpandIcon} onSelect={() => props.onExpandEditor?.()}>
+              Expand editor
+            </MenuItem>
           </If>
         </MenuContent>
       </Menu>
@@ -242,7 +246,7 @@ export function AttachmentMenu(props: AttachmentMenuProps) {
             <DialogTitle>Attach Issue or PR</DialogTitle>
           </DialogHeader>
           <View class="gap-3">
-            <Input
+            <SearchInput
               autoFocus
               size="sm"
               placeholder="Search issues or pull requests…"

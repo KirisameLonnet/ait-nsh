@@ -95,11 +95,9 @@ describe("git and project flows against a real daemon", () => {
 
     await step("create worktree workspace and watch setup script finish", async () => {
       await press("label:Create a new workspace for project-e2e");
-      await app.waitFor("Step 3 of 4 · Base branch", slow);
-      await press("Next");
-      await press("Worktree");
-      await press("Create");
-      await app.waitUntil(() => !seen("Step 4 of 4"), slow);
+      await app.waitFor("text:Worktree", slow);
+      await press("label:Create");
+      await app.waitUntil(() => app.count("label:Create") === 0, slow);
       await app.waitUntil(() => !seen("Commits"), slow);
       await press("text:New agent");
       await press("label:New tab");

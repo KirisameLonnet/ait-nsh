@@ -13,10 +13,10 @@ import {
   Badge,
   Button,
   createScrollEdgeBounds,
-  Input,
   OverflowText,
   ReadingCanvas,
   ScrollEdgeFade,
+  SearchInput,
   Select,
   SelectContent,
   SelectItem,
@@ -236,7 +236,7 @@ export function SessionsView(props: SessionsViewProps) {
         </View>
         <View class="flex-row items-center gap-2">
           <View class="min-w-0 flex-1">
-            <Input
+            <SearchInput
               size="sm"
               value={searchSig()}
               onValueChange={(value) => searchSig.set(value)}

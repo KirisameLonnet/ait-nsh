@@ -9,5 +9,14 @@ export {
 } from "./logic";
 export { type TerminalRenamePort, TerminalRenamePortContext } from "./rename-port";
 export { RenameTerminalDialog, type RenameTerminalDialogProps } from "./RenameTerminalDialog";
-export { ScriptsMenu, type ScriptsMenuProps } from "./ScriptsMenu";
+export {
+  extractScriptPort,
+  ScriptsMenu,
+  type ScriptsMenuProps,
+  ScriptsPopoverBody,
+  type ScriptsPopoverBodyProps,
+  type ScriptsSummary,
+  summarizeWorkspaceScripts,
+} from "./ScriptsMenu";
+export { registerShownTerminal, type ShownTerminal, shownTerminal } from "./shown-terminal";
 export { ownTerminals, TerminalPanel, terminalPanelRegistration } from "./TerminalPanel";

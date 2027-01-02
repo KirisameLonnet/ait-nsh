@@ -17,20 +17,24 @@ import {
   composerTarget,
   EllipsisIcon,
   errorMessage,
+  ExpandIcon,
   FolderTreeIcon,
   PlusIcon,
   RefreshIcon,
   ToolAction,
+  WhitespaceIcon,
+  WrapIcon,
 } from "@/panels/files";
 import {
   Button,
+  Columns2Icon,
   DiffView,
   IconButton,
   Menu,
-  MenuCheckboxItem,
   MenuContent,
   MenuItem,
   MenuSeparator,
+  MenuToggleItem,
   MenuTrigger,
   ReadingCanvas,
   Sheet,
@@ -263,33 +267,42 @@ export function DiffSurface(props: DiffSurfaceProps) {
         <Menu>
           <MenuTrigger size="sm" variant="ghost" icon={EllipsisIcon} accessibilityLabel="View options" />
           <MenuContent>
-            <If when={!narrow()}>
-              <MenuCheckboxItem
-                checked={prefs().layout === "split"}
-                onCheckedChange={(checked) =>
-                  updateDiffPrefs(workspaceId(), { layout: checked ? "split" : "unified" })
-                }
-              >
-                Side by side
-              </MenuCheckboxItem>
-            </If>
-            <MenuCheckboxItem
-              checked={prefs().ignoreWhitespace}
-              onCheckedChange={(checked) => updateDiffPrefs(workspaceId(), { ignoreWhitespace: checked })}
-            >
-              Ignore whitespace
-            </MenuCheckboxItem>
-            <MenuCheckboxItem
-              checked={prefs().softWrap}
-              onCheckedChange={(checked) => updateDiffPrefs(workspaceId(), { softWrap: checked })}
-            >
-              Wrap long lines
-            </MenuCheckboxItem>
-            <MenuSeparator />
             <MenuItem icon={CollapseIcon} onSelect={() => void setAllFiles(true)}>
               Collapse all files
             </MenuItem>
-            <MenuItem onSelect={() => void setAllFiles(false)}>Expand all files</MenuItem>
+            <MenuItem icon={ExpandIcon} onSelect={() => void setAllFiles(false)}>
+              Expand all files
+            </MenuItem>
+            <MenuSeparator />
+            <If when={!narrow()}>
+              <MenuToggleItem
+                icon={Columns2Icon}
+                checked={prefs().layout === "split"}
+                onSelect={() =>
+                  updateDiffPrefs(workspaceId(), {
+                    layout: prefs().layout === "split" ? "unified" : "split",
+                  })
+                }
+              >
+                Side-by-side diff
+              </MenuToggleItem>
+            </If>
+            <MenuToggleItem
+              icon={WhitespaceIcon}
+              checked={prefs().ignoreWhitespace}
+              onSelect={() =>
+                updateDiffPrefs(workspaceId(), { ignoreWhitespace: !prefs().ignoreWhitespace })
+              }
+            >
+              {prefs().ignoreWhitespace ? "Show whitespace" : "Hide whitespace"}
+            </MenuToggleItem>
+            <MenuToggleItem
+              icon={WrapIcon}
+              checked={prefs().softWrap}
+              onSelect={() => updateDiffPrefs(workspaceId(), { softWrap: !prefs().softWrap })}
+            >
+              {prefs().softWrap ? "Scroll long lines" : "Wrap long lines"}
+            </MenuToggleItem>
           </MenuContent>
         </Menu>
         {props.toolbarEnd}

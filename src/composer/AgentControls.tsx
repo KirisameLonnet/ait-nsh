@@ -24,8 +24,8 @@ import { isMobileLayout } from "@/theme";
 import {
   Button,
   createScrollEdgeBounds,
+  hasProviderIcon,
   Icon,
-  Input,
   Menu,
   MenuContent,
   MenuRadioGroup,
@@ -35,16 +35,16 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  hasProviderIcon,
   ProviderIcon,
   ScrollEdgeFade,
-  SparklesIcon,
+  SearchInput,
   SegmentedControl,
   SegmentedControlItem,
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SparklesIcon,
   Switch,
   tooltipBubble,
 } from "@/ui";
@@ -673,7 +673,7 @@ function ModelBrowser(props: {
         when={!props.locked}
         else={<Text class="px-2 py-1 text-xs text-muted-foreground">{MODEL_LOCKED}</Text>}
       >
-      <Input
+      <SearchInput
         size="sm"
         placeholder="Search models"
         accessibilityLabel="Search models"

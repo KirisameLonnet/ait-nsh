@@ -1,13 +1,11 @@
-// A tab's context menu, the "new tab" menu, and the dialogs they open.
+// A tab's context menu, the "new tab" menu, pane split overflow menu, and the dialogs they open.
 
 import { linkedSignal, View } from "nsh";
 
 import type { OpenWorkspacePanel } from "@/contracts";
-import { isGuestHost } from "@/hosts";
-import { openShareSheet } from "@/sharing";
+import { isReadOnly } from "@/panels/files";
+import { RenameTerminalDialog, shownTerminal, TerminalRenamePortContext } from "@/panels/terminal";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
-import { isMobileLayout } from "@/theme";
-import { getAgentStreamController } from "@/stream";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,192 +15,185 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  BranchIcon,
+  ArrowLeftToLineIcon,
+  ArrowRightToLineIcon,
   BotIcon,
   Button,
-  CircleXIcon,
   CloseIcon,
+  Columns2Icon,
   CopyIcon,
+  CopyXIcon,
   Dialog,
-  DownloadIcon,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  ExpandIcon,
   FileDiffIcon,
   FilesIcon,
   GlobeIcon,
   Input,
-  ListTodoIcon,
-  MessageQuestionIcon,
-  OutlineIcon,
+  Menu,
+  MenuContent,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
   PencilIcon,
   RotateCwIcon,
-  SearchIcon,
-  SettingsIcon,
-  ShareIcon,
-  SlidersHorizontalIcon,
+  Rows2Icon,
   SquarePenIcon,
   SquareTerminalIcon,
   StickyNoteIcon,
   WrenchIcon,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuToggleItem,
-  MenuTrigger,
   toast,
+  tooltipBubble,
 } from "@/ui";
 
 import { isWorkingRootAgent, notepadAvailable, useShell } from "./actions";
+import { panelTitle } from "./PanelHost";
 import {
   closeConfirm,
   renameAgent,
+  renameTerminal,
   setCloseConfirm,
   setRenameAgent,
+  setRenameTerminal,
   setTabMenuAnchor,
   tabMenuAnchor,
 } from "./state";
 
-/** Relocated agent conversation actions shared by `⋯` menus and tab context menus. */
-export function StreamOverflowItems(props: {
-  readonly agentId: string | undefined;
-  readonly includeOutline?: boolean;
-}) {
-  const shell = useShell();
-  const { store } = shell;
-  const controller = () => getAgentStreamController(props.agentId);
-  const detailed = () => store.settings().toolDetailDensity === "detailed";
-
-  return (
-    <If when={props.agentId != null}>
-      <>
-        <MenuItem
-          icon={SearchIcon}
-          disabled={!controller()}
-          shortcut={isMobileLayout() ? undefined : "mod+f"}
-          onSelect={() => controller()?.openFind()}
-        >
-          Find in conversation
-        </MenuItem>
-        <MenuToggleItem
-          icon={SlidersHorizontalIcon}
-          checked={detailed()}
-          onSelect={() =>
-            store.updateSettings({ toolDetailDensity: detailed() ? "overview" : "detailed" })
-          }
-        >
-          Detailed tool output
-        </MenuToggleItem>
-        <MenuItem
-          icon={MessageQuestionIcon}
-          disabled={!controller()}
-          onSelect={() => controller()?.toggleBtw()}
-        >
-          Side question (/btw)
-        </MenuItem>
-        <If when={props.includeOutline}>
-          <MenuItem
-            icon={OutlineIcon}
-            disabled={!controller()}
-            onSelect={() => controller()?.toggleOutline()}
-          >
-            Turn outline
-          </MenuItem>
-        </If>
-        <MenuItem
-          icon={DownloadIcon}
-          disabled={!controller()}
-          onSelect={() => controller()?.openExport()}
-        >
-          Export session…
-        </MenuItem>
-      </>
-    </If>
-  );
+function isAbsoluteFilePath(value: string): boolean {
+  return value.startsWith("/") || /^[A-Za-z]:\//.test(value);
 }
 
-/** Desktop tab-bar `⋯` menu for the active panel's overflow actions. */
-export function TabBarOverflowMenu(props: { readonly panel: OpenWorkspacePanel | undefined }) {
-  const shell = useShell();
-  const { store } = shell;
-  const agentId = () =>
-    props.panel?.target.kind === "agent" ? props.panel.target.agentId : undefined;
-  const workspace = () => store.activeWorkspace();
+function normalizePosixAbsolute(value: string): string | null {
+  const trimmed = value.trim().replace(/\\/g, "/");
+  if (!isAbsoluteFilePath(trimmed)) return null;
+  const isWin = /^[A-Za-z]:\//.test(trimmed);
+  const drive = isWin ? trimmed.slice(0, 2) : "";
+  const rest = isWin ? trimmed.slice(2) : trimmed;
+  const parts: string[] = [];
+  for (const part of rest.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return `${drive}/${parts.join("/")}`;
+}
 
+function normalizePosixRelative(value: string): string | null {
+  const parts: string[] = [];
+  for (const part of value.trim().replace(/\\/g, "/").split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") return null;
+    parts.push(part);
+  }
+  return parts.length > 0 ? parts.join("/") : null;
+}
+
+/** Matches upstream `resolveWorkspaceFilePaths` for file tab context menus. */
+export function resolveTabFilePaths(
+  rawPath: string,
+  workspaceRoot: string | undefined,
+): { readonly absolutePath: string | null; readonly relativePath: string | null } {
+  const filePath = rawPath.trim().replace(/\\/g, "/");
+  if (!filePath || filePath === "~" || filePath.startsWith("~/")) {
+    return { absolutePath: null, relativePath: null };
+  }
+  const root = workspaceRoot ? normalizePosixAbsolute(workspaceRoot) : null;
+  if (isAbsoluteFilePath(filePath)) {
+    const absolutePath = normalizePosixAbsolute(filePath);
+    if (!absolutePath) return { absolutePath: null, relativePath: null };
+    if (!root || absolutePath === root) {
+      return { absolutePath: absolutePath === root ? null : absolutePath, relativePath: null };
+    }
+    const prefix = root.endsWith("/") ? root : `${root}/`;
+    const relativePath = absolutePath.startsWith(prefix) ? absolutePath.slice(prefix.length) : null;
+    return { absolutePath, relativePath };
+  }
+  const relativePath = normalizePosixRelative(filePath);
+  if (!relativePath) return { absolutePath: null, relativePath: null };
+  const absolutePath = root
+    ? `${root.endsWith("/") ? root : `${root}/`}${relativePath}`
+    : null;
+  return { absolutePath, relativePath };
+}
+
+/** Desktop tab-bar `⋯` menu: matches upstream `WorkspacePaneToolbarActions` (Split right / Split down). */
+export function TabBarOverflowMenu(props: {
+  readonly onSplitRight: () => void;
+  readonly onSplitDown: () => void;
+}) {
   return (
     <Menu>
-      <MenuTrigger variant="ghost" size="md" icon={IconEllipsis} accessibilityLabel="More" />
-      <MenuContent align="end" minWidth={232}>
-        <If when={agentId()}>
-          {(id) => (
-            <>
-              <StreamOverflowItems agentId={id()} includeOutline />
-              <MenuSeparator />
-            </>
-          )}
-        </If>
-        <MenuItem icon={ListTodoIcon} onSelect={() => shell.open({ kind: "taskboard" }, "center")}>
-          Task Board
+      <MenuTrigger
+        variant="ghost"
+        size="md"
+        icon={IconEllipsis}
+        accessibilityLabel="More actions"
+        tooltip={tooltipBubble("More actions")}
+      />
+      <MenuContent align="end" minWidth={220}>
+        <MenuItem
+          icon={Columns2Icon}
+          onSelect={() => props.onSplitRight()}
+        >
+          Split pane right
         </MenuItem>
-        <MenuItem icon={ExpandIcon} onSelect={shell.toggleFocusMode}>
-          {store.settings().focusMode ? "Exit focus mode" : "Focus mode"}
+        <MenuItem
+          icon={Rows2Icon}
+          onSelect={() => props.onSplitDown()}
+        >
+          Split pane down
         </MenuItem>
-        <MenuItem icon={SettingsIcon} onSelect={() => store.openSettings()}>
-          Settings
-        </MenuItem>
-        <If when={workspace()}>
-          {(ws) => (
-            <>
-              <MenuSeparator />
-              <MenuItem icon={CopyIcon} onSelect={() => copyText(ws().path, "path")}>
-                Copy path
-              </MenuItem>
-              <If when={ws().branch}>
-                {(branch) => (
-                  <MenuItem icon={BranchIcon} onSelect={() => copyText(branch(), "branch name")}>
-                    Copy branch name
-                  </MenuItem>
-                )}
-              </If>
-            </>
-          )}
-        </If>
       </MenuContent>
     </Menu>
   );
 }
 
-/** Items of a tab's context menu. `siblings` are the tabs of the same group, left to right. */
+/** Items of a tab's context menu, aligned to upstream `workspace-tab-menu.ts`. */
 export function TabMenuItems(props: {
   panel: OpenWorkspacePanel;
   siblings: readonly OpenWorkspacePanel[];
-  onZoom?: () => void;
   /** The tabs are listed top to bottom (the phone's switcher). */
   vertical?: boolean;
 }) {
   const shell = useShell();
-  const agent = () =>
-    props.panel.target.kind === "agent"
-      ? shell.store.agentById(props.panel.target.agentId, props.panel.serverId)
-      : undefined;
-  const host = () => (shell.store.allHosts?.() ?? shell.store.hosts()).find((h) => h.id === props.panel.serverId);
-  const canShareAgent = () => {
-    const current = agent();
-    if (!current || isGuestHost(host())) return false;
-    const ws = shell.store.workspaceById(current.workspaceId, props.panel.serverId);
-    return ws?.viewerOnly !== true;
+  const agentId = () =>
+    props.panel.target.kind === "agent" ? props.panel.target.agentId : undefined;
+  const terminal = () => shownTerminal(props.panel);
+  const terminalId = () => terminal()?.id;
+  const mayRenameTerminal = () =>
+    terminalId() != null &&
+    !isReadOnly(shell.store, props.panel.workspaceId, "terminal.rename.request");
+  const filePath = () =>
+    props.panel.target.kind === "file" ? props.panel.target.path : undefined;
+  const workspaceRoot = () =>
+    shell.store.workspaceById(props.panel.workspaceId, props.panel.serverId)?.path;
+  const filePaths = () => {
+    const path = filePath();
+    return path ? resolveTabFilePaths(path, workspaceRoot()) : { absolutePath: null, relativePath: null };
+  };
+  const agent = () => {
+    const id = agentId();
+    return id ? shell.store.agentById(id, props.panel.serverId) : undefined;
   };
   const index = () => props.siblings.findIndex((p) => p.panelId === props.panel.panelId);
+  const canRename = () => agentId() != null || mayRenameTerminal();
 
-  const reload = (agentId: string) => {
+  const copyResumeCommand = (id: string) => {
+    const cmd = shell.store.agentById(id, props.panel.serverId)?.resumeCommand;
+    if (!cmd) {
+      toast.error("Resume command not available");
+      return;
+    }
+    copyText(cmd, "resume command");
+  };
+
+  const reload = (id: string) => {
     shell.daemon
       .forServer(props.panel.serverId)
-      .reloadAgent(agentId)
+      .reloadAgent(id)
       .catch((error: unknown) => {
         toast.error("Could not reload the agent", {
           description: error instanceof Error ? error.message : String(error),
@@ -210,85 +201,121 @@ export function TabMenuItems(props: {
       });
   };
 
+  const openRename = () => {
+    const aId = agentId();
+    if (aId) {
+      setRenameAgent({
+        id: aId,
+        title: agent()?.title ?? panelTitle(shell, props.panel),
+        serverId: props.panel.serverId,
+      });
+      return;
+    }
+    const tId = terminalId();
+    if (tId) {
+      setRenameTerminal({
+        id: tId,
+        title: terminal()?.title || panelTitle(shell, props.panel),
+        serverId: props.panel.serverId,
+      });
+    }
+  };
+
   return (
     <>
-      <If when={agent()}>
-        {(current) => (
+      <If when={agentId()}>
+        {(id) => (
           <>
-            <If when={current().resumeCommand}>
-              {(command) => (
-                <MenuItem icon={CopyIcon} onSelect={() => copyText(command(), "resume command")}>
-                  Copy resume command
-                </MenuItem>
-              )}
-            </If>
-            <MenuItem icon={CopyIcon} onSelect={() => copyText(current().id, "agent ID")}>
-              Copy agent ID
+            <MenuItem icon={CopyIcon} onSelect={() => copyResumeCommand(id())}>
+              Copy resume command
             </MenuItem>
             <MenuItem
-              icon={PencilIcon}
-              onSelect={() =>
-                setRenameAgent({
-                  id: current().id,
-                  title: current().title,
-                  serverId: props.panel.serverId,
-                })
-              }
+              icon={CopyIcon}
+              hint={id().slice(0, 7)}
+              onSelect={() => copyText(id(), "Agent ID")}
             >
-              Rename…
+              Copy agent id
             </MenuItem>
-            <MenuItem icon={RotateCwIcon} onSelect={() => reload(current().id)}>
-              Reload agent
-            </MenuItem>
-            <If when={canShareAgent()}>
-              <MenuItem
-                icon={ShareIcon}
-                onSelect={() =>
-                  openShareSheet({
-                    serverId: props.panel.serverId,
-                    resourceKind: "agent",
-                    resourceKey: current().id,
-                    displayName: current().title,
-                  })
-                }
-              >
-                Share…
-              </MenuItem>
-            </If>
-            <MenuSeparator />
-            <StreamOverflowItems agentId={current().id} />
-            <MenuSeparator />
           </>
         )}
       </If>
-      <If when={props.onZoom != null}>
-        <MenuItem icon={ExpandIcon} onSelect={() => props.onZoom?.()}>
-          Zoom pane
-        </MenuItem>
+      <If when={terminalId()}>
+        {(id) => (
+          <MenuItem
+            icon={CopyIcon}
+            hint={id().slice(0, 7)}
+            onSelect={() => copyText(id(), "Terminal ID")}
+          >
+            Copy terminal id
+          </MenuItem>
+        )}
+      </If>
+      <If when={filePath() != null}>
+        <>
+          <MenuItem
+            icon={CopyIcon}
+            disabled={!filePaths().absolutePath}
+            onSelect={() => {
+              const abs = filePaths().absolutePath;
+              if (abs) copyText(abs, "File path");
+            }}
+          >
+            Copy path
+          </MenuItem>
+          <MenuItem
+            icon={CopyIcon}
+            disabled={!filePaths().relativePath}
+            onSelect={() => {
+              const rel = filePaths().relativePath;
+              if (rel) copyText(rel, "File path");
+            }}
+          >
+            Copy relative path
+          </MenuItem>
+        </>
+      </If>
+      <If when={canRename()}>
+        <>
+          <MenuItem icon={PencilIcon} onSelect={openRename}>
+            Rename
+          </MenuItem>
+          <MenuSeparator />
+        </>
       </If>
       <MenuItem
-        icon={ArrowLeftIcon}
+        icon={ArrowLeftToLineIcon}
         disabled={index() <= 0}
         onSelect={() => shell.requestClose(props.siblings.slice(0, index()))}
       >
         {props.vertical ? "Close tabs above" : "Close to the left"}
       </MenuItem>
       <MenuItem
-        icon={ArrowRightIcon}
+        icon={ArrowRightToLineIcon}
         disabled={index() >= props.siblings.length - 1}
         onSelect={() => shell.requestClose(props.siblings.slice(index() + 1))}
       >
         {props.vertical ? "Close tabs below" : "Close to the right"}
       </MenuItem>
       <MenuItem
-        icon={CircleXIcon}
-        disabled={props.siblings.length < 2}
+        icon={CopyXIcon}
+        disabled={props.siblings.length <= 1}
         onSelect={() =>
           shell.requestClose(props.siblings.filter((p) => p.panelId !== props.panel.panelId))
         }
       >
-        Close others
+        Close other tabs
       </MenuItem>
+      <If when={agentId()}>
+        {(id) => (
+          <MenuItem
+            icon={RotateCwIcon}
+            tooltip={tooltipBubble("Reload agent to update skills, MCPs or login status.")}
+            onSelect={() => reload(id())}
+          >
+            Reload agent
+          </MenuItem>
+        )}
+      </If>
       <MenuItem icon={CloseIcon} onSelect={() => shell.requestClose([props.panel])}>
         Close
       </MenuItem>
@@ -298,6 +325,11 @@ export function TabMenuItems(props: {
 
 export function NewTabMenu(props: { anchorPanelId?: string }) {
   const shell = useShell();
+  const experimental = () => shell.store.settings().experimentalFeatures;
+  const profiles = () => {
+    const serverId = shell.store.activeServerId();
+    return serverId ? shell.store.terminalProfiles(serverId) : [];
+  };
   return (
     <Menu
       open={tabMenuAnchor() === (props.anchorPanelId ?? "")}
@@ -305,32 +337,44 @@ export function NewTabMenu(props: { anchorPanelId?: string }) {
     >
       <MenuTrigger variant="ghost" size="md" icon={IconPlus} accessibilityLabel="New tab" />
       <MenuContent align="end">
-        <MenuItem icon={SquarePenIcon} onSelect={() => shell.newDraft(props.anchorPanelId)}>New agent</MenuItem>
-        <MenuItem icon={SquareTerminalIcon} onSelect={() => shell.open({ kind: "terminal", terminalId: `${Date.now()}` })}>
-          New terminal
+        <MenuItem icon={SquarePenIcon} onSelect={() => shell.newDraft(props.anchorPanelId)}>
+          Agent
         </MenuItem>
-        <MenuItem icon={GlobeIcon} onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}>
+        <If when={experimental()}>
+          <MenuItem
+            icon={BotIcon}
+            onSelect={() => {
+              const workspaceId = shell.store.activeWorkspaceId();
+              const serverId = shell.store.activeServerId() ?? undefined;
+              if (workspaceId) shell.open({ kind: "bots", workspaceId, serverId }, "center");
+            }}
+          >
+            Bot
+          </MenuItem>
+        </If>
+        <If when={notepadAvailable(shell.store)}>
+          <MenuItem icon={StickyNoteIcon} onSelect={() => shell.open({ kind: "notebook" })}>
+            Notepad
+          </MenuItem>
+        </If>
+        <MenuItem
+          icon={SquareTerminalIcon}
+          onSelect={() => shell.open({ kind: "terminal", terminalId: `${Date.now()}` })}
+        >
+          Terminal
+        </MenuItem>
+        <MenuItem icon={FileDiffIcon} onSelect={() => shell.open({ kind: "changes_tree" })}>
+          Changes
+        </MenuItem>
+        <MenuItem icon={FilesIcon} onSelect={() => shell.open({ kind: "files" })}>
+          Files
+        </MenuItem>
+        <MenuItem
+          icon={GlobeIcon}
+          onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}
+        >
           Browser
         </MenuItem>
-        <MenuSeparator />
-        <MenuItem icon={FilesIcon} onSelect={() => shell.open({ kind: "files" })}>Files</MenuItem>
-        <MenuItem icon={FileDiffIcon} onSelect={() => shell.open({ kind: "changes_tree" })}>Changes</MenuItem>
-        <MenuItem
-          icon={BotIcon}
-          onSelect={() => {
-            const workspaceId = shell.store.activeWorkspaceId();
-            const serverId = shell.store.activeServerId() ?? undefined;
-            if (workspaceId) shell.open({ kind: "bots", workspaceId, serverId }, "center");
-          }}
-        >
-          Bot
-        </MenuItem>
-        <MenuItem icon={ListTodoIcon} onSelect={() => shell.open({ kind: "taskboard" }, "center")}>
-          Task Board
-        </MenuItem>
-        <If when={notepadAvailable(shell.store)}>
-          <MenuItem icon={StickyNoteIcon} onSelect={() => shell.open({ kind: "notebook" })}>Notepad</MenuItem>
-        </If>
         <MenuItem
           icon={WrenchIcon}
           onSelect={() => {
@@ -340,6 +384,24 @@ export function NewTabMenu(props: { anchorPanelId?: string }) {
         >
           Setup
         </MenuItem>
+        <If when={profiles().length > 0}>
+          <>
+            <MenuSeparator />
+            <MenuGroupLabel>Terminal profiles</MenuGroupLabel>
+            <Each of={profiles()} key={(p) => p.id}>
+              {(profile) => (
+                <MenuItem
+                  icon={SquareTerminalIcon}
+                  onSelect={() =>
+                    shell.open({ kind: "terminal", terminalId: `${profile().id}-${Date.now()}` })
+                  }
+                >
+                  {profile().name}
+                </MenuItem>
+              )}
+            </Each>
+          </>
+        </If>
       </MenuContent>
     </Menu>
   );
@@ -347,6 +409,7 @@ export function NewTabMenu(props: { anchorPanelId?: string }) {
 
 export function TabDialogs() {
   const shell = useShell();
+  const terminalRenamePort = TerminalRenamePortContext();
   // From the snapshot, not the live agent: a status update must not overwrite what is typed.
   const draft = linkedSignal(() => renameAgent()?.title ?? "");
   const rename = () => {
@@ -399,6 +462,22 @@ export function TabDialogs() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RenameTerminalDialog
+        open={renameTerminal() != null}
+        initialTitle={renameTerminal()?.title ?? ""}
+        onOpenChange={(open) => {
+          if (!open) setRenameTerminal(null);
+        }}
+        onSubmit={async (title) => {
+          const target = renameTerminal();
+          if (!target) return;
+          if (!terminalRenamePort) {
+            throw new Error("Terminal rename is not available on this host.");
+          }
+          await terminalRenamePort.rename(target.serverId, target.id, title);
+        }}
+      />
 
       <AlertDialog
         open={closeConfirm() != null}

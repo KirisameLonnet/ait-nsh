@@ -160,7 +160,7 @@ function PanelBody(props: { panel: OpenWorkspacePanel; onClose?: () => void }) {
       else={
         <WorkspaceRouteGate
           state={routeState()}
-          onRetryHost={() => shell.store.retryHost?.(props.panel.serverId)}
+          onRetryHost={() => shell.store.retryHostConnection?.(props.panel.serverId)}
           onManageHost={() => shell.store.openSettings("overview", props.panel.serverId)}
           onRestoreWorkspace={(ws) => shell.store.restoreWorkspace(ws.id, ws.serverId)}
           onDismiss={dismiss}

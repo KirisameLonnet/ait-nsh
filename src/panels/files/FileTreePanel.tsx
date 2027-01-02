@@ -11,11 +11,19 @@ import {
 import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
 import { openInTarget, preferredEditorId, resolvePreferredTarget } from "@/desktop/preferred-editor";
 import {
+  ArrowRightToLineIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  CopyIcon,
+  CopyPlusIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  FolderMinusIcon,
+  FolderOpenIcon,
   Icon,
   Input,
   Menu,
@@ -26,7 +34,10 @@ import {
   MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
+  MessageSquarePlusIcon,
+  PencilIcon,
   ScrollEdgeFade,
+  Trash2Icon,
   Tree,
   type TreeEntry,
   type TreeItem,
@@ -352,67 +363,104 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
             <Content />
           </ContextMenuTrigger>
           <ContextMenuContent>
+            <If when={mayCreate()}>
+              <>
+                <ContextMenuItem
+                  icon={FilePlusIcon}
+                  onSelect={() => startCreate(folder() ? id : dirName(id), false)}
+                >
+                  New file
+                </ContextMenuItem>
+                <ContextMenuItem
+                  icon={FolderPlusIcon}
+                  onSelect={() => startCreate(folder() ? id : dirName(id), true)}
+                >
+                  New folder
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+              </>
+            </If>
             <If
               when={folder()}
               else={
-                <View>
-                  <ContextMenuItem onSelect={() => open(id)}>Open</ContextMenuItem>
-                  <ContextMenuItem onSelect={() => open(id, "right")}>Open to the side</ContextMenuItem>
-                  <ContextMenuItem onSelect={() => addToChat(id)}>Add to chat</ContextMenuItem>
-                </View>
+                <>
+                  <ContextMenuItem icon={FileTextIcon} onSelect={() => open(id)}>
+                    Open file
+                  </ContextMenuItem>
+                  <ContextMenuItem icon={ArrowRightToLineIcon} onSelect={() => open(id, "right")}>
+                    Open to the side
+                  </ContextMenuItem>
+                </>
               }
             >
-              <ContextMenuItem
-                disabled={!expanded().includes(id)}
-                onSelect={() => setExpanded(expanded().filter((path) => path !== id && !path.startsWith(`${id}/`)))}
-              >
-                Collapse
-              </ContextMenuItem>
+              <>
+                <ContextMenuItem
+                  icon={FolderMinusIcon}
+                  disabled={!expanded().includes(id)}
+                  onSelect={() =>
+                    setExpanded(expanded().filter((path) => path !== id && !path.startsWith(`${id}/`)))
+                  }
+                >
+                  Collapse folder
+                </ContextMenuItem>
+                <If when={preferred()}>
+                  {(target) => (
+                    <ContextMenuItem icon={ExternalLinkIcon} onSelect={() => openFolderInEditor(id)}>
+                      {`Open in ${target().label}`}
+                    </ContextMenuItem>
+                  )}
+                </If>
+              </>
             </If>
             <ContextMenuSeparator />
-            <If when={!folder() && canDownload()}>
-              <ContextMenuItem onSelect={() => downloadFile(id)}>Download</ContextMenuItem>
-            </If>
-            <If when={folder() && preferred()}>
-              <ContextMenuItem onSelect={() => openFolderInEditor(id)}>
-                {`Open in ${preferred()?.label ?? ""}`}
-              </ContextMenuItem>
-            </If>
+            <ContextMenuItem
+              icon={CopyIcon}
+              onSelect={() => void copy(joinPath(workspace()?.path ?? "", id))}
+            >
+              Copy path
+            </ContextMenuItem>
+            <ContextMenuItem icon={CopyIcon} onSelect={() => void copy(id)}>
+              Copy relative path
+            </ContextMenuItem>
             <If when={fileManager()}>
               {(target) => (
-                <ContextMenuItem onSelect={() => revealLocal(id)}>
+                <ContextMenuItem icon={FolderOpenIcon} onSelect={() => revealLocal(id)}>
                   {`Reveal in ${target().label}`}
                 </ContextMenuItem>
               )}
             </If>
-            <ContextMenuSeparator />
-            <ContextMenuItem onSelect={() => void copy(joinPath(workspace()?.path ?? "", id))}>
-              Copy path
-            </ContextMenuItem>
-            <ContextMenuItem onSelect={() => void copy(id)}>Copy relative path</ContextMenuItem>
-            <If when={mayCreate() || may("fs.entry.rename.request") || may("fs.entry.delete.request")}>
-              <View>
+            <If when={!folder() && canDownload()}>
+              <ContextMenuItem icon={DownloadIcon} onSelect={() => downloadFile(id)}>
+                Download
+              </ContextMenuItem>
+            </If>
+            <If when={!folder()}>
+              <ContextMenuItem icon={MessageSquarePlusIcon} onSelect={() => addToChat(id)}>
+                Add to chat
+              </ContextMenuItem>
+            </If>
+            <If when={may("fs.entry.rename.request") || (!folder() && may("fs.file.write.request"))}>
+              <>
                 <ContextMenuSeparator />
-                <If when={mayCreate()}>
-                  <ContextMenuItem onSelect={() => startCreate(folder() ? id : dirName(id), false)}>
-                    New file
-                  </ContextMenuItem>
-                  <ContextMenuItem onSelect={() => startCreate(folder() ? id : dirName(id), true)}>
-                    New folder
-                  </ContextMenuItem>
-                </If>
                 <If when={may("fs.entry.rename.request")}>
-                  <ContextMenuItem onSelect={() => startRename(id)}>Rename</ContextMenuItem>
+                  <ContextMenuItem icon={PencilIcon} onSelect={() => startRename(id)}>
+                    Rename
+                  </ContextMenuItem>
                 </If>
                 <If when={!folder() && may("fs.file.write.request")}>
-                  <ContextMenuItem onSelect={() => void duplicate(id)}>Duplicate</ContextMenuItem>
-                </If>
-                <If when={may("fs.entry.delete.request")}>
-                  <ContextMenuItem destructive onSelect={() => void remove(id)}>
-                    Delete…
+                  <ContextMenuItem icon={CopyPlusIcon} onSelect={() => void duplicate(id)}>
+                    Duplicate
                   </ContextMenuItem>
                 </If>
-              </View>
+              </>
+            </If>
+            <If when={may("fs.entry.delete.request")}>
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem icon={Trash2Icon} destructive onSelect={() => void remove(id)}>
+                  Delete
+                </ContextMenuItem>
+              </>
             </If>
           </ContextMenuContent>
         </ContextMenu>

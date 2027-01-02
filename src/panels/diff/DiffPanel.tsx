@@ -9,7 +9,7 @@ import {
   type ReviewCompareContext,
 } from "@/contracts";
 import { baseName, isReadOnly } from "@/panels/files";
-import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/ui";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/ui";
 
 import { DiffSurface } from "./DiffSurface";
 import { GitActionsMenu } from "./GitActionsMenu";
@@ -17,9 +17,9 @@ import { createDiffResource } from "./resource";
 import { diffFocus, diffPrefs, updateDiffPrefs } from "./state";
 
 const MODES: readonly { value: DiffMode; label: string }[] = [
-  { value: "uncommitted", label: "Uncommitted" },
-  { value: "base", label: "Base" },
   { value: "all", label: "All" },
+  { value: "uncommitted", label: "Uncommitted" },
+  { value: "base", label: "Committed" },
 ];
 
 /** The comparison in view, as one quiet menu button. */
@@ -39,7 +39,14 @@ export function DiffModePicker(props: { workspaceId: string }) {
           }}
         >
           <Each of={MODES} key={(item) => item.value}>
-            {(item) => <MenuRadioItem value={item().value}>{item().label}</MenuRadioItem>}
+            {(item, index) => (
+              <>
+                <If when={index() > 0}>
+                  <MenuSeparator />
+                </If>
+                <MenuRadioItem value={item().value}>{item().label}</MenuRadioItem>
+              </>
+            )}
           </Each>
         </MenuRadioGroup>
       </MenuContent>

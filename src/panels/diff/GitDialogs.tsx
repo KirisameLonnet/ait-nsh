@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  SearchInput,
   Spinner,
   toast,
 } from "@/ui";
@@ -217,7 +218,7 @@ export function SwitchBranchDialog(props: {
         <View class="gap-3">
           <View class="flex-row items-center gap-2">
             <View class="min-w-0 flex-1">
-              <Input
+              <SearchInput
                 value={query()}
                 placeholder="Filter branches..."
                 accessibilityLabel="Filter branches"
@@ -392,7 +393,7 @@ export function BaseBranchDialog(props: {
         </DialogHeader>
 
         <View class="gap-3">
-          <Input
+          <SearchInput
             value={query()}
             placeholder="Filter branches..."
             accessibilityLabel="Filter base branches"

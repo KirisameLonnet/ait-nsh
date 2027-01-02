@@ -24,6 +24,13 @@ describe("action port", () => {
     expect(of("agent.update.request")).toEqual([{ agentId: "a1", name: "Name" }]);
     expect(of("agent.side_question.cancel.request")).toEqual([{ agentId: "a1", recordId: "r1" }]);
     expect(of("workspace.notepad.get.request")).toEqual([{ workspaceId: "w1" }]);
+    expect(of("checkout.branch.suggestions.request")).toEqual([{ cwd: "/repo", query: "ma", limit: 5 }]);
+    expect(of("directory.suggestions.request")).toContainEqual({
+      query: "/re",
+      limit: 5,
+      includeFiles: false,
+      includeDirectories: true,
+    });
     expect(of("terminal.create.request")).toEqual([{ cwd: "/repo", workspaceId: "w1" }]);
     expect(of("checkout.discard_changes.request")).toEqual([{ cwd: "/repo", paths: ["a.txt"] }]);
     expect(of("fs.file.write.request")[0]).toMatchObject({ expectedModifiedAt: "2026-01-01T00:00:00.000Z" });
