@@ -2,13 +2,44 @@
 
 import type { AttachmentInput, QuestionAnswer } from "ait-client-core";
 
-import type { Agent, ComposerAttachment } from "../contracts/models";
+import type {
+  Agent,
+  AgentModelPresetContext,
+  ComposerAttachment,
+  ModelPreset,
+  ModelPresetSource,
+} from "../contracts/models";
 import type { CreateAgentOptions, DaemonClientPort, SendPromptPayload } from "../contracts/transport";
 import { isModelLocked, toAgent } from "./convert/tree";
 import type { Context } from "./context";
 import { failure, unsupported } from "./host";
 import { key } from "./keys";
-import { list, num, obj, str, time } from "./wire";
+import { compact, list, num, obj, str, time } from "./wire";
+
+function parsePresetSource(raw: unknown): ModelPresetSource | undefined {
+  const s = str(raw);
+  return s === "ait" || s === "global" || s === "project" ? s : undefined;
+}
+
+function parsePresetEntry(providerId: string, raw: unknown): ModelPreset {
+  const one = obj(raw);
+  const name = str(one.name) ?? "";
+  const source = parsePresetSource(one.source);
+  const featureValues =
+    one.featureValues && typeof one.featureValues === "object" && !Array.isArray(one.featureValues)
+      ? (one.featureValues as Record<string, unknown>)
+      : undefined;
+  return compact({
+    id: `${providerId}:${source ?? "unknown"}:${name}`,
+    name,
+    providerId,
+    modelId: str(one.model) ?? "",
+    thinkingOptionId: str(one.thinkingOptionId),
+    featureValues,
+    source,
+    editable: typeof one.editable === "boolean" ? one.editable : undefined,
+  }) as unknown as ModelPreset;
+}
 
 type AgentActions = Pick<
   DaemonClientPort,
@@ -35,6 +66,11 @@ type AgentActions = Pick<
   | "setAgentModel"
   | "setAgentSpeed"
   | "setAgentFeature"
+  | "applyAgentConfig"
+  | "getAgentModelPresetContext"
+  | "selectAgentModelPreset"
+  | "listProviderPresets"
+  | "saveProviderPreset"
   | "listProviderFeatures"
   | "startBtw"
   | "cancelBtw"
@@ -161,6 +197,18 @@ export function createAgentActions(context: Context): AgentActions {
             : opts.featureValues,
           title: opts.title,
         },
+        ...(opts.modelPreset
+          ? {
+              modelPreset: {
+                name: opts.modelPreset.name,
+                source: opts.modelPreset.source,
+                baseFeatureValues: opts.modelPreset.baseFeatureValues,
+                ...(opts.modelPreset.baseThinkingOptionId !== undefined
+                  ? { baseThinkingOptionId: opts.modelPreset.baseThinkingOptionId }
+                  : {}),
+              },
+            }
+          : {}),
         attachments,
       }),
     ) as unknown;
@@ -510,8 +558,9 @@ export function createAgentActions(context: Context): AgentActions {
     async setAgentModel(agentId, providerId, modelId, thinkingOptionId) {
       const current = agent(agentId);
       if (providerId && providerId !== current.provider) throw unsupported("Changing the provider of an agent");
-      // A new thinking level for the model in use changes no model.
-      if (modelId !== current.model) {
+      const exitingPreset = obj(current.wire).hasSelectedModelPreset === true;
+      // A new thinking level for the model in use changes no model unless exiting a preset.
+      if (modelId !== current.model || exitingPreset) {
         if (isModelLocked(current)) {
           throw failure("core_unsupported", "The model cannot be changed after a codex-cloud session has started.");
         }
@@ -526,6 +575,70 @@ export function createAgentActions(context: Context): AgentActions {
     },
     async setAgentFeature(agentId, featureId, value) {
       await update(agentId, "agent.feature.set.request", { featureId, value });
+    },
+    async applyAgentConfig(agentId, config) {
+      const answer = await update(agentId, "agent.config.apply.request", {
+        config: JSON.parse(JSON.stringify(config)),
+      });
+      if (answer.accepted === false) {
+        throw failure("host_rejected", str(answer.error) ?? "Could not update agent configuration.");
+      }
+    },
+    async getAgentModelPresetContext(agentId): Promise<AgentModelPresetContext> {
+      const answer = await update(agentId, "agent.model_preset.context.request");
+      const provider = str(answer.provider) ?? "";
+      const rawSelected = answer.selectedModelPreset ? obj(answer.selectedModelPreset) : null;
+      const selectedName = rawSelected ? str(rawSelected.name) : undefined;
+      const selectedSource = rawSelected ? parsePresetSource(rawSelected.source) : undefined;
+      return {
+        agentId: str(answer.agentId) ?? agentId,
+        provider,
+        presets: list(answer.presets).map((raw) => parsePresetEntry(provider, raw)),
+        selectedModelPreset:
+          selectedName && selectedSource ? { name: selectedName, source: selectedSource } : null,
+        selectedAvailable: answer.selectedAvailable !== false,
+        error: str(answer.error) ?? null,
+      };
+    },
+    async selectAgentModelPreset(agentId, preset) {
+      const answer = await update(agentId, "agent.model_preset.select.request", {
+        name: preset.name,
+        source: preset.source,
+      });
+      if (answer.accepted === false) {
+        throw failure("host_rejected", str(answer.error) ?? "Could not select model preset.");
+      }
+    },
+    async listProviderPresets(serverId, providerId, cwd) {
+      const sid = context.server(serverId);
+      const answer = await send(sid, "provider.presets.list.request", {
+        provider: providerId,
+        ...(cwd ? { cwd } : {}),
+      });
+      return {
+        presets: list(answer.presets).map((raw) => parsePresetEntry(providerId, raw)),
+        error: str(answer.error) ?? null,
+      };
+    },
+    async saveProviderPreset(serverId, providerId, preset, opts) {
+      const sid = context.server(serverId);
+      const answer = await send(sid, "provider.presets.save.request", {
+        provider: providerId,
+        ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+        preset: JSON.parse(
+          JSON.stringify({
+            name: preset.name,
+            model: preset.model,
+            ...(preset.thinkingOptionId ? { thinkingOptionId: preset.thinkingOptionId } : {}),
+            ...(preset.featureValues && Object.keys(preset.featureValues).length > 0
+              ? { featureValues: preset.featureValues }
+              : {}),
+          }),
+        ),
+        ...(opts?.original ? { original: opts.original } : {}),
+      });
+      const err = str(answer.error);
+      if (err) throw failure("host_rejected", err);
     },
     async listProviderFeatures(draft) {
       const answer = await send(context.server(), "provider.features.list.request", {

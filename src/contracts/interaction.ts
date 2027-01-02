@@ -10,7 +10,7 @@ import type {
 } from "ait-client-core";
 import { context } from "nsh";
 
-import type { ComposerAttachment } from "./models";
+import type { ComposerAttachment, CreateAgentModelPreset } from "./models";
 
 /** What a new agent is started with; `provider` and `cwd` are required. */
 export interface AgentConfig {
@@ -20,6 +20,7 @@ export interface AgentConfig {
   readonly modeId?: string;
   readonly thinkingOptionId?: string;
   readonly featureValues?: Readonly<Record<string, unknown>>;
+  readonly modelPreset?: CreateAgentModelPreset;
 }
 
 /** The parts of a composer a view uses; a mock implements it as a plain object. */

@@ -1,4 +1,8 @@
-// Pure state and filtering logic for the hierarchical model browser.
+import {
+  formatPresetSummary,
+  presetIdentityKey,
+  presetUnavailableReason,
+} from "./model-presets";
 // Ported from upstream `model-browser-view.ts`, `provider-selection.ts`, `model-curation.ts`,
 // `model-pick-thinking.ts`, `model-sheet-flow.ts` and `orchestration.ts` with zero UI dependencies.
 
@@ -15,56 +19,21 @@ import type {
 // Model reference & catalog helpers
 // ============================================================================
 
-/** A serialized `[provider, model]` route, or null for ordinary aliases and qualified names. */
-export function parseModelRoute(model: string): [string, string] | null {
-  if (!model.startsWith("[")) return null;
-  try {
-    const route: unknown = JSON.parse(model);
-    if (
-      Array.isArray(route) &&
-      route.length === 2 &&
-      route.every((part) => typeof part === "string" && part.length > 0)
-    ) {
-      return [route[0]!, route[1]!];
-    }
-  } catch {
-    // Ordinary aliases and qualified names are not JSON arrays.
-  }
-  return null;
-}
+import {
+  filterSelectableModels,
+  findModelByReference,
+  isModelReference,
+  modelRouteId,
+  parseModelRoute,
+} from "./model-ref";
 
-/** The current `provider/model` id of a model reference stored as a JSON route, else null. */
-export function modelRouteId(reference: string): string | null {
-  const route = parseModelRoute(reference);
-  return route ? `${route[0]}/${route[1]}` : null;
-}
-
-/** Whether `reference`, a current id or a stored JSON route, names the model `modelId`. */
-export function isModelReference(modelId: string, reference: string): boolean {
-  return modelId === reference || modelId === modelRouteId(reference);
-}
-
-export function findModelByReference(
-  models: readonly ProviderModelOption[] | null | undefined,
-  modelId: string,
-): ProviderModelOption | null {
-  if (!models || models.length === 0) return null;
-  const normalized = modelId.trim();
-  if (!normalized) return null;
-  const routeId = modelRouteId(normalized);
-  return (
-    models.find((model) => model.id === normalized) ??
-    models.find((model) => model.aliases?.includes(normalized)) ??
-    (routeId ? models.find((model) => model.id === routeId) : undefined) ??
-    null
-  );
-}
-
-export function filterSelectableModels(
-  models: readonly ProviderModelOption[] | null | undefined,
-): ProviderModelOption[] {
-  return models ? models.filter((model) => model.isSelectable !== false) : [];
-}
+export {
+  filterSelectableModels,
+  findModelByReference,
+  isModelReference,
+  modelRouteId,
+  parseModelRoute,
+};
 
 // ============================================================================
 // Ranked text matching (exact > whole-word > prefix > word-start > substring > subsequence)
@@ -599,8 +568,12 @@ export function formatProfileSummary(
 }
 
 export interface ProviderPresetRow {
+  readonly key: string;
   readonly preset: ModelPreset;
   readonly modelLabel: string;
+  readonly thinkingLabel: string | null;
+  readonly summary: string;
+  readonly unavailableReason: string | null;
   readonly unresolved: boolean;
 }
 
@@ -611,17 +584,30 @@ export function resolveProviderPresetRows(
 ): ProviderPresetRow[] {
   const mine = presets.filter((preset) => preset.providerId === provider.id);
   const resolved = mine.map((preset) => {
-    const model = findModelByReference(provider.models, preset.modelId);
-    const unresolved = provider.models.length > 0 && !model;
+    const unavailableReason =
+      provider.models.length > 0 ? presetUnavailableReason(preset, provider.models) : null;
+    const unresolved = unavailableReason !== null;
+    const { modelLabel, thinkingLabel, summary } = formatPresetSummary(preset, provider.models);
     return {
+      key: presetIdentityKey(preset.providerId, preset.source, preset.name),
       preset,
-      modelLabel: unresolved ? "Unavailable" : (model?.label ?? preset.modelId),
+      modelLabel: unresolved ? (unavailableReason ?? "Unavailable") : modelLabel,
+      thinkingLabel,
+      summary: unresolved ? `${unavailableReason} · ${summary}` : summary,
+      unavailableReason,
       unresolved,
     };
   });
   if (!normalizedQuery) return resolved;
   return resolved.filter((row) =>
-    Boolean(scoreTextFields(normalizedQuery, [row.preset.name, row.preset.modelId, row.modelLabel])),
+    Boolean(
+      scoreTextFields(normalizedQuery, [
+        row.preset.name,
+        row.preset.modelId,
+        row.modelLabel,
+        row.thinkingLabel ?? "",
+      ]),
+    ),
   );
 }
 

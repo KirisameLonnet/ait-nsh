@@ -477,6 +477,15 @@ export function ComposerBar(props: ComposerBarProps) {
     const provider = draftProvider();
     if (!provider) return fail("No agent provider on this Host");
     const created = own.onAgentCreated;
+    const draftModelPreset =
+      chosen.modelPreset && chosen.modelPreset.providerId === provider
+        ? {
+            name: chosen.modelPreset.name,
+            source: chosen.modelPreset.source,
+            baseFeatureValues: chosen.modelPreset.baseFeatureValues,
+            baseThinkingOptionId: chosen.modelPreset.baseThinkingOptionId ?? null,
+          }
+        : undefined;
     void interaction
       ?.createFromDraft(serverId(), draftId, workspaceKey, {
         provider,
@@ -487,6 +496,7 @@ export function ComposerBar(props: ComposerBarProps) {
         featureValues: chosen.speedOptionId
           ? { ...chosen.featureValues, fast_mode: chosen.speedOptionId === "fast" }
           : chosen.featureValues,
+        ...(draftModelPreset ? { modelPreset: draftModelPreset } : {}),
       })
       .then((agentId) => {
         store.clearDraftConfig(draftId);

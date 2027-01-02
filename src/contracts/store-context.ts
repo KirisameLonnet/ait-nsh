@@ -185,6 +185,9 @@ const SEED_SNAPSHOTS: Record<string, HostRuntimeSnapshot> = {
       terminalProfiles: true,
       scripts: true,
       hostStats: true,
+      providerPresets: true,
+      agentModelPresetSelection: true,
+      agentConfigApply: true,
     },
   },
 };

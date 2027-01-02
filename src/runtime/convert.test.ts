@@ -237,13 +237,38 @@ describe("conversions", () => {
   });
 
   test("host stats convert availableBytes disks and feature flags", () => {
-    expect(toFeatureFlags(["hostStats", "agentTimelinePromptIndex"])).toMatchObject({
+    expect(
+      toFeatureFlags([
+        "hostStats",
+        "agentTimelinePromptIndex",
+        "providerPresets",
+        "agentModelPresetSelection",
+        "agentConfigApply",
+      ]),
+    ).toMatchObject({
       hostStats: true,
       agentTimelinePromptIndex: true,
+      providerPresets: true,
+      agentModelPresetSelection: true,
+      agentConfigApply: true,
     });
     expect(toFeatureFlags([])).toMatchObject({
       hostStats: false,
       agentTimelinePromptIndex: false,
+      providerPresets: false,
+      agentModelPresetSelection: false,
+      agentConfigApply: false,
+    });
+    expect(
+      toAgent({
+        ...agentView,
+        cwd: "/work/demo",
+        wire: { modelPresetRevision: 3, hasSelectedModelPreset: true },
+      }),
+    ).toMatchObject({
+      cwd: "/work/demo",
+      modelPresetRevision: 3,
+      hasSelectedModelPreset: true,
     });
     const metrics = toMetrics({
       platform: "linux",

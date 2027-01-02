@@ -77,6 +77,9 @@ export function toFeatureFlags(features: readonly string[]): HostFeatureFlags {
     hostStats: has("hostStats"),
     agentTimelineExport: has("agentTimelineExport"),
     agentTimelinePromptIndex: has("agentTimelinePromptIndex"),
+    providerPresets: has("providerPresets"),
+    agentModelPresetSelection: has("agentModelPresetSelection"),
+    agentConfigApply: has("agentConfigApply"),
   };
 }
 
@@ -311,6 +314,9 @@ export function toAgent(view: AgentView, subagents: readonly SubagentSummary[] =
   const max = view.usage?.contextMaxTokens;
   const fast = features.find((one) => one.id === "fast_mode");
   const orchestrationConfig = toOrchestrationConfig(wire);
+  const modelPresetRevision = num(wire.modelPresetRevision);
+  const hasSelectedModelPreset =
+    typeof wire.hasSelectedModelPreset === "boolean" ? wire.hasSelectedModelPreset : undefined;
   return {
     id: view.key,
     serverId: view.serverId,
@@ -320,6 +326,9 @@ export function toAgent(view: AgentView, subagents: readonly SubagentSummary[] =
     status: toAgentStatus(view),
     providerId: view.provider,
     modelId: view.model ?? "",
+    ...(view.cwd ? { cwd: view.cwd } : {}),
+    ...(modelPresetRevision !== undefined ? { modelPresetRevision } : {}),
+    ...(hasSelectedModelPreset !== undefined ? { hasSelectedModelPreset } : {}),
     modelLocked: isModelLocked(view),
     ...(orchestrationConfig ? { orchestrationConfig } : {}),
     thinkingOptionId: view.thinkingOptionId ?? undefined,

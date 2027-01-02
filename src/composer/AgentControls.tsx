@@ -13,6 +13,7 @@ import {
 import type {
   AgentFeature,
   AgentModeId,
+  AgentModelPresetContext,
   AgentProfile,
   ModelPreset,
   ProviderModelOption,
@@ -20,6 +21,7 @@ import type {
 import { AitStoreContext, DaemonClientContext } from "@/contracts";
 import { PANE_ROW } from "@/theme/surface-gate";
 import {
+  BookmarkIcon,
   Button,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -34,6 +36,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  toast,
   tooltipBubble,
 } from "@/ui";
 
@@ -47,8 +50,26 @@ import {
   findModelByReference,
   resolveModelSheetOpening,
 } from "./model-browser-logic";
+import {
+  buildPresetFromSelection,
+  extractPresetBaselineFeatureValues,
+  filterNonPresetFeatures,
+  isPresetOwnedFeature,
+  isPresetPermissionDenied,
+  isStalePresetRevisionError,
+  mergeModelPresetFeatureValues,
+  modelPresetConfiguration,
+  PRESET_CONTROLLED_HINT,
+  PRESET_EDIT_IN_SETTINGS,
+  PRESET_STALE_REVISION_HINT,
+  presetIdentityKey,
+  samePresetIdentity,
+  toPresetIdentity,
+  type ModelPresetIdentity,
+} from "./model-presets";
 import { createModelBrowserController, ModelBrowser, ProviderGlyph } from "./ModelBrowser";
 import { ModelSelector } from "./ModelSelector";
+import { SavePresetDialog } from "./SavePresetDialog";
 
 const MODEL_LOCKED = "Start a new CodexCloud agent to choose a different model.";
 
@@ -87,8 +108,16 @@ export function AgentControls(props: AgentControlsProps) {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const open = signal(false);
+  const savePresetOpen = signal(false);
   const draftFeaturesSig = signal<readonly AgentFeature[]>([]);
   const retryingProvider = signal(false);
+  const contextNonce = signal(0);
+  const livePresetContextSig = signal<{
+    readonly key: string;
+    readonly data: AgentModelPresetContext | null;
+    readonly error: string | null;
+  } | null>(null);
+  const draftPresetsSig = signal<Readonly<Record<string, readonly ModelPreset[]>>>({});
 
   // Mobile sheet navigation: settings root vs pushed model browser sub-page.
   const mobilePage = linkedSignal<"root" | "models">(() => {
@@ -105,9 +134,32 @@ export function AgentControls(props: AgentControlsProps) {
   );
   const draftConfig = computed(() => (props.draftId ? store.draftConfig(props.draftId) : null));
   const serverId = () => agent()?.serverId ?? props.serverId ?? store.activeServerId() ?? "";
+  const host = computed(() => {
+    const sid = serverId();
+    if (!sid) return null;
+    return (store.allHosts?.() ?? store.hosts()).find((h) => h.id === sid) ?? null;
+  });
+  const hostFeatures = computed(() => store.hostSnapshot(serverId())?.features);
+  const presetPermissionDenied = computed(() => isPresetPermissionDenied(host(), serverId()));
+  const supportsPresetSelection = computed(() => {
+    const features = hostFeatures();
+    if (!features) return true;
+    return features.agentModelPresetSelection !== false;
+  });
+  const supportsProviderPresets = computed(() => {
+    const features = hostFeatures();
+    if (!features) return true;
+    return features.providerPresets !== false;
+  });
+  const supportsConfigApply = computed(() => hostFeatures()?.agentConfigApply === true);
+  const cwd = computed(() => {
+    const a = agent();
+    if (a?.cwd) return a.cwd;
+    const wid = props.workspaceId ?? store.activeWorkspaceId() ?? "";
+    return wid ? (store.workspaceById(wid, serverId())?.path ?? "") : "";
+  });
   const providers = computed(() => store.providers(serverId()));
   const profiles = computed(() => store.agentProfiles(serverId()));
-  const presets = computed(() => store.modelPresets(serverId()));
   const isProvidersLoading = computed(
     () => store.resourceState?.("providers", serverId())?.status === "loading",
   );
@@ -116,6 +168,11 @@ export function AgentControls(props: AgentControlsProps) {
   );
 
   const ownerKey = () => props.agentId ?? props.draftId ?? "";
+
+  const clientForHost = () => {
+    const srvId = serverId();
+    return srvId && srvId !== store.activeServerId() ? daemon.forServer(srvId) : daemon;
+  };
 
   // Optimistic: shows the pick at once. The keys are strings so that a status or context-usage
   // update, which replaces the agent object, does not throw the pick away.
@@ -144,30 +201,255 @@ export function AgentControls(props: AgentControlsProps) {
     const [, providerId, modelId, thinkingOptionId] = JSON.parse(storedChoice()) as string[];
     return { providerId, modelId, thinkingOptionId: thinkingOptionId || undefined };
   });
-  const activePresetId = linkedSignal<string | null>(() => {
+  // Local fallback only for mock live agents whose DaemonClientPort omits `getAgentModelPresetContext`.
+  const mockLivePreset = linkedSignal<ModelPresetIdentity | null>(() => {
     ownerKey();
-    return draftConfig()?.presetId ?? null;
+    return null;
   });
   const mode = linkedSignal<AgentModeId>(() => (JSON.parse(storedMode()) as string[])[1]);
   const speed = linkedSignal<string>(() => (JSON.parse(storedSpeed()) as string[])[1] || "normal");
 
   const locked = () => agent()?.modelLocked === true;
 
+  // ---- Host-authoritative preset context (live agent) & provider preset list (draft) ----
+
+  const hasLivePresetRpc = () => Boolean(clientForHost().getAgentModelPresetContext);
+  const useLiveContext = computed(() =>
+    Boolean(agent() && supportsPresetSelection() && !presetPermissionDenied() && hasLivePresetRpc()),
+  );
+  const liveContextKey = computed(() => {
+    const a = agent();
+    if (!a || !useLiveContext()) return "";
+    return `${serverId()}|${a.id}|${a.modelPresetRevision ?? 0}|${contextNonce()}`;
+  });
+
+  effect(() => {
+    const requestKey = liveContextKey();
+    const current = agent();
+    if (!requestKey || !current) return;
+    const client = clientForHost();
+    if (!client.getAgentModelPresetContext) return;
+    let cancelled = false;
+    void client
+      .getAgentModelPresetContext(current.id)
+      .then((data) => {
+        if (!cancelled) {
+          livePresetContextSig.set({ key: requestKey, data, error: data.error });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          livePresetContextSig.set({
+            key: requestKey,
+            data: null,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  const liveContext = computed(() => {
+    const current = agent();
+    const state = livePresetContextSig();
+    if (!current || !state) return null;
+    return state.key.startsWith(`${serverId()}|${current.id}|`) ? state : null;
+  });
+
+  const liveContextValid = computed(() => {
+    const ctx = liveContext();
+    const current = agent();
+    return Boolean(
+      ctx?.data && !ctx.error && !ctx.data.error && ctx.data.provider === current?.providerId,
+    );
+  });
+
+  const presetContextUnavailable = computed(() => {
+    if (!useLiveContext()) return false;
+    const ctx = liveContext();
+    if (!ctx) return false;
+    return Boolean(
+      ctx.error ||
+        ctx.data?.error ||
+        (ctx.data && ctx.data.provider !== agent()?.providerId) ||
+        ctx.data?.selectedAvailable === false,
+    );
+  });
+
+  const presetSelectionKnown = computed(() => {
+    if (presetPermissionDenied()) return true;
+    if (!useLiveContext()) return true;
+    return liveContextValid();
+  });
+
+  // Load `provider.presets.list.request` per provider+cwd for drafts (and old hosts that only list presets).
+  const draftPresetFetchKey = computed(() => {
+    if (useLiveContext() || !supportsProviderPresets() || presetPermissionDenied()) return "";
+    const sid = serverId();
+    if (!sid) return "";
+    const providerIds = providers()
+      .filter((p) => p.enabled && (p.status !== "not_installed" || p.models.length > 0))
+      .map((p) => p.id)
+      .sort()
+      .join(",");
+    if (!providerIds) return "";
+    return `${sid}|${cwd()}|${providerIds}|${contextNonce()}`;
+  });
+
+  effect(() => {
+    const fetchKey = draftPresetFetchKey();
+    if (!fetchKey) return;
+    const client = clientForHost();
+    if (!client.listProviderPresets) return;
+    const sid = serverId();
+    const dir = cwd();
+    const targetProviders = providers().filter(
+      (p) => p.enabled && (p.status !== "not_installed" || p.models.length > 0),
+    );
+    let cancelled = false;
+    void Promise.allSettled(
+      targetProviders.map(async (p) => {
+        const res = await client.listProviderPresets!(sid, p.id, dir || undefined);
+        return { providerId: p.id, presets: res.error ? [] : res.presets };
+      }),
+    ).then((results) => {
+      if (cancelled) return;
+      const next: Record<string, readonly ModelPreset[]> = {};
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          next[`${sid}|${dir}|${result.value.providerId}`] = result.value.presets;
+        }
+      }
+      draftPresetsSig.update((prev) => ({ ...prev, ...next }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  const presets = computed<readonly ModelPreset[]>(() => {
+    if (presetPermissionDenied()) return [];
+    if (useLiveContext()) {
+      return liveContextValid() ? (liveContext()!.data?.presets ?? []) : [];
+    }
+    const sid = serverId();
+    const dir = cwd();
+    const fetched = draftPresetsSig();
+    const fallback = store.modelPresets(sid);
+    if (!clientForHost().listProviderPresets || !supportsProviderPresets()) {
+      return fallback;
+    }
+    const seenProviders = new Set<string>();
+    const combined: ModelPreset[] = [];
+    for (const p of providers()) {
+      const k = `${sid}|${dir}|${p.id}`;
+      if (k in fetched) {
+        seenProviders.add(p.id);
+        combined.push(...fetched[k]!);
+      }
+    }
+    for (const preset of fallback) {
+      if (!seenProviders.has(preset.providerId)) combined.push(preset);
+    }
+    return combined;
+  });
+
+  const activePreset = computed<ModelPresetIdentity | null>(() => {
+    if (presetPermissionDenied() || !supportsPresetSelection()) return null;
+    if (agent()) {
+      if (useLiveContext()) {
+        if (!liveContextValid() || liveContext()!.data?.selectedAvailable === false) return null;
+        return toPresetIdentity(agent()!.providerId, liveContext()!.data?.selectedModelPreset);
+      }
+      const mock = mockLivePreset();
+      return mock && mock.providerId === choice().providerId ? mock : null;
+    }
+    const draft = draftConfig();
+    if (draft?.modelPreset) {
+      if (draft.modelPreset.providerId !== choice().providerId) return null;
+      if (cwd() && draft.modelPreset.cwd && draft.modelPreset.cwd !== cwd()) return null;
+      return {
+        providerId: draft.modelPreset.providerId,
+        name: draft.modelPreset.name,
+        source: draft.modelPreset.source,
+      };
+    }
+    if (draft?.presetId) {
+      const found = presets().find(
+        (p) =>
+          p.providerId === choice().providerId &&
+          (p.id === draft.presetId || presetIdentityKey(p.providerId, p.source, p.name) === draft.presetId),
+      );
+      if (found) {
+        return { providerId: found.providerId, name: found.name, source: found.source };
+      }
+    }
+    return null;
+  });
+
+  const presetActive = computed(
+    () =>
+      Boolean(activePreset()) ||
+      (presetPermissionDenied() && agent()?.hasSelectedModelPreset === true),
+  );
+
+  const presetRestricted = computed(() =>
+    presetPermissionDenied()
+      ? agent()?.hasSelectedModelPreset === true
+      : (useLiveContext() && !liveContextValid()) || Boolean(activePreset()),
+  );
+
+  // When a preset is selected, resolve its latest entry so edits show immediately on active sessions.
+  const activePresetEntry = computed<ModelPreset | null>(() => {
+    const selected = activePreset();
+    if (!selected) return null;
+    return (
+      presets().find((entry) =>
+        samePresetIdentity(selected, {
+          providerId: entry.providerId,
+          name: entry.name,
+          source: entry.source,
+        }),
+      ) ?? null
+    );
+  });
+
+  const effectiveModelId = computed(() => activePresetEntry()?.modelId || choice().modelId);
+  const effectiveThinkingChoice = computed(() => {
+    const entry = activePresetEntry();
+    if (entry) return entry.thinkingOptionId ?? undefined;
+    return choice().thinkingOptionId;
+  });
+
   const activeProvider = computed(
     () => providers().find((p) => p.id === choice().providerId) ?? null,
   );
   const model = computed(
-    () => findModelByReference(activeProvider()?.models, choice().modelId),
+    () => findModelByReference(activeProvider()?.models, effectiveModelId()),
   );
-  const modelLabel = () => shortModelName(model()?.label ?? (choice().modelId || "Model"));
+  const modelLabel = () => shortModelName(model()?.label ?? (effectiveModelId() || "Model"));
   // The level in effect: the chosen one, else what the model starts at. None for models without.
+  const effectiveThinkingId = computed(() => {
+    const currentModel = model();
+    const options = currentModel?.thinkingOptions;
+    if (!currentModel || !options?.length) return undefined;
+    const explicit = effectiveThinkingChoice();
+    if (explicit && options.some((option) => option.id === explicit)) return explicit;
+    return pickThinking(currentModel, undefined);
+  });
   const thinkingLabel = () => {
     const options = model()?.thinkingOptions;
-    if (!options?.length) return undefined;
-    const chosen = choice().thinkingOptionId ?? pickThinking(model()!, undefined);
+    const chosen = effectiveThinkingId();
+    if (!options?.length || !chosen) return undefined;
     return options.find((option) => option.id === chosen)?.label;
   };
   const modeLabel = () => store.agentModes().find((m) => m.id === mode())?.label ?? (mode() || "Mode");
+
+  const refreshPresets = () => {
+    contextNonce.update((n) => n + 1);
+  };
 
   const speedOptions = computed(() => {
     const opts = model()?.speedOptions;
@@ -190,10 +472,11 @@ export function AgentControls(props: AgentControlsProps) {
     void client
       .listProviderFeatures({
         providerId: choice().providerId,
-        modelId: choice().modelId || undefined,
+        modelId: effectiveModelId() || undefined,
         modeId: mode(),
-        thinkingOptionId: choice().thinkingOptionId,
+        thinkingOptionId: effectiveThinkingChoice(),
         featureValues: draftConfig()?.featureValues,
+        cwd: cwd() || undefined,
       })
       .then((list) => {
         if (!cancelled) draftFeaturesSig.set(list);
@@ -206,7 +489,7 @@ export function AgentControls(props: AgentControlsProps) {
     };
   });
 
-  const features = computed<readonly AgentFeature[]>(() => {
+  const rawFeatures = computed<readonly AgentFeature[]>(() => {
     const current = agent();
     if (current?.features && current.features.length > 0) return current.features;
     if (isDraft()) {
@@ -215,6 +498,9 @@ export function AgentControls(props: AgentControlsProps) {
     }
     return activeProvider()?.features ?? [];
   });
+
+  // Model roles & fallback chains belong to preset/model settings, not the regular features menu.
+  const features = computed<readonly AgentFeature[]>(() => filterNonPresetFeatures(rawFeatures()));
 
   const featureOverrides = linkedSignal<Record<string, unknown>>(() => {
     ownerKey();
@@ -227,12 +513,7 @@ export function AgentControls(props: AgentControlsProps) {
     return feature.value;
   };
 
-  const clientForHost = () => {
-    const srvId = serverId();
-    return srvId && srvId !== store.activeServerId() ? daemon.forServer(srvId) : daemon;
-  };
-
-  const apply = async (next: ModelChoice) => {
+  const apply = async (next: ModelChoice, opts?: { readonly exitingPreset?: boolean }) => {
     const before = choice();
     choice.set(next);
     if (isDraft() && props.draftId) {
@@ -246,26 +527,103 @@ export function AgentControls(props: AgentControlsProps) {
     const agentId = props.agentId;
     if (!agentId) return;
     try {
-      await clientForHost().setAgentModel(agentId, next.providerId, next.modelId, next.thinkingOptionId);
+      const client = clientForHost();
+      if (opts?.exitingPreset) {
+        const target = findModelByReference(activeProvider()?.models, next.modelId);
+        const resetEffort =
+          supportsConfigApply() &&
+          Boolean(client.applyAgentConfig) &&
+          Boolean(agent()?.thinkingOptionId) &&
+          Boolean(target) &&
+          !target!.thinkingOptions?.some((option) => option.id === agent()!.thinkingOptionId);
+        if (resetEffort && client.applyAgentConfig) {
+          const defaultEffort =
+            target?.defaultThinkingOptionId &&
+            target.thinkingOptions?.some((option) => option.id === target.defaultThinkingOptionId)
+              ? target.defaultThinkingOptionId
+              : null;
+          await client.applyAgentConfig(agentId, {
+            modelId: next.modelId,
+            thinkingOptionId: defaultEffort,
+          });
+        } else {
+          // Send only the model update so the Host exits the preset and restores baseline thinking.
+          await client.setAgentModel(agentId, next.providerId, next.modelId, undefined);
+        }
+      } else {
+        await client.setAgentModel(agentId, next.providerId, next.modelId, next.thinkingOptionId);
+      }
+      if (supportsPresetSelection() && !presetPermissionDenied()) refreshPresets();
     } catch (error) {
       if (props.agentId === agentId) choice.set(before);
-      props.onError?.(`Could not switch model: ${String(error)}`);
+      if (supportsPresetSelection() && !presetPermissionDenied()) refreshPresets();
+      props.onError?.(
+        isStalePresetRevisionError(error)
+          ? PRESET_STALE_REVISION_HINT
+          : `Could not switch model: ${String(error)}`,
+      );
     }
   };
 
   const pickModel = (providerId: string, modelId: string, picked?: ProviderModelOption) => {
-    activePresetId.set(null);
     const resolved =
       picked ??
       findModelByReference(
         providers().find((p) => p.id === providerId)?.models,
         modelId,
       );
-    void apply({
-      providerId,
-      modelId,
-      thinkingOptionId: resolved ? pickThinking(resolved, choice().thinkingOptionId) : undefined,
-    });
+    if (isDraft() && props.draftId) {
+      const prevDraft = draftConfig();
+      const prevPreset = prevDraft?.modelPreset;
+      let nextThinking: string | undefined;
+      if (
+        prevPreset &&
+        prevPreset.providerId === providerId &&
+        prevPreset.baseModelId === modelId
+      ) {
+        const baseline = prevPreset.baseThinkingOptionId ?? undefined;
+        nextThinking = resolved ? pickThinking(resolved, baseline) : baseline;
+      } else {
+        nextThinking = resolved ? pickThinking(resolved, choice().thinkingOptionId) : undefined;
+      }
+      const restoredFeatures = prevPreset
+        ? mergeModelPresetFeatureValues(prevDraft?.featureValues, {
+            modelId,
+            thinkingOptionId: nextThinking ?? null,
+            featureValues: prevPreset.baseFeatureValues,
+          })
+        : prevDraft?.featureValues;
+      choice.set({ providerId, modelId, thinkingOptionId: nextThinking });
+      store.updateDraftConfig(props.draftId, {
+        providerId,
+        modelId,
+        thinkingOptionId: nextThinking,
+        ...(prevPreset ? { featureValues: restoredFeatures } : {}),
+        presetId: undefined,
+        modelPreset: undefined,
+      });
+      return;
+    }
+
+    const wasPreset = Boolean(activePreset()) || agent()?.hasSelectedModelPreset === true;
+    mockLivePreset.set(null);
+    void apply(
+      {
+        providerId,
+        modelId,
+        thinkingOptionId: wasPreset
+          ? undefined
+          : resolved
+            ? pickThinking(resolved, choice().thinkingOptionId)
+            : undefined,
+      },
+      { exitingPreset: wasPreset },
+    );
+  };
+
+  const pickThinkingOption = (thinkingOptionId: string) => {
+    if (presetRestricted()) return;
+    void apply({ ...choice(), thinkingOptionId });
   };
 
   const pickMode = async (next: string) => {
@@ -306,6 +664,7 @@ export function AgentControls(props: AgentControlsProps) {
   };
 
   const pickFeature = async (featureId: string, value: unknown) => {
+    if (presetRestricted() && isPresetOwnedFeature(featureId)) return;
     const prev = featureOverrides();
     featureOverrides.set({ ...prev, [featureId]: value });
     if (isDraft() && props.draftId) {
@@ -318,6 +677,9 @@ export function AgentControls(props: AgentControlsProps) {
     if (!agentId) return;
     try {
       await clientForHost().setAgentFeature(agentId, featureId, value);
+      if (isPresetOwnedFeature(featureId) && supportsPresetSelection() && !presetPermissionDenied()) {
+        refreshPresets();
+      }
     } catch (error) {
       if (props.agentId === agentId) featureOverrides.set(prev);
       props.onError?.(`Could not update feature: ${String(error)}`);
@@ -325,7 +687,7 @@ export function AgentControls(props: AgentControlsProps) {
   };
 
   const applyProfile = async (profile: AgentProfile) => {
-    activePresetId.set(null);
+    mockLivePreset.set(null);
     const targetProvider = providers().find((p) => p.id === profile.providerId);
     const targetModelId = profile.modelId ?? targetProvider?.models[0]?.id ?? choice().modelId;
     batch(() => {
@@ -338,6 +700,8 @@ export function AgentControls(props: AgentControlsProps) {
           thinkingOptionId: profile.thinkingOptionId,
           speedOptionId: profile.speedOptionId,
           featureValues: profile.featureValues,
+          presetId: undefined,
+          modelPreset: undefined,
         });
       }
     });
@@ -356,28 +720,158 @@ export function AgentControls(props: AgentControlsProps) {
   };
 
   const applyPreset = async (preset: ModelPreset) => {
-    activePresetId.set(preset.id);
+    if (presetPermissionDenied() || !supportsPresetSelection()) return;
     if (isDraft() && props.draftId) {
-      store.updateDraftConfig(props.draftId, {
-        presetId: preset.id,
+      const currentDraft = draftConfig();
+      const prevPreset = currentDraft?.modelPreset;
+      const sameProvider = prevPreset?.providerId === preset.providerId;
+      const baseFeatureValues = sameProvider
+        ? prevPreset!.baseFeatureValues
+        : extractPresetBaselineFeatureValues(
+            choice().providerId === preset.providerId ? currentDraft?.featureValues : undefined,
+          );
+      const baseModelId = sameProvider
+        ? prevPreset!.baseModelId
+        : choice().providerId === preset.providerId
+          ? choice().modelId
+          : undefined;
+      const baseThinkingOptionId = sameProvider
+        ? (prevPreset!.baseThinkingOptionId ?? null)
+        : choice().providerId === preset.providerId
+          ? (choice().thinkingOptionId ?? null)
+          : null;
+      const targetProvider = providers().find((p) => p.id === preset.providerId);
+      const config = modelPresetConfiguration(
+        preset,
+        choice().providerId === preset.providerId ? rawFeatures() : [],
+        targetProvider?.models ?? [],
+      );
+      const mergedFeatures = mergeModelPresetFeatureValues(
+        choice().providerId === preset.providerId ? currentDraft?.featureValues : undefined,
+        config,
+      );
+      choice.set({
         providerId: preset.providerId,
-        modelId: preset.modelId,
-        thinkingOptionId: preset.thinkingOptionId,
-        speedOptionId: preset.speedOptionId,
-        featureValues: preset.featureValues,
+        modelId: config.modelId,
+        thinkingOptionId: config.thinkingOptionId ?? undefined,
       });
+      store.updateDraftConfig(props.draftId, {
+        providerId: preset.providerId,
+        modelId: config.modelId,
+        thinkingOptionId: config.thinkingOptionId ?? undefined,
+        featureValues: mergedFeatures,
+        presetId: presetIdentityKey(preset.providerId, preset.source, preset.name),
+        modelPreset: {
+          providerId: preset.providerId,
+          cwd: cwd(),
+          name: preset.name,
+          source: preset.source ?? "ait",
+          baseFeatureValues,
+          baseModelId,
+          baseThinkingOptionId,
+        },
+      });
+      return;
     }
+
+    const agentId = props.agentId;
+    if (!agentId) return;
+    const client = clientForHost();
+    if (client.selectAgentModelPreset) {
+      if (!preset.source) {
+        props.onError?.("Could not select preset: preset source is unknown.");
+        return;
+      }
+      try {
+        await client.selectAgentModelPreset(agentId, {
+          name: preset.name,
+          source: preset.source,
+        });
+        refreshPresets();
+      } catch (error) {
+        refreshPresets();
+        props.onError?.(
+          isStalePresetRevisionError(error)
+            ? PRESET_STALE_REVISION_HINT
+            : `Could not select preset: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return;
+    }
+
+    // Mock fallback when DaemonClientPort does not implement `selectAgentModelPreset`.
+    mockLivePreset.set({
+      providerId: preset.providerId,
+      name: preset.name,
+      source: preset.source,
+    });
     await apply({
       providerId: preset.providerId,
       modelId: preset.modelId,
       thinkingOptionId: preset.thinkingOptionId,
     });
-    if (preset.speedOptionId) await pickSpeed(preset.speedOptionId);
-    if (preset.featureValues) {
-      for (const [k, v] of Object.entries(preset.featureValues)) {
-        await pickFeature(k, v);
-      }
+  };
+
+  const canSavePreset = computed(() =>
+    Boolean(
+      supportsProviderPresets() &&
+        !presetPermissionDenied() &&
+        !locked() &&
+        choice().providerId &&
+        effectiveModelId(),
+    ),
+  );
+
+  const currentProviderPresets = computed(() =>
+    presets().filter((p) => p.providerId === choice().providerId),
+  );
+
+  const currentRoleOverrideCount = computed(() => {
+    const values =
+      activePresetEntry()?.featureValues ??
+      agent()?.featureValues ??
+      draftConfig()?.featureValues;
+    return Object.keys(extractPresetBaselineFeatureValues(values)).length;
+  });
+
+  const saveCurrentAsPreset = async (name: string) => {
+    const providerId = choice().providerId;
+    const modelId = effectiveModelId();
+    if (!providerId || !modelId) return;
+    const values =
+      activePresetEntry()?.featureValues ??
+      agent()?.featureValues ??
+      draftConfig()?.featureValues;
+    const payload = buildPresetFromSelection({
+      name,
+      modelId,
+      thinkingOptionId: effectiveThinkingId(),
+      featureValues: values,
+    });
+    const client = clientForHost();
+    if (client.saveProviderPreset) {
+      await client.saveProviderPreset(serverId(), providerId, payload, {
+        cwd: cwd() || undefined,
+      });
+    } else {
+      store.upsertModelPreset(
+        {
+          id: presetIdentityKey(providerId, "ait", payload.name),
+          name: payload.name,
+          providerId,
+          modelId: payload.model,
+          thinkingOptionId: payload.thinkingOptionId,
+          featureValues: payload.featureValues,
+          source: "ait",
+          editable: true,
+        },
+        serverId(),
+      );
     }
+    refreshPresets();
+    void store.reloadResource?.("providers", serverId());
+    void store.reloadResource?.("config", serverId());
+    toast.success(`Saved preset "${payload.name}"`);
   };
 
   const retryProvider = async (providerId: string) => {
@@ -459,8 +953,21 @@ export function AgentControls(props: AgentControlsProps) {
     </View>
   );
 
-  const triggerLabel = () =>
-    locked() ? `${modelLabel()}. ${MODEL_LOCKED}` : [modelLabel(), thinkingLabel()].join(" ").trim();
+  const actualModelSummary = () => [modelLabel(), thinkingLabel()].filter(Boolean).join(" · ");
+  const triggerDisplayName = () => activePreset()?.name ?? modelLabel();
+  const triggerLabel = () => {
+    if (locked()) return `${modelLabel()}. ${MODEL_LOCKED}`;
+    const preset = activePreset();
+    if (preset) return `${preset.name} (${actualModelSummary()})`;
+    return [modelLabel(), thinkingLabel()].filter(Boolean).join(" ").trim();
+  };
+  const triggerTooltipText = () => {
+    const preset = activePreset();
+    if (preset) {
+      return props.iconOnlyModel ? `${preset.name} · ${actualModelSummary()}` : actualModelSummary();
+    }
+    return props.iconOnlyModel ? triggerLabel() : null;
+  };
 
   // What the next turn runs on. A long name gives way; narrow tiers collapse to provider icon only.
   const modelSummary = (withChevron: boolean) => (
@@ -471,7 +978,7 @@ export function AgentControls(props: AgentControlsProps) {
       <ProviderGlyph providerId={choice().providerId} size={14} tint={token("foreground")} />
       <If when={!props.iconOnlyModel}>
         <OverflowText
-          text={modelLabel()}
+          text={triggerDisplayName()}
           align="start"
           shrink
           trigger="hover"
@@ -480,7 +987,7 @@ export function AgentControls(props: AgentControlsProps) {
           surfaceToken="card"
         />
       </If>
-      <If when={!props.hideThinkingLabel && thinkingLabel()}>
+      <If when={!activePreset() && !props.hideThinkingLabel && thinkingLabel()}>
         {(label) => <Text class="shrink-0 text-[13px] text-muted-foreground">{label()}</Text>}
       </If>
       <If when={!props.iconOnlyModel && speed() === "fast"}>
@@ -536,14 +1043,24 @@ export function AgentControls(props: AgentControlsProps) {
     </Menu>
   );
 
+  const openProviderPresetSettings = () => {
+    const sid = serverId();
+    if (!sid) return;
+    open.set(false);
+    store.openSettings("providers", sid);
+  };
+
   const modelPopover = () => (
     <ModelSelector
       open={open()}
-      onOpenChange={(next) => open.set(next)}
+      onOpenChange={(next) => {
+        open.set(next);
+        if (next) refreshPresets();
+      }}
       providers={providers()}
       selectedProviderId={choice().providerId}
-      selectedModelId={choice().modelId}
-      thinkingOptionId={choice().thinkingOptionId}
+      selectedModelId={effectiveModelId()}
+      thinkingOptionId={effectiveThinkingId()}
       canSwitchProvider={canSwitchProvider()}
       isLoading={isProvidersLoading()}
       isRetryingProvider={retryingProvider()}
@@ -551,16 +1068,25 @@ export function AgentControls(props: AgentControlsProps) {
       lockedMessage={MODEL_LOCKED}
       profiles={profiles()}
       presets={presets()}
-      activePresetId={activePresetId()}
+      activePreset={activePreset()}
+      presetSelectionSupported={supportsPresetSelection()}
+      presetSelectionKnown={presetSelectionKnown()}
+      presetActive={presetActive()}
+      presetContextUnavailable={presetContextUnavailable()}
+      requirePresetSource={useLiveContext()}
+      presetPermissionDenied={presetPermissionDenied()}
       orchestrationConfig={agent()?.orchestrationConfig ?? null}
       side="top"
       align={section() === "model" ? "end" : "start"}
       width={340}
       onSelectModel={pickModel}
-      onSelectThinking={(id) => void apply({ ...choice(), thinkingOptionId: id })}
+      onSelectThinking={pickThinkingOption}
       onApplyProfile={(profile) => void applyProfile(profile)}
       onEditProfiles={serverId() ? () => store.openSettings("agents", serverId()) : undefined}
       onApplyPreset={(preset) => void applyPreset(preset)}
+      onEditPreset={serverId() ? openProviderPresetSettings : undefined}
+      canSavePreset={canSavePreset()}
+      onSaveAsPreset={() => savePresetOpen.set(true)}
       onRetryProvider={(providerId) => void retryProvider(providerId)}
       onOpenProviderSettings={
         serverId() ? () => store.openSettings("providers", serverId()) : undefined
@@ -571,7 +1097,7 @@ export function AgentControls(props: AgentControlsProps) {
           accessible
           focusable
           accessibilityLabel={triggerLabel()}
-          tooltip={props.iconOnlyModel ? tooltipBubble(triggerLabel()) : undefined}
+          tooltip={triggerTooltipText() ? tooltipBubble(triggerTooltipText()!) : undefined}
           class={
             props.iconOnlyModel
               ? "h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-ait-hover"
@@ -601,6 +1127,7 @@ export function AgentControls(props: AgentControlsProps) {
   const openMobileSheet = () => {
     mobileRootController.showAll();
     mobilePage.set("root");
+    refreshPresets();
     open.set(true);
   };
 
@@ -621,7 +1148,7 @@ export function AgentControls(props: AgentControlsProps) {
         <View
           role="button"
           testID="agent-controls-model"
-          accessibilityLabel={`Model: ${modelLabel()}`}
+          accessibilityLabel={`Model: ${triggerDisplayName()}`}
           onPress={openMobileModelBrowser}
           class={`min-h-[48px] flex-row items-center justify-between gap-3 rounded-xl px-3 py-2.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
         >
@@ -630,7 +1157,9 @@ export function AgentControls(props: AgentControlsProps) {
             <Text class="text-[15px] font-medium text-foreground">Model</Text>
           </View>
           <View class="min-w-0 shrink flex-row items-center gap-1.5">
-            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{modelLabel()}</Text>
+            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">
+              {triggerDisplayName()}
+            </Text>
             <Icon icon={ChevronRightIcon} size={14} tint={token("muted-foreground")} />
           </View>
         </View>
@@ -638,14 +1167,40 @@ export function AgentControls(props: AgentControlsProps) {
 
       <If when={model()?.thinkingOptions?.length}>
         <View class="gap-1.5">
-          <Text class="px-2 text-xs font-medium text-muted-foreground">Thinking</Text>
+          <View class="flex-row items-center justify-between gap-2 px-2">
+            <Text class="text-xs font-medium text-muted-foreground">Thinking</Text>
+            <If when={presetActive()}>
+              <Text testID="mobile-thinking-preset-controlled" class="text-[11px] text-muted-foreground">
+                {PRESET_CONTROLLED_HINT}
+              </Text>
+            </If>
+          </View>
           <CapsuleChoice
             options={model()?.thinkingOptions ?? []}
-            value={choice().thinkingOptionId ?? model()?.thinkingOptions?.[0]?.id}
-            disabled={Boolean(activePresetId())}
-            accessibilityLabel="Thinking level"
-            onPick={(id) => id && void apply({ ...choice(), thinkingOptionId: id })}
+            value={effectiveThinkingId()}
+            disabled={presetActive() || !presetSelectionKnown()}
+            accessibilityLabel={
+              presetActive() ? `Thinking level. ${PRESET_EDIT_IN_SETTINGS}` : "Thinking level"
+            }
+            optionTestID={(id) => `mobile-thinking-option-${id}`}
+            onPick={(id) => id && pickThinkingOption(id)}
           />
+        </View>
+      </If>
+
+      <If when={canSavePreset()}>
+        <View
+          role="button"
+          testID="mobile-save-preset"
+          accessibilityLabel="Save as preset"
+          onPress={() => {
+            open.set(false);
+            savePresetOpen.set(true);
+          }}
+          class={`min-h-[44px] flex-row items-center gap-2.5 rounded-xl px-3 py-2.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+        >
+          <Icon icon={BookmarkIcon} size={15} tint={token("muted-foreground")} />
+          <Text class="text-sm font-medium text-muted-foreground">Save as preset…</Text>
         </View>
       </If>
 
@@ -730,10 +1285,16 @@ export function AgentControls(props: AgentControlsProps) {
                           controller={mobileBrowserController}
                           providers={mobileProviders()}
                           selectedProviderId={choice().providerId}
-                          selectedModelId={choice().modelId}
+                          selectedModelId={effectiveModelId()}
                           isLoading={isProvidersLoading()}
                           presets={presets()}
-                          activePresetId={activePresetId()}
+                          activePreset={activePreset()}
+                          presetSelectionSupported={supportsPresetSelection()}
+                          presetSelectionKnown={presetSelectionKnown()}
+                          presetActive={presetActive()}
+                          presetContextUnavailable={presetContextUnavailable()}
+                          requirePresetSource={useLiveContext()}
+                          presetPermissionDenied={presetPermissionDenied()}
                           orchestrationConfig={agent()?.orchestrationConfig ?? null}
                           canSwitchProvider={canSwitchProvider()}
                           showProfilesSection={false}
@@ -749,6 +1310,7 @@ export function AgentControls(props: AgentControlsProps) {
                             void applyPreset(preset);
                             open.set(false);
                           }}
+                          onEditPreset={serverId() ? openProviderPresetSettings : undefined}
                           onRetryProvider={(pid) => void retryProvider(pid)}
                           onOpenProviderSettings={
                             serverId()
@@ -766,11 +1328,17 @@ export function AgentControls(props: AgentControlsProps) {
                       controller={mobileRootController}
                       providers={mobileProviders()}
                       selectedProviderId={choice().providerId}
-                      selectedModelId={choice().modelId}
+                      selectedModelId={effectiveModelId()}
                       isLoading={isProvidersLoading()}
                       profiles={mobileProfiles()}
                       presets={presets()}
-                      activePresetId={activePresetId()}
+                      activePreset={activePreset()}
+                      presetSelectionSupported={supportsPresetSelection()}
+                      presetSelectionKnown={presetSelectionKnown()}
+                      presetActive={presetActive()}
+                      presetContextUnavailable={presetContextUnavailable()}
+                      requirePresetSource={useLiveContext()}
+                      presetPermissionDenied={presetPermissionDenied()}
                       canSwitchProvider={canSwitchProvider()}
                       locked={locked()}
                       lockedMessage={MODEL_LOCKED}
@@ -797,6 +1365,7 @@ export function AgentControls(props: AgentControlsProps) {
                         void applyPreset(preset);
                         open.set(false);
                       }}
+                      onEditPreset={serverId() ? openProviderPresetSettings : undefined}
                       onRetryProvider={(pid) => void retryProvider(pid)}
                     />
                   </If>
@@ -806,6 +1375,17 @@ export function AgentControls(props: AgentControlsProps) {
           </Sheet>
         </If>
       </If>
+
+      <SavePresetDialog
+        open={savePresetOpen()}
+        onOpenChange={(next) => savePresetOpen.set(next)}
+        providerLabel={activeProvider()?.name ?? choice().providerId}
+        modelLabel={modelLabel()}
+        thinkingLabel={thinkingLabel()}
+        roleOverrideCount={currentRoleOverrideCount()}
+        existingPresets={currentProviderPresets()}
+        onSave={saveCurrentAsPreset}
+      />
     </View>
   );
 }
