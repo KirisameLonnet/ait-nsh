@@ -2,13 +2,13 @@
 // Mirrors upstream `vendor/ait/apps/mobile/src/screens/settings/host-appearance-section.tsx`.
 // Persisted per-device via `Storage` (never written to `daemon.config`).
 
-import { computed, effect, signal, Text, View } from "nsh";
+import { computed, effect, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { HostBadgeChip } from "@/hosts";
-import { tooltipBubble } from "@/ui";
+import { FolderGit2Icon, Icon, tooltipBubble } from "@/ui";
 
-import { SettingsGroup, SettingsRow, settingsCardPadX } from "../settings-ui";
+import { isNarrow, SettingsGroup, SettingsRow, settingsCardPadX } from "../settings-ui";
 import {
   HOST_BADGE_DISPLAYS,
   HOST_BADGE_LABELS,
@@ -122,35 +122,83 @@ export function AppearanceCard(props: { readonly serverId: string }) {
           }
         />
         <If when={badgeDisplay() !== "hidden"}>
-          <SettingsRow
-            title="Badge color"
-            trailing={
-              <BadgeColors
-                value={appearance().color}
-                disabled={saving()}
-                onChange={(next) => void saveColor(next)}
-              />
-            }
-          />
-        </If>
-        <View
-          class="min-h-[52px] flex-col items-start justify-center gap-1 py-2.5"
-          testID="host-appearance-preview"
-        >
-          <Text class="line-clamp-1 text-xs text-muted-foreground">Example workspace</Text>
           <If
-            when={badgeDisplay() !== "hidden"}
-            else={<Text class="text-xs text-muted-foreground">Hidden</Text>}
+            when={isNarrow()}
+            else={
+              <>
+                <SettingsRow
+                  title="Badge color"
+                  trailing={
+                    <BadgeColors
+                      value={appearance().color}
+                      disabled={saving()}
+                      onChange={(next) => void saveColor(next)}
+                    />
+                  }
+                />
+                <SettingsRow
+                  title="Preview"
+                  trailing={
+                    <View
+                      testID="host-appearance-preview"
+                      class="max-w-[420px] flex-row items-center gap-2 overflow-hidden rounded-lg bg-ait-secondary px-3 py-1.5"
+                    >
+                      <View class="shrink-0">
+                        <Icon icon={FolderGit2Icon} size={13} tint={token("muted-foreground")} />
+                      </View>
+                      <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground">
+                        Example workspace
+                      </Text>
+                      <View class="min-w-0 shrink">
+                        <HostBadgeChip
+                          serverId={props.serverId}
+                          label={host()?.name?.trim() || props.serverId}
+                          isLocal={host()?.isLocal === true}
+                          color={appearance().color}
+                          display={badgeDisplay()}
+                        />
+                      </View>
+                    </View>
+                  }
+                />
+              </>
+            }
           >
-            <HostBadgeChip
-              serverId={props.serverId}
-              label={host()?.name?.trim() || props.serverId}
-              isLocal={host()?.isLocal === true}
-              color={appearance().color}
-              display={badgeDisplay()}
-            />
+            <View class="gap-2 py-2.5">
+              <Text class="text-sm font-medium text-foreground">Badge color</Text>
+              <View class="items-start">
+                <BadgeColors
+                  value={appearance().color}
+                  disabled={saving()}
+                  onChange={(next) => void saveColor(next)}
+                />
+              </View>
+            </View>
+            <View class="gap-2 py-2.5">
+              <Text class="text-sm font-medium text-foreground">Preview</Text>
+              <View
+                testID="host-appearance-preview"
+                class="flex-row items-center gap-2 self-start overflow-hidden rounded-lg bg-ait-secondary px-3 py-1.5"
+              >
+                <View class="shrink-0">
+                  <Icon icon={FolderGit2Icon} size={13} tint={token("muted-foreground")} />
+                </View>
+                <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground">
+                  Example workspace
+                </Text>
+                <View class="min-w-0 shrink">
+                  <HostBadgeChip
+                    serverId={props.serverId}
+                    label={host()?.name?.trim() || props.serverId}
+                    isLocal={host()?.isLocal === true}
+                    color={appearance().color}
+                    display={badgeDisplay()}
+                  />
+                </View>
+              </View>
+            </View>
           </If>
-        </View>
+        </If>
       </SettingsGroup>
       <If when={saveError()}>
         {(message) => (

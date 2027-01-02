@@ -167,6 +167,8 @@ export interface SettingsRowProps {
   readonly wrapTitle?: boolean;
   /** Allow the description to wrap freely instead of clamping at two lines. */
   readonly wrapDescription?: boolean;
+  /** Render the description in monospace (for paths, commands, and code). */
+  readonly monoDescription?: boolean;
   /** Longer details moved out of the row description into a hover tooltip. */
   readonly tooltip?: string;
   readonly trailing?: JSX.Element;
@@ -191,6 +193,7 @@ function RowTextColumn(props: {
   readonly descriptionTone?: SettingsRowProps["descriptionTone"];
   readonly wrapTitle?: boolean;
   readonly wrapDescription?: boolean;
+  readonly monoDescription?: boolean;
   readonly tooltip?: string;
 }) {
   return (
@@ -211,7 +214,7 @@ function RowTextColumn(props: {
       <If when={props.description}>
         {(desc) => (
           <Text
-            class={`${props.wrapDescription ? "" : "line-clamp-2 "}text-xs ${descriptionToneClass(props.descriptionTone)}`.trim()}
+            class={`${props.wrapDescription ? "" : "line-clamp-2 "}${props.monoDescription ? "font-mono " : ""}text-xs ${descriptionToneClass(props.descriptionTone)}`.trim()}
           >
             {desc()}
           </Text>
@@ -241,6 +244,7 @@ export function SettingsRow(props: SettingsRowProps) {
               descriptionTone={props.descriptionTone}
               wrapTitle={props.wrapTitle}
               wrapDescription={props.wrapDescription}
+              monoDescription={props.monoDescription}
               tooltip={props.tooltip}
             />
           </View>
@@ -278,6 +282,7 @@ export function SettingsRow(props: SettingsRowProps) {
                 descriptionTone={props.descriptionTone}
                 wrapTitle={props.wrapTitle}
                 wrapDescription={props.wrapDescription}
+                monoDescription={props.monoDescription}
                 tooltip={props.tooltip}
               />
             </View>
@@ -309,6 +314,7 @@ export function SettingsRow(props: SettingsRowProps) {
               descriptionTone={props.descriptionTone}
               wrapTitle={props.wrapTitle}
               wrapDescription={props.wrapDescription}
+              monoDescription={props.monoDescription}
               tooltip={props.tooltip}
             />
           </View>
@@ -403,13 +409,17 @@ export function ChoiceSelect(props: {
 function NarrowChoiceRow(props: {
   readonly title: string;
   readonly description?: string;
-  readonly value: string;
+  readonly wrapDescription?: boolean;
+  readonly value: string | null;
+  readonly placeholder?: string;
   readonly options: readonly Choice[];
   readonly disabled?: boolean;
   readonly onChange: (next: string) => void;
 }) {
-  const currentLabel = () =>
-    props.options.find((opt) => opt.value === props.value)?.label ?? props.value;
+  const currentLabel = () => {
+    if (props.value == null || props.value === "") return props.placeholder ?? "";
+    return props.options.find((opt) => opt.value === props.value)?.label ?? props.value;
+  };
 
   return (
     <Menu>
@@ -424,7 +434,13 @@ function NarrowChoiceRow(props: {
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="text-sm font-medium text-foreground">{props.title}</Text>
             <If when={props.description}>
-              {(desc) => <Text class="line-clamp-2 text-xs text-muted-foreground">{desc()}</Text>}
+              {(desc) => (
+                <Text
+                  class={`${props.wrapDescription ? "" : "line-clamp-2 "}text-xs text-muted-foreground`.trim()}
+                >
+                  {desc()}
+                </Text>
+              )}
             </If>
           </View>
           <View class="shrink-0 flex-row items-center gap-1.5">
@@ -435,7 +451,7 @@ function NarrowChoiceRow(props: {
       </MenuTrigger>
       <MenuContent align="end">
         <MenuRadioGroup
-          value={props.value}
+          value={props.value ?? ""}
           onValueChange={(next) => {
             if (next != null && next !== props.value) props.onChange(next);
           }}
@@ -453,7 +469,9 @@ function NarrowChoiceRow(props: {
 export function SettingsChoiceRow(props: {
   readonly title: string;
   readonly description?: string;
-  readonly value: string;
+  readonly wrapDescription?: boolean;
+  readonly value: string | null;
+  readonly placeholder?: string;
   readonly options: readonly Choice[];
   readonly disabled?: boolean;
   readonly onChange: (next: string) => void;
@@ -465,10 +483,12 @@ export function SettingsChoiceRow(props: {
         <SettingsRow
           title={props.title}
           description={props.description}
+          wrapDescription={props.wrapDescription}
           trailing={
             <View class="w-[220px]">
               <ChoiceSelect
                 label={props.title}
+                placeholder={props.placeholder}
                 value={props.value}
                 options={props.options}
                 disabled={props.disabled}
@@ -482,7 +502,9 @@ export function SettingsChoiceRow(props: {
       <NarrowChoiceRow
         title={props.title}
         description={props.description}
+        wrapDescription={props.wrapDescription}
         value={props.value}
+        placeholder={props.placeholder}
         options={props.options}
         disabled={props.disabled}
         onChange={props.onChange}
