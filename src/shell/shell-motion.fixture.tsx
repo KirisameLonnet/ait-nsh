@@ -103,7 +103,7 @@ panels.register({
   kind: "draft",
   defaultZone: "center",
   allowedZones: ["center", "right", "bottom"],
-  title: (t) => (t.kind === "draft" ? `Draft ${t.draftId}` : "New Agent"),
+  title: ({ target }) => (target.kind === "draft" ? `Draft ${target.draftId}` : "New Agent"),
   render: (ctx) => {
     noteMount(`draft:${ctx.panelId}`);
     return (
