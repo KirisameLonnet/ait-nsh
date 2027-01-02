@@ -220,6 +220,25 @@ describe("Material You official algorithm parity", () => {
     });
   }
 
+  test("an opaque window base stands apart from the panes on it, and text on it reads", () => {
+    for (const seedHex of ["#b5483a", "#3b6fd4", "#2f8f4e", "#e0b020"]) {
+      for (const variant of ["tonal-spot", "neutral", "vibrant", "monochrome"] as const) {
+        const { cssVars } = buildMaterialThemeJson({ seedHex, variant, opaqueBase: true });
+        const plain = buildMaterialThemeJson({ seedHex, variant }).cssVars;
+        for (const mode of ["light", "dark"] as const) {
+          const vars = cssVars[mode] as Record<string, string>;
+          const base = vars["ait-sidebar"]!;
+          expect(hexContrast(base, vars.background!)).toBeGreaterThanOrEqual(1.2);
+          expect(hexContrast(vars.foreground!, base)).toBeGreaterThanOrEqual(7);
+          expect(hexContrast(vars["muted-foreground"]!, base)).toBeGreaterThanOrEqual(4.5);
+          expect(hexContrast(vars["primary-ink"]!, base)).toBeGreaterThanOrEqual(4.5);
+          // Over a system material the base keeps deriving from the page color.
+          expect(plain[mode]["ait-sidebar"]).toBe(undefined);
+        }
+      }
+    }
+  });
+
   test("generates a full light + dark scheme fast enough to follow a drag", () => {
     // Measure fresh (uncached) tonal-spot & vibrant scheme generation speed.
     const benchSeeds = [

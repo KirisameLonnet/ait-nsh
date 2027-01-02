@@ -477,9 +477,17 @@ export function extractOfficialSchemeTokens(scheme: DynamicScheme): MaterialOffi
   };
 }
 
+/**
+ * Tone of the window base (sidebar, tab bars, status bar) where it is opaque, taken from the
+ * secondary palette as Chrome does for its frame (`kColorSysHeader` is Secondary90 in light). In
+ * dark Chrome puts the frame below the page; Ait keeps its base above it, as far apart.
+ */
+export const OPAQUE_BASE_TONE = { light: 90, dark: 18 } as const;
+
 function mapSchemeToModeVars(
   scheme: DynamicScheme,
   mode: "light" | "dark",
+  opaqueBase: boolean,
 ): Record<string, ThemeCssVarValue> {
   const isDark = mode === "dark";
   const tokens = extractOfficialSchemeTokens(scheme);
@@ -487,22 +495,35 @@ function mapSchemeToModeVars(
 
   const background = tokens.surface;
   const foreground = tokens.onSurface;
-  const card = isDark ? tokens.surfaceContainerLow : tokens.surfaceContainerLowest;
-  const popover = isDark ? tokens.surfaceContainer : tokens.surfaceContainerLowest;
-  const muted = tokens.surfaceContainerLow;
-  const secondary = tokens.surfaceContainerHigh;
-  const accent = tokens.surfaceContainerHigh;
+  const base = opaqueBase
+    ? hexFromArgb(scheme.secondaryPalette.tone(OPAQUE_BASE_TONE[mode]))
+    : undefined;
+  // Without a material behind the window only color tells the levels apart: one step further each.
+  const card = isDark
+    ? opaqueBase
+      ? tokens.surfaceContainer
+      : tokens.surfaceContainerLow
+    : tokens.surfaceContainerLowest;
+  const popover = isDark
+    ? opaqueBase
+      ? tokens.surfaceContainerHigh
+      : tokens.surfaceContainer
+    : tokens.surfaceContainerLowest;
+  const muted = opaqueBase ? tokens.surfaceContainer : tokens.surfaceContainerLow;
+  const secondary = opaqueBase ? tokens.surfaceContainerHighest : tokens.surfaceContainerHigh;
+  const accent = secondary;
   const primary = tokens.primary;
   const primaryForeground = tokens.onPrimary;
   const primaryInk = ensureReadableAccentText(
     primary,
-    [background, card, popover, muted],
+    [background, card, popover, muted, ...(base ? [base] : [])],
     MIN_TEXT_CONTRAST,
   );
 
-  // Leave `ait-*` grayscale hierarchy keys unset so `applyGrayscaleHierarchy()` derives all
-  // seven surface/hover/selected/divider/placeholder tokens to exact contrast targets.
+  // The other `ait-*` keys stay unset so `applyGrayscaleHierarchy()` derives them to its contrast
+  // targets; over a material the base does too.
   return {
+    ...(base ? { "ait-sidebar": base } : {}),
     background,
     foreground,
     card,
@@ -552,6 +573,8 @@ export function buildMaterialThemeJson(input: {
   readonly contrast?: MaterialContrast;
   readonly id?: string;
   readonly label?: string;
+  /** The window's base is a plain color, not a material of the system. */
+  readonly opaqueBase?: boolean;
 }): StandardShadcnThemeJson {
   const normalized = normalizeAccentHex(input.seedHex) ?? DEFAULT_MATERIAL_SEED;
   const variant = input.variant ?? DEFAULT_MATERIAL_VARIANT;
@@ -565,8 +588,8 @@ export function buildMaterialThemeJson(input: {
     label: input.label ?? `Material (${normalized})`,
     cssVars: {
       theme: { ...(DEFAULT_THEME.cssVars.theme ?? {}) },
-      light: mapSchemeToModeVars(lightScheme, "light"),
-      dark: mapSchemeToModeVars(darkScheme, "dark"),
+      light: mapSchemeToModeVars(lightScheme, "light", input.opaqueBase === true),
+      dark: mapSchemeToModeVars(darkScheme, "dark", input.opaqueBase === true),
     },
   };
 }
@@ -577,6 +600,7 @@ export function buildMaterialThemePreset(input: {
   readonly seedHex: string;
   readonly variant?: MaterialVariant;
   readonly contrast?: MaterialContrast;
+  readonly opaqueBase?: boolean;
 }): RegisteredThemePreset {
   const normalized = normalizeAccentHex(input.seedHex) ?? DEFAULT_MATERIAL_SEED;
   const variant = input.variant ?? DEFAULT_MATERIAL_VARIANT;
@@ -592,6 +616,7 @@ export function buildMaterialThemePreset(input: {
       seedHex: normalized,
       variant,
       contrast,
+      opaqueBase: input.opaqueBase,
     }),
   };
 }
