@@ -6,6 +6,7 @@ import { AitTerminal, type AitTerminalRef, type TerminalColors } from "ait-heavy
 import { cleanup, computed, openUrl, signal, Text, View } from "nsh";
 
 import { AitStoreContext, type WorkspaceTerminals } from "@/contracts";
+import { notify } from "@/notifications";
 import { activeThemePreset, resolvedColorScheme } from "@/theme/theme-bus";
 
 /** The terminal colors of the active theme; the renderer's own when it has none. */
@@ -24,6 +25,8 @@ function themeColors(): TerminalColors | null {
 export interface TerminalScreenProps {
   readonly terminals: WorkspaceTerminals;
   readonly terminalId: string;
+  readonly serverId?: string;
+  readonly workspaceId?: string;
   readonly readOnly: boolean;
   readonly onReady: (api: AitTerminalRef) => void;
   /** The next screen is ready before this one goes. */
@@ -38,7 +41,27 @@ export function TerminalScreen(props: TerminalScreenProps) {
   // Before the view takes the feed: a second view of a terminal starts empty.
   session.restore();
   const view = signal(session.view());
-  cleanup(session.onChange((next) => view.set(next)));
+  let lastPhase = view().phase;
+  cleanup(
+    session.onChange((next) => {
+      view.set(next);
+      if (next.phase === "failed" && lastPhase !== "failed") {
+        notify({
+          id: `terminal-fail:${props.serverId ?? ""}:${props.workspaceId ?? ""}:${props.terminalId}`,
+          source: "terminal",
+          level: "error",
+          title: "Terminal exited abnormally",
+          body: next.error?.message ?? "Terminal session became unavailable.",
+          scope: {
+            serverId: props.serverId,
+            workspaceId: props.workspaceId,
+            terminalId: props.terminalId,
+          },
+        });
+      }
+      lastPhase = next.phase;
+    }),
+  );
   const colors = computed(themeColors);
 
   let term: AitTerminalRef | undefined;

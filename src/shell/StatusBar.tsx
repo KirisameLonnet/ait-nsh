@@ -4,15 +4,18 @@
 
 import { appInfo, computed, signal, Storage, Text, token, View, windowSize } from "nsh";
 
-import type {
-  HostConnectionStatus,
-  HostDiskMetrics,
-  HostSystemMetrics,
-  StatusBarUsageMode,
+import {
+  APP_SCOPE,
+  type HostConnectionStatus,
+  type HostDiskMetrics,
+  type HostSystemMetrics,
+  type StatusBarUsageMode,
 } from "@/contracts";
+import { unreadNotificationCount } from "@/notifications";
 import { isReadOnly } from "@/panels/files";
 import { ScriptsPopoverBody, summarizeWorkspaceScripts } from "@/panels/terminal";
 import {
+  BellIcon,
   ContextMenu,
   ContextMenuCheckboxItem,
   ContextMenuContent,
@@ -35,7 +38,8 @@ import { newWorkspaceOpen } from "@/sidebar";
 import { useShell } from "./actions";
 import { hostMonitorHistoryFor } from "./host-monitor-model";
 import { HostMonitor } from "./HostMonitor";
-import { sidebarVisible } from "./state";
+import { displayedPanels } from "./dock-layout";
+import { getDockLayout, setDockLayout, sidebarVisible } from "./state";
 import { StatusBarContext } from "./StatusBarContext";
 import { StatusBarGit } from "./StatusBarGit";
 import { StatusBarSharing } from "./StatusBarSharing";
@@ -361,6 +365,35 @@ export function StatusBar() {
     store.openWorkspaceTarget({ kind: "taskboard" }, "center");
   };
 
+  const unreadNotifications = computed(() => unreadNotificationCount());
+
+  const toggleNotifications = () => {
+    const wsId = store.activeWorkspaceId();
+    const sid = store.activeServerId() ?? undefined;
+    if (!wsId) {
+      const existingApp = store.openPanels(APP_SCOPE).find((p) => p.target.kind === "notifications");
+      if (existingApp) store.closeWorkspacePanel(APP_SCOPE, existingApp.panelId);
+      else store.openWorkspaceTarget({ kind: "notifications" }, "center");
+      return;
+    }
+    const existing = store.openPanels(wsId, sid).find((p) => p.target.kind === "notifications");
+    const layout = getDockLayout(wsId, sid);
+    const rightOpen = layout?.right ? (layout.right.open ?? true) : false;
+    const isVisibleInRight =
+      existing != null &&
+      layout != null &&
+      rightOpen &&
+      displayedPanels({ center: layout.center, right: layout.right }).includes(existing.panelId);
+    if (isVisibleInRight && existing) {
+      store.closeWorkspacePanel(wsId, existing.panelId, sid);
+      return;
+    }
+    if (existing && layout?.right && !rightOpen) {
+      setDockLayout(wsId, { ...layout, right: { ...layout.right, open: true } }, sid);
+    }
+    shell.open({ kind: "notifications" }, "right");
+  };
+
   const openUsageSettings = () => {
     store.openSettings("usage", serverId() ?? undefined);
   };
@@ -569,6 +602,36 @@ export function StatusBar() {
               </If>
             </View>
           </If>
+
+          {/* Notification Center bell next to Tasks count; subtle dot when unread > 0 */}
+          <View
+            role="button"
+            accessibilityLabel={
+              unreadNotifications() > 0
+                ? `Notifications (${unreadNotifications()} unread)`
+                : "Notifications"
+            }
+            tooltip={tooltipBubble(
+              unreadNotifications() > 0
+                ? `Notifications · ${unreadNotifications()} unread`
+                : "Notifications",
+            )}
+            testID="statusbar-notifications-button"
+            onPress={toggleNotifications}
+            class="relative min-h-[26px] min-w-[26px] shrink-0 items-center justify-center rounded-md px-1.5 hover:bg-ait-hover"
+          >
+            <Icon
+              icon={BellIcon}
+              size={13}
+              tint={unreadNotifications() > 0 ? token("foreground") : token("muted-foreground")}
+            />
+            <If when={unreadNotifications() > 0}>
+              <View
+                testID="statusbar-notifications-dot"
+                class="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+              />
+            </If>
+          </View>
 
           {/* The sidebar's footer shows the same quota; the bar takes over while it is hidden. */}
           <If when={shows("usage") && !sidebarVisible() && pinned().length > 0}>

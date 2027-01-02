@@ -252,6 +252,16 @@ describe("Shard F-UI browser panel & bridge", () => {
     expect(pendingBrowserElementPick()).toBe(null);
   });
 
+  test("the page menu lines up its toggle with its plain rows", async () => {
+    const app = await open("./annotate.fixture.tsx", { width: 960, height: 680, platform: "macos" });
+    await app.press("label:More options");
+    await app.waitFor("Private Session");
+    const left = (label: string) => app.layout(`text:${label}`)!.x;
+    expect(Math.abs(left("Private Session") - left("Copy URL"))).toBeLessThanOrEqual(1);
+    expect(Math.abs(left("Clear Session") - left("Copy URL"))).toBeLessThanOrEqual(1);
+    app.dispose();
+  });
+
   test("BrowserPanel shows Annotate element (without fake devtools/screenshot buttons) and opens annotation card before attaching", async () => {
     const app = await open("./annotate.fixture.tsx", {
       width: 960,

@@ -28,6 +28,7 @@ import {
   MenuItem,
   MenuTrigger,
   MoreIcon,
+  PencilIcon,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -241,6 +242,7 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
                             <MenuContent align="end">
                               <If when={!chooseIsPrimary()}>
                                 <MenuItem
+                                  icon={PencilIcon}
                                   accessibilityLabel="Choose skills"
                                   onSelect={() => choosingServer.set(props.serverId)}
                                 >

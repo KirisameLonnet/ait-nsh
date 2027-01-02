@@ -9,6 +9,7 @@ import {
   type PanelRegistryPort,
 } from "@/contracts";
 import { ComposerBar } from "@/composer";
+import { notificationsPanelRegistration } from "@/notifications";
 import { botPanelRegistration, botsPanelRegistration } from "@/panels/bots";
 import {
   browserPanelRegistration,
@@ -131,6 +132,7 @@ export function registerAllPanels(
   registry.register(sharingPanelRegistration);
   registry.register(botsPanelRegistration);
   registry.register(botPanelRegistration);
+  registry.register(notificationsPanelRegistration);
 
   // Extensible runtime hooks (may append or replace any registration)
   if (options?.extraRegistrations) {

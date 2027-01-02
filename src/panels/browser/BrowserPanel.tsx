@@ -35,7 +35,6 @@ import {
   IconButton,
   Input,
   Menu,
-  MenuCheckboxItem,
   MenuContent,
   MenuGroup,
   MenuGroupLabel,
@@ -43,6 +42,7 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuToggleItem,
   MenuTrigger,
   ReadingCanvas,
   SpringReveal,
@@ -1345,13 +1345,13 @@ export function BrowserPanel(props: BrowserPanelProps) {
               </MenuTrigger>
               <MenuContent side="bottom" align="end">
                 <If when={platform.os !== "web"}>
-                  <MenuCheckboxItem
+                  <MenuToggleItem
                     icon={EyeOffIcon}
                     checked={incognitoSig()}
-                    onCheckedChange={(checked) => handleToggleIncognito(checked)}
+                    onSelect={() => handleToggleIncognito(!incognitoSig())}
                   >
                     Private Session
-                  </MenuCheckboxItem>
+                  </MenuToggleItem>
                 </If>
                 <MenuItem icon={CopyIcon} onSelect={handleCopyUrl}>
                   Copy URL

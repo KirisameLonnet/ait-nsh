@@ -26,6 +26,7 @@ import {
   type TerminalProfile,
   type TerminalSummary,
 } from "@/contracts";
+import { notify } from "@/notifications";
 import {
   CopyIcon,
   EllipsisIcon,
@@ -117,7 +118,16 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
       selected.set(id);
       return id;
     } catch (error) {
-      failure.set(errorMessage(error));
+      const msg = errorMessage(error);
+      failure.set(msg);
+      notify({
+        id: `terminal-create:${serverId}:${workspaceId}`,
+        source: "terminal",
+        level: "error",
+        title: "Could not start terminal",
+        body: msg,
+        scope: { serverId, workspaceId },
+      });
       return undefined;
     } finally {
       creating.update((count) => count - 1);
@@ -187,7 +197,19 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
 
   effect(() => {
     if (!present()) return;
-    return untracked(() => terminals.watch(onList, (message) => failure.set(message)));
+    return untracked(() =>
+      terminals.watch(onList, (message) => {
+        failure.set(message);
+        notify({
+          id: `terminal-watch:${serverId}:${workspaceId}`,
+          source: "terminal",
+          level: "error",
+          title: "Terminal connection failed",
+          body: message,
+          scope: { serverId, workspaceId },
+        });
+      }),
+    );
   });
 
   const label = (one: TerminalSummary) =>
@@ -222,7 +244,16 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     try {
       await terminals.kill(one.id);
     } catch (error) {
-      failure.set(errorMessage(error));
+      const msg = errorMessage(error);
+      failure.set(msg);
+      notify({
+        id: `terminal-kill:${serverId}:${workspaceId}:${one.id}`,
+        source: "terminal",
+        level: "error",
+        title: "Could not close terminal",
+        body: msg,
+        scope: { serverId, workspaceId, terminalId: one.id },
+      });
     }
   };
 
@@ -387,6 +418,8 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
                 <TerminalScreen
                   terminals={terminals}
                   terminalId={id()}
+                  serverId={serverId}
+                  workspaceId={workspaceId}
                   readOnly={readOnly()}
                   onReady={(api) => (term = api)}
                   onGone={(api) => {

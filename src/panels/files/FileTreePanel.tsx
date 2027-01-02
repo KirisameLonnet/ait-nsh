@@ -537,7 +537,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
             <MenuCheckboxItem checked={showHidden()} onCheckedChange={(checked) => showHidden.set(checked)}>
               Show hidden files
             </MenuCheckboxItem>
-            <MenuItem onSelect={() => setExpanded([])}>Collapse all</MenuItem>
+            <MenuItem inset onSelect={() => setExpanded([])}>Collapse all</MenuItem>
           </MenuContent>
         </Menu>
       </View>

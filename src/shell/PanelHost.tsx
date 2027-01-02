@@ -37,6 +37,7 @@ const KIND_TITLES: Record<WorkspaceTabTarget["kind"], string> = {
   sharing: "Shared",
   notebook: "Notepad",
   setup: "Setup",
+  notifications: "Notifications",
   settings: "Settings",
   file: "File",
   working_diff: "Diff",
