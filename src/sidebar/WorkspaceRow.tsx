@@ -50,6 +50,7 @@ import {
   setImportSessionTarget,
   setLabelManagerOpen,
   setMembersTarget,
+  setNewWorkspaceOpen,
   setRenameTarget,
   setShareTarget,
   reorderPinned,
@@ -130,6 +131,7 @@ export function WorkspaceRow(props: WorkspaceRowProps) {
     active() ? "ait-selected" : hovered() ? "ait-hover" : "ait-sidebar";
 
   const select = () => {
+    setNewWorkspaceOpen(false);
     store.selectWorkspace(props.workspace.serverId, props.workspace.id);
     props.onSelected?.();
   };

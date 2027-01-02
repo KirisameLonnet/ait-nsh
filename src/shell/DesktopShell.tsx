@@ -23,7 +23,8 @@ import {
   IconPanelRight,
   IconSettings,
   LeftSidebar,
-  setNewWorkspaceOpen,
+  newWorkspaceOpen,
+  NewWorkspacePage,
 } from "@/sidebar";
 import {
   ActionCluster,
@@ -42,6 +43,7 @@ import {
 
 import { useShell } from "./actions";
 import { AppPanel, appPanel } from "./AppPanel";
+import { HomeScreen } from "./HomeScreen";
 import { ACTIVE_TAB_MIN_WIDTH, ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
 import {
   applyViewportConstraintsToDockLayout,
@@ -151,7 +153,7 @@ export function DesktopShell() {
   );
 
   // With tabs on screen the strip is the window's top row; other pages keep a titled header.
-  const tabbed = () => !appPanel(store) && workspaceScopes().length > 0;
+  const tabbed = () => !newWorkspaceOpen() && !appPanel(store) && workspaceScopes().length > 0;
 
   const paneGap = DESKTOP_TOKENS.windowPaneGap;
 
@@ -237,7 +239,7 @@ export function DesktopShell() {
                           column="content"
                           class="border-b-0 bg-transparent"
                           style={{ backgroundColor: "transparent" }}
-                          title={store.activeWorkspace()?.title ?? "Ait"}
+                          title={newWorkspaceOpen() || workspaceScopes().length === 0 ? "" : (store.activeWorkspace()?.title ?? "Ait")}
                           leading={sidebarShown() ? undefined : sidebarToggle()}
                         />
                       </If>
@@ -287,20 +289,35 @@ export function DesktopShell() {
                       }}
                     >
                       <If
-                        when={appPanel(store)}
+                        when={newWorkspaceOpen()}
                         else={
-                          <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
-                            <Each of={workspaceScopes()} key={(scope) => scope.key}>
-                              {(scope) => (
-                                <DockWorkspace
-                                  serverId={scope().serverId}
-                                  workspaceId={scope().workspaceId}
-                                  sidebarToggle={sidebarShown() ? undefined : sidebarToggle}
-                                  explorerOpen={explorerOpenDesktop() && canExplorerDockFit(detailWidth())}
-                                  detailWidth={detailWidth()}
-                                />
-                              )}
-                            </Each>
+                          <If
+                            when={appPanel(store)}
+                            else={
+                              <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
+                                <Each of={workspaceScopes()} key={(scope) => scope.key}>
+                                  {(scope) => (
+                                    <DockWorkspace
+                                      serverId={scope().serverId}
+                                      workspaceId={scope().workspaceId}
+                                      sidebarToggle={sidebarShown() ? undefined : sidebarToggle}
+                                      explorerOpen={explorerOpenDesktop() && canExplorerDockFit(detailWidth())}
+                                      detailWidth={detailWidth()}
+                                    />
+                                  )}
+                                </Each>
+                              </If>
+                            }
+                          >
+                            <View
+                              class="min-h-0 flex-1 overflow-hidden bg-background"
+                              style={{
+                                borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+                                ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+                              }}
+                            >
+                              <AppPanel />
+                            </View>
                           </If>
                         }
                       >
@@ -311,7 +328,7 @@ export function DesktopShell() {
                             ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
                           }}
                         >
-                          <AppPanel />
+                          <NewWorkspacePage />
                         </View>
                       </If>
                     </View>
@@ -332,16 +349,13 @@ export function DesktopShell() {
 export function NoWorkspace() {
   return (
     <View
-      class="flex-1 items-center justify-center gap-3 overflow-hidden bg-background px-8"
+      class="min-h-0 flex-1 overflow-hidden bg-background"
       style={{
         borderRadius: DESKTOP_TOKENS.windowPaneRadius,
         ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
       }}
     >
-      <Text class="text-sm text-muted-foreground">Choose a workspace to start.</Text>
-      <Button size="md" variant="secondary" onPress={() => setNewWorkspaceOpen(true)}>
-        New workspace
-      </Button>
+      <HomeScreen />
     </View>
   );
 }

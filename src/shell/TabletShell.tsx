@@ -3,7 +3,7 @@
 import { effect, Scroll, Text, View } from "nsh";
 import { createNavStack } from "nsh/base";
 
-import { IconFocus, IconPanelRight, IconSettings, IconX, LeftSidebar } from "@/sidebar";
+import { IconFocus, IconPanelRight, IconSettings, IconX, LeftSidebar, newWorkspaceOpen, NewWorkspacePage } from "@/sidebar";
 import { SettingsNav, SettingsPage, settingsSection } from "@/settings";
 import { SURFACE_TIER } from "@/theme";
 import {
@@ -86,7 +86,13 @@ export function TabletShell() {
         <NavStack state={detailStack}>
           {() => (
             <SplitViewDetail
-              title={settingsOpen() ? settingsSection(store).label : (store.activeWorkspace()?.title ?? "Ait")}
+              title={
+                settingsOpen()
+                  ? settingsSection(store).label
+                  : newWorkspaceOpen()
+                    ? "New workspace"
+                    : (store.activeWorkspace()?.title ?? "Ait")
+              }
               trailing={
                 <View class="flex-row items-center gap-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "row" }}>
                   <If when={focus()}>
@@ -115,22 +121,26 @@ export function TabletShell() {
                 <SettingsPage />
               </If>
               <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
-              <If when={appPanel(store)} else={
-                <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
-                  <View class="min-h-0 flex-1 flex-row">
-                    <View class="min-w-0 flex-1">
-                      <TabStrip />
-                      <TabDeck />
-                    </View>
-                    <If when={explorerOpen() && !focus()}>
-                      <View class="w-[320px] bg-ait-sidebar">
-                        <Explorer />
+              <If when={newWorkspaceOpen()} else={
+                <If when={appPanel(store)} else={
+                  <If when={store.activeWorkspaceId()} else={<NoWorkspace />}>
+                    <View class="min-h-0 flex-1 flex-row">
+                      <View class="min-w-0 flex-1">
+                        <TabStrip />
+                        <TabDeck />
                       </View>
-                    </If>
-                  </View>
+                      <If when={explorerOpen() && !focus()}>
+                        <View class="w-[320px] bg-ait-sidebar">
+                          <Explorer />
+                        </View>
+                      </If>
+                    </View>
+                  </If>
+                }>
+                  <AppPanel />
                 </If>
               }>
-                <AppPanel />
+                <NewWorkspacePage />
               </If>
               </View>
             </SplitViewDetail>

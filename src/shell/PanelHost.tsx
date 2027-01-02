@@ -1,17 +1,20 @@
-// Renders whatever another shard registered for a tab target, or a quiet placeholder.
+// Renders whatever another shard registered for a tab target, or a workspace route-state view
+// (loading, host offline/unreachable with Retry & Manage host, archived recovery, missing).
 
 import type { JSX } from "nsh";
-import { cleanup, computed, ErrorBoundary, Text, untracked, View } from "nsh";
+import { cleanup, computed, ErrorBoundary, Text, token, untracked, View } from "nsh";
 
 import {
   isAppTarget,
   type AitStorePort,
+  type HostConnectionStatus,
   type OpenWorkspacePanel,
   type PanelRegistryPort,
-  type WorkspaceTabTarget,
   type PanelRenderContext,
+  type WorkspaceDescriptor,
+  type WorkspaceTabTarget,
 } from "@/contracts";
-import { Button } from "@/ui";
+import { ArrowLeftIcon, Button, RotateCwIcon, SettingsIcon, Spinner } from "@/ui";
 
 import { type ShellActions, useShell } from "./actions";
 import { setTerminalFocused } from "./state";
@@ -39,6 +42,47 @@ const KIND_TITLES: Record<WorkspaceTabTarget["kind"], string> = {
   turn_file_diff: "Turn diff",
   commit_diff: "Commit",
 };
+
+export type WorkspaceRouteState =
+  | { readonly kind: "ready" }
+  | { readonly kind: "loading"; readonly hostName: string }
+  | {
+      readonly kind: "unreachable";
+      readonly hostName: string;
+      readonly status: HostConnectionStatus;
+      readonly error?: string;
+    }
+  | { readonly kind: "archived"; readonly workspace: WorkspaceDescriptor; readonly hostName: string }
+  | { readonly kind: "missing"; readonly hostName: string };
+
+/** Resolves the route state for a panel's workspace against the current store snapshot. */
+export function resolveWorkspaceRouteState(
+  panel: Pick<OpenWorkspacePanel, "serverId" | "workspaceId" | "target">,
+  store: Pick<AitStorePort, "hosts" | "hostSnapshot" | "workspaceById">,
+): WorkspaceRouteState {
+  if (isAppTarget(panel.target)) return { kind: "ready" };
+  const host = store.hosts().find((h) => h.id === panel.serverId);
+  const hostName = host?.name ?? panel.serverId;
+  const ws = store.workspaceById(panel.workspaceId, panel.serverId);
+  if (ws) {
+    return ws.archived
+      ? { kind: "archived", workspace: ws, hostName }
+      : { kind: "ready" };
+  }
+  const snapshot = store.hostSnapshot(panel.serverId);
+  if (snapshot?.status === "offline" || snapshot?.status === "error") {
+    return {
+      kind: "unreachable",
+      hostName,
+      status: snapshot.status,
+      error: snapshot.errorMessage,
+    };
+  }
+  if (snapshot?.status === "online") {
+    return { kind: "missing", hostName };
+  }
+  return { kind: "loading", hostName };
+}
 
 function baseName(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
@@ -103,39 +147,165 @@ export function PanelHost(props: {
 function PanelBody(props: { panel: OpenWorkspacePanel; onClose?: () => void }) {
   const shell = useShell();
   const registry: PanelRegistryPort = shell.registry;
-  // A restored tab is there before its Host answered: build it once its workspace is known.
-  const known = computed(
-    () => isAppTarget(props.panel.target) || shell.store.workspaceById(props.panel.workspaceId) != null,
-  );
+  const routeState = computed(() => resolveWorkspaceRouteState(props.panel, shell.store));
+
+  const dismiss = () => {
+    if (props.onClose) props.onClose();
+    else shell.requestClose([props.panel]);
+  };
+
   return (
-    <If when={known()} else={<Placeholder title="Loading workspace…" detail="Waiting for its Host." />}>
-    <ErrorBoundary
-      fallback={(error, reset) => (
-        <Placeholder
-          title="This panel stopped working"
-          detail={error instanceof Error ? error.message : String(error)}
-        >
-          <Button size="sm" variant="secondary" onPress={reset}>
-            Reload panel
-          </Button>
-        </Placeholder>
-      )}
+    <If
+      when={routeState().kind === "ready"}
+      else={
+        <WorkspaceRouteGate
+          state={routeState()}
+          onRetryHost={() => shell.store.retryHost?.(props.panel.serverId)}
+          onManageHost={() => shell.store.openSettings("overview", props.panel.serverId)}
+          onRestoreWorkspace={(ws) => shell.store.restoreWorkspace(ws.id, ws.serverId)}
+          onDismiss={dismiss}
+        />
+      }
     >
-      <If
-        when={registry.get(props.panel.target.kind)}
-        else={<UnregisteredPanel panel={props.panel} />}
+      <ErrorBoundary
+        fallback={(error, reset) => (
+          <Placeholder
+            title="This panel stopped working"
+            detail={error instanceof Error ? error.message : String(error)}
+          >
+            <Button size="sm" variant="secondary" onPress={reset}>
+              Reload panel
+            </Button>
+          </Placeholder>
+        )}
       >
-        {(registration) => (
-          <RegisteredPanel
-            terminal={props.panel.target.kind === "terminal"}
-            render={() =>
-              registration().render(panelContext(shell, props.panel, props.onClose))
-            }
-          />
+        <If
+          when={registry.get(props.panel.target.kind)}
+          else={<UnregisteredPanel panel={props.panel} />}
+        >
+          {(registration) => (
+            <RegisteredPanel
+              terminal={props.panel.target.kind === "terminal"}
+              render={() =>
+                registration().render(panelContext(shell, props.panel, props.onClose))
+              }
+            />
+          )}
+        </If>
+      </ErrorBoundary>
+    </If>
+  );
+}
+
+function WorkspaceRouteGate(props: {
+  readonly state: WorkspaceRouteState;
+  readonly onRetryHost: () => void;
+  readonly onManageHost: () => void;
+  readonly onRestoreWorkspace: (ws: WorkspaceDescriptor) => void;
+  readonly onDismiss: () => void;
+}) {
+  const unreachable = () => (props.state.kind === "unreachable" ? props.state : null);
+  const archived = () => (props.state.kind === "archived" ? props.state : null);
+  const missing = () => (props.state.kind === "missing" ? props.state : null);
+  const loading = () => (props.state.kind === "loading" ? props.state : null);
+
+  return (
+    <View class="flex-1 items-center justify-center px-6" testID="workspace-route-gate">
+      <If when={loading()}>
+        {(state) => (
+          <View class="items-center gap-3">
+            <Spinner size="sm" tint={token("muted-foreground")} />
+            <View class="items-center gap-1">
+              <Text class="text-sm font-medium text-foreground">Loading workspace…</Text>
+              <Text class="text-xs text-muted-foreground">{state().hostName}</Text>
+            </View>
+          </View>
         )}
       </If>
-    </ErrorBoundary>
-    </If>
+
+      <If when={unreachable()}>
+        {(state) => (
+          <View class="max-w-[440px] items-center gap-3">
+            <View class="items-center gap-1.5">
+              <Text class="text-center text-sm font-medium text-foreground">
+                {state().status === "offline"
+                  ? `${state().hostName} is offline`
+                  : `Cannot reach ${state().hostName}`}
+              </Text>
+              <Text class="text-center text-xs text-muted-foreground">
+                Host status: {state().status}
+              </Text>
+              <If when={state().error}>
+                {(err) => (
+                  <Text class="text-center text-xs text-destructive" accessibilityLiveRegion="polite">
+                    {err()}
+                  </Text>
+                )}
+              </If>
+            </View>
+            <View class="flex-row flex-wrap items-center justify-center gap-2">
+              <Button size="sm" variant="default" icon={RotateCwIcon} onPress={props.onRetryHost}>
+                Retry
+              </Button>
+              <Button size="sm" variant="outline" icon={SettingsIcon} onPress={props.onManageHost}>
+                Manage host
+              </Button>
+            </View>
+          </View>
+        )}
+      </If>
+
+      <If when={archived()}>
+        {(state) => (
+          <View class="max-w-[440px] items-center gap-3">
+            <View class="items-center gap-1.5">
+              <Text class="text-center text-sm font-medium text-foreground">
+                Workspace archived
+              </Text>
+              <Text class="text-center text-xs text-muted-foreground">
+                {state().workspace.title} is archived on {state().hostName}.
+              </Text>
+            </View>
+            <View class="flex-row items-center justify-center gap-2">
+              <Button
+                size="sm"
+                variant="default"
+                icon={RotateCwIcon}
+                onPress={() => props.onRestoreWorkspace(state().workspace)}
+              >
+                Restore
+              </Button>
+              <Button size="sm" variant="outline" icon={ArrowLeftIcon} onPress={props.onDismiss}>
+                Back
+              </Button>
+            </View>
+          </View>
+        )}
+      </If>
+
+      <If when={missing()}>
+        {(state) => (
+          <View class="max-w-[440px] items-center gap-3">
+            <View class="items-center gap-1.5">
+              <Text class="text-center text-sm font-medium text-foreground">
+                Workspace unavailable
+              </Text>
+              <Text class="text-center text-xs text-muted-foreground">
+                This workspace is no longer available on {state().hostName}.
+              </Text>
+            </View>
+            <View class="flex-row items-center justify-center gap-2">
+              <Button size="sm" variant="default" icon={RotateCwIcon} onPress={props.onRetryHost}>
+                Retry
+              </Button>
+              <Button size="sm" variant="outline" icon={ArrowLeftIcon} onPress={props.onDismiss}>
+                Back
+              </Button>
+            </View>
+          </View>
+        )}
+      </If>
+    </View>
   );
 }
 

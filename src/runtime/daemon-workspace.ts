@@ -28,6 +28,9 @@ type WorkspaceActions = Pick<
   | "discardChanges"
   | "runGitAction"
   | "searchForge"
+  | "searchForgeByCwd"
+  | "suggestBranches"
+  | "suggestHostDirectories"
   | "listDirectory"
   | "suggestPaths"
   | "readFile"
@@ -380,6 +383,69 @@ export function createWorkspaceActions(
           labels: list(one.labels).map(String),
         }) as unknown as ForgeSearchItem;
       });
+    },
+    async searchForgeByCwd(serverId, cwd, query, opts) {
+      const answer = await send(context.server(serverId), "forge.search.request", {
+        cwd,
+        query,
+        limit: opts?.limit,
+        kinds: opts?.kinds,
+        state: opts?.state,
+      });
+      return list(answer.items).map((raw) => {
+        const one = obj(raw);
+        return compact({
+          ...one,
+          kind: one.kind === "issue" || one.kind === "github-issue" ? "issue" : "change_request",
+          number: num(one.number) ?? 0,
+          title: str(one.title) ?? "",
+          url: str(one.url) ?? "",
+          state: str(one.state) ?? "open",
+          labels: list(one.labels).map(String),
+        }) as unknown as ForgeSearchItem;
+      });
+    },
+    async suggestBranches(serverId, cwd, query, limit = 50) {
+      const answer = await send(context.server(serverId), "checkout.branch.suggestions.request", {
+        cwd,
+        query: query || undefined,
+        limit,
+      });
+      const details = list(answer.branchDetails).flatMap((raw) => {
+        const one = obj(raw);
+        const name = str(one.name);
+        if (!name) return [];
+        const committerDate = num(one.committerDate);
+        const ahead = num(one.ahead);
+        const behind = num(one.behind);
+        return [
+          {
+            name,
+            ...(committerDate !== undefined ? { committerDate } : {}),
+            ...(ahead !== undefined ? { ahead } : {}),
+            ...(behind !== undefined ? { behind } : {}),
+          },
+        ];
+      });
+      if (details.length > 0) return details;
+      return list(answer.branches)
+        .map(String)
+        .filter(Boolean)
+        .map((name) => ({ name }));
+    },
+    async suggestHostDirectories(serverId, query, limit = 30) {
+      const answer = await send(context.server(serverId), "directory.suggestions.request", {
+        query,
+        limit,
+        includeFiles: false,
+        includeDirectories: true,
+      });
+      const entries = list(answer.entries)
+        .map(obj)
+        .filter((one) => one.kind === "directory" || one.kind === undefined)
+        .map((one) => str(one.path) ?? "")
+        .filter(Boolean);
+      return entries.length > 0 ? entries : list(answer.directories).map(String).filter(Boolean);
     },
     async listDirectory(workspaceId, dirPath) {
       const answer = await inDirectory(workspaceId, "fs.explorer.request", { path: dirPath || ".", mode: "list" });

@@ -17,7 +17,7 @@ import {
 } from "nsh";
 import { Input as MessageInput } from "nsh/base";
 
-import type { ComposerAttachment, ComposerPort, StreamItem } from "@/contracts";
+import type { ComposerAttachment, ComposerPort, DraftAgentConfig, StreamItem } from "@/contracts";
 import { AitStoreContext, DaemonClientContext, InteractionContext } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import {
@@ -77,11 +77,34 @@ function collectAttachmentFiles(
   return files;
 }
 
+export interface ComposerCustomSubmitPayload {
+  readonly text: string;
+  readonly attachments: readonly ComposerAttachment[];
+  readonly attachmentFiles?: Readonly<Record<string, File>>;
+  readonly providerId: string;
+  readonly draftConfig: DraftAgentConfig;
+  readonly clear: () => void;
+}
+
 export interface ComposerBarProps extends ViewProps {
   agentId?: string;
   draftId?: string;
   serverId?: string;
   workspaceId?: string;
+  /** Overrides workspace path for `@` file mentions and `/` commands before a workspace exists. */
+  cwd?: string;
+  /** Custom placeholder when the default message placeholder does not fit (e.g. terminal launch). */
+  placeholder?: string;
+  /** Allows submitting an empty draft (e.g. creating a workspace without an initial prompt). */
+  allowEmptySubmit?: boolean;
+  /** Hides attachment menu, model/mode controls, context meter, and voice controls (e.g. terminal launch). */
+  hideAgentControls?: boolean;
+  /** Custom accessibility label / tooltip for the submit button. */
+  submitLabel?: string;
+  /** External submitting state (e.g. workspace creation in progress). */
+  submitting?: boolean;
+  /** Intercepts submit to handle custom creation flows (such as New Workspace). */
+  onCustomSubmit?: (payload: ComposerCustomSubmitPayload) => Promise<void> | void;
   draftSeed?: () => string | null;
   clearDraftSeed?: () => void;
   openBtw?: () => void;
@@ -108,6 +131,13 @@ export function ComposerBar(props: ComposerBarProps) {
     "draftId",
     "serverId",
     "workspaceId",
+    "cwd",
+    "placeholder",
+    "allowEmptySubmit",
+    "hideAgentControls",
+    "submitLabel",
+    "submitting",
+    "onCustomSubmit",
     "draftSeed",
     "clearDraftSeed",
     "onSent",
@@ -168,7 +198,7 @@ export function ComposerBar(props: ComposerBarProps) {
     if (!isDraft() || !own.draftId) return "";
     const chosen = store.draftConfig(own.draftId);
     const config: DraftConfig = {
-      cwd: workspace()?.path ?? "",
+      cwd: own.cwd ?? workspace()?.path ?? "",
       provider: draftProvider(),
       model: chosen.modelId ?? null,
       modeId: chosen.modeId ?? null,
@@ -199,18 +229,25 @@ export function ComposerBar(props: ComposerBarProps) {
   });
 
   const field = createField(port, (action) => run(action));
-  const sending = () => field.view()?.sending === true;
+  const sending = () => field.view()?.sending === true || own.submitting === true;
   const running = () => isAgentBusy(agent()?.status);
   // A draft cannot name a provider before the Host's list has arrived (the original's
   // `isModelLoading`).
   const providersPending = () => {
-    if (!isDraft()) return false;
+    if (!isDraft() || own.hideAgentControls) return false;
     const id = draftProvider();
     if (!id) return store.resourceState?.("providers", serverId())?.status === "loading";
     return store.providers(serverId()).find((one) => one.id === id)?.loading === true;
   };
-  const canSend = () =>
-    !readOnly() && preparing() === 0 && !providersPending() && field.view()?.canSubmit === true;
+  const canSend = () => {
+    if (readOnly() || preparing() > 0 || providersPending() || own.submitting === true) return false;
+    if (own.onCustomSubmit) {
+      if (own.allowEmptySubmit) return true;
+      if (port()) return field.view()?.canSubmit === true;
+      return field.text().trim().length > 0 || store.composerAttachments(composerKey(), serverId() || undefined).length > 0;
+    }
+    return field.view()?.canSubmit === true;
+  };
   // The core does not push the agent's state into the view, so it is read again with it.
   const primary = computed<SendBehavior | null>(() => {
     field.view();
@@ -221,6 +258,7 @@ export function ComposerBar(props: ComposerBarProps) {
     return current ? untracked(() => current.view().primary) : null;
   });
   const sendLabel = () => {
+    if (own.submitLabel) return own.submitLabel;
     const behavior = primary();
     return running() && behavior ? SEND_BEHAVIOR_LABEL[behavior] : "Send";
   };
@@ -348,8 +386,47 @@ export function ComposerBar(props: ComposerBarProps) {
   // --- send ----------------------------------------------------------------
 
   const send = (behavior: SendBehavior) => {
+    if (preparing() > 0 || providersPending() || own.submitting === true) return;
+    if (own.onCustomSubmit) {
+      const current = port();
+      const draftId = own.draftId;
+      const host = serverId() || undefined;
+      const portAttachments = (current?.view().attachments ?? [])
+        .map((one) => attachmentSource(one.id))
+        .filter((one): one is ComposerAttachment => one != null);
+      const pendingStoreAttachments = store.composerAttachments(composerKey(), host);
+      const attachments = portAttachments.length > 0 ? portAttachments : pendingStoreAttachments;
+      const attachmentFiles = collectAttachmentFiles(attachments);
+      const text = field.text();
+      if (!own.allowEmptySubmit && !text.trim() && attachments.length === 0) return;
+      error.set("");
+      fullscreen.set(false);
+      const clear = () => {
+        if (current) {
+          for (const one of current.view().attachments) current.detach(one.id);
+          current.setText("");
+        } else {
+          field.type("");
+        }
+        if (draftId) store.clearDraftConfig(draftId);
+        store.clearComposerAttachments(composerKey(), host);
+      };
+      void Promise.resolve(
+        own.onCustomSubmit({
+          text,
+          attachments,
+          attachmentFiles,
+          providerId: draftProvider(),
+          draftConfig: draftId ? store.draftConfig(draftId) : {},
+          clear,
+        }),
+      ).catch((cause: unknown) => {
+        error.set(cause instanceof Error ? cause.message : String(cause));
+      });
+      return;
+    }
     const current = port();
-    if (!current || preparing() > 0 || providersPending()) return;
+    if (!current) return;
     const host = serverId() || undefined;
     const workspaceKey = workspaceId();
     const hasReview = current.view().attachments.some((one) => one.kind === "review");
@@ -373,7 +450,7 @@ export function ComposerBar(props: ComposerBarProps) {
     void interaction
       ?.createFromDraft(serverId(), draftId, workspaceKey, {
         provider,
-        cwd: workspace()?.path ?? "",
+        cwd: own.cwd ?? workspace()?.path ?? "",
         model: chosen.modelId,
         modeId: chosen.modeId,
         thinkingOptionId: chosen.thinkingOptionId,
@@ -439,6 +516,10 @@ export function ComposerBar(props: ComposerBarProps) {
   const pressSend = (alternate = false) => {
     field.commit();
     if (field.view()?.suggestions) port()?.dismissSuggestions();
+    if (own.onCustomSubmit && (!port() || own.allowEmptySubmit)) {
+      send("queue");
+      return;
+    }
     field.press("enter", alternate);
   };
 
@@ -591,7 +672,7 @@ export function ComposerBar(props: ComposerBarProps) {
                 value={field.text()}
                 multiline
                 readonly={readOnly()}
-                placeholder={readOnly() ? "Read-only" : "Ask anything, @ to mention…"}
+                placeholder={readOnly() ? "Read-only" : (own.placeholder ?? "Ask anything, @ to mention…")}
                 accessibilityLabel="Message"
                 submitBehavior={platform.desktop ? "submit" : "newline"}
                 pasteMaxSize={ATTACHMENT_MAX_BYTES}
@@ -607,7 +688,13 @@ export function ComposerBar(props: ComposerBarProps) {
                 }}
                 onSelectionChange={field.select}
                 onCompositionChange={(event) => field.compose(event.composing)}
-                onSubmit={() => field.press("enter")}
+                onSubmit={() => {
+                  if (own.onCustomSubmit && (!port() || (own.allowEmptySubmit && !field.view()?.suggestions))) {
+                    send("queue");
+                  } else {
+                    field.press("enter");
+                  }
+                }}
                 onFocus={() => field.focused.set(true)}
                 onBlur={() => field.focused.set(false)}
                 onPaste={(event) => {
@@ -654,42 +741,44 @@ export function ComposerBar(props: ComposerBarProps) {
                       : "min-w-0 shrink flex-row items-center gap-1"
                   }
                 >
-                  <AttachmentMenu
-                    agentId={composerKey()}
-                    workspaceId={workspaceId()}
-                    serverId={serverId() || undefined}
-                    onTakePhoto={own.onTakePhoto}
-                    onPickBrowserElement={platform.desktop ? own.onPickBrowserElement : undefined}
-                    onExpandEditor={readOnly() ? undefined : () => fullscreen.set(true)}
-                    onError={(message) => error.set(message)}
-                  />
-                  <If
-                    when={isMobileLayout()}
-                    else={
-                      <If when={toolbar().showSeparateMode}>
-                        <AgentControls
-                          section="mode"
-                          compactModeLabel={!toolbar().showModeLabel}
-                          hideModeChevron={!toolbar().showModeChevron}
-                          agentId={own.agentId}
-                          draftId={own.draftId}
-                          serverId={serverId() || undefined}
-                          workspaceId={workspaceId()}
-                          onFastModeChange={own.onFastModeChange}
-                          onError={(message) => error.set(message)}
-                        />
-                      </If>
-                    }
-                  >
-                    <AgentControls
-                      section="all"
-                      agentId={own.agentId}
-                      draftId={own.draftId}
-                      serverId={serverId() || undefined}
+                  <If when={!own.hideAgentControls}>
+                    <AttachmentMenu
+                      agentId={composerKey()}
                       workspaceId={workspaceId()}
-                      onFastModeChange={own.onFastModeChange}
+                      serverId={serverId() || undefined}
+                      onTakePhoto={own.onTakePhoto}
+                      onPickBrowserElement={platform.desktop ? own.onPickBrowserElement : undefined}
+                      onExpandEditor={readOnly() ? undefined : () => fullscreen.set(true)}
                       onError={(message) => error.set(message)}
                     />
+                    <If
+                      when={isMobileLayout()}
+                      else={
+                        <If when={toolbar().showSeparateMode}>
+                          <AgentControls
+                            section="mode"
+                            compactModeLabel={!toolbar().showModeLabel}
+                            hideModeChevron={!toolbar().showModeChevron}
+                            agentId={own.agentId}
+                            draftId={own.draftId}
+                            serverId={serverId() || undefined}
+                            workspaceId={workspaceId()}
+                            onFastModeChange={own.onFastModeChange}
+                            onError={(message) => error.set(message)}
+                          />
+                        </If>
+                      }
+                    >
+                      <AgentControls
+                        section="all"
+                        agentId={own.agentId}
+                        draftId={own.draftId}
+                        serverId={serverId() || undefined}
+                        workspaceId={workspaceId()}
+                        onFastModeChange={own.onFastModeChange}
+                        onError={(message) => error.set(message)}
+                      />
+                    </If>
                   </If>
                 </View>
                 <View
@@ -699,7 +788,7 @@ export function ComposerBar(props: ComposerBarProps) {
                       : "min-w-0 shrink flex-row items-center gap-1 pr-0.5"
                   }
                 >
-                  <If when={!isMobileLayout()}>
+                  <If when={!own.hideAgentControls && !isMobileLayout()}>
                     <AgentControls
                       section="model"
                       iconOnlyModel={!toolbar().showModelLabel}
@@ -714,14 +803,14 @@ export function ComposerBar(props: ComposerBarProps) {
                       onError={(message) => error.set(message)}
                     />
                   </If>
-                  <If when={own.agentId && (isMobileLayout() || toolbar().showContextRing)}>
+                  <If when={!own.hideAgentControls && own.agentId && (isMobileLayout() || toolbar().showContextRing)}>
                     <ContextWindowMeter
                       serverId={serverId()}
                       agentId={own.agentId!}
                       usage={agent()?.contextUsage ?? null}
                     />
                   </If>
-                  <If when={voicePort() && features()?.dictation && (isMobileLayout() || toolbar().showDictate)}>
+                  <If when={!own.hideAgentControls && voicePort() && features()?.dictation && (isMobileLayout() || toolbar().showDictate)}>
                     <IconButton
                       size="md"
                       round

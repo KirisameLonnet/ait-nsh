@@ -42,7 +42,9 @@ describe("keys in the app", () => {
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.texts().includes("Toggle command center"));
     await app.keyboard.press("mod+n");
-    await app.waitFor("Step 3 of 4 · Base branch");
+    await app.waitFor("id:new-workspace-page");
+    await app.waitFor("Chat");
+    await app.waitFor("Recent");
     app.dispose();
   });
 });

@@ -79,6 +79,14 @@ export interface CreateWorkspacePayload {
   readonly superProjectIds?: readonly string[];
 }
 
+/** A git branch returned by `checkout.branch.suggestions.request`. */
+export interface BranchSuggestion {
+  readonly name: string;
+  readonly committerDate?: number;
+  readonly ahead?: number;
+  readonly behind?: number;
+}
+
 /** What the live status of a directory says about new workspaces cut from it. */
 export interface CheckoutProbe {
   /** It can host a worktree, or (outside Git) an isolated copy. */
@@ -238,6 +246,22 @@ export interface DaemonClientPort {
   discardChanges(workspaceId: string, paths: readonly string[]): Promise<void>;
   runGitAction(workspaceId: string, action: GitActionKind, params?: Record<string, unknown>): Promise<void>;
   searchForge(workspaceId: string, query: string, opts?: ForgeSearchOptions): Promise<readonly ForgeSearchItem[]>;
+  /** Searches forge items (e.g. open PRs) by checkout directory before a workspace exists. */
+  searchForgeByCwd?(
+    serverId: string,
+    cwd: string,
+    query: string,
+    opts?: ForgeSearchOptions,
+  ): Promise<readonly ForgeSearchItem[]>;
+  /** Suggests local/remote git branches for a checkout directory. */
+  suggestBranches?(
+    serverId: string,
+    cwd: string,
+    query?: string,
+    limit?: number,
+  ): Promise<readonly BranchSuggestion[]>;
+  /** Suggests directories on a Host (outside any workspace, e.g. Add Project). */
+  suggestHostDirectories?(serverId: string, query: string, limit?: number): Promise<readonly string[]>;
 
   // Files & Notepad
   listDirectory(workspaceId: string, dirPath: string): Promise<readonly FileNodeEntry[]>;

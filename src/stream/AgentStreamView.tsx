@@ -30,8 +30,10 @@ import {
   type PanelRegistration,
   type PanelRenderContext,
   type StreamItem,
+  type TerminalProfile,
   type WorkspaceTabTarget,
 } from "@/contracts";
+import { setImportSessionTarget } from "@/sidebar";
 import { COMPACT_BUBBLE, compactHeaderInset } from "@/theme";
 import {
   AIT_SPRING_SNAPPY,
@@ -46,10 +48,17 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
+  FileDiffIcon,
   FloatingChrome,
+  FolderIcon,
+  GlobeIcon,
+  Icon,
   IconButton,
+  type IconNode,
+  ImportIcon,
   Input,
   OverflowText,
+  PencilIcon,
   ReadingCanvas,
   ScrollEdgeFade,
   Sheet,
@@ -58,6 +67,8 @@ import {
   SheetTitle,
   Spinner,
   SpringReveal,
+  SquarePenIcon,
+  SquareTerminalIcon,
   TextView,
   toast,
   ChevronUpIcon,
@@ -1123,6 +1134,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     );
   }
 
+  const isArchived = () => agent()?.status === "archived";
+
   function renderBottomTray() {
     const maxWidth = () => store.settings().readingMaxWidth || 820;
     return (
@@ -1149,7 +1162,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             </Button>
           </View>
         </If>
-        <If when={pendingPerms().length > 0}>
+        <If when={!isArchived() && pendingPerms().length > 0}>
           <PermissionQueuePanel
             agentId={props.agentId}
             onViewSession={() => void jumpToBottom()}
@@ -1164,14 +1177,22 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             )}
           />
         </If>
-        <If when={props.renderComposer != null}>
-          {props.renderComposer?.(composerSlotProps)}
+        <If
+          when={isArchived()}
+          else={
+            <If when={props.renderComposer != null}>
+              {props.renderComposer?.(composerSlotProps)}
+            </If>
+          }
+        >
+          <ArchivedAgentCallout serverId={serverId()} agentId={props.agentId} />
         </If>
       </View>
     );
   }
 
   const hasBottomTray = () =>
+    isArchived() ||
     pendingPerms().length > 0 ||
     quotaResumeTarget() != null ||
     props.renderComposer != null ||
@@ -1224,6 +1245,65 @@ export function AgentStreamView(props: AgentStreamViewProps) {
 }
 
 // ============================================================================
+// Archived Agent Callout
+// ============================================================================
+
+export function ArchivedAgentCallout(props: {
+  readonly serverId: string;
+  readonly agentId: string;
+}) {
+  const store = AitStoreContext();
+  const daemon = DaemonClientContext();
+  const unarchiving = signal(false);
+  const error = signal<string | null>(null);
+
+  const isConnected = () => {
+    const status = store.hostSnapshot(props.serverId)?.status;
+    return status == null || status === "online";
+  };
+
+  const handleUnarchive = async () => {
+    if (!isConnected() || unarchiving()) return;
+    unarchiving.set(true);
+    error.set(null);
+    try {
+      const client =
+        props.serverId && props.serverId !== store.activeServerId()
+          ? daemon.forServer(props.serverId)
+          : daemon;
+      await client.reloadAgent(props.agentId);
+    } catch (cause) {
+      error.set(cause instanceof Error ? cause.message : String(cause));
+      unarchiving.set(false);
+    }
+  };
+
+  return (
+    <View class="gap-2" testID="archived-agent-callout">
+      <View class="flex-row items-center justify-center gap-3 rounded-2xl bg-card px-5 py-3.5">
+        <Text class="text-sm text-muted-foreground">This agent is archived</Text>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!isConnected() || unarchiving()}
+          pending={unarchiving()}
+          onPress={() => void handleUnarchive()}
+        >
+          Unarchive
+        </Button>
+      </View>
+      <If when={error()}>
+        {(msg) => (
+          <Text class="text-center text-xs text-destructive" testID="agent-unarchive-error">
+            {msg()}
+          </Text>
+        )}
+      </If>
+    </View>
+  );
+}
+
+// ============================================================================
 // Companion Panel Views: Draft, New Tab, Provider Subagent
 // ============================================================================
 
@@ -1238,6 +1318,8 @@ export interface DraftStreamViewProps {
 export function DraftStreamView(props: DraftStreamViewProps) {
   const daemon = DaemonClientContext();
   const store = AitStoreContext();
+
+  const workspace = computed(() => store.workspaceById(props.workspaceId, props.serverId));
 
   /** The draft's tab becomes the agent's: no "New Agent" stays behind. */
   const becomeAgent = (workspaceId: string, serverId: string, draftId: string, agentId: string) => {
@@ -1299,18 +1381,30 @@ export function DraftStreamView(props: DraftStreamViewProps) {
       }
       style={horizontalSizeClass() === "compact" ? { paddingTop: compactHeaderInset() + 8 } : undefined}
     >
-      <View class="flex-1 items-center justify-center">
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>New Agent</EmptyTitle>
-            <EmptyDescription>
-              Start chatting with this agent...
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </View>
+      <View class="flex-1" />
 
-      <View class="w-full max-w-[780px] self-center">
+      <View class="w-full max-w-[780px] self-center gap-2">
+        <If when={!submittingSig() && workspace()?.viewerOnly !== true}>
+          <View class="flex-row items-center gap-2 px-1">
+            <View
+              role="button"
+              testID="composer-import-agent-pill"
+              accessibilityLabel="Import session"
+              onPress={() =>
+                setImportSessionTarget({
+                  serverId: props.serverId,
+                  workspaceId: props.workspaceId,
+                  cwd: workspace()?.path,
+                })
+              }
+              class="flex-row items-center gap-1.5 rounded-full bg-card px-3 py-1.5 hover:bg-ait-hover active:bg-ait-selected"
+            >
+              <Icon icon={ImportIcon} size={14} tint={token("muted-foreground")} />
+              <Text class="text-xs text-muted-foreground">Import session</Text>
+            </View>
+          </View>
+        </If>
+
         <If
           when={props.renderComposer != null}
           else={
@@ -1349,117 +1443,136 @@ export function DraftStreamView(props: DraftStreamViewProps) {
 export interface NewTabViewProps {
   readonly serverId: string;
   readonly workspaceId: string;
+  readonly panelId?: string;
   readonly openTarget: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
 }
 
 export function NewTabView(props: NewTabViewProps) {
   const store = AitStoreContext();
-  const agents = computed(() => store.agentsForWorkspace(props.workspaceId));
+  const daemon = DaemonClientContext();
   const bounds = createScrollEdgeBounds();
+  const profiles = computed(() => store.terminalProfiles(props.serverId));
+
+  const launchTarget = (target: WorkspaceTabTarget, zone: PanelHostZone) => {
+    if (props.panelId && zone === "center") {
+      store.replaceWorkspacePanel(props.workspaceId, props.panelId, target, props.serverId);
+    } else {
+      props.openTarget(target, zone);
+    }
+  };
+
+  const launchTerminalProfile = async (profile: TerminalProfile) => {
+    try {
+      const client =
+        props.serverId && props.serverId !== store.activeServerId()
+          ? daemon.forServer(props.serverId)
+          : daemon;
+      const terminalId = await client.terminals(props.workspaceId).create(profile);
+      launchTarget({ kind: "terminal", terminalId }, "center");
+    } catch {
+      launchTarget({ kind: "terminal", terminalId: `term-${Date.now()}` }, "center");
+    }
+  };
+
+  const primaryItems: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly icon: IconNode;
+    readonly run: () => void;
+  }[] = [
+    {
+      id: "agent",
+      label: "Agent",
+      icon: SquarePenIcon,
+      run: () => launchTarget({ kind: "draft", draftId: `draft-${Date.now()}` }, "center"),
+    },
+    {
+      id: "terminal",
+      label: "Terminal",
+      icon: SquareTerminalIcon,
+      run: () => launchTarget({ kind: "terminal", terminalId: `term-${Date.now()}` }, "center"),
+    },
+    {
+      id: "browser",
+      label: "Browser",
+      icon: GlobeIcon,
+      run: () => launchTarget({ kind: "browser", browserId: `browser-${Date.now()}` }, "center"),
+    },
+    {
+      id: "changes",
+      label: "Changes",
+      icon: FileDiffIcon,
+      run: () => launchTarget({ kind: "working_diff" }, "center"),
+    },
+    {
+      id: "files",
+      label: "Files",
+      icon: FolderIcon,
+      run: () => launchTarget({ kind: "files" }, "right"),
+    },
+  ];
 
   return (
     <ReadingCanvas variant="canvas" class="relative flex-1 min-h-0">
       <Scroll
         class="flex-1"
-        contentStyle={{ paddingHorizontal: 28, paddingVertical: 36 }}
+        contentStyle={{
+          flexGrow: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
         onScroll={bounds.onScroll}
         onLayout={bounds.onLayout}
       >
-        <View class="w-full max-w-[640px] self-center gap-6">
+        <View class="w-full max-w-[380px] gap-8" testID="workspace-new-tab-panel">
           <View class="gap-1">
-            <Text class="text-base font-medium text-foreground">New Tab</Text>
-            <Text class="text-xs text-muted-foreground">
-              Start an agent session or open a workspace tool.
-            </Text>
+            <Each of={primaryItems} key={(item) => item.id}>
+              {(item) => (
+                <View
+                  role="button"
+                  testID={`workspace-new-tab-${item().id}`}
+                  accessibilityLabel={item().label}
+                  onPress={() => item().run()}
+                  class="min-h-[44px] flex-row items-center gap-2.5 rounded-lg bg-card px-3 hover:bg-ait-hover active:bg-ait-selected"
+                >
+                  <Icon icon={item().icon} size={16} tint={token("muted-foreground")} />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
+                    {item().label}
+                  </Text>
+                </View>
+              )}
+            </Each>
           </View>
 
-          <View class="flex-row flex-wrap gap-2">
-            <Button
-              variant="default"
-              onPress={() =>
-                props.openTarget(
-                  { kind: "draft", draftId: `draft-${Date.now()}` },
-                  "center",
-                )
-              }
-            >
-              New Agent
-            </Button>
-            <Button
-              variant="outline"
-              onPress={() =>
-                props.openTarget(
-                  { kind: "terminal", terminalId: `term-${Date.now()}` },
-                  "bottom",
-                )
-              }
-            >
-              New Terminal
-            </Button>
-            <Button
-              variant="outline"
-              onPress={() => props.openTarget({ kind: "working_diff" }, "center")}
-            >
-              Review Changes
-            </Button>
-            <Button
-              variant="outline"
-              onPress={() => props.openTarget({ kind: "files" }, "right")}
-            >
-              Browse Files
-            </Button>
-            <Button
-              variant="ghost"
-              onPress={() =>
-                props.openTarget(
-                  { kind: "browser", browserId: `browser-${Date.now()}` },
-                  "center",
-                )
-              }
-            >
-              Browser
-            </Button>
-            <Button
-              variant="ghost"
-              onPress={() => props.openTarget({ kind: "schedule" }, "center")}
-            >
-              Schedules
-            </Button>
-          </View>
-
-          <If when={agents().length > 0}>
-            <View class="gap-2 pt-2">
-              <Text class="text-xs font-medium text-muted-foreground">
-                Recent Sessions
-              </Text>
-              <View class="gap-1">
-                <Each of={agents()} key={(a) => a.id}>
-                  {(a) => (
-                    <View
-                      role="button"
-                      onPress={() =>
-                        props.openTarget(
-                          { kind: "agent", agentId: a().id },
-                          "center",
-                        )
-                      }
-                      class="flex-row items-center justify-between gap-2 rounded-md px-3 py-2 hover:bg-ait-hover active:opacity-80"
-                    >
-                      <OverflowText
-                        text={a().title}
-                        align="start"
-                        trigger="hover"
-                        class="text-sm text-foreground"
-                        fadeWidth={16}
-                        surfaceToken="background"
-                      />
-                      <Badge size="sm" tone={statusTone(a().status)}>
-                        {statusLabel(a().status)}
-                      </Badge>
-                    </View>
-                  )}
-                </Each>
+          <If when={profiles().length > 0}>
+            <View class="gap-1">
+              <View class="mb-1 flex-row items-center justify-between px-0.5">
+                <Text class="text-xs text-muted-foreground">Terminal profiles</Text>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  icon={PencilIcon}
+                  accessibilityLabel="Edit terminal profiles"
+                  onPress={() => store.openSettings("terminals", props.serverId)}
+                />
               </View>
+              <Each of={profiles()} key={(profile) => profile.id}>
+                {(profile) => (
+                  <View
+                    role="button"
+                    testID={`workspace-new-tab-terminal-profile:${profile().id}`}
+                    accessibilityLabel={profile().name}
+                    onPress={() => void launchTerminalProfile(profile())}
+                    class="min-h-[44px] flex-row items-center gap-2.5 rounded-lg bg-card px-3 hover:bg-ait-hover active:bg-ait-selected"
+                  >
+                    <Icon icon={SquareTerminalIcon} size={16} tint={token("muted-foreground")} />
+                    <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
+                      {profile().name}
+                    </Text>
+                  </View>
+                )}
+              </Each>
             </View>
           </If>
         </View>
@@ -1667,6 +1780,7 @@ export function createStreamPanelRegistrations(
       <NewTabView
         serverId={ctx.serverId}
         workspaceId={ctx.workspaceId}
+        panelId={ctx.panelId}
         openTarget={ctx.openTarget}
       />
     ),
