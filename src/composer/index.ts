@@ -14,7 +14,17 @@ export { ContextWindowMeter } from "./ContextWindowMeter";
 export {
   clearDraftText,
   composerAttachmentFile,
+  hasDraftAttachments,
   hasDraftText,
+  setDraftAttachmentCount,
   setDraftText,
 } from "./drafts";
 export { CapsuleDock } from "./CapsuleDock";
+export {
+  createModelBrowserController,
+  ModelBrowser,
+  type ModelBrowserController,
+  type ModelBrowserProps,
+  ProviderGlyph,
+} from "./ModelBrowser";
+export { ModelSelector, type ModelSelectorProps } from "./ModelSelector";

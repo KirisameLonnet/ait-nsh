@@ -1154,78 +1154,6 @@ function VoiceItemView(props: {
   );
 }
 
-function PluginItemView(props: {
-  readonly item: Extract<StreamItem, { kind: "plugin" }>;
-}) {
-  const expandedSig = signal(false);
-  const payloadJson = computed(() => {
-    try {
-      return JSON.stringify(props.item.payload, null, 2);
-    } catch {
-      return String(props.item.payload);
-    }
-  });
-
-  return (
-    <ReadingCanvas
-      variant={isMobileLayout() ? "elevated" : "canvas"}
-      class={
-        isMobileLayout()
-          ? "rounded-(--radius) overflow-hidden"
-          : "rounded-(--radius) bg-muted/60 overflow-hidden"
-      }
-    >
-      <View
-        role="button"
-        onPress={() => expandedSig.update((v) => !v)}
-        class="flex-row items-center justify-between gap-2 px-3.5 py-2.5 active:opacity-80"
-      >
-        <View class="flex-1 min-w-0 gap-0.5">
-          <Text
-            class="text-xs font-medium text-foreground"
-            style={{ numberOfLines: 1 }}
-          >
-            {props.item.title}
-          </Text>
-          <If when={props.item.subtitle}>
-            {(sub) => (
-              <Text
-                class="text-xs text-muted-foreground"
-                style={{ numberOfLines: 1 }}
-              >
-                {sub()}
-              </Text>
-            )}
-          </If>
-        </View>
-        <View class="flex-row items-center gap-2">
-          <If when={props.item.pluginId && props.item.pluginId !== props.item.title}>
-            <Badge size="sm" tone="neutral">
-              {props.item.pluginId}
-            </Badge>
-          </If>
-          <Text class="text-xs text-muted-foreground">
-            {expandedSig() ? "Hide" : "Details"}
-          </Text>
-        </View>
-      </View>
-      <If when={expandedSig()}>
-        <View class={isMobileLayout() ? "border-t border-border p-2.5" : "px-3 pb-3 pt-1"}>
-          <CodeBlock
-            size="sm"
-            class={isMobileLayout() ? undefined : "border-0 bg-background/70"}
-            style={isMobileLayout() ? undefined : { borderWidth: 0 }}
-          >
-            <CodeBlockContent language="json" style={{ maxHeight: 240 }}>
-              {payloadJson()}
-            </CodeBlockContent>
-          </CodeBlock>
-        </View>
-      </If>
-    </ReadingCanvas>
-  );
-}
-
 /**
  * Renders one grouped timeline row inside the reading column.
  */
@@ -1295,8 +1223,6 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
             return <CompactionItemView item={item} />;
           case "voice":
             return <VoiceItemView item={item} />;
-          case "plugin":
-            return <PluginItemView item={item} />;
         }
       })()}
     </View>

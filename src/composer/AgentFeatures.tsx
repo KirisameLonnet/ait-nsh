@@ -3,7 +3,7 @@ import { Scroll, Text, token, View } from "nsh";
 import type { AgentFeature, AgentSelectOption } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import { PANE_ROW } from "@/theme/surface-gate";
-import { ChevronLeftIcon, ChevronRightIcon, createScrollEdgeBounds, Icon, OverflowText, menuEdgeMask, ScrollEdgeFade, Switch } from "@/ui";
+import { ChevronLeftIcon, ChevronRightIcon, createScrollEdgeBounds, Icon, menuEdgeMask, OverflowText, ScrollEdgeFade, Switch } from "@/ui";
 
 import { CheckIcon } from "./icons";
 
@@ -126,41 +126,43 @@ export function AgentFeaturePage(props: AgentFeaturesProps) {
       </View>
       <View class="relative">
         <Scroll style={{ ...menuEdgeMask(bounds), maxHeight: 360 }} onScroll={bounds.onScroll} onLayout={bounds.onLayout}>
-          <If
-            when={select()}
-            else={
-              <Each of={props.features} key={(f) => f.id}>
-                {(feature) => <FeatureRow {...props} feature={feature()} />}
-              </Each>
-            }
-          >
-            {(feature) => (
-              <Each of={feature().options} key={(o) => o.id}>
-                {(option) => {
-                  const chosen = () =>
-                    currentOption(feature().options, props.valueOf(feature()))?.id === option().id;
-                  return (
-                    <View
-                      role="radio"
-                      accessibilityState={{ checked: chosen() }}
-                      onPress={() => {
-                        props.onPick(feature().id, option().id);
-                        back();
-                      }}
-                      class={rowClass()}
-                    >
-                      <Text class="min-w-0 shrink truncate text-sm text-foreground">
-                        {option().label}
-                      </Text>
-                      <If when={chosen()}>
-                        <Icon icon={CheckIcon} size={12} tint={token("muted-foreground")} />
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
-            )}
-          </If>
+          <View onLayout={bounds.onContentLayout}>
+            <If
+              when={select()}
+              else={
+                <Each of={props.features} key={(f) => f.id}>
+                  {(feature) => <FeatureRow {...props} feature={feature()} />}
+                </Each>
+              }
+            >
+              {(feature) => (
+                <Each of={feature().options} key={(o) => o.id}>
+                  {(option) => {
+                    const chosen = () =>
+                      currentOption(feature().options, props.valueOf(feature()))?.id === option().id;
+                    return (
+                      <View
+                        role="radio"
+                        accessibilityState={{ checked: chosen() }}
+                        onPress={() => {
+                          props.onPick(feature().id, option().id);
+                          back();
+                        }}
+                        class={rowClass()}
+                      >
+                        <Text class="min-w-0 shrink truncate text-sm text-foreground">
+                          {option().label}
+                        </Text>
+                        <If when={chosen()}>
+                          <Icon icon={CheckIcon} size={12} tint={token("primary")} />
+                        </If>
+                      </View>
+                    );
+                  }}
+                </Each>
+              )}
+            </If>
+          </View>
         </Scroll>
         <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!bounds.atTop()} />
         <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!bounds.atBottom()} />

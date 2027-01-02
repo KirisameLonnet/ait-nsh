@@ -2,7 +2,7 @@ import { describe, expect, test } from "nsh/test";
 
 import { applyTimeline, applyTree } from "./bind";
 import { toSchedule, toUsage } from "./convert/catalog";
-import { toDiffResult, turnDiff } from "./convert/diff";
+import { readTurnSnapshot, snapshotDiff, toDiffResult, turnDiff } from "./convert/diff";
 import { toPermission, toStreamState, toToolDetail } from "./convert/stream";
 import { toAgent, toAgentStatus, toFeatureFlags, toMetrics, toWorkspace } from "./convert/tree";
 import { gitRequest } from "./daemon-workspace";
@@ -70,6 +70,43 @@ describe("conversions", () => {
     expect(second.head[0] === first.head[0]).toBe(true);
     expect(second.tail[0]).toMatchObject({ elapsedMs: 15, completedAt: 25 });
     expect(toStreamState(snapshot([answer, failed, footer])).tail[0] === second.tail[0]).toBe(true);
+  });
+
+  test("the files the Host recorded show under the turn's answer, never as an entry", () => {
+    const answer = row("a", { kind: "assistant_message", text: "hi", messageId: "m" });
+    const wire = (files: unknown[], more = {}) => ({
+      type: "plugin", pluginId: "ait", kind: "turn-changes", version: 1, id: "x", data: { files }, ...more,
+    });
+    const patch = "@@ -1,1 +1,2 @@\n-old\n+new\n+line\n";
+    const file = { path: "src/a.ts", added: false, deleted: false, additions: 2, deletions: 1, patch };
+    const plugin = (id: string, body: unknown) => row(id, { kind: "plugin", wire: body });
+    const recorded = plugin("p", wire([file]));
+    const state = toStreamState(snapshot([answer, recorded]));
+    expect(state.tail).toHaveLength(1);
+    expect(state.tail[0]).toMatchObject({
+      changes: {
+        turnId: "t1",
+        files: [{ path: "src/a.ts", status: "modified", additions: 2, deletions: 1 }],
+        totalAdditions: 2,
+        totalDeletions: 1,
+      },
+    });
+    expect(toStreamState(snapshot([answer, recorded])).tail[0] === state.tail[0]).toBe(true);
+    for (const other of [
+      wire([]),
+      wire([file], { version: 2 }),
+      wire([{ ...file, path: "../out" }]),
+      wire([file], { pluginId: "other", kind: "card" }),
+    ]) {
+      const shown = toStreamState(snapshot([answer, plugin("q", other)]));
+      expect(shown.tail).toHaveLength(1);
+      expect((shown.tail[0] as { changes?: unknown }).changes).toBe(undefined);
+    }
+    const files = readTurnSnapshot(wire([file]))!;
+    expect(snapshotDiff(files, "src/a.ts")?.patch).toBe(
+      `diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n${patch}`,
+    );
+    expect(snapshotDiff(files, "src/b.ts")).toBe(undefined);
   });
 
   test("user messages carry imageSources, voiceTranscript, and author", () => {

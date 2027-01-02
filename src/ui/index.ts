@@ -81,6 +81,7 @@ export {
 } from "tyray-nsh-ui";
 
 export * from "./icons";
+export * from "./motion";
 export * from "./questionnaire";
 export * from "./surface-frame";
 export * from "./lib/haptics";

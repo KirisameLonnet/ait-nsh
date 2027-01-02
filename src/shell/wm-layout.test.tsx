@@ -692,4 +692,55 @@ describe("WM multi-pane layout", () => {
       app.dispose();
     }
   }, 60_000);
+
+  test("Close pane appears in non-default pane menus (never top-left default), relocates sessions to default strip, and closes non-sessions", async () => {
+    const seed = JSON.stringify([
+      {
+        serverId: "host-local",
+        workspaceId: "wks-foundation",
+        kind: "agent",
+        id: "side-session",
+        title: "Side Session",
+        zone: "right",
+      },
+      {
+        serverId: "host-local",
+        workspaceId: "wks-foundation",
+        kind: "files",
+        zone: "right",
+      },
+    ]);
+    const app = await open(ENTRY, {
+      ...DESKTOP,
+      storage: { "wm.seedPanels": seed },
+    });
+    try {
+      await app.waitFor("text:Side Session");
+      await app.rightClick("text:Side Session");
+      await app.waitFor("text:Move to side");
+      await app.press("text:Move to side");
+      await app.waitUntil(() =>
+        summary(app).includes("right=panel-files,panel-agent:side-session"),
+      );
+
+      // Default top-left pane menu does NOT show "Close pane".
+      await app.press("label:More actions >> nth=0");
+      await app.waitFor("text:Split pane right");
+      expect(app.texts()).not.toContain("Close pane");
+      await app.keyboard.press("escape");
+
+      // Non-default right pane menu DOES show "Close pane".
+      await app.press("label:More actions >> nth=1");
+      await app.waitFor("text:Close pane");
+      await app.press("text:Close pane");
+
+      // Right pane collapses completely; Side Session relocates to default strip; Files closes cleanly.
+      await app.waitUntil(() => summary(app).endsWith("right="));
+      expect(summary(app)).toContain("center=panel-agent-foundation,panel-agent:side-session");
+      expect(summary(app)).not.toContain("panel-files");
+      expect(app.shows("id:right-dock-empty")).toBe(false);
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
 });

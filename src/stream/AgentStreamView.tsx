@@ -159,8 +159,6 @@ function rowSearchText(row: TimelineRow): string {
       return item.summary ?? "Context compacted";
     case "voice":
       return item.transcript ?? "";
-    case "plugin":
-      return `${item.title} ${item.subtitle ?? ""}`;
   }
 }
 
