@@ -232,11 +232,6 @@ fn claimed(commands: &[Command], name: &str) -> bool {
 /// - Ownership-capable providers with an explicit `builtin` or user-owned source route to native.
 /// - Missing/ambiguous source or unavailable catalog is `Uncertain` (never queued as a prompt).
 pub(super) fn route_btw(ownership: CommandOwnership<'_>) -> BtwRoute {
-    let commands = match ownership {
-        CommandOwnership::Legacy => return BtwRoute::Side,
-        CommandOwnership::Unavailable => return BtwRoute::Uncertain,
-        CommandOwnership::Complete(commands) => commands,
-    };
     const OWN: [&str; 7] = [
         "extension",
         "skill",
@@ -246,6 +241,11 @@ pub(super) fn route_btw(ownership: CommandOwnership<'_>) -> BtwRoute {
         "template",
         "prompt",
     ];
+    let commands = match ownership {
+        CommandOwnership::Legacy => return BtwRoute::Side,
+        CommandOwnership::Unavailable => return BtwRoute::Uncertain,
+        CommandOwnership::Complete(commands) => commands,
+    };
     let claims: Vec<&Command> = commands
         .iter()
         .filter(|command| command.answers_to(SIDE_QUESTION))
