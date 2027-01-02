@@ -27,6 +27,7 @@ export type WorkspaceTabTarget =
   | { readonly kind: "commit_diff"; readonly sha: string }
   | { readonly kind: "taskboard"; readonly serverId?: string }
   | { readonly kind: "sessions"; readonly serverId?: string }
+  | { readonly kind: "sharing" }
   | { readonly kind: "bots"; readonly workspaceId?: string; readonly serverId?: string }
   | { readonly kind: "setup"; readonly workspaceId?: string };
 
@@ -107,6 +108,7 @@ export function isAppTarget(target: WorkspaceTabTarget): boolean {
     case "taskboard":
     case "schedule":
     case "sessions":
+    case "sharing":
       return true;
     case "bots":
       return target.workspaceId == null;
@@ -151,6 +153,8 @@ export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
       return `taskboard:${target.serverId ?? "all"}`;
     case "sessions":
       return target.serverId ? `sessions:${target.serverId}` : "sessions";
+    case "sharing":
+      return "sharing";
     case "bots":
       return target.workspaceId
         ? `bots:${target.serverId ?? "active"}:${target.workspaceId}`
@@ -159,33 +163,26 @@ export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
 }
 
 export const DEFAULT_PANEL_DESTINATIONS: Readonly<Record<LayoutDestinationSource, PanelDestination>> = {
-  agent: "main",
-  file: "main",
-  diff: "side",
-  terminal: "side",
-  browser: "side",
-  changes: "explorer",
+  explorerFiles: "main",
+  diffs: "main",
+  chatFiles: "main",
+  diffFiles: "main",
+  subagents: "main",
+  pullRequests: "explorer",
 };
 
 export function layoutSourceForTarget(target: WorkspaceTabTarget): LayoutDestinationSource | null {
   switch (target.kind) {
-    case "agent":
-    case "draft":
-    case "provider_subagent":
-      return "agent";
     case "file":
-      return "file";
+      return "explorerFiles";
     case "working_diff":
     case "turn_file_diff":
     case "commit_diff":
-      return "diff";
-    case "terminal":
-      return "terminal";
-    case "browser":
-      return "browser";
-    case "changes_tree":
+      return "diffs";
+    case "provider_subagent":
+      return "subagents";
     case "pull_request":
-      return "changes";
+      return "pullRequests";
     default:
       return null;
   }
@@ -204,8 +201,9 @@ export function destinationToPanelZone(destination: PanelDestination): PanelHost
 export function resolvePreferredZone(
   settings: Pick<AppSettings, "panelDestinations">,
   target: WorkspaceTabTarget,
+  sourceOverride?: LayoutDestinationSource,
 ): PanelHostZone | undefined {
-  const source = layoutSourceForTarget(target);
+  const source = sourceOverride ?? layoutSourceForTarget(target);
   if (!source) return undefined;
   const destination = settings.panelDestinations?.[source] ?? DEFAULT_PANEL_DESTINATIONS[source];
   return destinationToPanelZone(destination);

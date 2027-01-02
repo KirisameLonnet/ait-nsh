@@ -193,7 +193,7 @@ export function startDesktopNotifications(
         current.lastRunAt != null &&
         current.lastRunAt !== prev.lastRunAt &&
         latestRun?.status !== "running";
-      if ((runFinished || lastRunAdvanced) && prefs.scheduleDone) {
+      if ((runFinished || lastRunAdvanced) && prefs.enabled && prefs.scheduleDone) {
         const failed = latestRun?.status === "failed";
         const key = `schedule:${schedule.id}:${latestRun?.id ?? current.lastRunAt ?? "done"}`;
         void client

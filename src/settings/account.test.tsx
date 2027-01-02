@@ -14,7 +14,8 @@ describe("account screens", () => {
     await app.press("Sign in / Register");
     await app.waitFor("Waiting for browser sign-in…");
     expect(app.openedUrls()).toEqual(["http://127.0.0.1:1/authorize"]);
-    await app.press("Cancel sign-in");
+    await app.waitFor("Cancel");
+    await app.press("label:Cancel sign-in");
     await app.waitFor("Sign in / Register");
 
     await app.press("Sign in / Register");
@@ -24,11 +25,22 @@ describe("account screens", () => {
     await app.press("Sign in / Register");
     await app.press("browser returns");
     await app.waitFor("Ada");
-    await app.waitUntil(() => shows("Login name: ada@example.invalid"));
+    await app.waitFor("Account information");
+    await app.waitFor("ada@example.invalid");
+    await app.waitFor("Active");
+    await app.waitFor("No end date");
+    await app.waitFor("Unified login portal");
+    await app.press("label:Open unified login portal in browser");
+    expect(app.openedUrls()).toContain("https://ait-login.authing.cn/u");
+    await app.waitFor("This device");
+    await app.waitFor("Other devices");
+    await app.waitUntil(() => shows("Fingerprint 1234·5678·abcd"));
+    await app.press("label:Copy device ID · This computer");
+    await app.waitFor("Copied");
     await app.waitFor("Old phone");
-    await app.press("label:Remove Old phone");
+    await app.press("label:Revoke Old phone");
     expect(shows("remove b")).toBe(false);
-    await app.press("label:Confirm removing Old phone");
+    await app.press("label:Confirm revoking Old phone");
     await app.waitUntil(() => shows("remove b") && !shows("Old phone"));
 
     app.onDialog(() => "Delete account");
@@ -50,7 +62,7 @@ describe("account screens", () => {
       const at = (text: string) => app.layout(`text:${text}`)!;
       expect(Math.abs(at("Sign out").y - at("Ada").y) < 20).toBe(true);
       expect(at("Delete account").y - at("Sign out").y > 100).toBe(true);
-      expect(at("Delete account").y > at("Login portal").y).toBe(true);
+      expect(at("Delete account").y > at("Unified login portal").y).toBe(true);
       // Nothing happens without the second step.
       app.onDialog(() => "Cancel");
       await app.press("Delete account");

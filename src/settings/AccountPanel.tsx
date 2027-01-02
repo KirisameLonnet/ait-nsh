@@ -12,12 +12,16 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Badge,
   Button,
+  ExternalLinkIcon,
+  Icon,
   Input,
+  RotateCwIcon,
   Spinner,
 } from "@/ui";
 
-import { ChoiceSelect, isNarrow } from "./settings-ui";
+import { ChoiceSelect, isNarrow, SettingsDivider, SettingsRow } from "./settings-ui";
 
 import {
   AccountContext,
@@ -68,16 +72,16 @@ export function AccountPanel(props: AccountPanelProps) {
     }
   };
 
-  const kind = linkedSignal(() => view().center.kind);
+  const kind = linkedSignal(() => view().center?.kind ?? "auto");
   const savedUrl = computed(() => {
     const center = view().center;
-    return center.kind === "custom" ? center.url : "";
+    return center?.kind === "custom" ? center.url : "";
   });
   const url = linkedSignal(() => savedUrl());
   const saveCustom = () => port.setCenter(centerChoice("custom", url()));
   const chooseKind = (next: string) => {
     kind.set(next as "auto" | "cn" | "global" | "custom");
-    if (next !== "custom" && next !== view().center.kind) {
+    if (next !== "custom" && next !== (view().center?.kind ?? "auto")) {
       void run(() => port.setCenter(centerChoice(next, "")));
     }
   };
@@ -123,10 +127,16 @@ export function AccountPanel(props: AccountPanelProps) {
     queueMicrotask(() => (owner == null ? info.set(null) : void loadInfo()));
   });
 
-  const proText = (expiresAt: string | null) => {
-    if (expiresAt === null) return "Active · No end date";
+  const proStatus = (expiresAt: string | null) => {
+    if (expiresAt === null) return { active: true as const, hint: "No end date" };
     const end = Date.parse(expiresAt);
-    return end > Date.now() ? `Active · Ends ${new Date(end).toLocaleDateString()}` : "Expired";
+    if (end > Date.now()) {
+      return { active: true as const, hint: `Ends ${new Date(end).toLocaleDateString()}` };
+    }
+    return {
+      active: false as const,
+      hint: "Activate Pro to keep several hosts online at once and receive push notifications.",
+    };
   };
 
   const service = () => (
@@ -148,25 +158,32 @@ export function AccountPanel(props: AccountPanelProps) {
         onChange={(next) => chooseKind(next)}
       />
       <If when={kind() === "custom"}>
-        <View class="flex-row items-center gap-2">
-          <View class="flex-1">
-            <Input
+        <View class="gap-1.5">
+          <View class="flex-row items-center gap-2">
+            <View class="flex-1">
+              <Input
+                size="sm"
+                testID="account-center"
+                accessibilityLabel="Service URL"
+                value={url()}
+                placeholder="https://your-server.example/api"
+                onValueChange={(next) => url.set(next)}
+              />
+            </View>
+            <Button
               size="sm"
-              testID="account-center"
-              accessibilityLabel="Service URL"
-              value={url()}
-              placeholder="https://your-server.example/api"
-              onValueChange={(next) => url.set(next)}
-            />
+              variant={isNarrow() ? "ghost" : "outline"}
+              disabled={busy() || !url().trim() || url().trim() === savedUrl()}
+              onPress={() => void run(saveCustom)}
+            >
+              Save
+            </Button>
           </View>
-          <Button
-            size="sm"
-            variant={isNarrow() ? "ghost" : "outline"}
-            disabled={busy() || !url().trim() || url().trim() === savedUrl()}
-            onPress={() => void run(saveCustom)}
-          >
-            Save
-          </Button>
+          <If when={signedIn(view())}>
+            <Text class="text-xs text-muted-foreground">
+              A custom service choice takes effect the next time you sign in.
+            </Text>
+          </If>
         </View>
       </If>
     </View>
@@ -175,7 +192,7 @@ export function AccountPanel(props: AccountPanelProps) {
   const message = () => failure() ?? view().error?.message ?? null;
 
   return (
-    <View class="gap-4" testID="account-panel">
+    <View class="gap-5" testID="account-panel">
       <If when={view().credentialPersistenceUnavailable}>
         <Text class="text-xs text-warning">{NO_KEY_STORE}</Text>
       </If>
@@ -194,8 +211,13 @@ export function AccountPanel(props: AccountPanelProps) {
                 <Text class="min-w-0 flex-1 text-xs text-muted-foreground">
                   Waiting for browser sign-in…
                 </Text>
-                <Button size="sm" variant="ghost" onPress={() => port.cancelLogin()}>
-                  Cancel sign-in
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  accessibilityLabel="Cancel sign-in"
+                  onPress={() => port.cancelLogin()}
+                >
+                  Cancel
                 </Button>
               </If>
               <If when={!waiting() && props.onCancel}>
@@ -209,14 +231,19 @@ export function AccountPanel(props: AccountPanelProps) {
                   disabled={busy() || (kind() === "custom" && !url().trim())}
                   onPress={startSignIn}
                 >
-                  Sign in / Register
+                  <View class="flex-row items-center gap-1.5">
+                    <Icon icon={ExternalLinkIcon} size={14} tint={token("primary-foreground")} />
+                    <Text class="text-sm font-medium text-primary-foreground">
+                      Sign in / Register
+                    </Text>
+                  </View>
                 </Button>
               </If>
             </View>
           </View>
         }
       >
-        <View class="gap-4">
+        <View class="gap-5">
           <View class="flex-row items-center gap-2">
             <Text class="line-clamp-1 min-w-0 shrink text-sm font-medium text-foreground">
               {view().userName ?? ""}
@@ -224,14 +251,30 @@ export function AccountPanel(props: AccountPanelProps) {
             <Text class={`flex-1 text-xs ${online() ? "text-success" : "text-muted-foreground"}`}>
               {online() ? "Online" : view().phase === "failed" ? "Disconnected" : "Connecting…"}
             </Text>
-            <Button size="sm" variant="ghost" disabled={busy()} onPress={() => void run(loadInfo)}>
-              Refresh
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy()}
+              accessibilityLabel="Refresh"
+              onPress={() => void run(loadInfo)}
+            >
+              <View class="flex-row items-center gap-1.5">
+                <Icon icon={RotateCwIcon} size={14} tint={token("muted-foreground")} />
+                <Text class="text-xs text-muted-foreground">Refresh</Text>
+              </View>
             </Button>
-            <Button size="sm" variant={isNarrow() ? "ghost" : "outline"} disabled={busy()} onPress={() => void run(() => port.logout())}>
+            <Button
+              size="sm"
+              variant={isNarrow() ? "ghost" : "outline"}
+              disabled={busy()}
+              onPress={() => void run(() => port.logout())}
+            >
               Sign out
             </Button>
           </View>
+
           {service()}
+
           <If when={view().centerUrl}>
             {(center) => (
               <Text class="text-xs text-muted-foreground">
@@ -239,15 +282,45 @@ export function AccountPanel(props: AccountPanelProps) {
               </Text>
             )}
           </If>
+
           <If when={props.details}>
             <View class="gap-1">
-              <Text class="text-xs text-muted-foreground">
-                Login name: {info()?.loginName ?? "—"}
-              </Text>
-              <If when={info()}>
-                {(known) => (
-                  <Text class="text-xs text-muted-foreground">Pro: {proText(known().expiresAt)}</Text>
-                )}
+              <Text class="text-xs font-semibold text-muted-foreground">Account information</Text>
+              <SettingsRow
+                title="Login name"
+                trailing={
+                  <Text class="text-xs text-muted-foreground">{info()?.loginName ?? "—"}</Text>
+                }
+              />
+              <SettingsDivider />
+              <If
+                when={info()}
+                else={
+                  <SettingsRow
+                    title="Pro"
+                    trailing={<Text class="text-xs text-muted-foreground">—</Text>}
+                  />
+                }
+              >
+                {(known) => {
+                  const status = proStatus(known().expiresAt);
+                  return (
+                    <SettingsRow
+                      title="Pro"
+                      description={status.hint}
+                      trailing={
+                        <If
+                          when={status.active}
+                          else={<Badge size="sm" variant="outline">Inactive</Badge>}
+                        >
+                          <Badge size="sm" variant="outline" class="border-success/40 text-success">
+                            Active
+                          </Badge>
+                        </If>
+                      }
+                    />
+                  );
+                }}
               </If>
               <If when={infoFailed()}>
                 <Text class="text-xs text-destructive">
@@ -256,16 +329,25 @@ export function AccountPanel(props: AccountPanelProps) {
               </If>
             </View>
           </If>
+
           <If when={props.details}>
-            <View class="flex-row justify-end">
-              <Button
-                size="sm"
-                variant="ghost"
-                onPress={() => void run(() => openUrl(LOGIN_PORTAL))}
-              >
-                Login portal
-              </Button>
-            </View>
+            <SettingsRow
+              title="Unified login portal"
+              description="Open the unified login page in your system's default browser."
+              trailing={
+                <Button
+                  size="sm"
+                  variant={isNarrow() ? "ghost" : "outline"}
+                  accessibilityLabel="Open unified login portal in browser"
+                  onPress={() => void run(() => openUrl(LOGIN_PORTAL))}
+                >
+                  <View class="flex-row items-center gap-1.5">
+                    <Icon icon={ExternalLinkIcon} size={14} tint={token("muted-foreground")} />
+                    <Text class="text-xs text-foreground">Open in browser</Text>
+                  </View>
+                </Button>
+              }
+            />
           </If>
         </View>
       </If>

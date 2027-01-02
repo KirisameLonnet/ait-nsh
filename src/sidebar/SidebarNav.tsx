@@ -10,11 +10,9 @@ import { isMobileLayout, PANE_ROW } from "@/theme";
 import { Icon, IconButton, Menu, MenuContent, MenuGroupLabel, MenuItem, MenuSeparator, MenuTrigger, SpringPress, toast } from "@/ui";
 import { UsageSidebarItem } from "@/usage";
 
-import { ChangelogDialog } from "./ChangelogDialog";
 import {
   IconBot,
   IconClock,
-  IconGift,
   IconHelp,
   IconHistory,
   IconList,
@@ -45,7 +43,7 @@ export function SidebarNavRows(props: { onNavigate?: () => void }) {
       tasks: { id: "tasks", title: "Task Board", icon: IconList, disabled: false, press: () => run("shell.taskboard") },
       history: { id: "sessions", title: "History", icon: IconHistory, disabled: false, press: () => run("shell.sessions") },
       search: { id: "search", title: "Search", icon: IconSearch, disabled: false, press: () => run("files.quickOpen") },
-      shared: { id: "shared", title: "Shared", icon: IconUsers, disabled: false, press: () => store.openSettings("sharing") },
+      shared: { id: "shared", title: "Shared", icon: IconUsers, disabled: false, press: () => run("shell.sharing") },
       schedules: { id: "schedules", title: "Schedules", icon: IconClock, disabled: false, press: () => run("shell.schedules") },
       bots: { id: "bots", title: "Bots", icon: IconBot, disabled: false, press: () => run("shell.bots") },
     };
@@ -100,7 +98,6 @@ export function SidebarFooter() {
   const registry = CommandRegistryContext();
   const account = AccountContext();
   const view = useAccount(account);
-  const changelogOpen = signal(false);
   const addHostOpen = signal(false);
   const size = () => (isMobileLayout() ? "md" : "sm");
   const importSession = () =>
@@ -117,9 +114,6 @@ export function SidebarFooter() {
       <MenuGroupLabel>Help</MenuGroupLabel>
       <MenuItem icon={IconKeyboard} onSelect={() => void registry.execute("shell.shortcuts")}>
         Keyboard shortcuts
-      </MenuItem>
-      <MenuItem icon={IconGift} onSelect={() => changelogOpen.set(true)}>
-        What's new
       </MenuItem>
       <MenuSeparator />
       <MenuGroupLabel>Report an issue</MenuGroupLabel>
@@ -221,7 +215,6 @@ export function SidebarFooter() {
         </If>
       </View>
       <AddHostMethodModal open={addHostOpen()} onOpenChange={(open) => addHostOpen.set(open)} />
-      <ChangelogDialog open={changelogOpen()} onOpenChange={(open) => changelogOpen.set(open)} />
     </View>
   );
 }

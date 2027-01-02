@@ -14,6 +14,7 @@ import { type AppUpdate, checkForUpdate, shellInfo } from "nsh/updater";
 import {
   type AitStorePort,
   type AppSettings,
+  type BrowserSearchEngine,
   DEFAULT_PANEL_DESTINATIONS,
   type LayoutDestinationSource,
   type NotificationPrefs,
@@ -30,6 +31,7 @@ import { clearAllBrowserSessions } from "@/panels/browser";
 export type NotificationKind = "needsInput" | "completed" | "failed" | "scheduleDone";
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
+  enabled: true,
   needsInput: true,
   completed: true,
   failed: true,
@@ -74,10 +76,12 @@ export function shouldSendNotification(
   kind: NotificationKind,
   prefs: NotificationPrefs,
 ): boolean {
+  if (!prefs.enabled) return false;
   return prefs[kind];
 }
 
 export function hasAnyNotificationEnabled(prefs: NotificationPrefs): boolean {
+  if (!prefs.enabled) return false;
   return prefs.needsInput || prefs.completed || prefs.failed || prefs.scheduleDone;
 }
 
@@ -135,6 +139,13 @@ export async function sendTestClientNotification(
   prefs: NotificationPrefs,
   client: NotificationsClient = Notifications,
 ): Promise<TestNotificationResult> {
+  if (!prefs.enabled) {
+    return {
+      ok: false,
+      permission: await readNotificationPermission(client),
+      message: "Turn notifications on before testing.",
+    };
+  }
   if (!hasAnyNotificationEnabled(prefs)) {
     return {
       ok: false,
@@ -376,6 +387,53 @@ export function updatePanelDestination(
 // ============================================================================
 // 3. Service URLs & Browser Preferences
 // ============================================================================
+
+export const BROWSER_SEARCH_ENGINES: readonly BrowserSearchEngine[] = [
+  "Bing",
+  "Google",
+  "Baidu",
+  "Custom",
+];
+
+const BROWSER_SEARCH_TEMPLATES: Record<Exclude<BrowserSearchEngine, "Custom">, string> = {
+  Bing: "https://www.bing.com/search?q=%s",
+  Google: "https://www.google.com/search?q=%s",
+  Baidu: "https://www.baidu.com/s?wd=%s",
+};
+
+/** A search template is an http(s) URL containing `%s` for the query (matches upstream). */
+export function isBrowserSearchTemplate(value: string): boolean {
+  const template = value.trim();
+  if (!template.includes("%s")) return false;
+  try {
+    const { protocol } = new URL(template.replaceAll("%s", "query"));
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function resolveBrowserSearchEngine(
+  settings: Pick<AppSettings, "browserSearchEngine">,
+): BrowserSearchEngine {
+  const value = settings.browserSearchEngine;
+  return value && BROWSER_SEARCH_ENGINES.includes(value) ? value : "Bing";
+}
+
+export function resolveBrowserSearchTemplate(
+  settings: Pick<AppSettings, "browserSearchEngine" | "browserCustomSearchUrl">,
+): string {
+  const engine = resolveBrowserSearchEngine(settings);
+  if (engine !== "Custom") return BROWSER_SEARCH_TEMPLATES[engine];
+  const custom = settings.browserCustomSearchUrl ?? "";
+  return isBrowserSearchTemplate(custom) ? custom.trim() : BROWSER_SEARCH_TEMPLATES.Bing;
+}
+
+export function resolveBrowserShowAgentCursor(
+  settings: Pick<AppSettings, "browserShowAgentCursor">,
+): boolean {
+  return settings.browserShowAgentCursor !== false;
+}
 
 export function resolveServiceUrlMode(settings: Pick<AppSettings, "serviceUrlMode">): ServiceUrlMode {
   return settings.serviceUrlMode === "system" ? "system" : "in-app";

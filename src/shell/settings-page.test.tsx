@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 
+import { APP_SCOPE, createMockAitStore } from "@/contracts";
 import { resolveInitialSettingsSelection } from "@/settings/SettingsShell";
 
 const ENTRY = "shell.fixture.tsx";
@@ -16,6 +17,8 @@ describe("settings on a wide window", () => {
       await app.waitFor("label:Back");
       expect(app.texts()).toContain("App");
       expect(app.texts()).toContain("Appearance");
+      expect(app.texts()).not.toContain("Editor");
+      expect(app.texts()).not.toContain("Shared");
       expect(app.texts()).not.toContain("UI Foundation Bootstrap");
       if (leave === "escape") await app.keyboard.press("escape");
       else await app.press(leave);
@@ -37,12 +40,27 @@ describe("settings on a wide window", () => {
 });
 
 describe("settings sections", () => {
-  test("each entry point's section lands on its page", () => {
+  test("each entry point's section lands on its page and removes editor/sharing from settings", () => {
     const at = (section?: string) => resolveInitialSettingsSelection(section);
     expect(at()).toEqual({ scope: "app", section: "general" });
-    expect(at("sharing")).toEqual({ scope: "sharing" });
+    expect(at("sharing")).toEqual({ scope: "app", section: "general" });
+    expect(at("editor")).toEqual({ scope: "app", section: "general" });
     for (const section of ["host", "usage", "terminals", "workspaces", "projects"]) {
       expect(at(section)).toEqual({ scope: "host", section });
     }
+  });
+
+  test("openSettings('sharing') opens top-level Shared panel outside settings", () => {
+    const store = createMockAitStore();
+    store.openSettings("sharing");
+    expect(store.settingsRoute()).toBeNull();
+    const wsId = store.activeWorkspaceId()!;
+    const srvId = store.activeServerId()!;
+    expect(store.openPanels(wsId, srvId).some((panel) => panel.target.kind === "sharing")).toBe(true);
+
+    store.selectWorkspace(srvId, "");
+    store.openSettings("sharing");
+    expect(store.settingsRoute()).toBeNull();
+    expect(store.openPanels(APP_SCOPE).some((panel) => panel.target.kind === "sharing")).toBe(true);
   });
 });

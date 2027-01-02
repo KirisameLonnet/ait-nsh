@@ -25,11 +25,10 @@ describe("history view, schedules nav and help menu", () => {
     expect(log).toContain("cmd:shell.schedules");
 
     await app.press("label:Help and support");
-    await app.waitFor("What's new");
+    await app.waitFor("Keyboard shortcuts");
     expect(app.texts()).toContain("Report an issue");
     expect(app.texts()).toContain("Create GitHub issue");
-    await app.press("What's new");
-    await app.waitFor("Full changelog");
+    expect(app.texts()).not.toContain("What's new");
     app.dispose();
   });
 });

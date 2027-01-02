@@ -1,9 +1,8 @@
 import type { JSX } from "nsh";
-import { computed, safeArea, Scroll, signal, Text, View } from "nsh";
+import { computed, platform, safeArea, Scroll, signal, Text, View } from "nsh";
 
-import { AitStoreContext, type PanelRegistration } from "@/contracts";
-import { AddHostMethodModal, HostPicker } from "@/hosts";
-import { SharedWithMePage } from "@/sharing";
+import { AitStoreContext, type HostProfile, type PanelRegistration } from "@/contracts";
+import { AddHostMethodModal, HostPicker, isGuestHost } from "@/hosts";
 import { COMPACT_BUBBLE, compactHeaderInset } from "@/theme";
 import {
   ChevronLeftIcon,
@@ -23,11 +22,13 @@ import {
   APP_SETTINGS_SECTIONS,
   AppSettingsPageRouter,
   type AppSettingsSectionId,
+  type AppSettingsSectionMeta,
 } from "./AppSettingsPages";
 import {
   HOST_SETTINGS_SECTIONS,
   HostSettingsPageRouter,
   type HostSettingsSectionId,
+  type HostSettingsSectionMeta,
 } from "./HostSettingsPages";
 import { setSettingsPaneWidth } from "./settings-ui";
 
@@ -37,30 +38,81 @@ import { setSettingsPaneWidth } from "./settings-ui";
 
 export type SettingsSelection =
   | { readonly scope: "app"; readonly section: AppSettingsSectionId }
-  | { readonly scope: "sharing" }
   | { readonly scope: "host"; readonly section: HostSettingsSectionId };
 
 type CompactSettingsRoute =
   | { readonly kind: "index" }
   | { readonly kind: "app"; readonly section: AppSettingsSectionId }
-  | { readonly kind: "sharing" }
   | { readonly kind: "host"; readonly section: HostSettingsSectionId };
+
+const DESKTOP_ONLY_APP_SECTIONS: ReadonlySet<AppSettingsSectionId> = new Set([
+  "layout",
+  "shortcuts",
+  "permissions",
+]);
+
+const GUEST_ALLOWED_HOST_SECTIONS: ReadonlySet<HostSettingsSectionId> = new Set([
+  "host",
+  "connections",
+]);
+
+/** Whether the user can manage host-wide settings (owner, or full node-level edit grant). */
+export function canManageSettingsHost(host: HostProfile | undefined): boolean {
+  if (!host) return false;
+  if (!isGuestHost(host)) return true;
+  return host.share?.resourceKind === "node" && host.sharePermission === "edit";
+}
+
+/** App settings sections available on the current platform. */
+export function visibleAppSettingsSections(opts?: {
+  readonly isDesktop?: boolean;
+}): readonly AppSettingsSectionMeta[] {
+  const isDesktop = opts?.isDesktop ?? platform.desktop;
+  return APP_SETTINGS_SECTIONS.filter(
+    (section) => isDesktop || !DESKTOP_ONLY_APP_SECTIONS.has(section.id),
+  );
+}
+
+/** Host settings sections allowed for `host`: all for manageable hosts, Overview/Connections for guests. */
+export function visibleHostSettingsSections(
+  host: HostProfile | undefined,
+): readonly HostSettingsSectionMeta[] {
+  if (!host) return [];
+  if (canManageSettingsHost(host)) return HOST_SETTINGS_SECTIONS;
+  return HOST_SETTINGS_SECTIONS.filter((section) => GUEST_ALLOWED_HOST_SECTIONS.has(section.id));
+}
 
 // The section lists are read when called, never at module load: the welcome screen in `@/hosts`
 // opens this shell, which makes an import cycle.
-export function resolveInitialSettingsSelection(section?: string): SettingsSelection {
-  if (section === "sharing") return { scope: "sharing" };
+export function resolveInitialSettingsSelection(
+  section?: string,
+  opts?: {
+    readonly isDesktop?: boolean;
+    readonly hosts?: readonly HostProfile[];
+    readonly host?: HostProfile;
+  },
+): SettingsSelection {
   if (HOST_SETTINGS_SECTIONS.some((s) => s.id === section)) {
-    return { scope: "host", section: section as HostSettingsSectionId };
+    if (opts?.hosts && opts.hosts.length === 0) {
+      return { scope: "app", section: "general" };
+    }
+    const hostSection = section as HostSettingsSectionId;
+    if (opts?.host && !canManageSettingsHost(opts.host) && !GUEST_ALLOWED_HOST_SECTIONS.has(hostSection)) {
+      return { scope: "host", section: "host" };
+    }
+    return { scope: "host", section: hostSection };
   }
   if (APP_SETTINGS_SECTIONS.some((s) => s.id === section)) {
-    return { scope: "app", section: section as AppSettingsSectionId };
+    const appSection = section as AppSettingsSectionId;
+    if (opts?.isDesktop === false && DESKTOP_ONLY_APP_SECTIONS.has(appSection)) {
+      return { scope: "app", section: "general" };
+    }
+    return { scope: "app", section: appSection };
   }
   return { scope: "app", section: "general" };
 }
 
 function sectionTitleFor(selection: SettingsSelection): string {
-  if (selection.scope === "sharing") return "Shared";
   if (selection.scope === "app") {
     return APP_SETTINGS_SECTIONS.find((s) => s.id === selection.section)?.label ?? "Settings";
   }
@@ -91,11 +143,9 @@ export function SettingsShell(props: SettingsShellProps) {
           const initial = resolveInitialSettingsSelection(props.initialSection);
           return [
             { kind: "index" },
-            initial.scope === "sharing"
-              ? { kind: "sharing" }
-              : initial.scope === "app"
-                ? { kind: "app", section: initial.section }
-                : { kind: "host", section: initial.section },
+            initial.scope === "app"
+              ? { kind: "app", section: initial.section }
+              : { kind: "host", section: initial.section },
           ];
         })()
       : [{ kind: "index" }],
@@ -110,6 +160,9 @@ export function SettingsShell(props: SettingsShellProps) {
       store.hosts()[0]?.id ??
       "",
   );
+  const activeHost = computed(() => store.hosts().find((h) => h.id === effectiveServerId()));
+  const appSections = computed(() => visibleAppSettingsSections());
+  const hostSections = computed(() => visibleHostSettingsSections(activeHost()));
 
   const selectAppSection = (section: AppSettingsSectionId) =>
     compactStack.push({ kind: "app", section });
@@ -197,10 +250,10 @@ export function SettingsShell(props: SettingsShellProps) {
 
   const renderSidebarNavContent = () => (
     <View class="gap-6 p-4">
-        {/* App Section (10 Items) */}
+        {/* App Section */}
         <View class="gap-0.5">
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">App</Text>
-          <Each of={APP_SETTINGS_SECTIONS} key={(s) => s.id}>
+          <Each of={appSections()} key={(s) => s.id}>
             {(item) => {
               return (
                 <SpringPress
@@ -216,50 +269,56 @@ export function SettingsShell(props: SettingsShellProps) {
               );
             }}
           </Each>
-          <SpringPress
-            compact
-            onPress={() => compactStack.push({ kind: "sharing" })}
-            class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
-          >
-            <Text class="text-[15px] font-medium text-foreground">Shared</Text>
-            <Text class="text-sm text-muted-foreground">›</Text>
-          </SpringPress>
         </View>
 
         <Separator />
 
-        {/* Host Section (HostPicker + 11 Items) */}
+        {/* Host Section */}
         <View class="gap-2">
           <Text class="px-2.5 text-xs font-semibold text-muted-foreground">Host</Text>
-          <View class="px-0.5">
-            <HostPicker
-              value={effectiveServerId()}
-              size="md"
-              showActiveConnection
-              allowAdd
-              onValueChange={(sid) => selectedServerIdSig.set(sid)}
-              onAddHost={() => addHostOpenSig.set(true)}
-            />
-          </View>
+          <If
+            when={store.hosts().length > 0}
+            else={
+              <SpringPress
+                compact
+                onPress={() => addHostOpenSig.set(true)}
+                class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+              >
+                <Text class="text-[15px] font-medium text-foreground">Add host</Text>
+                <Text class="text-sm text-muted-foreground">›</Text>
+              </SpringPress>
+            }
+          >
+            <View class="px-0.5">
+              <HostPicker
+                value={effectiveServerId()}
+                size="md"
+                showActiveConnection
+                allowAdd
+                onValueChange={(sid) => selectedServerIdSig.set(sid)}
+                onAddHost={() => addHostOpenSig.set(true)}
+              />
+            </View>
 
-          <View class="gap-0.5 pt-1">
-            <Each of={HOST_SETTINGS_SECTIONS} key={(s) => s.id}>
-              {(item) => {
-                return (
-                  <SpringPress
-                    compact
-                    onPress={() => selectHostSection(item().id)}
-                    class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
-                  >
-                    <Text class="text-[15px] font-medium text-foreground">
-                      {item().label}
-                    </Text>
-                      <Text class="text-sm text-muted-foreground">›</Text>
-                  </SpringPress>
-                );
-              }}
-            </Each>
-          </View>
+            <View class="gap-0.5 pt-1">
+              <Each of={hostSections()} key={(s) => s.id}>
+                {(item) => {
+                  return (
+                    <SpringPress
+                      compact
+                      onPress={() => selectHostSection(item().id)}
+                      class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+                    >
+                      <Text class="text-[15px] font-medium text-foreground">
+                        {item().label}
+                      </Text>
+                        <Text class="text-sm text-muted-foreground">›</Text>
+                    </SpringPress>
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
         </View>
       </View>
   );
@@ -273,9 +332,6 @@ export function SettingsShell(props: SettingsShellProps) {
         <AppSettingsPageRouter
           section={(sel as { scope: "app"; section: AppSettingsSectionId }).section}
         />
-      </If>
-      <If when={sel.scope === "sharing"}>
-        <SharedWithMePage />
       </If>
       <If when={sel.scope === "host"}>
         <HostSettingsPageRouter
@@ -304,13 +360,6 @@ export function SettingsShell(props: SettingsShellProps) {
                   {renderCompactPage(title, true, () =>
                     renderDetailContent({ scope: "app", section: route.section }),
                   )}
-                </NavPage>
-              );
-            }
-            if (route.kind === "sharing") {
-              return (
-                <NavPage title="Shared" header={<View style={{ height: 0 }} />}>
-                  {renderCompactPage("Shared", true, () => renderDetailContent({ scope: "sharing" }))}
                 </NavPage>
               );
             }

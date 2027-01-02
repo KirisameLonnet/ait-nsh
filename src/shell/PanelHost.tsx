@@ -34,6 +34,7 @@ const KIND_TITLES: Record<WorkspaceTabTarget["kind"], string> = {
   bots: "Bot",
   taskboard: "Task Board",
   sessions: "History",
+  sharing: "Shared",
   notebook: "Notepad",
   setup: "Setup",
   settings: "Settings",

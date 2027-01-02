@@ -40,15 +40,19 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   language: "en",
   serviceUrlMode: "in-app",
   browserIncognito: false,
+  browserSearchEngine: "Bing",
+  browserCustomSearchUrl: "",
+  browserShowAgentCursor: true,
   panelDestinations: {
-    agent: "main",
-    file: "main",
-    diff: "side",
-    terminal: "side",
-    browser: "side",
-    changes: "explorer",
+    explorerFiles: "main",
+    diffs: "main",
+    chatFiles: "main",
+    diffFiles: "main",
+    subagents: "main",
+    pullRequests: "explorer",
   },
   notifications: {
+    enabled: true,
     needsInput: true,
     completed: true,
     failed: true,
@@ -395,6 +399,10 @@ export function createClientState(
       settingsRoute.set(null);
     },
     openSettings(section, serverId) {
+      if (section === "sharing") {
+        members.openWorkspaceTarget({ kind: "sharing" }, "center");
+        return;
+      }
       members.openWorkspaceTarget({ kind: "settings", section, serverId }, "center");
     },
     reviewCommentDrafts: (workspaceId) => reviews.get(workspaceId),

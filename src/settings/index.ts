@@ -15,8 +15,6 @@ export {
   ShortcutsSettingsPage,
 } from "./AppSettingsPages";
 
-export { EditorSettingsSection } from "./EditorSettingsSection";
-
 export {
   HOST_SETTINGS_SECTIONS,
   HostAccessRulesSettingsPage,
