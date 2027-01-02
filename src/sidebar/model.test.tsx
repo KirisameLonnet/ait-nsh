@@ -1,6 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 
-import type { SidebarDisplayPrefs, WorkspaceDescriptor } from "@/contracts";
+import type { ProjectDescriptor, SidebarDisplayPrefs, WorkspaceDescriptor } from "@/contracts";
 
 import { archiveWarning, buildSections, flattenSections, matchesFilters } from "./model";
 
@@ -40,6 +40,41 @@ const workspace = (
 });
 
 describe("workspace tree rules", () => {
+  test("copies of one upstream repository on several hosts are one project", () => {
+    const copy = (serverId: string, id: string, over: Partial<ProjectDescriptor> = {}): ProjectDescriptor => ({
+      id,
+      serverId,
+      name: "atlas",
+      rootPath: `/${serverId}/${id}`,
+      projectKey: "remote:github.com/acme/atlas",
+      ...over,
+    });
+    const byProject = { ...prefs, groupMode: "project" as const };
+    const work = [
+      workspace("on-mac", { serverId: "mac", projectId: "m", updatedAt: 2 }),
+      workspace("on-linux", { serverId: "linux", projectId: "l", updatedAt: 1 }),
+      workspace("other", { serverId: "linux", projectId: "x", projectName: "other" }),
+    ];
+    const other = copy("linux", "x", { name: "other", projectKey: "remote:github.com/acme/other" });
+    const hosts = [copy("linux", "l"), copy("mac", "m", { name: "Atlas app", customNamed: true }), other];
+
+    const merged = buildSections(work, hosts, byProject);
+    expect(merged.map((s) => [s.title, s.workspaces.map((w) => w.id)])).toEqual([
+      ["Atlas app", ["on-mac", "on-linux"]],
+      ["other", ["other"]],
+    ]);
+    expect(merged[0]!.copies!.map((one) => one.serverId)).toEqual(["linux", "mac"]);
+    // A pin made on either host's own group keeps the merged one on top.
+    const pinned = buildSections(work, hosts, byProject, new Set(["project:mac:m"]));
+    expect(pinned[0]!.key).toBe("project:mac:m");
+
+    // Two clones on one host stay apart, and so do projects with no upstream.
+    const twice = buildSections([], [copy("linux", "l"), copy("linux", "l2")], byProject);
+    expect(twice).toHaveLength(2);
+    const local = { projectKey: undefined };
+    expect(buildSections([], [copy("linux", "l", local), copy("mac", "m", local)], byProject)).toHaveLength(2);
+  });
+
   test("pinned comes first, then statuses by urgency", () => {
     const sections = buildSections(
       [

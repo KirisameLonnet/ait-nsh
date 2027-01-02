@@ -43,6 +43,8 @@ export function ProjectHeader(props: {
   sectionKey: string;
   title: string;
   project: ProjectDescriptor;
+  /** Every Host's copy of it, when there is more than one. */
+  copies?: readonly ProjectDescriptor[];
   /** It groups super workspaces: nothing to pin, open or remove. */
   grouping: boolean;
   collapsed: boolean;
@@ -175,6 +177,8 @@ function ProjectMenuItems(props: {
   sectionKey: string;
   title: string;
   project: ProjectDescriptor;
+  /** Every Host's copy of it, when there is more than one. */
+  copies?: readonly ProjectDescriptor[];
   grouping: boolean;
   collapsed: boolean;
   count: number;
@@ -183,9 +187,11 @@ function ProjectMenuItems(props: {
   const pinned = () => pinnedProjects().has(props.sectionKey);
   const host = () => (store.allHosts?.() ?? store.hosts()).find((h) => h.id === props.project.serverId);
   const local = () => host()?.isLocal === true;
-  const may = (method: string) => mayWrite(store, props.project, method);
-  const canRemove = () =>
-    store.hostSnapshot(props.project.serverId)?.features.projectRemove === true;
+  /** Each Host's copy is removed on its own: files and workspaces differ between them. */
+  const removable = () =>
+    (props.copies ?? [props.project]).filter((one) => mayWrite(store, one, "project.remove.request"));
+  const hostName = (id: string) =>
+    (store.allHosts?.() ?? store.hosts()).find((h) => h.id === id)?.name ?? "host";
   const openFolder = () => {
     void openPath(props.project.rootPath).catch((error: unknown) => {
       toast.error("Couldn't open folder", {
@@ -229,15 +235,17 @@ function ProjectMenuItems(props: {
           Open in file manager
         </MenuItem>
       </If>
-      <If when={may("project.remove.request")}>
-        <MenuItem
-          icon={Trash2Icon}
-          disabled={!canRemove()}
-          onSelect={() => setRemoveProjectTarget(props.project)}
-        >
-          Remove project
-        </MenuItem>
-      </If>
+      <Each of={removable()} key={(one) => `${one.serverId}:${one.id}`}>
+        {(one) => (
+          <MenuItem
+            icon={Trash2Icon}
+            disabled={store.hostSnapshot(one().serverId)?.features.projectRemove !== true}
+            onSelect={() => setRemoveProjectTarget(one())}
+          >
+            {props.copies ? `Remove from ${hostName(one().serverId)}` : "Remove project"}
+          </MenuItem>
+        )}
+      </Each>
     </>
   );
 }
