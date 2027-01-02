@@ -78,7 +78,6 @@ import {
   XIcon,
 } from "@/ui";
 
-import { TurnFooter } from "./TurnChangesFooter";
 import {
   findSearchRanges,
   groupStreamItemsToRows,
@@ -97,6 +96,12 @@ import { TimelineExport } from "./TimelineExport";
 import { ToolDetailBody } from "./ToolDetailViews";
 import { QuotaResumeCard } from "./QuotaResumeCard";
 import { createStreamFollowMotion } from "./stream-follow-motion";
+import {
+  createStreamMotionCoordinator,
+  StreamMotionContext,
+  StreamRowEnter,
+  StreamWorkingFooter,
+} from "./stream-enter-motion";
 
 // ============================================================================
 // Public Slot & Component Props
@@ -256,7 +261,11 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   // A finger may stop near the end to follow again, a pointer has to reach it.
   const follow = interaction?.follow({ resume: platform.desktop || platform.os === "web" ? 1 : 64 });
   const followMotion = createStreamFollowMotion();
-  cleanup(() => followMotion.dispose());
+  const streamMotion = createStreamMotionCoordinator(() => props.agentId);
+  cleanup(() => {
+    followMotion.dispose();
+    streamMotion.dispose();
+  });
   const showJumpSig = signal(false);
   const followingSig = signal(true);
   const nearStartSig = signal(false);
@@ -330,6 +339,20 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const rows = computed<readonly TimelineRow[]>(() =>
     groupStreamItemsToRows(allItems()),
   );
+
+  // Mark rows present at initial open as seen before `<List>` mounts its first cells, then
+  // track live tail arrivals while suppressing history prepends and tab switches.
+  streamMotion.entrance.syncRows(untracked(rows), {
+    phase: untracked(stream).phase,
+    loadingOlder: untracked(stream).loadingOlder || untracked(loadingOlderLocalSig),
+  });
+  effect(() => {
+    const s = stream();
+    streamMotion.entrance.syncRows(rows(), {
+      phase: s.phase,
+      loadingOlder: s.loadingOlder || loadingOlderLocalSig(),
+    });
+  });
 
   // Search hits across grouped rows
   const searchHits = computed<readonly SearchHit[]>(() => {
@@ -482,6 +505,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     if (rows().length === 0) {
       placed = false;
       followMotion.snap();
+      streamMotion.resetWorkingFooter();
     } else if (!placed && viewportHeight > 0 && contentHeight > 0) {
       placed = true;
       offsetNow = newEnd;
@@ -497,8 +521,24 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           listRef?.scrollToEnd({ animated: false });
         }
       } else if (!viewportChanged && newEnd > prevEnd + 0.5) {
+        streamMotion.resetWorkingFooter();
         followMotion.followGrowth(newEnd - prevEnd, newEnd, viewportHeight, listRef);
+      } else if (
+        !viewportChanged &&
+        newEnd < prevEnd - 0.5 &&
+        streamMotion.isDisclosureCollapsing()
+      ) {
+        followMotion.followShrink(prevEnd - newEnd, newEnd, viewportHeight, listRef);
       } else {
+        if (
+          !viewportChanged &&
+          newEnd <= 0.5 &&
+          prevEnd <= 0.5 &&
+          prevContent > 0 &&
+          contentHeight > prevContent + 0.5
+        ) {
+          streamMotion.nudgeWorkingFooter(contentHeight - prevContent);
+        }
         if (Math.abs(newEnd - offsetNow) > 0.5) {
           followMotion.noteProgrammatic(newEnd);
           listRef?.scrollToOffset({ offset: newEnd, animated: false });
@@ -606,6 +646,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     const s = stream();
     if (!s.hasOlder || s.loadingOlder || loadingOlderLocalSig()) return;
     loadingOlderLocalSig.set(true);
+    streamMotion.entrance.setPrependingOlder(true);
     const failed = () => toast.error("Couldn't load agent history");
     const first = rows()[0]?.id;
     try {
@@ -620,6 +661,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     } catch {
       failed();
     } finally {
+      streamMotion.entrance.setPrependingOlder(false);
       loadingOlderLocalSig.set(false);
     }
   }
@@ -844,91 +886,90 @@ export function AgentStreamView(props: AgentStreamViewProps) {
 
     return (
       <View class="relative flex-1 min-w-0 min-h-0">
-        <List
-          testID="agent-timeline"
-          class="flex-1"
-          each={rows()}
-          keyExtractor={(row) => row.id}
-          initialScrollAtEnd
-          // Anchor visible content when older history prepends above; tail growth and
-          // jump-to-bottom glide smoothly via `followMotion` without instant `ScrollBy` jumps.
-          maintainVisibleContentPosition={{}}
-          ref={(node) => {
-            listRef = node;
-          }}
-          role="group"
-          accessibilityLiveRegion="polite"
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          onScroll={handleScroll}
-          onScrollDragStart={() => followMotion.onDragStart()}
-          onScrollEnd={() => followMotion.onScrollEnd()}
-          onViewableItemsChange={(info) => {
-            if (info.viewableItems.length === 0) return;
-            let top = info.viewableItems[0]!;
-            for (let i = 1; i < info.viewableItems.length; i += 1) {
-              if (info.viewableItems[i]!.index < top.index) top = info.viewableItems[i]!;
-            }
-            chatOutline.reportReadingPosition(rowReadingSeq(top.item, untracked(allItems)));
-          }}
-          onContentSizeChange={(e) => resized({ content: e.size.height })}
-          onLayout={(e) => resized({ viewport: e.bounds.size.height })}
-          scrollbarInset={{
-            top: isCompact() ? compactHeaderInset() : 0,
-            bottom: hasBottomTray() ? bottomHeightSig() : 0,
-          }}
-          contentStyle={{
-            paddingTop: topPad(),
-            paddingBottom: bottomPad(),
-            paddingHorizontal: horizontalPad(),
-          }}
-          empty={<View class="items-center justify-center py-16">{renderEmpty()}</View>}
-        >
-          {(row, index) => (
-            <View
-              style={{
-                marginBottom: gapBelowTimelineRow(row(), rows()[index() + 1]),
-                transform: [{ translateY: followMotion.shiftY }],
-              }}
-            >
-              <MessageTurnRow
+        <StreamMotionContext.Provider value={streamMotion}>
+          <List
+            testID="agent-timeline"
+            class="flex-1"
+            each={rows()}
+            keyExtractor={(row) => row.id}
+            initialScrollAtEnd
+            // Anchor visible content when older history prepends above; tail growth and
+            // jump-to-bottom glide smoothly via `followMotion` without instant `ScrollBy` jumps.
+            maintainVisibleContentPosition={{}}
+            ref={(node) => {
+              listRef = node;
+            }}
+            role="group"
+            accessibilityLiveRegion="polite"
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            onScroll={handleScroll}
+            onScrollDragStart={() => followMotion.onDragStart()}
+            onScrollEnd={() => followMotion.onScrollEnd()}
+            onViewableItemsChange={(info) => {
+              if (info.viewableItems.length === 0) return;
+              let top = info.viewableItems[0]!;
+              for (let i = 1; i < info.viewableItems.length; i += 1) {
+                if (info.viewableItems[i]!.index < top.index) top = info.viewableItems[i]!;
+              }
+              chatOutline.reportReadingPosition(rowReadingSeq(top.item, untracked(allItems)));
+            }}
+            onContentSizeChange={(e) => resized({ content: e.size.height })}
+            onLayout={(e) => resized({ viewport: e.bounds.size.height })}
+            scrollbarInset={{
+              top: isCompact() ? compactHeaderInset() : 0,
+              bottom: hasBottomTray() ? bottomHeightSig() : 0,
+            }}
+            contentStyle={{
+              paddingTop: topPad(),
+              paddingBottom: bottomPad(),
+              paddingHorizontal: horizontalPad(),
+            }}
+            empty={<View class="items-center justify-center py-16">{renderEmpty()}</View>}
+            footer={
+              <StreamWorkingFooter
+                working={working()}
+                hasRows={rows().length > 0}
                 agentId={props.agentId}
-                row={row()}
-                turnState={turnStateFor(turnStates(), row().turnId)}
-                detailLevel={effectiveDetailLevel()}
-                expansionStore={expansionStore}
-                searchQuery={findOpenSig() ? findQuerySig() : undefined}
-                activeSearchMatchIndex={
-                  activeHit()?.rowId === row().id ? activeHit()!.matchIndexInRow : null
-                }
-                waitingApproval={pendingPerms().length > 0}
+                turnId={rows()[rows().length - 1]?.turnId ?? ""}
+                startedAt={turnStartedAt()}
+                maxWidth={store.settings().readingMaxWidth || 820}
+                followShiftY={followMotion.shiftY}
                 onOpenTarget={openTarget}
-                onRestoreDraft={(text) => {
-                  draftSeedSig.set(text);
-                  goToEnd("rewind");
-                }}
-                renderMermaidSvg={props.renderMermaidSvg}
               />
-              {/* The conversation's one sign of work, always under the last thing in it. */}
-              <If when={working() && index() === rows().length - 1}>
-                <View
-                  testID="stream-working"
-                  class="w-full self-center pt-3"
-                  style={{ maxWidth: store.settings().readingMaxWidth || 820 }}
-                >
-                  <TurnFooter
+            }
+          >
+            {(row, index) => (
+              <View
+                style={{
+                  marginBottom: gapBelowTimelineRow(row(), rows()[index() + 1]),
+                  transform: [{ translateY: followMotion.shiftY }],
+                }}
+              >
+                <StreamRowEnter rowId={row().id}>
+                  <MessageTurnRow
                     agentId={props.agentId}
-                    turnId={row().turnId}
-                    markdown=""
-                    streaming
-                    startedAt={turnStartedAt()}
+                    row={row()}
+                    turnState={turnStateFor(turnStates(), row().turnId)}
+                    detailLevel={effectiveDetailLevel()}
+                    expansionStore={expansionStore}
+                    searchQuery={findOpenSig() ? findQuerySig() : undefined}
+                    activeSearchMatchIndex={
+                      activeHit()?.rowId === row().id ? activeHit()!.matchIndexInRow : null
+                    }
+                    waitingApproval={pendingPerms().length > 0}
                     onOpenTarget={openTarget}
+                    onRestoreDraft={(text) => {
+                      draftSeedSig.set(text);
+                      goToEnd("rewind");
+                    }}
+                    renderMermaidSvg={props.renderMermaidSvg}
                   />
-                </View>
-              </If>
-            </View>
-          )}
-        </List>
+                </StreamRowEnter>
+              </View>
+            )}
+          </List>
+        </StreamMotionContext.Provider>
 
         {/* Top & bottom pane-edge transition: desktop chat top edge fades only (no blur). */}
         <ScrollEdgeFade

@@ -27,6 +27,7 @@ import {
   ChevronDownIcon,
 } from "@/ui";
 
+import { StreamBoxDisclosure } from "./stream-disclosure-motion";
 import { formatDurationMs } from "./ThinkingTrace";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -111,47 +112,52 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
               : "overflow-hidden"
         }
       >
-        <View
-          role="button"
-          onPress={() => expandedSig.update((v) => !v)}
-          class={
-            isMobileLayout()
-              ? "min-h-[44px] flex-row items-center justify-between gap-3 px-4 py-3 active:opacity-80"
-              : expandedSig()
-                ? "flex-row items-center justify-between gap-3 px-3 py-2 hover:bg-ait-hover active:opacity-80"
-                : "self-start flex-row items-center gap-2.5 rounded-md py-1.5 pr-2 hover:bg-ait-hover active:opacity-80"
+        <StreamBoxDisclosure
+          open={expandedSig()}
+          protectFocus={false}
+          onOpenChange={(open) => expandedSig.set(open)}
+          header={
+            <View
+              role="button"
+              onPress={() => expandedSig.update((v) => !v)}
+              class={
+                isMobileLayout()
+                  ? "min-h-[44px] flex-row items-center justify-between gap-3 px-4 py-3 active:opacity-80"
+                  : expandedSig()
+                    ? "flex-row items-center justify-between gap-3 px-3 py-2 hover:bg-ait-hover active:opacity-80"
+                    : "self-start flex-row items-center gap-2.5 rounded-md py-1.5 pr-2 hover:bg-ait-hover active:opacity-80"
+              }
+            >
+              <View
+                class={
+                  isMobileLayout() || expandedSig()
+                    ? "flex-row items-center gap-2.5 flex-1 min-w-0"
+                    : "flex-row items-center gap-2.5"
+                }
+              >
+                <Icon
+                  icon={FileDiffIcon}
+                  size={13}
+                  tint={token("muted-foreground")}
+                />
+                <Text class="text-xs font-mono text-muted-foreground">
+                  {String(fileCount())}
+                </Text>
+                <Text class="text-xs font-mono text-success">
+                  {`+${props.changes.totalAdditions}`}
+                </Text>
+                <Text class="text-xs font-mono text-destructive">
+                  {`-${props.changes.totalDeletions}`}
+                </Text>
+              </View>
+              <Icon
+                icon={expandedSig() ? ChevronDownIcon : ChevronRightIcon}
+                size={13}
+                tint={token("muted-foreground")}
+              />
+            </View>
           }
         >
-          <View
-            class={
-              isMobileLayout() || expandedSig()
-                ? "flex-row items-center gap-2.5 flex-1 min-w-0"
-                : "flex-row items-center gap-2.5"
-            }
-          >
-            <Icon
-              icon={FileDiffIcon}
-              size={13}
-              tint={token("muted-foreground")}
-            />
-            <Text class="text-xs font-mono text-muted-foreground">
-              {String(fileCount())}
-            </Text>
-            <Text class="text-xs font-mono text-success">
-              {`+${props.changes.totalAdditions}`}
-            </Text>
-            <Text class="text-xs font-mono text-destructive">
-              {`-${props.changes.totalDeletions}`}
-            </Text>
-          </View>
-          <Icon
-            icon={expandedSig() ? ChevronDownIcon : ChevronRightIcon}
-            size={13}
-            tint={token("muted-foreground")}
-          />
-        </View>
-
-        <If when={expandedSig()}>
           <View
             class={
               isMobileLayout()
@@ -220,7 +226,7 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
               </View>
             </If>
           </View>
-        </If>
+        </StreamBoxDisclosure>
       </View>
     </If>
   );
