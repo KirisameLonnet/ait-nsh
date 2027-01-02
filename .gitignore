@@ -8,6 +8,8 @@ node_modules/
 e2e/env-*.generated.ts
 resources/bin/
 .direnv/
+# mlugg/setup-zig keeps its cache in the checkout.
+.zig-cache/
 
 # Written by scripts/shots.mjs.
 scripts/shots/out.generated.ts
