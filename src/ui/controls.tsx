@@ -9,6 +9,8 @@ import {
   type AttachmentProps,
   Button as BaseButton,
   type ButtonProps as BaseButtonProps,
+  Checkbox as BaseCheckbox,
+  type CheckboxProps as BaseCheckboxProps,
   ContextMenu as BaseContextMenu,
   type ContextMenuProps as BaseContextMenuProps,
   DialogContent as BaseDialogContent,
@@ -727,6 +729,24 @@ export function Switch(props: SwitchProps) {
     <BaseSwitch
       {...props}
       trackClass={`${contrastTrack() ? "checked:bg-muted-foreground" : ""} ${props.trackClass ?? ""}`.trim()}
+    />
+  );
+}
+
+export type CheckboxProps = BaseCheckboxProps;
+
+/** Guarantees unchecked checkbox borders meet >= 3:1 contrast against surfaces in light and dark modes. */
+export function Checkbox(props: CheckboxProps) {
+  const [own, rest] = split(props, ["indicatorClass", "indicatorStyle"]);
+  const edgeClass = () =>
+    rest.invalid
+      ? "border-destructive"
+      : "border-muted-foreground checked:border-primary indeterminate:border-primary";
+  return (
+    <BaseCheckbox
+      {...rest}
+      indicatorClass={`${edgeClass()} ${own.indicatorClass ?? ""}`.trim()}
+      indicatorStyle={[{ borderWidth: 1.5 }, own.indicatorStyle ?? null]}
     />
   );
 }

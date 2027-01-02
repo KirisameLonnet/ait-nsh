@@ -14,6 +14,8 @@ export {
   Attachment,
   Button,
   type ButtonProps,
+  Checkbox,
+  type CheckboxProps,
   ContextMenu,
   type ContextMenuProps,
   DialogContent,

@@ -513,7 +513,9 @@ function WorkspaceMenuItems(props: { workspace: WorkspaceDescriptor; store: AitS
               </MenuCheckboxItem>
             )}
           </Each>
-          <MenuItem onSelect={() => setLabelManagerOpen(true, ws().serverId)}>Manage labels…</MenuItem>
+          <MenuItem inset onSelect={() => setLabelManagerOpen(true, ws().serverId)}>
+            Manage labels…
+          </MenuItem>
         </MenuSubContent>
       </MenuSub>
       <If when={ws().members}>

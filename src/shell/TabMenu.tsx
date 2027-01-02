@@ -15,9 +15,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   BranchIcon,
   BotIcon,
   Button,
+  CircleXIcon,
+  CloseIcon,
   CopyIcon,
   Dialog,
   DownloadIcon,
@@ -33,6 +37,8 @@ import {
   ListTodoIcon,
   MessageQuestionIcon,
   OutlineIcon,
+  PencilIcon,
+  RotateCwIcon,
   SearchIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
@@ -201,13 +207,16 @@ export function TabMenuItems(props: {
           <>
             <If when={current().resumeCommand}>
               {(command) => (
-                <MenuItem onSelect={() => copyText(command(), "resume command")}>
+                <MenuItem icon={CopyIcon} onSelect={() => copyText(command(), "resume command")}>
                   Copy resume command
                 </MenuItem>
               )}
             </If>
-            <MenuItem onSelect={() => copyText(current().id, "agent ID")}>Copy agent ID</MenuItem>
+            <MenuItem icon={CopyIcon} onSelect={() => copyText(current().id, "agent ID")}>
+              Copy agent ID
+            </MenuItem>
             <MenuItem
+              icon={PencilIcon}
               onSelect={() =>
                 setRenameAgent({
                   id: current().id,
@@ -218,7 +227,9 @@ export function TabMenuItems(props: {
             >
               Rename…
             </MenuItem>
-            <MenuItem onSelect={() => reload(current().id)}>Reload agent</MenuItem>
+            <MenuItem icon={RotateCwIcon} onSelect={() => reload(current().id)}>
+              Reload agent
+            </MenuItem>
             <MenuSeparator />
             <StreamOverflowItems agentId={current().id} />
             <MenuSeparator />
@@ -226,21 +237,26 @@ export function TabMenuItems(props: {
         )}
       </If>
       <If when={props.onZoom != null}>
-        <MenuItem onSelect={() => props.onZoom?.()}>Zoom pane</MenuItem>
+        <MenuItem icon={ExpandIcon} onSelect={() => props.onZoom?.()}>
+          Zoom pane
+        </MenuItem>
       </If>
       <MenuItem
+        icon={ArrowLeftIcon}
         disabled={index() <= 0}
         onSelect={() => shell.requestClose(props.siblings.slice(0, index()))}
       >
         {props.vertical ? "Close tabs above" : "Close to the left"}
       </MenuItem>
       <MenuItem
+        icon={ArrowRightIcon}
         disabled={index() >= props.siblings.length - 1}
         onSelect={() => shell.requestClose(props.siblings.slice(index() + 1))}
       >
         {props.vertical ? "Close tabs below" : "Close to the right"}
       </MenuItem>
       <MenuItem
+        icon={CircleXIcon}
         disabled={props.siblings.length < 2}
         onSelect={() =>
           shell.requestClose(props.siblings.filter((p) => p.panelId !== props.panel.panelId))
@@ -248,7 +264,9 @@ export function TabMenuItems(props: {
       >
         Close others
       </MenuItem>
-      <MenuItem onSelect={() => shell.requestClose([props.panel])}>Close</MenuItem>
+      <MenuItem icon={CloseIcon} onSelect={() => shell.requestClose([props.panel])}>
+        Close
+      </MenuItem>
     </>
   );
 }
