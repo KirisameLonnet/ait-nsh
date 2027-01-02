@@ -1020,6 +1020,9 @@ const SUITES = {
             const listed = await direct((session) => session.request("agent.list.request", {}));
             const agent = listed.entries?.[0]?.agent;
             if (!agent?.id) throw new Error("no agent after turn 1");
+            if (agent.currentModeId !== "default") {
+              throw new Error(`expected Always Ask from the draft, got ${agent.currentModeId}`);
+            }
             const ctx = await direct((session) =>
               session.request("agent.model_preset.context.request", { agentId: agent.id }),
             );

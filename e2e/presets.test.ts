@@ -47,6 +47,10 @@ describe("model presets end-to-end against a real daemon", () => {
         await app.waitFor("label:Message", slow);
         // Wait for provider discovery (fake Claude reports Sonnet with low/high thinking).
         await app.waitFor("label:Sonnet high", slow);
+        await app.waitFor("label:Mode: Auto mode", slow);
+        await app.press("label:Mode: Auto mode");
+        await app.press("text:Always Ask");
+        await app.waitFor("label:Mode: Always Ask", slow);
       });
 
       await step("save current model as preset 'Focus'", async () => {

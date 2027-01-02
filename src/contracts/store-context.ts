@@ -289,6 +289,8 @@ const SEED_PROVIDERS: Record<string, readonly ProviderDescriptor[]> = {
       supportsPromptSuggestions: true,
       promptSuggestionsEnabled: true,
       supportsSessionImport: true,
+      modes: DEFAULT_AGENT_MODES,
+      defaultModeId: "acceptEdits",
       features: SEED_PROVIDER_FEATURES.anthropic,
       models: [
         {

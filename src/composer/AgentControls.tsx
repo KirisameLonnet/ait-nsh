@@ -182,8 +182,7 @@ export function AgentControls(props: AgentControlsProps) {
     const fallbackProv = defaultProvider();
     const providerId = current?.providerId ?? draft?.providerId ?? fallbackProv?.id ?? "";
     const models = providers().find((provider) => provider.id === providerId)?.models;
-    const modelId = current?.modelId ?? draft?.modelId ??
-      models?.find((item) => item.isDefault)?.id ?? models?.[0]?.id ?? "";
+    const modelId = current?.modelId ?? draft?.modelId ?? models?.[0]?.id ?? "";
     const thinkingOptionId = current?.thinkingOptionId ?? draft?.thinkingOptionId ?? "";
     return JSON.stringify([ownerKey(), providerId, modelId, thinkingOptionId]);
   });
