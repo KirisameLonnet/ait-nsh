@@ -95,8 +95,10 @@ export function AgentStatusIcon(props: {
     const kind = badge();
     if (!SUPPORTS_MASK_IMAGE || !kind || kind === "alert") return {};
     const radius = kind === "running" ? CLEAR.running : CLEAR.error;
+    // A gradient's center takes percentages only.
+    const center = `${(BADGE_CENTER / 14) * 100}%`;
     return {
-      maskImage: `radial-gradient(circle at ${BADGE_CENTER}px ${BADGE_CENTER}px, transparent ${radius}px, black ${radius + 0.5}px)`,
+      maskImage: `radial-gradient(circle at ${center} ${center}, transparent ${radius}px, black ${radius + 0.5}px)`,
     };
   };
   const at = (size: number): ViewStyle => ({

@@ -2,13 +2,14 @@
 // Already-installed provider IDs are filtered out; adding writes once to `daemon.config.set.request`
 // and offers `Check status` on unknown outcome without re-sending.
 
-import { computed, horizontalSizeClass, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { Button, SearchInput } from "@/ui";
 
 import { ACP_PROVIDER_CATALOG, type AcpCatalogEntry } from "./acp-catalog";
 import { useProvidersPort } from "./providers-port";
+import { SettingsEmpty, SettingsGroup, SettingsRow } from "./settings-ui";
 
 const UNKNOWN_OUTCOME = "The Host did not confirm the change. Check status to see what it holds.";
 
@@ -27,7 +28,6 @@ export interface ProviderCatalogListProps {
 export function ProviderCatalogList(props: ProviderCatalogListProps) {
   const store = AitStoreContext();
   const port = useProvidersPort();
-  const isCompact = computed(() => horizontalSizeClass() === "compact");
   const search = signal("");
   const installingId = signal<string | null>(null);
   const failure = signal<string | null>(null);
@@ -60,63 +60,46 @@ export function ProviderCatalogList(props: ProviderCatalogListProps) {
   };
 
   return (
-    <View class="gap-3">
-      <Text class="text-xs font-semibold text-muted-foreground">Add provider</Text>
-
-      <SearchInput
-        size="sm"
-        value={search()}
-        placeholder="Search providers"
-        accessibilityLabel="Search providers"
-        onValueChange={(value: string) => search.set(value)}
-      />
-
-      <If when={failure()}>
-        {(text) => (
-          <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
-            <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
-            <Button size="sm" variant="outline" onPress={checkStatus}>
-              Check status
-            </Button>
-          </View>
-        )}
-      </If>
-
+    <SettingsGroup
+      title="Add provider"
+      bare={available().length === 0}
+      beforeCard={
+        <View class="gap-2">
+          <SearchInput
+            size="sm"
+            value={search()}
+            placeholder="Search providers"
+            accessibilityLabel="Search providers"
+            onValueChange={(value: string) => search.set(value)}
+          />
+          <If when={failure()}>
+            {(text) => (
+              <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-muted px-4 py-2.5">
+                <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
+                <Button size="sm" variant="outline" onPress={checkStatus}>
+                  Check status
+                </Button>
+              </View>
+            )}
+          </If>
+        </View>
+      }
+    >
       <If
         when={available().length > 0}
-        else={
-          <View
-            class={
-              isCompact()
-                ? "rounded-lg bg-card p-4"
-                : "py-3"
-            }
-          >
-            <Text class="text-xs text-muted-foreground">No providers found</Text>
-          </View>
-        }
+        else={<SettingsEmpty message="No providers found" />}
       >
-        <View
-          class={
-            isCompact()
-              ? "gap-0.5 rounded-lg bg-card px-4 py-1.5"
-              : "gap-0.5 py-2"
-          }
-        >
-          <Each of={available()} key={(entry) => entry.id}>
-            {(entry) => (
-              <View class="flex-row items-center justify-between gap-3 py-2.5">
-                <View class="min-w-0 flex-1 gap-0.5">
-                  <View class="flex-row items-center gap-2">
-                    <Text class="line-clamp-1 text-sm font-medium text-foreground">
-                      {entry().title}
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">{entry().version}</Text>
-                  </View>
-                  <Text class="line-clamp-1 text-xs text-muted-foreground">
-                    {entry().description || entry().id}
-                  </Text>
-                </View>
+        <Each of={available()} key={(entry) => entry.id}>
+          {(entry) => (
+            <SettingsRow
+              title={entry().title}
+              badge={
+                <If when={entry().version}>
+                  {(ver) => <Text class="text-xs text-muted-foreground">{ver()}</Text>}
+                </If>
+              }
+              description={entry().description || entry().id}
+              trailing={
                 <Button
                   size="sm"
                   variant="outline"
@@ -124,13 +107,13 @@ export function ProviderCatalogList(props: ProviderCatalogListProps) {
                   accessibilityLabel={`Add ${entry().title}`}
                   onPress={() => void install(entry())}
                 >
-                  {installingId() === entry().id ? "Adding" : "Add"}
+                  {installingId() === entry().id ? "Adding…" : "Add"}
                 </Button>
-              </View>
-            )}
-          </Each>
-        </View>
+              }
+            />
+          )}
+        </Each>
       </If>
-    </View>
+    </SettingsGroup>
   );
 }

@@ -82,6 +82,12 @@ import {
   MessageTurnRow,
   type TimelineRow,
 } from "./MessageTurn";
+import {
+  computeTurnStates,
+  createWorkDetailExpansionStore,
+  resolveEffectiveWorkDetailLevel,
+  turnStateFor,
+} from "./work-details";
 import { registerAgentStreamController } from "./stream-actions";
 import { TimelineExport } from "./TimelineExport";
 import { ToolDetailBody } from "./ToolDetailViews";
@@ -121,11 +127,10 @@ interface OutlineEntry {
 }
 
 function rowSearchText(row: TimelineRow): string {
-  if (row.kind === "thought_group") {
-    return row.thoughts.map((t) => t.text).join("\n");
-  }
-  if (row.kind === "tool_group") {
-    return row.tools.map((t) => t.summary ?? t.toolName).join("\n");
+  if (row.kind === "work_group") {
+    return row.items
+      .map((item) => (item.kind === "thought" ? item.text : item.summary ?? item.toolName))
+      .join("\n");
   }
   const item = row.item;
   switch (item.kind) {
@@ -156,8 +161,7 @@ function rowSearchText(row: TimelineRow): string {
 
 function isTraceRow(row: TimelineRow): boolean {
   return (
-    row.kind === "thought_group" ||
-    row.kind === "tool_group" ||
+    row.kind === "work_group" ||
     (row.kind === "item" && (row.item.kind === "thought" || row.item.kind === "tool_call"))
   );
 }
@@ -240,6 +244,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const interaction = InteractionContext();
   let listRef: ListRef | undefined;
   const bottomHeightSig = signal(0);
+  const composerBoxSig = signal(0);
+  const viewportSig = signal(0);
 
   // The core decides whether the list follows its end; this view only reports and obeys.
   // A finger may stop near the end to follow again, a pointer has to reach it.
@@ -282,10 +288,17 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const outlineDesktopBounds = createScrollEdgeBounds();
   const outlineSheetBounds = createScrollEdgeBounds();
 
+  // Preserves manual expand/collapse choices across work-detail mode switches in O(1) per row.
+  const expansionStore = createWorkDetailExpansionStore();
+
   const agent = computed(() => store.agentById(props.agentId));
   const stream = computed(() => store.streamForAgent(props.agentId));
   const pendingPerms = computed(() => store.pendingPermissions(props.agentId));
   const btwSessions = computed(() => store.btwSessions(props.agentId));
+
+  const effectiveDetailLevel = computed(() =>
+    resolveEffectiveWorkDetailLevel(props.agentId, store.settings().toolDetailDensity),
+  );
 
   const allItems = computed<readonly StreamItem[]>(() => {
     const s = stream();
@@ -293,6 +306,13 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     if (s.tail.length === 0) return s.head;
     return [...s.tail, ...s.head];
   });
+
+  const turnStates = computed(() =>
+    computeTurnStates(allItems(), {
+      agentStatus: agent()?.status,
+      hasPendingPermission: pendingPerms().length > 0,
+    }),
+  );
 
   const rows = computed<readonly TimelineRow[]>(() =>
     groupStreamItemsToRows(allItems()),
@@ -439,6 +459,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   function resized(next: { content?: number; viewport?: number }) {
     contentHeight = next.content ?? contentHeight;
     viewportHeight = next.viewport ?? viewportHeight;
+    viewportSig.set(viewportHeight);
     if (viewportHeight > 0 && contentHeight > 0) {
       if (!hasScrolled && followingSig() && contentHeight > viewportHeight) {
         offsetNow = contentHeight - viewportHeight;
@@ -573,6 +594,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     clearDraftSeed: () => draftSeedSig.set(null),
     openBtw: () => btwOpenSig.set(true),
     onSent: () => goToEnd("messageSent"),
+    onBoxHeight: (height) => composerBoxSig.set(height),
     openTarget,
   };
 
@@ -963,6 +985,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               <MessageTurnRow
                 agentId={props.agentId}
                 row={row()}
+                turnState={turnStateFor(turnStates(), row().turnId)}
+                detailLevel={effectiveDetailLevel()}
+                expansionStore={expansionStore}
                 searchQuery={findOpenSig() ? findQuerySig() : undefined}
                 activeSearchMatchIndex={
                   activeHit()?.rowId === row().id ? activeHit()!.matchIndexInRow : null
@@ -990,7 +1015,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
         <ScrollEdgeFade
           edge="bottom"
           floating
-          inset={hasBottomTray() ? bottomHeightSig() : 0}
+          inset={bottomFadeInset()}
+          viewport={viewportSig()}
           active={!atBottomSig()}
         />
 
@@ -1194,6 +1220,16 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     );
   }
 
+  // The capsules above the message box are solid and narrow: what scrolls beside them stays sharp,
+  // and the fade begins at the box. Cards that fill the row count as chrome.
+  const bottomFadeInset = () => {
+    if (!hasBottomTray()) return 0;
+    const box = composerBoxSig();
+    const cards = isArchived() || pendingPerms().length > 0 || quotaResumeTarget() != null || syncFailed();
+    return box > 0 && !cards ? Math.min(bottomHeightSig(), box + trayPadding()) : bottomHeightSig();
+  };
+  const trayPadding = () => (isCompact() ? safeArea().bottom + 12 : 12);
+
   const hasBottomTray = () =>
     isArchived() ||
     pendingPerms().length > 0 ||
@@ -1233,8 +1269,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             <View
               style={{ pointerEvents: "box-none" }}
               onLayout={(e) => {
-                const pad = isCompact() ? safeArea().bottom + 12 : 12;
-                const h = Math.round(e.bounds.size.height) + pad;
+                const h = Math.round(e.bounds.size.height) + trayPadding();
                 if (h !== bottomHeightSig()) bottomHeightSig.set(h);
               }}
             >

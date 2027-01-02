@@ -16,10 +16,16 @@ import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
 import { DownloadToast } from "@/desktop/DownloadToast";
 import { setupApplicationMenu } from "@/desktop/menu";
 import { NoHost } from "@/hosts";
+import {
+  NotificationToaster,
+  NotificationWatchers,
+  notify,
+  restoreNotifications,
+} from "@/notifications";
 import { BotPortContext } from "@/panels/bots";
 import { QuickOpenModal } from "@/panels/files";
 import { newWorkspaceOpen, setNewWorkspaceOpen, setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
-import { Toaster, toast } from "@/ui";
+import { toast } from "@/ui";
 import { UsageTrayPublisher } from "@/usage";
 import { VoiceControlsContext } from "@/voice";
 
@@ -29,8 +35,9 @@ import { appPanel } from "./AppPanel";
 import { useShellCommands } from "./commands";
 import { CompactShell } from "./CompactShell";
 import { DesktopShell } from "./DesktopShell";
+import { closeDocks, displayedPanels } from "./dock-layout";
 import { ShortcutsDialog } from "./ShortcutsDialog";
-import { restoreShellState } from "./state";
+import { getDockLayout, restoreShellState } from "./state";
 import { TabDialogs } from "./TabMenu";
 import { TabletShell } from "./TabletShell";
 
@@ -41,6 +48,7 @@ export function shellMode(): ShellMode {
 
 export function AppShell() {
   restoreShellState();
+  void restoreNotifications();
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const commands = CommandRegistryContext();
@@ -57,7 +65,13 @@ export function AppShell() {
   // An action nobody awaits says why it failed.
   effect(() => {
     const message = store.actionError?.();
-    if (message) toast.error(message);
+    if (message) {
+      notify({
+        source: "system",
+        level: "error",
+        title: message,
+      });
+    }
   });
 
   // Picking another workspace leaves the settings page and the new-workspace page.
@@ -187,8 +201,43 @@ export function AppShell() {
         <If when={desktopAvailable}>
           <UsageTrayPublisher />
         </If>
+        <NotificationWatchers
+          getVisiblePanels={() => {
+            const workspaceId = store.activeWorkspaceId();
+            const serverId = store.activeServerId() ?? undefined;
+            if (!workspaceId) return [];
+            const open = store.openPanels(workspaceId, serverId);
+            if (mode() !== "desktop") {
+              const current = shell.currentPanel();
+              return current ? [current] : [];
+            }
+            const layout = getDockLayout(workspaceId, serverId);
+            if (!layout) {
+              const current = shell.currentPanel();
+              return current ? [current] : [];
+            }
+            const visible = store.settings().focusMode ? closeDocks(layout) : layout;
+            const shownIds = new Set(
+              displayedPanels({
+                center: visible.center,
+                left: visible.left?.open === false ? null : visible.left,
+                right: visible.right?.open === false ? null : visible.right,
+                bottom: visible.bottom?.open === false ? null : visible.bottom,
+              }),
+            );
+            return open.filter((p) => shownIds.has(p.panelId));
+          }}
+          onOpenTarget={(target, zone, at) => {
+            if (at) {
+              store.selectWorkspace(at.serverId, at.workspaceId);
+              store.openWorkspaceTarget(target, zone ?? "center", at);
+              return;
+            }
+            shell.open(target, zone);
+          }}
+        />
         <DownloadToast />
-        <Toaster />
+        <NotificationToaster />
       </View>
     </ShellContext.Provider>
   );

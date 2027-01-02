@@ -113,7 +113,7 @@ describe("scrolling and what survives a restart", () => {
       await app.hover("text:a second line");
       await app.press("label:Comment on line");
       await app.type("label:Review comment", REVIEW);
-      await app.press("text:Add comment");
+      await app.press("text:Comment");
       await see(REVIEW);
     });
 

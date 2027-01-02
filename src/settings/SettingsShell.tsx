@@ -325,7 +325,7 @@ export function SettingsShell(props: SettingsShellProps) {
 
   const renderDetailContent = (sel: SettingsSelection) => (
     <View
-      class="mx-auto w-full max-w-3xl px-4 pb-4"
+      class="mx-auto w-full max-w-[720px] px-4 pt-3 pb-4"
       onLayout={(event) => setSettingsPaneWidth(Math.round(event.bounds.size.width))}
     >
       <If when={sel.scope === "app"}>

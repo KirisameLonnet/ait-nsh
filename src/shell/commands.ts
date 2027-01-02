@@ -6,6 +6,7 @@ import { isAvailable as desktopAvailable, Menu as SystemMenu } from "nsh/desktop
 
 import {
   APP_SCOPE,
+  WORK_DETAIL_LEVELS,
   type CommandCategory,
   type CommandDescriptor,
   type CommandRegistryPort,
@@ -22,7 +23,11 @@ import {
 import { isGuestHost } from "@/hosts";
 import { mayWrite } from "@/hosts/shared-prefs";
 import { openShareSheet } from "@/sharing";
-import { getAgentStreamController } from "@/stream";
+import {
+  getAgentStreamController,
+  setSessionWorkDetailOverride,
+  WORK_DETAIL_LABELS,
+} from "@/stream";
 import { appearanceMode, setAppearance } from "@/theme";
 import { toast } from "@/ui";
 
@@ -328,17 +333,19 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
       when: () => activeController() != null,
       run: () => activeController()?.openFind(),
     },
-    {
-      id: "stream.toggle-tool-details",
-      title: "Toggle detailed tool output",
-      category: "agent",
-      when: hasWorkspace,
-      run: () =>
-        shell.store.updateSettings({
-          toolDetailDensity:
-            shell.store.settings().toolDetailDensity === "detailed" ? "overview" : "detailed",
-        }),
-    },
+    ...WORK_DETAIL_LEVELS.map(
+      (level): CommandDescriptor => ({
+        id: `stream.work-details.${level}`,
+        title: `Work details: ${WORK_DETAIL_LABELS[level]}`,
+        category: "agent",
+        when: hasWorkspace,
+        run: () => {
+          const currentAgentId = activeAgentId();
+          if (currentAgentId) setSessionWorkDetailOverride(currentAgentId, null);
+          shell.store.updateSettings({ toolDetailDensity: level });
+        },
+      }),
+    ),
     {
       id: "stream.btw",
       title: "Toggle /btw side question",

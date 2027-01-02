@@ -8,32 +8,59 @@ import { AitStoreContext } from "@/contracts";
 import type { AccessRule, HostShares, RecentDenial } from "@/contracts/host-settings";
 import { isGuestHost } from "@/hosts";
 import { HostSharingSheet } from "@/sharing";
-import { Badge, Button, Input } from "@/ui";
+import {
+  Badge,
+  Button,
+  ExternalLinkIcon,
+  IconButton,
+  Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  MoreIcon,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  tooltipBubble,
+  Trash2Icon,
+} from "@/ui";
 
 import {
   ALL_SHARES,
+  BLANK_EFFECTS,
+  BLANK_OPERATIONS,
+  BLANK_TIMES,
   buildSubject,
   type ClientKind,
   denialContext,
   denialLine,
+  groupName,
   KINDS,
   LABELS,
   MAX_RULES,
   OPERATIONS,
   permissionLabel,
   ruleEffect,
-  ruleSentence,
+  ruleHumanSentence,
   shareHint,
   shareLabel,
   SUBJECTS,
   type Target,
   TIMES,
-  groupName,
 } from "./access-model";
-import { HostCard, HostRow, HostSectionHeader, LoadError, Notice, WriteProblem } from "./common";
-import { ChoiceSelect } from "./select";
+import { LoadError, WriteProblem } from "./common";
 import { createHostData, createWriter, useHostSettingsPort } from "./state";
-import { SettingsDivider } from "../settings-ui";
+import {
+  type Choice,
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPageBody,
+  SettingsRow,
+  settingsCardPadX,
+} from "../settings-ui";
 
 interface Loaded {
   readonly rules: readonly AccessRule[];
@@ -41,14 +68,37 @@ interface Loaded {
   readonly shares: HostShares;
 }
 
-const choices = (values: readonly string[]) => values.map((value) => ({ value, label: LABELS[value] ?? value }));
+const SHARED_ACCESS_TIP =
+  "Guests cannot see or act on unshared resources. Guests cannot manage shares, Bots or schedules, and workspace access does not grant control of your Agents.";
 
-function Field(props: { readonly label: string; readonly children: import("nsh").JSX.Element }) {
+const ACCESS_RULES_TIP =
+  "Rules use host time. Global rules can only restrict custom permissions. Guests with legacy full Host access can still update, restart or stop the service.";
+
+/** Compact inline select used inside the fill-in-the-blank sentence builder. */
+function SentenceBlank(props: {
+  readonly label: string;
+  readonly value: string | null;
+  readonly options: readonly Choice[];
+  readonly disabled?: boolean;
+  readonly onChange: (next: string) => void;
+}) {
   return (
-    <View class="w-56 gap-1">
-      <Text class="text-xs text-muted-foreground">{props.label}</Text>
-      {props.children}
-    </View>
+    <Select
+      value={props.value}
+      disabled={props.disabled}
+      onValueChange={(next) => {
+        if (next != null && next !== props.value) props.onChange(next);
+      }}
+    >
+      <SelectTrigger size="sm" accessibilityLabel={props.label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <Each of={props.options} key={(option) => option.value}>
+          {(option) => <SelectItem value={option().value}>{option().label}</SelectItem>}
+        </Each>
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -56,15 +106,23 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
   const store = AitStoreContext();
   const port = useHostSettingsPort();
   const sharingOpen = signal(false);
+  const composerOpen = signal(false);
   const host = computed(() => store.hosts().find((one) => one.id === props.serverId));
   const hostName = computed(() => host()?.name ?? props.serverId);
   const isGuest = computed(() => isGuestHost(host()));
   const online = () => port.host(props.serverId).online;
   const data = createHostData<Loaded>(online, async () => {
     try {
-      const [rules, shares] = await Promise.all([port.accessRules(props.serverId), port.shares(props.serverId)]);
+      const [rules, shares] = await Promise.all([
+        port.accessRules(props.serverId),
+        port.shares(props.serverId),
+      ]);
       const accepted = shares.shares.filter((share) => share.state === "accepted" && share.shareId);
-      return { rules: rules.rules, denials: rules.recentDenials, shares: { ...shares, shares: accepted } };
+      return {
+        rules: rules.rules,
+        denials: rules.recentDenials,
+        shares: { ...shares, shares: accepted },
+      };
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(`Could not load sharing settings. ${detail}`);
@@ -88,54 +146,105 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
   const when = signal<AccessRule["when"]>("night");
   const requested = signal<"deny" | "allow">("deny");
 
-  const scopes = computed(() => [
-    { value: ALL_SHARES, label: "All shares" },
+  const subjectOptions: readonly Choice[] = SUBJECTS.map((value) => ({
+    value,
+    label: LABELS[value] ?? value,
+  }));
+  const kindOptions: readonly Choice[] = KINDS.map((value) => ({
+    value,
+    label: LABELS[value] ?? value,
+  }));
+  const effectOptions: readonly Choice[] = [
+    { value: "deny", label: BLANK_EFFECTS.deny },
+    { value: "allow", label: BLANK_EFFECTS.allow },
+  ];
+  const operationOptions: readonly Choice[] = OPERATIONS.map((value) => ({
+    value,
+    label: BLANK_OPERATIONS[value],
+  }));
+  const timeOptions: readonly Choice[] = TIMES.map((value) => ({
+    value,
+    label: BLANK_TIMES[value],
+  }));
+  const scopes = computed<readonly Choice[]>(() => [
+    { value: ALL_SHARES, label: "in all shares" },
     ...(data.value()?.shares.shares ?? []).map((share) => ({
       value: share.shareId ?? "",
-      label: `${shareLabel(share)} · ${groupName(data.value()!.shares, share.groupId)}`,
+      label: `in ${shareLabel(share)}`,
     })),
   ]);
-  const groups = computed(() =>
+  const groups = computed<readonly Choice[]>(() =>
     (data.value()?.shares.groups ?? []).map((group) => ({ value: group.groupId, label: group.name })),
   );
-  const scopeShare = computed(() => data.value()?.shares.shares.find((share) => share.shareId === scope()));
+  const scopeShare = computed(() =>
+    data.value()?.shares.shares.find((share) => share.shareId === scope()),
+  );
   const customScope = computed(() => typeof scopeShare()?.permission === "object");
   // A global rule cannot widen custom permissions.
   const effect = computed(() => (customScope() ? "deny" : requested()));
   const subject = computed(() => buildSubject(target(), id(), kind()));
   const shareId = () => (scope() === ALL_SHARES ? null : scope());
-  const preview = computed(() => {
-    const loaded = data.value();
-    if (!loaded) return "";
-    const sentence = ruleSentence(loaded.shares, loaded.denials, subject(), target(), operation(), shareId());
-    return when() === "always" ? sentence : `${sentence}, ${(LABELS[when()] ?? "").toLowerCase()}`;
-  });
-  const badId = () => (target() === "device" || target() === "user") && id().trim() !== "" && subject() === null;
+  const badId = () =>
+    (target() === "device" || target() === "user") && id().trim() !== "" && subject() === null;
   const full = () => (data.value()?.rules.length ?? 0) >= MAX_RULES;
-  const add = () => {
+
+  const resetDraft = () => {
+    target.set("everyone");
+    id.set("");
+    kind.set("web");
+    operation.set("write");
+    scope.set(ALL_SHARES);
+    when.set("night");
+    requested.set("deny");
+  };
+
+  const add = async () => {
     const loaded = data.value();
     const who = subject();
     if (!loaded || !who || full()) return;
-    void save([
+    const ok = await save([
       ...loaded.rules,
-      { subject: who, operation: operation(), shareId: shareId(), when: when(), allow: effect() === "allow" },
+      {
+        subject: who,
+        operation: operation(),
+        shareId: shareId(),
+        when: when(),
+        allow: effect() === "allow",
+      },
     ]);
+    if (ok) {
+      resetDraft();
+      composerOpen.set(false);
+    }
   };
-  const customNote = () =>
-    customScope() ||
-    (scope() === ALL_SHARES && data.value()?.shares.shares.some((share) => typeof share.permission === "object"));
+
+  const sharesList = () => data.value()?.shares.shares ?? [];
+  const rulesList = () => data.value()?.rules ?? [];
+  const denialsList = () => data.value()?.denials ?? [];
+  const hasCustomShare = computed(() =>
+    sharesList().some((share) => typeof share.permission === "object"),
+  );
+  const customNote = computed(
+    () => customScope() || (scope() === ALL_SHARES && hasCustomShare()),
+  );
+  const hasLegacyAccess = computed(() =>
+    sharesList().some((share) => share.permission === "operate"),
+  );
 
   return (
-    <View class="gap-7">
-      <HostSectionHeader description="Shares determine what guests can do. Rules can expand or restrict guest access without affecting you." />
+    <SettingsPageBody>
       <If when={!online()}>
-        <Notice text="This Host is unavailable. Connect to it to manage sharing." />
+        <SettingsGroup title="Shared access" bare>
+          <SettingsEmpty message="This Host is unavailable. Connect to it to manage sharing." />
+        </SettingsGroup>
       </If>
       <If when={data.error()}>
         {(message) => <LoadError message={message()} onRetry={() => void data.reload()} />}
       </If>
       <If when={online() && data.value() === undefined && data.error() == null}>
-        <Notice text="Loading…" />
+        <SettingsGroup title="Shared access">
+          <SettingsRow title="Loading…" />
+        </SettingsGroup>
       </If>
       <WriteProblem
         problem={writer.problem()}
@@ -146,19 +255,14 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
       />
 
       <If when={online() && data.value() !== undefined}>
-        <View class="gap-2">
-          <View class="flex-row flex-wrap items-center justify-between gap-2">
-            <Text class="text-sm font-semibold text-foreground">Default access from shares</Text>
+        <SettingsGroup
+          title="Shared access"
+          description="Shares set default guest access; rules override them."
+          tooltip={SHARED_ACCESS_TIP}
+          bare={sharesList().length === 0}
+          action={
             <If when={!isGuest()}>
-              <View class="flex-row items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  accessibilityLabel="Edit in Shared"
-                  onPress={() => store.openSettings("sharing", props.serverId)}
-                >
-                  Edit in Shared
-                </Button>
+              <View class="flex-row items-center gap-1.5">
                 <Button
                   size="sm"
                   variant="outline"
@@ -167,191 +271,233 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
                 >
                   Share…
                 </Button>
+                <Menu>
+                  <MenuTrigger
+                    size="sm"
+                    variant="ghost"
+                    icon={MoreIcon}
+                    accessibilityLabel="Sharing actions"
+                  />
+                  <MenuContent align="end">
+                    <MenuItem
+                      icon={ExternalLinkIcon}
+                      accessibilityLabel="Edit in Shared"
+                      onSelect={() => store.openSettings("sharing", props.serverId)}
+                    >
+                      Edit in Shared
+                    </MenuItem>
+                  </MenuContent>
+                </Menu>
               </View>
             </If>
-          </View>
-          <If when={(data.value()?.shares.shares.length ?? 0) > 0}>
-            <HostCard class="px-5 py-2">
-              <Each of={data.value()?.shares.shares ?? []} key={(share) => share.settingId}>
-                {(share) => (
-                  <HostRow
-                    title={shareLabel(share())}
-                    description={shareHint(data.value()!.shares, share())}
+          }
+        >
+          <If
+            when={sharesList().length > 0}
+            else={
+              <SettingsEmpty message="No active shares yet. Share a workspace, project, or this node." />
+            }
+          >
+            <Each of={sharesList()} key={(share) => share.settingId}>
+              {(share) => (
+                <SettingsRow
+                  title={shareLabel(share())}
+                  description={shareHint(data.value()!.shares, share())}
+                  trailing={
+                    <Badge size="sm">{permissionLabel(share().permission) ?? ""}</Badge>
+                  }
+                />
+              )}
+            </Each>
+          </If>
+        </SettingsGroup>
+
+        <SettingsGroup
+          title="Access rules"
+          description="Denials take priority and apply only to shared resources."
+          tooltip={ACCESS_RULES_TIP}
+          bare={rulesList().length === 0 && !composerOpen()}
+          action={
+            <If when={!composerOpen()}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={writer.busy() || full()}
+                onPress={() => composerOpen.set(true)}
+              >
+                Add rule
+              </Button>
+            </If>
+          }
+        >
+          <If when={rulesList().length === 0 && !composerOpen()}>
+            <SettingsEmpty message="No access rules yet." />
+          </If>
+
+          <If when={rulesList().length > 0}>
+            <Each
+              of={rulesList()}
+              key={(rule, index) => `${index}:${JSON.stringify(rule)}`}
+            >
+              {(rule, index) => {
+                const sentence = () =>
+                  ruleHumanSentence(data.value()!.shares, denialsList(), rule());
+                const detail = () =>
+                  rule().when === "always"
+                    ? ruleEffect(data.value()!.shares, rule())
+                    : `${LABELS[rule().when]} · ${ruleEffect(data.value()!.shares, rule())}`;
+                return (
+                  <SettingsRow
+                    title={sentence()}
+                    description={detail()}
+                    wrapTitle
+                    wrapDescription
                     trailing={
-                      <Badge size="sm" variant="outline">
-                        {permissionLabel(share().permission) ?? ""}
-                      </Badge>
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        icon={Trash2Icon}
+                        accessibilityLabel={`Remove · ${sentence()}`}
+                        tooltip={tooltipBubble("Remove")}
+                        disabled={writer.busy()}
+                        onPress={() =>
+                          void save(rulesList().filter((_, at) => at !== index()))
+                        }
+                      />
                     }
                   />
-                )}
-              </Each>
-            </HostCard>
+                );
+              }}
+            </Each>
           </If>
-          <Text class="text-xs text-muted-foreground">
-            {(data.value()?.shares.shares.length ?? 0) > 0
-              ? "Guests cannot see or act on unshared resources."
-              : "Use the menu on a workspace or project, or open Host settings to share a whole node."}
-          </Text>
-        </View>
 
-        <View class="gap-2">
-          <Text class="text-sm font-semibold text-foreground">Add rules to shared resources</Text>
-          <HostCard class="gap-3 p-5">
-            <View class="flex-row flex-wrap gap-2">
-              <Field label="Who">
-                <ChoiceSelect
+          <If when={composerOpen()}>
+            <View class="gap-3 py-3">
+              <View class="flex-row flex-wrap items-center gap-2">
+                <SentenceBlank
                   label="Who"
                   value={target()}
-                  options={choices(SUBJECTS)}
+                  options={subjectOptions}
                   onChange={(next) => {
                     target.set(next as Target);
                     id.set(next === "group" ? (groups()[0]?.value ?? "") : "");
                   }}
                 />
-              </Field>
-              <If when={target() === "group"}>
-                <Field label="Group">
-                  <ChoiceSelect label="Group" value={id() || null} options={groups()} onChange={(next) => id.set(next)} />
-                </Field>
-              </If>
-              <If when={target() === "kind"}>
-                <Field label="Client">
-                  <ChoiceSelect
+                <If when={target() === "group"}>
+                  <SentenceBlank
+                    label="Group"
+                    value={id() || null}
+                    options={groups()}
+                    onChange={(next) => id.set(next)}
+                  />
+                </If>
+                <If when={target() === "kind"}>
+                  <SentenceBlank
                     label="Client"
                     value={kind()}
-                    options={choices(KINDS)}
+                    options={kindOptions}
                     onChange={(next) => kind.set(next as ClientKind)}
                   />
-                </Field>
-              </If>
-              <Field label="Operation">
-                <ChoiceSelect
-                  label="Operation"
-                  value={operation()}
-                  options={choices(OPERATIONS)}
-                  onChange={(next) => operation.set(next as AccessRule["operation"])}
-                />
-              </Field>
-              <Field label="Scope">
-                <ChoiceSelect label="Scope" value={scope()} options={scopes()} onChange={(next) => scope.set(next)} />
-              </Field>
-              <Field label="When">
-                <ChoiceSelect
-                  label="When"
-                  value={when()}
-                  options={choices(TIMES)}
-                  onChange={(next) => when.set(next as AccessRule["when"])}
-                />
-              </Field>
-              <Field label="Effect">
-                <ChoiceSelect
+                </If>
+                <SentenceBlank
                   label="Effect"
                   value={effect()}
                   disabled={customScope()}
-                  options={choices(["deny", "allow"])}
+                  options={effectOptions}
                   onChange={(next) => requested.set(next as "deny" | "allow")}
                 />
-              </Field>
-            </View>
-            <If when={target() === "user" || target() === "device"}>
-              <View class="gap-1">
-                <Text class="text-xs text-muted-foreground">{LABELS[target()]}</Text>
-                <Input
-                  size="sm"
-                  accessibilityLabel={target() === "user" ? "User UUID" : "Device UUID"}
-                  value={id()}
-                  placeholder={`${LABELS[target()]} UUID`}
-                  onValueChange={(next) => id.set(next)}
+                <SentenceBlank
+                  label="Operation"
+                  value={operation()}
+                  options={operationOptions}
+                  onChange={(next) => operation.set(next as AccessRule["operation"])}
                 />
-                <If when={badId()}>
-                  <Text class="text-xs text-destructive">UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)</Text>
-                </If>
+                <SentenceBlank
+                  label="Scope"
+                  value={scope()}
+                  options={scopes()}
+                  onChange={(next) => scope.set(next)}
+                />
+                <SentenceBlank
+                  label="When"
+                  value={when()}
+                  options={timeOptions}
+                  onChange={(next) => when.set(next as AccessRule["when"])}
+                />
               </View>
-            </If>
-            <SettingsDivider />
-            <View class="flex-row items-center justify-between gap-3">
-              <View class="min-w-0 flex-1">
-                <Text class="text-xs text-muted-foreground">
-                  Preview: {preview()} → {LABELS[effect()]}
-                </Text>
-              </View>
-              <Button size="sm" disabled={subject() === null || writer.busy() || full()} onPress={add}>
-                Add rule
-              </Button>
-            </View>
-            <Text class="text-xs text-muted-foreground">
-              Denials take priority. Rules apply only to shared resources and use host time.
-            </Text>
-            <If when={customNote()}>
-              <Text class="text-xs text-muted-foreground">Global rules can only restrict custom permissions.</Text>
-            </If>
-          </HostCard>
 
-          <If when={(data.value()?.rules.length ?? 0) > 0}>
-            <HostCard class="px-5 py-2">
-              <Each of={data.value()?.rules ?? []} key={(rule, index) => `${index}:${JSON.stringify(rule)}`}>
-                {(rule, index) => {
-                  const sentence = () =>
-                    ruleSentence(
-                      data.value()!.shares,
-                      data.value()!.denials,
-                      rule().subject,
-                      "everyone",
-                      rule().operation,
-                      rule().shareId,
-                    );
-                  const detail = () =>
-                    rule().when === "always"
-                      ? ruleEffect(data.value()!.shares, rule())
-                      : `${ruleEffect(data.value()!.shares, rule())} · ${LABELS[rule().when]}`;
-                  return (
-                    <HostRow
-                      title={sentence()}
-                      description={detail()}
-                      trailing={
-                        <View class="flex-row items-center gap-2">
-                          <Badge size="sm" variant="outline">
-                            {rule().allow ? "Allow" : "Deny"}
-                          </Badge>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            accessibilityLabel={`Remove · ${sentence()}`}
-                            disabled={writer.busy()}
-                            onPress={() => void save(data.value()!.rules.filter((_, at) => at !== index()))}
-                          >
-                            Remove
-                          </Button>
-                        </View>
-                      }
-                    />
-                  );
-                }}
-              </Each>
-            </HostCard>
-          </If>
-          <Text class="text-xs text-muted-foreground">
-            Guests cannot manage shares, Bots or schedules. Workspace access does not grant control of your Agents.
-            Guests with legacy full Host access can still update, restart or stop the service. Read and write rules do
-            not restrict these three actions.
-          </Text>
-        </View>
-
-        <If when={(data.value()?.denials.length ?? 0) > 0}>
-          <View class="gap-2">
-            <Text class="text-sm font-semibold text-foreground">Recently blocked</Text>
-            <HostCard class="px-5 py-2">
-              <Each of={data.value()?.denials ?? []}>
-                {(denial) => (
-                  <HostRow
-                    title={denialLine(denial(), data.value()!.denials)}
-                    description={denialContext(data.value()!.shares, denial())}
-                    trailing={<View />}
+              <If when={target() === "user" || target() === "device"}>
+                <View class="gap-1">
+                  <Input
+                    size="sm"
+                    accessibilityLabel={target() === "user" ? "User UUID" : "Device UUID"}
+                    value={id()}
+                    placeholder={`${LABELS[target()]} UUID`}
+                    onValueChange={(next) => id.set(next)}
                   />
-                )}
-              </Each>
-            </HostCard>
-          </View>
+                  <If when={badId()}>
+                    <Text class="text-xs text-destructive">
+                      UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
+                    </Text>
+                  </If>
+                </View>
+              </If>
+
+              <If when={customNote()}>
+                <Text class="text-xs text-muted-foreground">
+                  Global rules can only restrict custom permissions.
+                </Text>
+              </If>
+
+              <View class="flex-row items-center justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={writer.busy()}
+                  onPress={() => {
+                    resetDraft();
+                    composerOpen.set(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={subject() === null || writer.busy() || full()}
+                  onPress={() => void add()}
+                >
+                  Save rule
+                </Button>
+              </View>
+            </View>
+          </If>
+        </SettingsGroup>
+
+        <If when={hasCustomShare() && !composerOpen()}>
+          <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>
+            Global rules can only restrict custom permissions.
+          </Text>
+        </If>
+        <If when={hasLegacyAccess()}>
+          <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>
+            Guests with legacy full Host access can still update, restart or stop the service. Read
+            and write rules do not restrict these three actions.
+          </Text>
+        </If>
+
+        <If when={denialsList().length > 0}>
+          <SettingsGroup title="Recently blocked">
+            <Each of={denialsList()}>
+              {(denial) => (
+                <SettingsRow
+                  title={denialLine(denial(), denialsList())}
+                  description={denialContext(data.value()!.shares, denial())}
+                  wrapTitle
+                  wrapDescription
+                />
+              )}
+            </Each>
+          </SettingsGroup>
         </If>
       </If>
 
@@ -363,6 +509,6 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
           onClose={() => sharingOpen.set(false)}
         />
       </If>
-    </View>
+    </SettingsPageBody>
   );
 }

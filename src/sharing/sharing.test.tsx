@@ -257,7 +257,7 @@ describe("Item 11: guest host hides sharing entry points", () => {
     connections.app.dispose();
 
     const rules = await start("guest", "hostAccessRules");
-    await rules.app.waitFor("Default access from shares");
+    await rules.app.waitFor("Shared access");
     expect(rules.app.shows("label:Share this node")).toBe(false);
     expect(rules.app.shows("label:Edit in Shared")).toBe(false);
     rules.app.dispose();

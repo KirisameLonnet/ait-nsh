@@ -4,9 +4,11 @@ import { effect, Scroll, Text, View } from "nsh";
 import { createNavStack } from "nsh/base";
 
 import { IconFocus, IconPanelRight, IconSettings, IconX, LeftSidebar, newWorkspaceOpen, NewWorkspacePage } from "@/sidebar";
+import { unreadNotificationCount } from "@/notifications";
 import { SettingsNav, SettingsPage, settingsSection } from "@/settings";
 import { SURFACE_TIER } from "@/theme";
 import {
+  BellIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
@@ -109,6 +111,20 @@ export function TabletShell() {
                     accessibilityLabel="Toggle explorer"
                     onPress={shell.toggleExplorer}
                   />
+                  <View class="relative">
+                    <IconButton
+                      icon={BellIcon}
+                      accessibilityLabel={
+                        unreadNotificationCount() > 0
+                          ? `Notifications (${unreadNotificationCount()} unread)`
+                          : "Notifications"
+                      }
+                      onPress={() => shell.open({ kind: "notifications" }, "center")}
+                    />
+                    <If when={unreadNotificationCount() > 0}>
+                      <View class="pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />
+                    </If>
+                  </View>
                   <IconButton
                     icon={IconSettings}
                     accessibilityLabel="Settings"

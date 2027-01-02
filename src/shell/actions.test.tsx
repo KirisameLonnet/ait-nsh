@@ -1,6 +1,18 @@
 import { describe, expect, test } from "nsh/test";
 
-import { APP_SCOPE, type DaemonClientPort, createMockAitStore, createMockDaemonClient, createPanelRegistry } from "@/contracts";
+import {
+  APP_SCOPE,
+  WORK_DETAIL_LEVELS,
+  type DaemonClientPort,
+  createMockAitStore,
+  createMockDaemonClient,
+  createPanelRegistry,
+} from "@/contracts";
+import {
+  clearSessionWorkDetailOverrides,
+  sessionWorkDetailOverride,
+  setSessionWorkDetailOverride,
+} from "@/stream";
 
 import { createShellActions } from "./actions";
 import { shellCommands } from "./commands";
@@ -122,6 +134,26 @@ describe("shell actions", () => {
       unregister();
       clearPaneZoomRestores();
     }
+  });
+
+  test("work details commands expose all four levels and clear active session override", () => {
+    clearSessionWorkDetailOverrides();
+    const { store, shell } = setUp();
+    const cmds = shellCommands(shell);
+    for (const level of WORK_DETAIL_LEVELS) {
+      expect(cmds.some((c) => c.id === `stream.work-details.${level}`)).toBe(true);
+    }
+    expect(cmds.some((c) => c.id === "stream.toggle-tool-details")).toBe(false);
+
+    setSessionWorkDetailOverride("agent-foundation", "compact");
+    const verbose = cmds.find((c) => c.id === "stream.work-details.verbose")!;
+    verbose.run();
+    expect(store.settings().toolDetailDensity).toBe("verbose");
+    expect(sessionWorkDetailOverride("agent-foundation")).toBe(null);
+
+    const compact = cmds.find((c) => c.id === "stream.work-details.compact")!;
+    compact.run();
+    expect(store.settings().toolDetailDensity).toBe("compact");
   });
 });
 

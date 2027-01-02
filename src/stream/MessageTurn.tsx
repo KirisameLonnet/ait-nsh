@@ -1,4 +1,4 @@
-import type { JSX } from "nsh";
+import type { Bounds, JSX } from "nsh";
 import { cleanup, Clipboard, computed, Image, openUrl, Scroll, signal, Text, token, View } from "nsh";
 import type { TextViewCodeBlock, TextViewLinkPressEvent, TextViewRange, TextViewRef } from "nsh/base";
 
@@ -58,9 +58,15 @@ import {
   formatDurationMs,
   ThinkingGroup,
   ToolCallGroup,
-  type ThoughtStreamItem,
-  type ToolCallStreamItem,
+  WorkGroup,
 } from "./ThinkingTrace";
+import {
+  groupStreamItemsToRows,
+  type TimelineRow,
+  type TurnActivityState,
+  type WorkDetailExpansionStore,
+  type WorkDetailLevel,
+} from "./work-details";
 import { formatClockTime, TurnChangesCard, TurnFooter } from "./TurnChangesFooter";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { QuotaFailureNotice } from "./QuotaResumeCard";
@@ -73,64 +79,7 @@ import { buildQuoteAttachment, fenceCode, fitsInQuote } from "./selection-quote"
 // Timeline Grouping & Search Helpers
 // ============================================================================
 
-export type TimelineRow =
-  | { readonly id: string; readonly turnId: string; readonly kind: "thought_group"; readonly thoughts: readonly ThoughtStreamItem[] }
-  | { readonly id: string; readonly turnId: string; readonly kind: "tool_group"; readonly tools: readonly ToolCallStreamItem[] }
-  | { readonly id: string; readonly turnId: string; readonly kind: "item"; readonly item: StreamItem };
-
-/**
- * Groups consecutive `thought` items within the same `turnId` into a single `thought_group`,
- * and consecutive `tool_call` items within the same `turnId` into a `tool_group` (for overview folding).
- */
-export function groupStreamItemsToRows(items: readonly StreamItem[]): readonly TimelineRow[] {
-  const rows: TimelineRow[] = [];
-
-  for (const item of items) {
-    const prev = rows[rows.length - 1];
-    if (item.kind === "thought") {
-      if (prev && prev.kind === "thought_group" && prev.turnId === item.turnId) {
-        rows[rows.length - 1] = {
-          ...prev,
-          thoughts: [...prev.thoughts, item],
-        };
-      } else {
-        rows.push({
-          id: `thought-group-${item.turnId}-${item.id}`,
-          turnId: item.turnId,
-          kind: "thought_group",
-          thoughts: [item],
-        });
-      }
-      continue;
-    }
-
-    if (item.kind === "tool_call") {
-      if (prev && prev.kind === "tool_group" && prev.turnId === item.turnId) {
-        rows[rows.length - 1] = {
-          ...prev,
-          tools: [...prev.tools, item],
-        };
-      } else {
-        rows.push({
-          id: `tool-group-${item.turnId}-${item.id}`,
-          turnId: item.turnId,
-          kind: "tool_group",
-          tools: [item],
-        });
-      }
-      continue;
-    }
-
-    rows.push({
-      id: item.id,
-      turnId: item.turnId,
-      kind: "item",
-      item,
-    });
-  }
-
-  return rows;
-}
+export { groupStreamItemsToRows, type TimelineRow };
 
 /** Finds all case-insensitive UTF-16 ranges of `query` inside `text`. */
 export function findSearchRanges(text: string, query: string): TextViewRange[] {
@@ -489,6 +438,9 @@ function UserAttachmentStrip(props: {
 export interface MessageTurnRowProps {
   readonly agentId: string;
   readonly row: TimelineRow;
+  readonly turnState?: TurnActivityState;
+  readonly detailLevel?: WorkDetailLevel;
+  readonly expansionStore?: WorkDetailExpansionStore;
   readonly searchQuery?: string;
   readonly activeSearchMatchIndex?: number | null;
   readonly waitingApproval?: boolean;
@@ -724,7 +676,7 @@ function UserMessageView(props: {
 
       {/* Quiet icon-driven tail row: short clock, rewind menu icon, copy icon */}
       <View class={`flex-row items-center ${iconActionGap()}`}>
-        <Text class="text-xs font-mono text-muted-foreground">
+        <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {formatClockTime(props.item.createdAt)}
         </Text>
         <If when={rewindScopes().length > 0}>
@@ -778,6 +730,8 @@ function AssistantMessageView(props: {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const selectedSig = signal("");
+  // Where the finished selection is, for its floating bar; none while the drag still extends it.
+  const selectionBox = signal<Bounds | null>(null);
   let textRef: TextViewRef | undefined;
 
   const agentInfo = computed(() => store.agentById(props.agentId));
@@ -858,78 +812,87 @@ function AssistantMessageView(props: {
 
   return (
     <ReadingCanvas variant="canvas" class="gap-2">
-      <TextView
-        ref={textRef}
-        markdown={props.item.markdown}
-        selectable
-        links="report"
-        options={{ streaming: props.item.streaming }}
-        streamingCaret={props.item.streaming ? true : undefined}
-        searchMatches={searchMatches()}
-        currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
-        contextMenu={[
-          { id: "openLink" },
-          { id: "copyLink" },
-          { id: "quote", label: "Quote" },
-          { id: "copy", label: "Copy" },
-          { id: "copyMessage", label: "Copy message" },
-          { id: "forkTab", label: "Fork in a new tab" },
-          { id: "forkWorkspace", label: "Fork in a new workspace" },
-        ]}
-        onSelectionChange={(event) => selectedSig.set(event.text)}
-        onContextMenuSelect={(event) => {
-          if (event.id === "quote") {
-            handleQuoteSelection();
-          } else if (event.id === "copyMessage") {
-            void Clipboard.write({ text: props.item.markdown }).catch(() =>
-              Clipboard.writeText(props.item.markdown),
-            );
-          } else if (event.id === "forkTab" || event.id === "forkWorkspace") {
-            const newWorkspace = event.id === "forkWorkspace";
-            void daemon
-              .forkAgent(props.agentId, { turnId: props.item.turnId, newWorkspace })
-              .then((forked) => {
-                if (!newWorkspace) {
-                  props.onOpenTarget?.({ kind: "agent", agentId: forked.id }, "center");
-                }
-              })
-              .catch((err) => {
-                toast.error("Failed to fork turn", {
-                  description: err instanceof Error ? err.message : String(err),
+      <View>
+        <TextView
+          ref={textRef}
+          markdown={props.item.markdown}
+          selectable
+          links="report"
+          options={{ streaming: props.item.streaming }}
+          streamingCaret={props.item.streaming ? true : undefined}
+          searchMatches={searchMatches()}
+          currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
+          contextMenu={[
+            { id: "openLink" },
+            { id: "copyLink" },
+            { id: "quote", label: "Quote" },
+            { id: "copy", label: "Copy" },
+            { id: "copyMessage", label: "Copy message" },
+            { id: "forkTab", label: "Fork in a new tab" },
+            { id: "forkWorkspace", label: "Fork in a new workspace" },
+          ]}
+          onSelectionChange={(event) => {
+            selectedSig.set(event.text);
+            selectionBox.set(event.dragging || !event.text ? null : (event.bounds ?? null));
+          }}
+          onContextMenuSelect={(event) => {
+            if (event.id === "quote") {
+              handleQuoteSelection();
+            } else if (event.id === "copyMessage") {
+              void Clipboard.write({ text: props.item.markdown }).catch(() =>
+                Clipboard.writeText(props.item.markdown),
+              );
+            } else if (event.id === "forkTab" || event.id === "forkWorkspace") {
+              const newWorkspace = event.id === "forkWorkspace";
+              void daemon
+                .forkAgent(props.agentId, { turnId: props.item.turnId, newWorkspace })
+                .then((forked) => {
+                  if (!newWorkspace) {
+                    props.onOpenTarget?.({ kind: "agent", agentId: forked.id }, "center");
+                  }
+                })
+                .catch((err) => {
+                  toast.error("Failed to fork turn", {
+                    description: err instanceof Error ? err.message : String(err),
+                  });
                 });
-              });
-          }
-        }}
-        onLinkPress={handleLinkPress}
-        renderImage={(image, ctx) => (
-          <AssistantReplyImage
-            src={image.src}
-            alt={image.alt ?? undefined}
-            title={image.title ?? undefined}
-            serverId={agentInfo()?.serverId}
-            workspaceRoot={workspaceRoot()}
-            width={typeof image.width === "number" ? image.width : undefined}
-            height={typeof image.height === "number" ? image.height : undefined}
-            inLink={ctx.link != null}
-          />
-        )}
-        renderCodeBlock={(block) => (
-          <StreamCodeBlock
-            block={block}
-            streaming={props.item.streaming}
-            renderMermaidSvg={props.renderMermaidSvg}
-            onQuoteCode={(code, language) =>
-              quotePassage(fenceCode(code, language), code)
             }
-          />
-        )}
-      />
-
-      <SelectionActionBar
-        text={selectedSig()}
-        onQuote={(text) => handleQuoteSelection(text)}
-        onClear={() => selectedSig.set("")}
-      />
+          }}
+          onLinkPress={handleLinkPress}
+          renderImage={(image, ctx) => (
+            <AssistantReplyImage
+              src={image.src}
+              alt={image.alt ?? undefined}
+              title={image.title ?? undefined}
+              serverId={agentInfo()?.serverId}
+              workspaceRoot={workspaceRoot()}
+              width={typeof image.width === "number" ? image.width : undefined}
+              height={typeof image.height === "number" ? image.height : undefined}
+              inLink={ctx.link != null}
+            />
+          )}
+          renderCodeBlock={(block) => (
+            <StreamCodeBlock
+              block={block}
+              streaming={props.item.streaming}
+              renderMermaidSvg={props.renderMermaidSvg}
+              onQuoteCode={(code, language) =>
+                quotePassage(fenceCode(code, language), code)
+              }
+            />
+          )}
+        />
+        <If when={selectionBox()}>
+          {(box) => (
+            <SelectionActionBar
+              text={selectedSig()}
+              bounds={box()}
+              onQuote={(text) => handleQuoteSelection(text)}
+              onClear={() => selectionBox.set(null)}
+            />
+          )}
+        </If>
+      </View>
 
       <If when={props.item.changes && props.item.changes.files.length > 0}>
         <TurnChangesCard
@@ -973,7 +936,7 @@ function TodoListItemView(props: {
     >
       <View class="flex-row items-center justify-between gap-2">
         <Text class="text-xs font-medium text-foreground">Tasks</Text>
-        <Text class="text-xs font-mono text-muted-foreground">
+        <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {`${completedCount()}/${props.item.items.length}`}
         </Text>
       </View>
@@ -1164,7 +1127,7 @@ function VoiceItemView(props: {
           <Text class="text-xs font-medium text-foreground">
             {isUser() ? "Voice" : "Spoke"}
           </Text>
-          <Text class="text-xs font-mono text-muted-foreground">
+          <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {formatDurationMs(props.item.durationMs)}
           </Text>
           <Badge
@@ -1275,14 +1238,16 @@ export function MessageTurnRow(props: MessageTurnRowProps) {
     >
       {(() => {
         const row = props.row;
-        if (row.kind === "thought_group") {
-          return <ThinkingGroup thoughts={row.thoughts} />;
-        }
-        if (row.kind === "tool_group") {
+        if (row.kind === "work_group") {
           return (
-            <ToolCallGroup
+            <WorkGroup
+              groupId={row.id}
               agentId={props.agentId}
-              tools={row.tools}
+              items={row.items}
+              closedByFollowingItem={row.closedByFollowingItem}
+              turnState={props.turnState}
+              detailLevel={props.detailLevel}
+              expansionStore={props.expansionStore}
               onOpenTarget={props.onOpenTarget}
             />
           );

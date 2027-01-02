@@ -41,6 +41,25 @@ describe("one base under the window and its menus", () => {
     expect(card.platformProps.macos?.backdrop.blending).toBe("withinWindow");
   });
 
+  test("a card over the conversation and its pill are see-through, and neither is outlined", () => {
+    const alpha = (color: unknown) => Number(/([\d.]+)\)$/.exec(String(color))?.[1] ?? Number.parseInt(String(color).slice(7, 9), 16) / 255);
+    for (const dark of [true, false]) {
+      const old = { os: "macos", version: "15.7", dark } as const;
+      const card = computeOverlayBackdropSurface(old);
+      expect(alpha(card.style.backgroundColor)).toBeLessThan(0.3);
+      expect(card.popupMacos?.backdrop).toEqual({ material: "hudWindow", blending: "behindWindow", state: "active" });
+      const pill = computeFloatingChromeSurface(old, "dock-pill");
+      expect(pill.platformProps.macos?.backdrop.blending).toBe("withinWindow");
+      expect(pill.style.backgroundColor).toBeUndefined();
+      expect(pill.style.borderWidth).toBe(0);
+
+      const glass = { os: "macos", version: "26.0", dark } as const;
+      expect(computeOverlayBackdropSurface(glass).style.glassEffect).toBe("regular");
+      expect(computeFloatingChromeSurface(glass, "dock-pill").style.glassEffect).toBe("regular");
+      expect(computeFloatingChromeSurface(glass, "dock-pill").style.borderWidth).toBe(0);
+    }
+  });
+
   test("the default theme keeps its approved tint, other palettes tint with their own color", () => {
     expect(computeBackdropTint(true, "#19191b", false)).toBe(PANE_TINT.dark);
     expect(computeBackdropTint(false, "#FAFAFA", false)).toBe(PANE_TINT.light);

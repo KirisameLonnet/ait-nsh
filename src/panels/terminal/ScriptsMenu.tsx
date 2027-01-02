@@ -6,6 +6,7 @@ import {
   resolvePreferredZone,
   type WorkspaceScriptDescriptor,
 } from "@/contracts";
+import { notify } from "@/notifications";
 import { updateBrowserTab } from "@/panels/browser";
 import {
   CopyIcon,
@@ -403,14 +404,34 @@ export function ScriptsPopoverBody(props: ScriptsPopoverBodyProps) {
       const client = sid ? daemon.forServer(sid) : daemon;
       await client.runWorkspaceScript(wsId, scriptId, action);
     } catch (error) {
+      const scriptName =
+        store.workspaceScripts(wsId, sid).find((s) => s.id === scriptId)?.name ?? "Script";
       if (isScriptUnknownOutcome(error)) {
+        const msg =
+          "Connection lost before the Host answered. The script state may have changed — check status before trying again.";
         scriptUnknownSig.update((map) => ({
           ...map,
-          [key]:
-            "Connection lost before the Host answered. The script state may have changed — check status before trying again.",
+          [key]: msg,
         }));
+        notify({
+          id: `script-action:${key}:${scriptId}`,
+          source: "script",
+          level: "error",
+          title: `${scriptName} state unknown`,
+          body: msg,
+          scope: { serverId: sid, workspaceId: wsId },
+        });
       } else {
-        setFailureFor(key, errorMessage(error));
+        const msg = errorMessage(error);
+        setFailureFor(key, msg);
+        notify({
+          id: `script-action:${key}:${scriptId}`,
+          source: "script",
+          level: "error",
+          title: `${scriptName} ${action} failed`,
+          body: msg,
+          scope: { serverId: sid, workspaceId: wsId },
+        });
       }
     } finally {
       scriptBusySig.update((map) => {

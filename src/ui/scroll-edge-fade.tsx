@@ -18,6 +18,11 @@ export interface ScrollEdgeFadeProps {
   readonly edge: ScrollEdge;
   /** Height of floating chrome overlapped by the scroll view at this edge (points). */
   readonly inset?: number;
+  /**
+   * Height of the scroll view (points). In a short one the fade past the chrome shrinks with it, so
+   * it does not take the few lines there are.
+   */
+  readonly viewport?: number;
   /** Surface token used for the translucent veil. Defaults to `"background"`. */
   readonly surfaceToken?: "background" | "card" | "popover" | "ait-sidebar";
   /** Hide the fade when the scroll view is already at this edge. Defaults to `true`. */
@@ -57,6 +62,12 @@ export function scrollEdgeMask(height: number, top: number, bottom: number): str
   return `linear-gradient(to bottom, ${from}, ${to})`;
 }
 
+/** How far a fade of `full` points runs past the chrome in a view `viewport` points tall. */
+export function scrollEdgeRun(full: number, viewport: number | undefined): number {
+  if (!viewport || viewport <= 0) return full;
+  return Math.min(full, Math.max(12, Math.round(viewport * 0.05)));
+}
+
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
   const overlaid = () => mobile() || props.floating === true;
@@ -68,7 +79,7 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
     }),
   );
   const active = () => props.active !== false;
-  const band = () => inset() + spec().extension;
+  const band = () => inset() + scrollEdgeRun(spec().extension, props.viewport);
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
   const surface = () => String(token(props.surfaceToken ?? "background"));
 

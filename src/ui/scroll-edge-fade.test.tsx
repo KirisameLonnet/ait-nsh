@@ -1,8 +1,15 @@
 import { describe, expect, test } from "nsh/test";
 
-import { scrollEdgeMask } from "./scroll-edge-fade";
+import { scrollEdgeMask, scrollEdgeRun } from "./scroll-edge-fade";
 
 describe("scroll-edge-fade", () => {
+  test("the fade past the chrome shrinks with a short view", () => {
+    expect(scrollEdgeRun(40, undefined)).toBe(40);
+    expect(scrollEdgeRun(40, 900)).toBe(40);
+    expect(scrollEdgeRun(40, 400)).toBe(20);
+    expect(scrollEdgeRun(40, 120)).toBe(12);
+  });
+
   test("scrollEdgeMask dissolves top and bottom bands cleanly", () => {
     expect(scrollEdgeMask(600, 0, 0)).toBeUndefined();
     expect(scrollEdgeMask(0, 44, 48)).toBeUndefined();

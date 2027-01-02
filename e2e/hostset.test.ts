@@ -78,16 +78,17 @@ describe("host settings against a real daemon", () => {
     await step("access rules: the daemon's answer is shown", async () => {
       await section("Access Rules");
       await app.waitUntil(
-        () => app.shows("Add rules to shared resources") || app.texts().join("\n").includes("Could not load sharing settings."),
+        () => app.shows("Access rules") || app.texts().join("\n").includes("Could not load sharing settings."),
         slow,
       );
       console.log(`access rules page: ${JSON.stringify(app.texts().filter((one) => one.includes("sharing") || one.includes("rules")))}`);
-      if (app.shows("Add rules to shared resources")) {
+      if (app.shows("Access rules")) {
         await press("text:Add rule");
-        await see("All guests write in all shares");
+        await press("text:Save rule");
+        await see("All guests can’t write in all shares");
         await section("Workspaces");
         await section("Access Rules");
-        await see("All guests write in all shares");
+        await see("All guests can’t write in all shares");
       }
     });
 

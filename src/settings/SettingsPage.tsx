@@ -292,6 +292,7 @@ export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
         }}
       >
         <Scroll
+          scrollbar={false}
           class="flex-1"
           onScroll={onScroll}
           contentStyle={{ paddingHorizontal: 8, paddingTop: headerHeight(), paddingBottom: 12 }}

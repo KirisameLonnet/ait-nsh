@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 
 describe("AgentSkillsSection", () => {
-  test("updates drifted skills after confirmation and allows uninstall", async () => {
+  test("updates drifted skills after confirmation and allows uninstall from the row menu", async () => {
     const app = await open("agent-skills.fixture.tsx", { width: 800, height: 600, platform: "linux" });
     await app.waitFor("Update available");
     app.onDialog((dialog) => {
@@ -12,6 +12,8 @@ describe("AgentSkillsSection", () => {
     await app.press("Update");
     await app.waitFor("text:last:reconcile");
     await app.waitFor("Installed");
+    await app.press("label:Orchestration skills actions");
+    await app.waitFor("Uninstall");
     await app.press("Uninstall");
     await app.waitFor("text:last:uninstall");
     await app.waitFor("Install");

@@ -13,6 +13,7 @@ import {
 import { createDesktopOpenerPort } from "../desktop/opener";
 import { daemonPort, useLocalDaemon } from "../hosts/local-daemon";
 import { hideSharedHosts, leaveHiddenHost, setActiveSharedAccount } from "../hosts/shared-prefs";
+import { setNotificationAccountKey } from "../notifications";
 import { syncBuiltIn } from "../settings/host-sync";
 import { createAgentProfilesPort } from "./agent-profiles";
 import { createAgentSkillsPort } from "./agent-skills";
@@ -63,7 +64,14 @@ export function createRuntime() {
   const importPreview = createImportSessionPreviewPort(Core);
   const fileWatch = createFileWatchPort(Core);
   const terminalRename = createTerminalRenamePort(Core);
-  const sharing = createSharingPort(Core, Account, { onAccountKey: setActiveSharedAccount });
+  const sharing = createSharingPort(Core, Account, {
+    onAccountKey: (account) => {
+      setActiveSharedAccount(account);
+      setNotificationAccountKey(
+        account.accountId ? `${account.centerUrl ?? ""}:${account.accountId}` : null,
+      );
+    },
+  });
   const downloads = createFileDownloadPort(Core);
   const opener = createDesktopOpenerPort();
 

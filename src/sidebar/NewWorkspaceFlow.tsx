@@ -61,6 +61,7 @@ import {
   PopoverTrigger,
   ScrollEdgeFade,
   SearchInput,
+  SettingsIcon,
   ShieldCheckIcon,
   Spinner,
   SquareTerminalIcon,
@@ -1039,6 +1040,7 @@ export function NewWorkspacePage() {
         </Each>
         <MenuSeparator />
         <MenuItem
+          icon={SettingsIcon}
           onSelect={() => {
             const id = serverId();
             setNewWorkspaceOpen(false);

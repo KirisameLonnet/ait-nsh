@@ -9,6 +9,7 @@ import {
   type PanelRegistryPort,
 } from "@/contracts";
 import { ComposerBar } from "@/composer";
+import { notificationsPanelRegistration } from "@/notifications";
 import { botPanelRegistration, botsPanelRegistration } from "@/panels/bots";
 import {
   browserPanelRegistration,
@@ -77,6 +78,8 @@ function renderBoundComposer(
       clearDraftSeed={slot.clearDraftSeed}
       openBtw={slot.openBtw}
       onAgentCreated={slot.onAgentCreated}
+      onSent={slot.onSent}
+      onBoxHeight={slot.onBoxHeight}
       voice={voice}
       onPickBrowserElement={() => {
         const targetId = slot.agentId ?? slot.draftId;
@@ -131,6 +134,7 @@ export function registerAllPanels(
   registry.register(sharingPanelRegistration);
   registry.register(botsPanelRegistration);
   registry.register(botPanelRegistration);
+  registry.register(notificationsPanelRegistration);
 
   // Extensible runtime hooks (may append or replace any registration)
   if (options?.extraRegistrations) {

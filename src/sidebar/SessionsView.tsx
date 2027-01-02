@@ -371,7 +371,7 @@ export function SessionsView(props: SessionsViewProps) {
                           .join(" · ")}
                       </Text>
                     </View>
-                    <Text class="shrink-0 text-xs font-mono text-muted-foreground">
+                    <Text class="shrink-0 text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                       {relativeTime(entry().updatedAt, nowSig())}
                     </Text>
                   </View>

@@ -29,7 +29,8 @@ export type WorkspaceTabTarget =
   | { readonly kind: "sessions"; readonly serverId?: string }
   | { readonly kind: "sharing" }
   | { readonly kind: "bots"; readonly workspaceId?: string; readonly serverId?: string }
-  | { readonly kind: "setup"; readonly workspaceId?: string };
+  | { readonly kind: "setup"; readonly workspaceId?: string }
+  | { readonly kind: "notifications" };
 
 export type WorkspaceTabKind = WorkspaceTabTarget["kind"];
 
@@ -59,6 +60,8 @@ export interface AgentComposerSlotProps {
   readonly openBtw: () => void;
   /** A message was sent from this composer. */
   readonly onSent?: () => void;
+  /** The height of the message box alone, without the capsules and notices above it. */
+  readonly onBoxHeight?: (height: number) => void;
   /** Draft tabs only: the first send created this agent; the draft tab hands over to it. */
   readonly onAgentCreated?: (agentId: string) => void;
   /** Opens a panel in the slot's workspace (browser element picking, diff jumps). */
@@ -109,6 +112,7 @@ export function isAppTarget(target: WorkspaceTabTarget): boolean {
     case "schedule":
     case "sessions":
     case "sharing":
+    case "notifications":
       return true;
     case "bots":
       return target.workspaceId == null;
@@ -126,6 +130,7 @@ export function workspaceTabTargetKey(target: WorkspaceTabTarget): string {
     case "schedule":
     case "notebook":
     case "setup":
+    case "notifications":
       return target.kind;
     case "draft":
       return `draft:${target.draftId}`;

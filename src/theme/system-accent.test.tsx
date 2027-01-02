@@ -274,13 +274,33 @@ describe("switch thumb", () => {
     expect(needsDarkDefaultSwitchTrackContrast(true, false)).toBe(false);
   });
 
-  test("light switch off-track uses a visible foreground wash rather than near-white", () => {
+  test("light and dark switch off-tracks use a visible foreground wash against card surfaces", () => {
     initThemeBus(BUILTIN_THEME_PRESETS);
     expect(applyThemeById(AIT_DEFAULT_PRESET.id)).toBe(true);
     setColorScheme("light");
-    const offFace = control("switch").trackOffFace;
-    expect(offFace).toContain("color-mix");
-    expect(offFace).toContain("26%");
+    const lightOffFace = control("switch").trackOffFace;
+    expect(lightOffFace).toContain("color-mix");
+    expect(lightOffFace).toContain("26%");
+
+    setColorScheme("dark");
+    const darkOffFace = control("switch").trackOffFace;
+    expect(darkOffFace).toContain("color-mix");
+    expect(darkOffFace).toMatch(/28(?:\.\d+)?%/);
+
+    // Verify dark off-track blended over the dark settings card (`ait-card-header`) achieves >= 1.5:1.
+    const cardHex = AIT_DEFAULT_PRESET.json.cssVars.dark["ait-card-header"] as string;
+    const fgHex = AIT_DEFAULT_PRESET.json.cssVars.dark.foreground as string;
+    const parse = (hex: string) => [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+    ] as const;
+    const [cr, cg, cb] = parse(cardHex);
+    const [fr, fg, fb] = parse(fgHex);
+    const mix = (c: number, f: number) => Math.round(c + (f - c) * 0.28).toString(16).padStart(2, "0");
+    const blended = `#${mix(cr, fr)}${mix(cg, fg)}${mix(cb, fb)}`;
+    expect(hexContrastRatio(blended, cardHex)).toBeGreaterThanOrEqual(1.5);
+    setColorScheme("light");
   });
 });
 
