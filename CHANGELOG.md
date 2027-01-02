@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Chained draft and terminal replacements keep their tab position. Copies in other split panes stay
+  open, and duplicate tabs within one pane keep the existing target's position.
+
 - Session import can filter by provider and preview reasoning and task lists. Task cards keep approval
   actions together at smaller widths.
 

@@ -915,11 +915,19 @@ export function createMockAitStore(): AitStorePort {
           ...map,
           [wKey]: (map[wKey] ?? [])
             .filter((p) => p.panelId === panelId || p.panelId !== next)
-            .map((p) =>
-              p.panelId === panelId
-                ? { ...p, panelId: next, target, replacedFromPanelId: panelId }
-                : p,
-            ),
+            .map((p) => {
+              if (p.panelId !== panelId) return p;
+              const prevChain =
+                p.replacedFromPanelIds ?? (p.replacedFromPanelId ? [p.replacedFromPanelId] : []);
+              const chain = prevChain.includes(panelId) ? prevChain : [...prevChain, panelId];
+              return {
+                ...p,
+                panelId: next,
+                target,
+                replacedFromPanelId: panelId,
+                replacedFromPanelIds: chain,
+              };
+            }),
         }));
         if (activePanelByWksSig()[wKey] === panelId) {
           activePanelByWksSig.update((map) => ({ ...map, [wKey]: next }));

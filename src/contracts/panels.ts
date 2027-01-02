@@ -91,6 +91,8 @@ export interface OpenWorkspacePanel {
   readonly title?: string;
   /** Previous panelId when this tab was replaced in place (draft -> agent, /clear, terminal request -> real id). */
   readonly replacedFromPanelId?: string;
+  /** Full replacement chain (oldest -> newest) when replaced multiple times before layout reconciliation. */
+  readonly replacedFromPanelIds?: readonly string[];
 }
 
 export interface SheetStackEntry {

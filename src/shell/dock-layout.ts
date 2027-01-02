@@ -9,6 +9,7 @@ export interface LayoutPanel {
   readonly panelId: string;
   readonly zone: PanelHostZone;
   readonly replacedFromPanelId?: string;
+  readonly replacedFromPanelIds?: readonly string[];
 }
 
 export type AllowedZonesResolver = (panelId: string) => readonly PanelHostZone[] | undefined;
@@ -483,11 +484,21 @@ export function enforceAllowedZones(
   };
 }
 
+function hasPanelInLayout(layout: DockAreaLayout, panelId: string): boolean {
+  return tabGroups(layout).some((group) => group.panels.includes(panelId));
+}
+
 function renameInNode(node: DockNode, fromId: string, toId: string): DockNode {
   if (node.type === "tabs") {
     if (!node.panels.includes(fromId)) return node;
-    const panels = node.panels.map((id) => (id === fromId ? toId : id));
-    return { ...node, panels };
+    const activeId = node.panels[node.activeIndex ?? 0];
+    const panels = node.panels.includes(toId)
+      ? node.panels.filter((id) => id !== fromId)
+      : node.panels.map((id) => (id === fromId ? toId : id));
+    const resolvedActive = activeId === fromId ? toId : activeId;
+    const nextIdx = resolvedActive ? panels.indexOf(resolvedActive) : -1;
+    const activeIndex = nextIdx >= 0 ? nextIdx : Math.min(node.activeIndex ?? 0, panels.length - 1);
+    return { ...node, panels, activeIndex };
   }
   let changed = false;
   const children = node.children.map((child) => {
@@ -500,7 +511,8 @@ function renameInNode(node: DockNode, fromId: string, toId: string): DockNode {
 
 /**
  * Renames `fromPanelId` to `toPanelId` in place across all regions of `layout`, keeping the exact
- * same group, tab position, and selection (`activeIndex`). Returns `layout` by identity if absent.
+ * same group, tab position, and selection (`activeIndex`). An existing target in the same tab bar
+ * keeps its position. Other tab bars retain their own copies of the target.
  */
 export function renamePanelInLayout(
   layout: DockAreaLayout,
@@ -508,6 +520,7 @@ export function renamePanelInLayout(
   toPanelId: string,
 ): DockAreaLayout {
   if (!fromPanelId || fromPanelId === toPanelId) return layout;
+  if (!hasPanelInLayout(layout, fromPanelId)) return layout;
   const center = renameInNode(layout.center, fromPanelId, toPanelId);
   const left = layout.left
     ? (() => {
@@ -553,12 +566,17 @@ export function reconcileLayout(
   let base = previous;
   if (base) {
     for (const panel of panels) {
-      if (
-        panel.replacedFromPanelId &&
-        panel.replacedFromPanelId !== panel.panelId &&
-        !keep.has(panel.replacedFromPanelId)
-      ) {
-        base = renamePanelInLayout(base, panel.replacedFromPanelId, panel.panelId);
+      const chain = panel.replacedFromPanelIds?.length
+        ? panel.replacedFromPanelIds
+        : panel.replacedFromPanelId
+          ? [panel.replacedFromPanelId]
+          : [];
+      for (let i = chain.length - 1; i >= 0; i -= 1) {
+        const fromId = chain[i]!;
+        if (fromId === panel.panelId || keep.has(fromId)) continue;
+        if (!hasPanelInLayout(base, fromId)) continue;
+        base = renamePanelInLayout(base, fromId, panel.panelId);
+        break;
       }
     }
   }

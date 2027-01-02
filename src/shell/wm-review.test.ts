@@ -25,6 +25,7 @@ import {
 } from "./state";
 import {
   reconcileLayout,
+  renamePanelInLayout,
   tabGroups,
 } from "./dock-layout";
 
@@ -423,6 +424,158 @@ describe("WM review findings", () => {
       expect(killed).toEqual(["term-right-1"]);
       expect(unzoomed).toBe(1);
       expect(getRightDockMeta(ws.id, ws.serverId).emptyOpen).toBe(false);
+    } finally {
+      stopZoom();
+    }
+  });
+
+  test("9. background draft to agent to draft or terminal replacements keep their pane, position and selection", () => {
+    for (const target of [
+      { kind: "draft" as const, draftId: "chain-2" },
+      { kind: "terminal" as const, terminalId: "chain-terminal" },
+    ]) {
+      resetDockLayoutMemory();
+      const store = createMockAitStore();
+      const ws = store.activeWorkspace()!;
+      store.openWorkspaceTarget({ kind: "changes_tree" }, "right");
+      store.openWorkspaceTarget({ kind: "draft", draftId: "chain-1" }, "center");
+      store.openWorkspaceTarget({ kind: "files" }, "right");
+      const saved = {
+        center: { type: "tabs" as const, panels: ["panel-agent-foundation"], activeIndex: 0 },
+        right: {
+          layout: {
+            type: "tabs" as const,
+            panels: ["panel-changes_tree", "panel-draft:chain-1", "panel-files"],
+            activeIndex: 1,
+          },
+          size: 320,
+          open: true,
+        },
+      };
+      store.replaceWorkspacePanel(ws.id, "panel-draft:chain-1", { kind: "agent", agentId: "chain-agent" }, ws.serverId);
+      store.replaceWorkspacePanel(ws.id, "panel-agent:chain-agent", target, ws.serverId);
+      const finalId = target.kind === "draft" ? "panel-draft:chain-2" : "panel-terminal:chain-terminal";
+      const panels = store.openPanels(ws.id, ws.serverId);
+      const after = reconcileLayout(saved, panels, { activeId: finalId });
+      expect(after.center).toEqual(saved.center);
+      expect(after.right?.layout).toEqual({
+        type: "tabs",
+        panels: ["panel-changes_tree", finalId, "panel-files"],
+        activeIndex: 1,
+      });
+      expect(reconcileLayout(after, panels, { activeId: finalId })).toBe(after);
+      const inactive = {
+        ...saved,
+        right: { ...saved.right, layout: { ...saved.right.layout, activeIndex: 0 } },
+      };
+      expect(reconcileLayout(inactive, panels, { activeId: "panel-changes_tree" }).right?.layout).toEqual({
+        type: "tabs",
+        panels: ["panel-changes_tree", finalId, "panel-files"],
+        activeIndex: 0,
+      });
+    }
+  });
+
+  test("10. replacing a tab preserves the same target in other panes and deduplicates inside its own strip", () => {
+    const targetId = "panel-terminal:existing";
+    const sourceId = "panel-terminal:1767225600005";
+    const layout = {
+      center: { type: "tabs" as const, panels: ["panel-agent-foundation"], activeIndex: 0 },
+      right: {
+        layout: { type: "tabs" as const, panels: [targetId, "panel-files"], activeIndex: 1 },
+        size: 320,
+        open: true,
+      },
+      bottom: {
+        layout: { type: "tabs" as const, panels: [sourceId, "panel-changes_tree"], activeIndex: 0 },
+        size: 240,
+        open: true,
+      },
+    };
+    const after = renamePanelInLayout(layout, sourceId, targetId);
+    expect(after.right).toBe(layout.right);
+    expect(after.bottom?.layout).toEqual({
+      type: "tabs",
+      panels: [targetId, "panel-changes_tree"],
+      activeIndex: 0,
+    });
+    expect(tabGroups(after).flatMap((group) => group.panels).filter((id) => id === targetId)).toHaveLength(2);
+    const afterChain = reconcileLayout(layout, [
+      { panelId: "panel-agent-foundation", zone: "center" },
+      { panelId: "panel-files", zone: "right" },
+      { panelId: "panel-changes_tree", zone: "bottom" },
+      {
+        panelId: targetId,
+        zone: "bottom",
+        replacedFromPanelId: "panel-draft:intermediate",
+        replacedFromPanelIds: [sourceId, "panel-draft:intermediate"],
+      },
+    ], { activeId: "panel-agent-foundation" });
+    expect(afterChain).toEqual(after);
+
+    const sameStrip = {
+      center: {
+        type: "tabs" as const,
+        panels: [sourceId, "panel-files", targetId, "panel-changes_tree"],
+        activeIndex: 0,
+      },
+    };
+    expect(renamePanelInLayout(sameStrip, sourceId, targetId).center).toEqual({
+      type: "tabs",
+      panels: ["panel-files", targetId, "panel-changes_tree"],
+      activeIndex: 1,
+    });
+  });
+
+  test("11. real client state retains background replacement history and excludes it from saved panels", async () => {
+    const storage = memoryStorage();
+    const scope = { serverId: "host-local", workspaceId: "wks-replacement" };
+    const client = createClientState(storage, () => scope);
+    await client.restore();
+    client.members.openWorkspaceTarget({ kind: "draft", draftId: "runtime-1" }, "bottom");
+    client.members.replaceWorkspacePanel(scope.workspaceId, "panel-draft:runtime-1", { kind: "agent", agentId: "runtime-agent" }, scope.serverId);
+    client.members.replaceWorkspacePanel(scope.workspaceId, "panel-agent:runtime-agent", { kind: "draft", draftId: "runtime-2" }, scope.serverId);
+    const panels = client.members.openPanels(scope.workspaceId, scope.serverId);
+    const saved = {
+      center: { type: "tabs" as const, panels: ["panel-files"], activeIndex: 0 },
+      bottom: {
+        layout: { type: "tabs" as const, panels: ["panel-draft:runtime-1"], activeIndex: 0 },
+        size: 240,
+        open: true,
+      },
+    };
+    const after = reconcileLayout(saved, [{ panelId: "panel-files", zone: "center" }, ...panels], { activeId: "panel-draft:runtime-2" });
+    expect(after.bottom?.layout).toEqual({ type: "tabs", panels: ["panel-draft:runtime-2"], activeIndex: 0 });
+    const persisted = storage.data.get("ait.workspaceLayout") ?? "";
+    expect(persisted).toContain("panel-draft:runtime-2");
+    expect(persisted.includes("replacedFromPanelId")).toBe(false);
+  });
+
+  test("12. cancelling terminal pane close preserves the zoom and the tab layout", () => {
+    resetDockLayoutMemory();
+    setCloseConfirm(null);
+    const store = createMockAitStore();
+    const ws = store.activeWorkspace()!;
+    store.openWorkspaceTarget({ kind: "terminal", terminalId: "term-cancel" }, "right");
+    const saved = {
+      center: { type: "tabs" as const, panels: ["panel-agent-foundation"], activeIndex: 0 },
+      right: {
+        layout: { type: "tabs" as const, panels: ["panel-terminal:term-cancel"], activeIndex: 0 },
+        size: 320,
+        open: true,
+      },
+    };
+    setDockLayout(ws.id, saved, ws.serverId);
+    let unzoomed = 0;
+    const stopZoom = registerPaneZoomRestore(ws.id, () => { unzoomed += 1; }, ws.serverId);
+    try {
+      const shell = createShellActions(store, createMockDaemonClient(), createPanelRegistry(), () => "desktop");
+      shell.closePane("panel-terminal:term-cancel");
+      expect(closeConfirmOptions()).toEqual({ closingPane: true });
+      setCloseConfirm(null);
+      expect(unzoomed).toBe(0);
+      expect(getDockLayout(ws.id, ws.serverId)).toEqual(saved);
+      expect(store.openPanels(ws.id, ws.serverId).some((panel) => panel.panelId === "panel-terminal:term-cancel")).toBe(true);
     } finally {
       stopZoom();
     }
