@@ -49,7 +49,9 @@ keyring-core = "1.1"
 android-native-keyring-store = { version = "2", default-features = false }
 apple-native-keyring-store = { version = "1", default-features = false }
 windows-native-keyring-store = { version = "1.1", default-features = false }
-zbus-secret-service-keyring-store = { version = "2.1", default-features = false, features = ["crypto-rust", "rt-tokio"] }
+# `rt-default` (not `rt-tokio`): `secret-service` 6.0 drives blocking calls with `zruntime::block_on`,
+# which deadlocks against `zbus/tokio`'s single-threaded `current_thread` runtime.
+zbus-secret-service-keyring-store = { version = "2.1", default-features = false, features = ["crypto-rust", "rt-default"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "getrandom", "std"] }
 sha2 = "0.11"
 

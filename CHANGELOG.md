@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On Linux desktops running a Secret Service keyring (such as `gnome-keyring`), the app no longer hangs
+  before opening its main window.
 - Work details has four levels (Compact, Standard, Detailed, Verbose), for every conversation in Settings or for
   one from its tab's menu; the "Toggle detailed tool output" command is gone. Failed steps, approvals and
   questions show at every level.
