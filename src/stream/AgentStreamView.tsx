@@ -124,20 +124,9 @@ interface SearchHit {
 }
 
 function rowReadingSeq(row: TimelineRow, items: readonly StreamItem[]): number | null {
-  const explicit =
-    row.kind === "item"
-      ? row.item.seq
-      : row.kind === "thought_group"
-        ? row.thoughts[0]?.seq
-        : row.tools[0]?.seq;
-  if (explicit !== undefined) return explicit;
-  const firstItem =
-    row.kind === "item"
-      ? row.item
-      : row.kind === "thought_group"
-        ? row.thoughts[0]
-        : row.tools[0];
+  const firstItem = row.kind === "item" ? row.item : row.items[0];
   if (!firstItem) return null;
+  if (firstItem.seq !== undefined) return firstItem.seq;
   const idx = items.indexOf(firstItem);
   return idx >= 0 ? idx + 1 : null;
 }

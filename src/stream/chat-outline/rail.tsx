@@ -237,7 +237,7 @@ export function ChatOutlineRail(props: ChatOutlineRailProps) {
       <If when={showRail()}>
         <View
           testID="chat-outline-rail"
-          role="tablist"
+          role="navigation"
           accessibilityLabel="Chat outline"
           style={{
             position: "absolute",
@@ -297,10 +297,13 @@ export function ChatOutlineRail(props: ChatOutlineRailProps) {
                   onMouseEnter={() => hoverIntent.pointAt(index())}
                 >
                   <View
-                    role="tab"
+                    role="button"
                     focusable
                     testID={`chat-outline-tick-${seq}`}
-                    accessibilityState={{ selected: tickState().active }}
+                    accessibilityState={{
+                      selected: tickState().active,
+                      current: tickState().active ? "location" : undefined,
+                    }}
                     accessibilityLabel={`${index() + 1} of ${props.prompts().length}: ${prompt().preview}`}
                     onPress={() => {
                       props.onJumpToPrompt(seq);
