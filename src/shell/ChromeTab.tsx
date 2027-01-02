@@ -2,7 +2,7 @@
 // the content's colour joined to what is below it, the others have no fill until the pointer is on
 // them and are told apart by short vertical rules.
 
-import { effect, token, View, type ViewRef } from "nsh";
+import { effect, token, View, type AnimatedNode, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 
 import type { OpenWorkspacePanel } from "@/contracts";
@@ -132,7 +132,7 @@ export function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
 export const FOOT = 6;
 
 /** The quarter curve between a tab's side and the top of its pane: a ring showing one corner. */
-function TabFoot(props: { side: "left" | "right" }) {
+function TabFoot(props: { side: "left" | "right"; opacity?: AnimatedNode | number }) {
   const size = FOOT * 4;
   return (
     <View
@@ -141,6 +141,7 @@ function TabFoot(props: { side: "left" | "right" }) {
         width: FOOT,
         height: FOOT,
         pointerEvents: "none",
+        ...(props.opacity !== undefined ? { opacity: props.opacity } : {}),
         ...(props.side === "left" ? { left: 0 } : { right: 0 }),
       }}
     >
@@ -184,6 +185,16 @@ export function ChromeTab(props: {
   /** Flush with the pane's own left edge (no prefix before it), which it continues straight up. */
   first: boolean;
   width: number;
+  /** Fixed inner width while entering/exiting so text never re-wraps or jitters during width animation. */
+  contentWidth?: number;
+  /** Animated transform/opacity style for the sliding active background plate. */
+  activePlateStyle?: StyleProp<ViewStyle>;
+  /** Animated opacity for the active tab's bottom corner feet during plate slide. */
+  footOpacity?: AnimatedNode | number;
+  /** Extra style for enter/exit opacity and scale on the tab slot. */
+  slotStyle?: StyleProp<ViewStyle>;
+  /** True while the tab is animating out after close. */
+  exiting?: boolean;
   edgeFade?: TabEdgeFade | null;
   tabRef?: (ref: ViewRef) => void;
   onActiveReveal?: () => void;
@@ -221,10 +232,12 @@ export function ChromeTab(props: {
   });
 
   const fade = () => props.edgeFade ?? null;
+  const clipping = () => props.contentWidth != null;
 
   return (
     <View
       testID={`chrome-tab-${props.panel.panelId}`}
+      accessibilityElementsHidden={props.exiting || undefined}
       ref={(node) => {
         rootRef = node;
         props.tabRef?.(node);
@@ -233,27 +246,44 @@ export function ChromeTab(props: {
         const w = event.bounds.size.width;
         const firstLayout = !laidOut && w > 0;
         if (w > 0) laidOut = true;
-        if ((firstLayout || pendingReveal) && props.active) {
+        if ((firstLayout || pendingReveal) && props.active && !props.exiting) {
           pendingReveal = false;
           revealSelf();
         }
       }}
       class="relative h-[32px] shrink-0 flex-row items-center"
-      style={{
-        width: props.width,
-        minWidth: props.width,
-        flexShrink: 0,
-        ...(fade()?.maskImage ? { maskImage: fade()!.maskImage! } : {}),
-      }}
+      style={[
+        {
+          width: props.width,
+          minWidth: props.width,
+          flexShrink: 0,
+          ...(clipping() ? { overflow: "hidden" } : {}),
+          ...(props.exiting ? { pointerEvents: "none" } : {}),
+          ...(fade()?.maskImage ? { maskImage: fade()!.maskImage! } : {}),
+        },
+        props.slotStyle,
+      ]}
       onAuxClick={(event) => {
-        if (event.button === "middle") props.onClose?.();
+        if (event.button === "middle" && !props.exiting) props.onClose?.();
       }}
     >
-      <If when={props.active}>
+      <If when={props.active && !props.exiting}>
+        <View
+          testID={`chrome-tab-active-plate-${props.panel.panelId}`}
+          class="absolute top-0 bottom-0 rounded-t-[10px] bg-background"
+          style={[
+            {
+              left: props.first ? 0 : FOOT,
+              right: FOOT,
+              pointerEvents: "none",
+            },
+            props.activePlateStyle,
+          ]}
+        />
         <If when={!props.first}>
-          <TabFoot side="left" />
+          <TabFoot side="left" opacity={props.footOpacity} />
         </If>
-        <TabFoot side="right" />
+        <TabFoot side="right" opacity={props.footOpacity} />
       </If>
       <View
         testID={`chrome-tab-body-${props.panel.panelId}`}
@@ -262,10 +292,13 @@ export function ChromeTab(props: {
           marginRight: FOOT,
           paddingLeft: TAB_PADDING_LEFT,
           paddingRight: TAB_PADDING_RIGHT,
+          ...(props.contentWidth != null
+            ? { width: Math.max(1, props.contentWidth - (props.first ? 0 : FOOT) - FOOT), flexShrink: 0 }
+            : {}),
         }}
-        class={`min-w-0 flex-1 flex-row items-center gap-1 ${
+        class={`${props.contentWidth != null ? "shrink-0" : "min-w-0 flex-1"} flex-row items-center gap-1 ${
           props.active
-            ? "h-full rounded-t-[10px] bg-background"
+            ? "h-full"
             : `mb-0.5 h-[28px] rounded-lg ${PANE_ROW.hover}`
         }`}
       >
