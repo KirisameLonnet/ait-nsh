@@ -12,10 +12,14 @@ import {
   Checkbox as BaseCheckbox,
   type CheckboxProps as BaseCheckboxProps,
   ContextMenu as BaseContextMenu,
+  ContextMenuContent as BaseContextMenuContent,
+  type ContextMenuContentProps as BaseContextMenuContentProps,
   type ContextMenuProps as BaseContextMenuProps,
   DialogContent as BaseDialogContent,
   type DialogContentProps,
   HoverCard as BaseHoverCard,
+  HoverCardContent as BaseHoverCardContent,
+  type HoverCardContentProps as BaseHoverCardContentProps,
   type HoverCardProps as BaseHoverCardProps,
   IconButton as BaseIconButton,
   type IconButtonProps as BaseIconButtonProps,
@@ -51,6 +55,8 @@ import {
   SegmentedControl as BaseSegmentedControl,
   type SegmentedControlProps,
   Select as BaseSelect,
+  SelectContent as BaseSelectContent,
+  type SelectContentProps as BaseSelectContentProps,
   type SelectProps as BaseSelectProps,
   Switch as BaseSwitch,
   type SwitchProps as BaseSwitchProps,
@@ -70,8 +76,9 @@ import {
   IS_APPLE_PLATFORM,
   activeThemeId,
   DEFAULT_THEME_ID,
+  modalSurfaceStyle,
   needsDarkDefaultSwitchTrackContrast,
-  overlaySurfaceStyle,
+  overlayBackdropSurface,
 } from "@/theme";
 
 import { CheckIcon } from "./icons";
@@ -390,19 +397,19 @@ export function SegmentedControl(props: SegmentedControlProps) {
 export function SheetContent(props: SheetContentProps) {
   const [own, rest] = split(props, ["side", "style"]);
   const sheetStyle = (): ViewStyle => {
-    if (!isMobileLayout()) return overlaySurfaceStyle();
+    if (!isMobileLayout()) return modalSurfaceStyle();
     const side = own.side ?? "bottom";
     const t = designTokens("mobile");
     const curve: ViewStyle = IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {};
     if (side === "bottom") {
       return {
-        ...overlaySurfaceStyle(),
+        ...modalSurfaceStyle(),
         borderTopLeftRadius: t.sheetTopRadius,
         borderTopRightRadius: t.sheetTopRadius,
         ...curve,
       };
     }
-    return { ...overlaySurfaceStyle(), ...curve };
+    return { ...modalSurfaceStyle(), ...curve };
   };
   return <BaseSheetContent {...rest} side={own.side} style={[sheetStyle(), own.style ?? null]} />;
 }
@@ -410,7 +417,7 @@ export function SheetContent(props: SheetContentProps) {
 export function DialogContent(props: DialogContentProps) {
   const [own, rest] = split(props, ["style"]);
   const dialogStyle = (): ViewStyle => ({
-    ...overlaySurfaceStyle(),
+    ...modalSurfaceStyle(),
     borderRadius: designTokens().dialogRadius,
     ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
   });
@@ -420,8 +427,29 @@ export function DialogContent(props: DialogContentProps) {
 export type PopoverContentProps = BasePopoverContentProps;
 
 export function PopoverContent(props: PopoverContentProps) {
-  const [own, rest] = split(props, ["style"]);
-  return <BasePopoverContent {...rest} style={[overlaySurfaceStyle(), own.style ?? null]} />;
+  const [own, rest] = split(props, ["style", "popupMacos"]);
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BasePopoverContent
+      {...rest}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      style={[surface().style, own.style ?? null]}
+    />
+  );
+}
+
+export type HoverCardContentProps = BaseHoverCardContentProps;
+
+export function HoverCardContent(props: HoverCardContentProps) {
+  const [own, rest] = split(props, ["style", "popupMacos"]);
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BaseHoverCardContent
+      {...rest}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      style={[surface().style, own.style ?? null]}
+    />
+  );
 }
 
 // ============================================================================
@@ -688,20 +716,64 @@ const MOBILE_MENU_ROW: ViewStyle = {
 };
 
 export function MenuContent(props: MenuContentProps) {
-  const [own, rest] = split(props, ["sideOffset", "collisionPadding", "minWidth", "popupStyle"]);
+  const [own, rest] = split(props, [
+    "sideOffset",
+    "collisionPadding",
+    "minWidth",
+    "popupStyle",
+    "popupMacos",
+  ]);
   const mobile = () => isMobileLayout();
+  const surface = computed(() => overlayBackdropSurface());
   return (
     <BaseMenuContent
       {...rest}
       sideOffset={own.sideOffset ?? (mobile() ? 8 : 4)}
       collisionPadding={own.collisionPadding ?? (mobile() ? 16 : undefined)}
       minWidth={own.minWidth ?? (mobile() ? 210 : undefined)}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
       popupStyle={[
         mobile()
-          ? { ...overlaySurfaceStyle(), padding: 6, maxWidth: 264, borderRadius: 14 }
-          : overlaySurfaceStyle(),
+          ? { ...surface().style, padding: 6, maxWidth: 264, borderRadius: 14 }
+          : surface().style,
         own.popupStyle ?? null,
       ]}
+    />
+  );
+}
+
+export type ContextMenuContentProps = BaseContextMenuContentProps;
+
+export function ContextMenuContent(props: ContextMenuContentProps) {
+  const [own, rest] = split(props, ["sideOffset", "collisionPadding", "popupStyle", "popupMacos"]);
+  const mobile = () => isMobileLayout();
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BaseContextMenuContent
+      {...rest}
+      sideOffset={own.sideOffset ?? (mobile() ? 8 : 4)}
+      collisionPadding={own.collisionPadding ?? (mobile() ? 16 : undefined)}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      popupStyle={[
+        mobile()
+          ? { ...surface().style, padding: 6, maxWidth: 264, borderRadius: 14 }
+          : surface().style,
+        own.popupStyle ?? null,
+      ]}
+    />
+  );
+}
+
+export type SelectContentProps = BaseSelectContentProps;
+
+export function SelectContent(props: SelectContentProps) {
+  const [own, rest] = split(props, ["popupStyle", "popupMacos"]);
+  const surface = computed(() => overlayBackdropSurface());
+  return (
+    <BaseSelectContent
+      {...rest}
+      popupMacos={own.popupMacos ?? surface().popupMacos}
+      popupStyle={[surface().style, own.popupStyle ?? null]}
     />
   );
 }

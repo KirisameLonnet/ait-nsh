@@ -133,7 +133,7 @@ export function createAitAppRoot(ports: AitAppPorts) {
                                                 <DesktopOpenerContext.Provider value={ports.opener ?? unsupportedDesktopOpener}>
                                                   <InteractionContext.Provider value={interaction ?? null}>
                                                     <VoiceControlsContext.Provider value={ports.voiceControls}>
-                                                      <View class="flex-1 bg-background selection:bg-primary/25">
+                                                      <View class="flex-1 selection:bg-primary/25">
                                                         <AppShell />
                                                         <BrowserResidency />
                                                       </View>

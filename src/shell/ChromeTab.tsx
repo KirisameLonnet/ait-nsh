@@ -127,8 +127,8 @@ export function ChromeTab(props: {
   panel: OpenWorkspacePanel;
   active: boolean;
   width: number;
-  /** Draws the rule on the tab's leading edge: both neighbours are at rest. */
-  divided: boolean;
+  /** Retained for call-site compatibility; tabs on the shared backdrop have no vertical rules. */
+  divided?: boolean;
   onHover: (hovered: boolean) => void;
   onClose?: () => void;
 }) {
@@ -138,7 +138,7 @@ export function ChromeTab(props: {
 
   return (
     <View
-      class="h-[34px] shrink-0 flex-row items-center"
+      class="h-[32px] shrink-0 flex-row items-center"
       style={{ width: props.width, minWidth: props.width, flexShrink: 0 }}
       onMouseEnter={() => {
         hovered.set(true);
@@ -153,14 +153,10 @@ export function ChromeTab(props: {
       }}
     >
       <View
-        style={{ pointerEvents: "none" }}
-        class={`absolute top-2 bottom-2 left-0 w-px ${props.divided ? "bg-muted-foreground/30" : ""}`}
-      />
-      <View
-        class={`h-full min-w-0 flex-1 flex-row items-center gap-1.5 pr-1.5 pl-2.5 ${
+        class={`min-w-0 flex-1 flex-row items-center gap-1.5 pr-1.5 pl-2.5 ${
           props.active
-            ? "rounded-t-[10px] bg-background"
-            : "mx-0.5 mb-1 h-[28px] rounded-lg group-hover:bg-ait-selected"
+            ? "h-full rounded-t-[10px] bg-background"
+            : "mb-0.5 h-[28px] rounded-lg hover:bg-foreground/8"
         }`}
       >
         <TabIcon panel={props.panel} active={props.active} />
@@ -170,13 +166,13 @@ export function ChromeTab(props: {
           trigger="hover"
           class={`text-[13px] ${props.active ? "text-foreground" : "text-muted-foreground"}`}
           fadeWidth={18}
-          surfaceToken={props.active ? "background" : hovered() ? "ait-selected" : "ait-hover"}
+          surfaceToken={props.active ? "background" : "ait-sidebar"}
         />
         <If when={props.onClose != null}>
           <BaseButton
             accessibilityLabel={`Close ${title()}`}
             hitSlop={5}
-            class={`h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full hover:bg-ait-selected ${
+            class={`h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full hover:bg-foreground/12 ${
               // An inactive tab's title has the button's room until the pointer is on the tab.
               props.active ? "" : "hidden group-hover:flex"
             }`}

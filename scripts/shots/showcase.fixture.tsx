@@ -928,7 +928,7 @@ function SceneView(props: { readonly scene: string }) {
                   <ProvidersPortContext.Provider value={showcaseProviders}>
                   <View
                     testID={`scene-${props.scene}`}
-                    class="min-h-0 flex-1 bg-background"
+                    class={`min-h-0 flex-1 ${/^(shell|running|split|tabs-|overlays-quickopen)/.test(props.scene) ? "bg-transparent" : "bg-background"}`}
                     style={{
                       backgroundColor:
                         props.scene === "blur"
@@ -1040,7 +1040,7 @@ void Storage.getItem("shots.scene").then((value) => {
 mount(() => (
   <Window id="main">
     {() => (
-      <View class="flex-1 bg-background">
+      <View class="flex-1 bg-transparent">
         <If when={activeScene()} else={<Text class="text-xs text-muted-foreground">Loading…</Text>}>
           {(scene) => <SceneView scene={scene()} />}
         </If>

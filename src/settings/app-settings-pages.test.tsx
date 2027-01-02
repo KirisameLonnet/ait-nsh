@@ -43,4 +43,32 @@ describe("AppSettingsPages real bindings", () => {
 
     app.dispose();
   });
+
+  test("Appearance omits Surface debug text and aligns the palette grid flush with other rows", async () => {
+    const app = await open("app-prefs.fixture.tsx", {
+      width: 900,
+      height: 820,
+      platform: "macos",
+    });
+    try {
+      await app.press("Tab Appearance");
+      await app.waitFor("Import JSON");
+      await app.waitFor("id:appearance-palette-grid");
+
+      // Debug tier string must not appear on the Appearance page.
+      expect(app.texts().join(" ")).not.toContain("Surface:");
+
+      // Palettes header must have normal breathing room above the first row of swatches.
+      const importBtn = app.layout("Import JSON")!;
+      const grid = app.layout("id:appearance-palette-grid")!;
+      expect(importBtn).not.toBeNull();
+      expect(grid).not.toBeNull();
+      expect(grid.y - (importBtn.y + importBtn.height)).toBeGreaterThanOrEqual(8);
+
+      // Right edge of the palette grid aligns flush with the Import JSON button.
+      expect(Math.abs(grid.x + grid.width - (importBtn.x + importBtn.width))).toBeLessThanOrEqual(2);
+    } finally {
+      app.dispose();
+    }
+  });
 });

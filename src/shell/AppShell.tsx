@@ -137,7 +137,7 @@ export function AppShell() {
 
   return (
     <ShellContext.Provider value={shell}>
-      <View class="flex-1 bg-background">
+      <View class={mode() === "desktop" ? "flex-1 bg-transparent" : "flex-1 bg-background"}>
         <If
           when={store.hosts().length > 0 || store.hostsReady?.() === false}
           else={<NoHost />}

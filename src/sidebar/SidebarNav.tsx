@@ -166,7 +166,7 @@ export function SidebarFooter() {
                   </Text>
                 </View>
               </MenuTrigger>
-              <MenuContent align="start">
+              <MenuContent side="top" align="start">
                 <MenuItem icon={IconSettings} onSelect={() => store.openSettings()}>
                   Settings
                 </MenuItem>
@@ -185,7 +185,7 @@ export function SidebarFooter() {
         </View>
         <Menu>
           <MenuTrigger variant="ghost" size={size()} icon={IconServer} accessibilityLabel="Hosts" />
-          <MenuContent align="end">
+          <MenuContent side="top" align="end">
             <Each of={store.hosts()} key={(host) => host.id}>
               {(host) => (
                 <MenuItem icon={IconServer} onSelect={() => store.openSettings("host", host().id)}>
@@ -213,7 +213,7 @@ export function SidebarFooter() {
               icon={IconHelp}
               accessibilityLabel="Help and support"
             />
-            <MenuContent align="end">
+            <MenuContent side="top" align="end">
               <MenuItem icon={IconImport} onSelect={importSession}>
                 Import session
               </MenuItem>

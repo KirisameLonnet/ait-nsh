@@ -25,13 +25,14 @@ import {
   orderHostsLocalFirst,
   useLocalDaemon,
 } from "@/hosts";
-import { PANE_ROW } from "@/theme";
+import { DESKTOP_TOKENS, IS_APPLE_PLATFORM, PANE_ROW } from "@/theme";
 import {
   ArrowLeftIcon,
   BellIcon,
   BotIcon,
   BoxesIcon,
   CodeXmlIcon,
+  createScrollEdgeBounds,
   FolderGit2Icon,
   GaugeIcon,
   GlobeIcon,
@@ -336,29 +337,47 @@ export function SettingsPage() {
   cleanup(unbind);
 
   return (
-    <ReadingCanvas class="relative min-h-0 flex-1">
+    <ReadingCanvas
+      class="relative min-h-0 flex-1 overflow-hidden"
+      style={{
+        borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+        ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+      }}
+    >
       <Each of={[key()]} key={(one) => one}>
-        {() => (
-          <Scroll class="flex-1">
-            <View
-              class="w-full max-w-[720px] self-center px-6 pt-6 pb-8"
-              onLayout={(event) => setSettingsPaneWidth(Math.round(event.bounds.size.width))}
-            >
-              <If when={selection().scope === "app"}>
-                <AppSettingsPageRouter section={selection().section as AppSettingsSectionId} />
-              </If>
-              <If when={selection().scope === "host"}>
-                <HostSettingsPageRouter
-                  serverId={serverOf(store)}
-                  section={selection().section as HostSettingsSectionId}
-                />
-              </If>
+        {() => {
+          const scrollBounds = createScrollEdgeBounds();
+          return (
+            <View class="relative min-h-0 flex-1">
+              <Scroll
+                class="flex-1"
+                onScroll={scrollBounds.onScroll}
+                onLayout={scrollBounds.onLayout}
+              >
+                <View
+                  class="w-full max-w-[720px] self-center px-6 pt-6 pb-12"
+                  onLayout={(event) => {
+                    setSettingsPaneWidth(Math.round(event.bounds.size.width));
+                    scrollBounds.onContentLayout(event);
+                  }}
+                >
+                  <If when={selection().scope === "app"}>
+                    <AppSettingsPageRouter section={selection().section as AppSettingsSectionId} />
+                  </If>
+                  <If when={selection().scope === "host"}>
+                    <HostSettingsPageRouter
+                      serverId={serverOf(store)}
+                      section={selection().section as HostSettingsSectionId}
+                    />
+                  </If>
+                </View>
+              </Scroll>
+              <ScrollEdgeFade edge="top" floating active={!scrollBounds.atTop()} />
+              <ScrollEdgeFade edge="bottom" floating active={!scrollBounds.atBottom()} />
             </View>
-          </Scroll>
-        )}
+          );
+        }}
       </Each>
-      <ScrollEdgeFade edge="top" />
-      <ScrollEdgeFade edge="bottom" />
     </ReadingCanvas>
   );
 }

@@ -7,6 +7,7 @@ import { Button } from "@/ui";
 
 import {
   AboutSettingsPage,
+  AppearanceSettingsPage,
   GeneralSettingsPage,
   LayoutSettingsPage,
   NotificationsSettingsPage,
@@ -15,7 +16,7 @@ import {
 initThemeBus(BUILTIN_THEME_PRESETS);
 
 const store = createMockAitStore();
-const tabSig = signal<"general" | "layout" | "notifications" | "about">("general");
+const tabSig = signal<"general" | "appearance" | "layout" | "notifications" | "about">("general");
 
 mount(() => (
   <Window id="main">
@@ -24,12 +25,16 @@ mount(() => (
         <View class="flex-1 gap-3 bg-background p-4">
           <View class="flex-row gap-2">
             <Button size="sm" onPress={() => tabSig.set("general")}>Tab General</Button>
+            <Button size="sm" onPress={() => tabSig.set("appearance")}>Tab Appearance</Button>
             <Button size="sm" onPress={() => tabSig.set("layout")}>Tab Layout</Button>
             <Button size="sm" onPress={() => tabSig.set("notifications")}>Tab Notifications</Button>
             <Button size="sm" onPress={() => tabSig.set("about")}>Tab About</Button>
           </View>
           <If when={tabSig() === "general"}>
             <GeneralSettingsPage />
+          </If>
+          <If when={tabSig() === "appearance"}>
+            <AppearanceSettingsPage />
           </If>
           <If when={tabSig() === "layout"}>
             <LayoutSettingsPage />

@@ -58,6 +58,10 @@ export interface FormFactorTokens {
   /** Single-line input / select / segmented control heights and radius (pt). */
   readonly inputHeight: Readonly<Record<ControlStep, number>>;
   readonly inputRadius: number;
+  /** Desktop inset gap between floating solid panels and window edges / sibling panels (pt). */
+  readonly windowPaneGap: number;
+  /** Corner radius of floating solid content panels resting on the window backdrop (pt). */
+  readonly windowPaneRadius: number;
 }
 
 /**
@@ -95,6 +99,8 @@ export const MOBILE_TOKENS: FormFactorTokens = Object.freeze({
   sectionHeaderBottom: 8,
   inputHeight: Object.freeze({ sm: 40, md: 44, lg: 48 }),
   inputRadius: 12,
+  windowPaneGap: 0,
+  windowPaneRadius: 0,
 });
 
 /**
@@ -133,6 +139,8 @@ export const DESKTOP_TOKENS: FormFactorTokens = Object.freeze({
   sectionHeaderBottom: 4,
   inputHeight: Object.freeze({ sm: 28, md: 28, lg: 36 }),
   inputRadius: 8,
+  windowPaneGap: 8,
+  windowPaneRadius: 12,
 });
 
 export interface SpringPhysics {

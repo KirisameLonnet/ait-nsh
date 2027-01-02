@@ -348,7 +348,7 @@ export function StatusBar() {
           const w = Math.round(event.bounds.size.width);
           if (w > 0) barWidth.set(w);
         }}
-        class="min-h-[30px] flex-row items-center gap-2 overflow-hidden px-3 py-1"
+        class="min-h-[30px] flex-row items-center gap-2 overflow-hidden bg-transparent py-1 pr-2 pl-1"
       >
         <View class="min-w-0 flex-1 flex-row items-center gap-3 overflow-hidden">
         {/* Host group: host (always on), cpu, memory, disk, network */}

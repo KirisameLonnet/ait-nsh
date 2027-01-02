@@ -1,7 +1,7 @@
 // Column headers. Where the window hides its title bar, `SplitViewHeader` becomes that title bar: it
 // drags the window and keeps clear of the system's window buttons.
 
-import type { JSX } from "nsh";
+import type { JSX, StyleProp, ViewStyle } from "nsh";
 
 import { SplitViewHeader } from "@/ui";
 
@@ -11,6 +11,7 @@ export function TitleBarChrome(props: {
   leading?: JSX.Element;
   trailing?: JSX.Element;
   class?: string;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <SplitViewHeader
@@ -19,6 +20,7 @@ export function TitleBarChrome(props: {
       leading={props.leading}
       trailing={props.trailing}
       class={props.class}
+      style={props.style}
     />
   );
 }
