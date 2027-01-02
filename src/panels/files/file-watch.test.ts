@@ -1,14 +1,35 @@
+import { Core } from "ait-client-core";
 import { describe, expect, test } from "nsh/test";
 
 import { createFileWatchPort } from "../../runtime/file-watch";
 
 describe("file watch port", () => {
+  test("watches an external absolute file on the requested Host using the same scope as reads", () => {
+    const calls: unknown[] = [];
+    const port = createFileWatchPort({
+      fileTarget: Core.fileTarget,
+      host: (serverId: string) => ({
+        subscribe: (method: string, params: unknown) => {
+          calls.push({ serverId, method, params });
+          return () => {};
+        },
+      }),
+    } as never);
+    port.watchFile("remote", "/repo", "/other-worktree/report.md", () => {});
+    expect(calls).toEqual([{
+      serverId: "remote",
+      method: "fs.file.subscribe.request",
+      params: { cwd: "/", path: "/other-worktree/report.md" },
+    }]);
+  });
+
   test("subscribes to fs.file.subscribe.request and notifies on updates and deletions", () => {
     const calls: { method: string; params: unknown }[] = [];
     let emit: ((event: unknown) => void) | undefined;
     let stopped = false;
 
     const port = createFileWatchPort({
+      fileTarget: Core.fileTarget,
       host: () => ({
         subscribe: (method: string, params: unknown, listener: (event: unknown) => void) => {
           calls.push({ method, params });

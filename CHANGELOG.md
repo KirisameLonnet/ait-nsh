@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- File links outside the workspace open, save and follow disk updates through the same Host. Host
+  permissions and protected directories still apply.
+
 - Chained draft and terminal replacements keep their tab position. Copies in other split panes stay
   open, and duplicate tabs within one pane keep the existing target's position.
 

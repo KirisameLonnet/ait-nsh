@@ -13,6 +13,7 @@ pub mod bridge;
 mod composer;
 mod core;
 mod error;
+mod files;
 mod follow;
 mod host;
 mod hub;
@@ -35,6 +36,7 @@ pub use crate::{
     account::*, agent::*, composer::*, core::*, follow::*, host::*, question::*, terminal::*,
     theme::*, timeline::*, tree::*,
 };
+pub use files::FileTarget;
 
 /// What `ait-client-core` exports to TSX.
 #[native_module("ait-client-core")]

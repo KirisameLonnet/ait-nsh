@@ -113,6 +113,25 @@ pub struct Core;
 
 #[module]
 impl Core {
+    /// Selects the Host-side scope for an explicitly opened file.
+    ///
+    /// Relative paths keep `workspace_root`. Absolute paths outside it use their filesystem
+    /// root, matching Ait's file preview. The caller keeps the workspace's Host, which still
+    /// enforces its permissions and protected directories. No local filesystem is consulted.
+    ///
+    /// # Arguments
+    /// `workspace_root` is the workspace directory on the selected Host. `path` is the file
+    /// explicitly opened on that Host.
+    ///
+    /// # Returns
+    /// The Host-side scope and requested path, without accessing a filesystem.
+    ///
+    /// # Errors
+    /// Returns `core_invalid_input` for invalid paths or relative paths without a rooted workspace.
+    pub fn file_target(workspace_root: String, path: String) -> Result<crate::FileTarget, JsError> {
+        Ok(crate::files::resolve(&workspace_root, &path)?)
+    }
+
     /// Loads the saved hosts and connects them. A second call does nothing.
     pub fn start(options: CoreOptions, cx: CallCx<'_>) -> Later<()> {
         // A reload ended the task everything runs in: begin again.

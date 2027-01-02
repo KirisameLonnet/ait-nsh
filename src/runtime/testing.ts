@@ -376,6 +376,7 @@ export function recordingCore() {
   };
   const core = {
     start: async () => {},
+    fileTarget: (cwd: string, path: string) => ({ cwd, path }),
     hosts: () => [
       { serverId: "s1", label: "one", status: "online", connections: [], features: [], isLocal: true, error: null },
     ],

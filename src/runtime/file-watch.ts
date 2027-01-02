@@ -9,7 +9,7 @@ export function createFileWatchPort(core: CorePort): FileWatchPort {
       let seenSnapshot = false;
       return core.host(serverId).subscribe(
         "fs.file.subscribe.request",
-        { cwd, path },
+        core.fileTarget(cwd, path),
         (event) => {
           if (event.type === "snapshot") {
             const initial = obj(obj(event.result).initial);

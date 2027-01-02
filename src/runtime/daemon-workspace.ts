@@ -463,7 +463,9 @@ export function createWorkspaceActions(
       return entries.length > 0 ? entries : list(answer.directories).map(String).filter(Boolean);
     },
     async listDirectory(workspaceId, dirPath) {
-      const answer = await inDirectory(workspaceId, "fs.explorer.request", { path: dirPath || ".", mode: "list" });
+      const place = workspace(workspaceId);
+      const target = context.deps.core.fileTarget(place.directory, dirPath || ".");
+      const answer = await send(place.serverId, "fs.explorer.request", { ...target, mode: "list" });
       return list(obj(answer.directory).entries).map((raw) => {
         const entry = obj(raw);
         return {
@@ -487,9 +489,10 @@ export function createWorkspaceActions(
     },
     async readFile(workspaceId, path) {
       const place = workspace(workspaceId);
+      const target = context.deps.core.fileTarget(place.directory, path);
       const file = await context
         .host(place.serverId)
-        .readFile({ cwd: place.directory, path, mode: "file", acceptBinary: true });
+        .readFile({ ...target, mode: "file", acceptBinary: true });
       const binary = file.encoding === "binary";
       memory.set(`${place.key}\n${path}`, { modifiedAt: file.modifiedAt, revision: file.revision ?? undefined });
       return {
@@ -505,9 +508,9 @@ export function createWorkspaceActions(
       const id = `${place.key}\n${path}`;
       const known = memory.get(id);
       if (!known) throw failure("core_invalid_input", "Read the file before writing it.");
+      const target = context.deps.core.fileTarget(place.directory, path);
       const answer = await send(place.serverId, "fs.file.write.request", {
-        cwd: place.directory,
-        path,
+        ...target,
         content,
         expectedModifiedAt: known.modifiedAt,
         expectedRevision: known.revision === undefined ? undefined : expectedRevision,
@@ -521,8 +524,11 @@ export function createWorkspaceActions(
       return { revision: revision ?? modifiedAt, modifiedAt: time(modifiedAt) ?? 0 };
     },
     async createFileOrDir(workspaceId, path, isDir) {
-      const [parentPath, name] = split(path);
-      await inDirectory(workspaceId, "fs.entry.create.request", {
+      const place = workspace(workspaceId);
+      const target = context.deps.core.fileTarget(place.directory, path);
+      const [parentPath, name] = split(target.path);
+      await send(place.serverId, "fs.entry.create.request", {
+        cwd: target.cwd,
         parentPath,
         name,
         kind: isDir ? "directory" : "file",

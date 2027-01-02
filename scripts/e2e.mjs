@@ -148,6 +148,7 @@ const METHODS = [
   "provider.snapshot.get.request",
   "provider.presets.list.request",
   "provider.presets.save.request",
+  "fs.explorer.request",
   "agent.model_preset.context.request",
   "share.list.request",
   "share.set.request",
@@ -741,7 +742,106 @@ async function sharingSuite() {
   };
 }
 
+async function filesSuite() {
+  const captureDir = process.env.E2E_FILES_CAPTURE;
+  if (captureDir) mkdirSync(captureDir, { recursive: true });
+  const sibling = path.join(root, "other-worktree");
+  git("worktree", "add", "-q", "--detach", sibling);
+  const report = path.join(sibling, "report.md");
+  const reportText = "---\ntitle: Worktree report\n---\n\n# External report\n\nRead through the owning Host.\n";
+  writeFileSync(report, reportText);
+  const protectedFile = path.join(data, "file-test-state.md");
+  writeFileSync(protectedFile, "# Private daemon state\n\nmust stay hidden\n");
+  const remoteData = path.join(root, "peer-data");
+  mkdirSync(remoteData);
+  const hostScopedFile = path.join(remoteData, "host-scoped.md");
+  writeFileSync(hostScopedFile, "# Visible on the first Host\n\nNever a fallback from the peer.\n");
+  const peerPort = await freePort();
+  if (peerPort === 7316) throw new Error("refusing the default port");
+  const peerLog = path.join(root, "peer.log");
+  const peer = spawn(aitd, ["--data-dir", remoteData, "--listen", `127.0.0.1:${peerPort}`, "run"], {
+    env: {
+      HOME: home,
+      PATH: "/usr/bin:/bin",
+      AIT_SERVER_TOKEN: token,
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent",
+      ...providers(),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const peerClosed = new Promise((resolve) => peer.once("close", resolve));
+  const stopPeer = async () => {
+    if (peer.exitCode === null) peer.kill("SIGTERM");
+    const force = setTimeout(() => peer.kill("SIGKILL"), 10_000);
+    try {
+      await peerClosed;
+    } finally {
+      clearTimeout(force);
+    }
+  };
+  for (const stream of [peer.stdout, peer.stderr]) stream.on("data", (chunk) => appendFileSync(peerLog, chunk));
+  try {
+    await new Promise((resolve, reject) => {
+      const readers = [peer.stdout, peer.stderr].map((input) => createInterface({ input }));
+      const finish = (error) => {
+        clearTimeout(deadline);
+        for (const reader of readers) reader.close();
+        peer.off("exit", exited);
+        peer.off("error", finish);
+        if (error) reject(error);
+        else resolve();
+      };
+      const exited = (code, signal) => finish(new Error(`file peer exited before readiness (${code ?? signal})`));
+      const deadline = setTimeout(() => finish(new Error("file peer did not report readiness")), 30_000);
+      for (const reader of readers) reader.on("line", (line) => {
+        if (line.includes("daemon ready")) finish();
+      });
+      peer.once("exit", exited);
+      peer.once("error", finish);
+    });
+    (await connect(peerPort)).close();
+    const peerWorkspaceId = await direct(async (session) => {
+      const added = await session.request("project.add.request", { cwd: project });
+      const created = await session.request("workspace.create.request", {
+        idempotencyKey: "files-peer-workspace",
+        source: { kind: "directory", path: project, projectId: added.project.projectId },
+      });
+      if (!created.workspace) throw new Error(`peer workspace: ${created.error}`);
+      return created.workspace.id;
+    }, peerPort);
+    const scoped = await direct((session) => session.request("fs.explorer.request", {
+      cwd: project, path: report, mode: "file",
+    }));
+    if (!scoped.error?.includes("Access outside of workspace")) {
+      throw new Error("the original workspace scope must reject the sibling worktree");
+    }
+    console.log("daemon reproduced the original sibling-worktree rejection");
+    return {
+      values: { workspaceId, workspaceRoot: project, report, protectedFile, hostScopedFile, peerPort, peerWorkspaceId, captureDir },
+      requests: {
+        "@@file-external-change": async () => writeFileSync(report, `${reportText}\nUpdated outside the editor.\n`),
+      },
+      verify() {
+        const saved = readFileSync(report, "utf8");
+        if (!saved.includes("Saved through the owning Host")) throw new Error("external file edit was not saved");
+        if (!readFileSync(protectedFile, "utf8").includes("must stay hidden")) {
+          throw new Error("the protected test file changed");
+        }
+      },
+      close: stopPeer,
+    };
+  } catch (error) {
+    await stopPeer();
+    throw error;
+  }
+}
+
 const SUITES = {
+  files: {
+    file: "e2e/files.test.ts",
+    setup: filesSuite,
+    args: process.env.E2E_FILES_CAPTURE ? ["--target", "linux", "--headless"] : [],
+  },
   account: { file: "e2e/account.test.ts", setup: accountSuite },
   sharing: { file: "e2e/sharing.test.ts", fakeProvider: true, seeded: false, setup: sharingSuite },
   shell: {
@@ -1206,7 +1306,7 @@ async function run(name) {
     return status;
   } finally {
     proxy?.close();
-    own?.close?.();
+    await own?.close?.();
     await stopDaemon();
     // A daemon the app started outlives it, as after a crash: this run's own end here.
     // Its terminal hosts too: everything that names this run's directory.

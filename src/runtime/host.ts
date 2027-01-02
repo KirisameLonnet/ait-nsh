@@ -8,6 +8,7 @@ import { obj, str } from "./wire";
 export type CorePort = Pick<
   typeof Core,
   | "start"
+  | "fileTarget"
   | "hosts"
   | "onHosts"
   | "addHost"
