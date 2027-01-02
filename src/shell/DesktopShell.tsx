@@ -1,7 +1,7 @@
 // Desktop: resizable sidebar, a WM-style `DockArea` where every panel kind can live, tab, and split
 // freely in center / right / bottom (strictly isolated per (serverId, workspaceId)), and status bar.
 
-import type { JSX, ViewRef, ViewStyle } from "nsh";
+import type { JSX, Signal, ViewRef, ViewStyle } from "nsh";
 import { batch, cleanup, computed, effect, signal, Text, untracked, View, windowSize } from "nsh";
 import {
   TitleBar,
@@ -88,6 +88,8 @@ import {
   TabBarPrefixSpacer,
   useTitleBarInsetMotion,
 } from "./sidebar-motion";
+import { createSplitMotion, SplitExitGhosts } from "./split-motion";
+import { createTabMotion } from "./tab-motion";
 import {
   anchorPanelIdFor,
   getDockLayout,
@@ -130,6 +132,13 @@ interface CollapsedPrefixBudget {
   readonly path: readonly string[];
   readonly pathMaxWidth: number;
   readonly reservedPrefixWidth: number;
+}
+
+interface WorkspaceStripMetrics {
+  readonly widths: Signal<ReadonlyMap<string, number>>;
+  readonly tools: Signal<ReadonlyMap<string, number>>;
+  readonly addButtons: Signal<ReadonlyMap<string, number>>;
+  readonly naturalTextWidths: Signal<ReadonlyMap<string, number>>;
 }
 
 export interface StripGeometrySnapshot {
@@ -225,7 +234,80 @@ export function DesktopShell(props?: { readonly backdropStyle?: ViewStyle }) {
   const tabbed = () => !newWorkspaceOpen() && !appPanel(store) && workspaceScopes().length > 0;
   const paneGap = DESKTOP_TOKENS.windowPaneGap;
   const closedNavWidth = signal(0);
-  const collapsedBudget = signal<CollapsedPrefixBudget | null>(null);
+  const stripMetrics: WorkspaceStripMetrics = {
+    widths: signal<ReadonlyMap<string, number>>(new Map()),
+    tools: signal<ReadonlyMap<string, number>>(new Map()),
+    addButtons: signal<ReadonlyMap<string, number>>(new Map()),
+    naturalTextWidths: signal<ReadonlyMap<string, number>>(new Map()),
+  };
+  const collapsedBudget = computed<CollapsedPrefixBudget | null>(() => {
+    if (sidebarShown() || settingsOpen() || !tabbed()) return null;
+    const scope = workspaceScopes()[0];
+    if (!scope) return null;
+    const wsPanels = store.openPanels(scope.workspaceId, scope.serverId);
+    const saved =
+      getDockLayout(scope.workspaceId, scope.serverId) ??
+      reconcileLayout(undefined, wsPanels, {
+        activeId: store.activePanelId(scope.workspaceId, scope.serverId),
+        anchorId: untracked(() => anchorPanelIdFor(scope.workspaceId, scope.serverId)),
+        reveal: false,
+      });
+    const base = focus() ? closeDocks(saved) : saved;
+    const current = applyViewportConstraintsToDockLayout(base, detailWidth());
+    const rightOpenNow =
+      current.right != null &&
+      (current.right.open ?? true) &&
+      tabGroups({ center: current.right.layout }).length > 0;
+    const top = rightOpenNow
+      ? [...topGroups(current.center), ...topGroups(current.right!.layout)]
+      : topGroups(current.center);
+    const leftmostGroup = top[0];
+    if (!leftmostGroup || leftmostGroup.panels.length === 0) return null;
+    const gKey = leftmostGroup.panels[0]!;
+    const shownId = leftmostGroup.panels[leftmostGroup.activeIndex ?? 0] ?? gKey;
+    const shownEntry = wsPanels.find((p) => p.panelId === shownId);
+    const closable = shownEntry ? shell.registry.get(shownEntry.target.kind)?.closable !== false : true;
+    const measuredText = stripMetrics.naturalTextWidths().get(shownId);
+    const textWidth = measuredText ?? estimateTabTitleWidth(shownEntry ? panelTitle(shell, shownEntry) : "");
+    const activeNatural = Math.min(TAB_MAX_WIDTH, chromeTabChromeWidth(false, true, closable) + textWidth);
+    const rightMetaNow = getRightDockMeta(scope.workspaceId, scope.serverId);
+    const rightEmptyNow =
+      !focus() && !rightOpenNow && rightMetaNow.emptyOpen && canExplorerDockFit(detailWidth());
+    const paneCount =
+      tabGroups({ center: current.center }).length +
+      (rightOpenNow ? tabGroups({ center: current.right!.layout }).length : 0) +
+      (current.bottom && (current.bottom.open ?? true)
+        ? tabGroups({ center: current.bottom.layout }).length
+        : 0);
+    const measuredPane = stripMetrics.widths().get(shownId);
+    const paneWidth =
+      measuredPane != null && measuredPane > 0
+        ? measuredPane
+        : paneCount <= 1 && detailWidth() > 0
+          ? Math.max(0, detailWidth() - paneGap * 2)
+          : 0;
+    const toolbarFixed =
+      STRIP_RESERVE +
+      (stripMetrics.tools().get(gKey) ?? TOOLS_WIDTH) +
+      (stripMetrics.addButtons().get(gKey) ?? NEW_TAB_WIDTH);
+    const chrome = titleBar();
+    const isRightmost = !rightEmptyNow && top.at(-1) === leftmostGroup;
+    const b = allocateHeaderPrefixBudget({
+      paneWidth,
+      fullPath: pagePath(shell),
+      showPrefix: true,
+      trafficLightsLeft: chrome.left,
+      trafficLightsRight: isRightmost ? chrome.right : 0,
+      sidebarToggleWidth: SIDEBAR_TOGGLE_PREFIX_WIDTH,
+      toolbarWidth: toolbarFixed,
+      activeTabNaturalWidth: activeNatural,
+    });
+    return {
+      path: b.path,
+      pathMaxWidth: b.pathMaxWidth,
+      reservedPrefixWidth: b.reservedPrefixWidth,
+    };
+  });
   const activeNavPath = computed(() => {
     if (sidebarShown() || settingsOpen() || !tabbed()) return pagePath(shell);
     return collapsedBudget()?.path ?? pagePath(shell);
@@ -360,17 +442,7 @@ export function DesktopShell(props?: { readonly backdropStyle?: ViewStyle }) {
                                 workspaceId={scope().workspaceId}
                                 sidebarCollapsed={!sidebarShown()}
                                 closedPrefixWidth={closedPrefixWidth()}
-                                onPrefixBudgetChange={(next) => {
-                                  const prev = untracked(collapsedBudget);
-                                  if (
-                                    prev?.pathMaxWidth === next?.pathMaxWidth &&
-                                    prev?.reservedPrefixWidth === next?.reservedPrefixWidth &&
-                                    prev?.path.join("/") === next?.path.join("/")
-                                  ) {
-                                    return;
-                                  }
-                                  collapsedBudget.set(next);
-                                }}
+                                stripMetrics={stripMetrics}
                                 explorerOpen={explorerOpenDesktop() && canExplorerDockFit(detailWidth())}
                                 detailWidth={detailWidth()}
                               />
@@ -640,7 +712,7 @@ function DockWorkspace(props: {
   workspaceId: string;
   sidebarCollapsed: boolean;
   closedPrefixWidth: number;
-  onPrefixBudgetChange?: (budget: CollapsedPrefixBudget | null) => void;
+  stripMetrics: WorkspaceStripMetrics;
   explorerOpen: boolean;
   detailWidth: number;
 }) {
@@ -696,6 +768,8 @@ function DockWorkspace(props: {
   const dockWidth = signal(0);
   const zoomedGroup = zoom.zoomedGroup;
   const effectiveDetailWidth = () => (dockWidth() > 0 ? dockWidth() : props.detailWidth);
+  let clipRef: ViewRef | undefined;
+  let innerRef: ViewRef | undefined;
 
   const layout = computed(() => {
     const saved = getDockLayout(workspaceId, serverId) ?? reconciled(undefined, false);
@@ -703,6 +777,10 @@ function DockWorkspace(props: {
     return applyViewportConstraintsToDockLayout(base, effectiveDetailWidth());
   });
   const dockMotion = useDockMotion(layout);
+  const splitMotion = createSplitMotion({
+    layout,
+    getInnerRef: () => innerRef,
+  });
   const rightMeta = () => getRightDockMeta(workspaceId, serverId);
   const hasRightPanels = computed(() => {
     const right = layout().right;
@@ -858,11 +936,8 @@ function DockWorkspace(props: {
 
   // Every group shares the exact same natural-width-first tab sizing: natural content width while
   // everything fits, shrinking together only when the strip runs out of space.
-  const widths = signal<ReadonlyMap<string, number>>(new Map());
-  const tools = signal<ReadonlyMap<string, number>>(new Map());
-  const addButtons = signal<ReadonlyMap<string, number>>(new Map());
+  const { widths, tools, addButtons, naturalTextWidths } = props.stripMetrics;
   const prefixWidths = signal<ReadonlyMap<string, number>>(new Map());
-  const naturalTextWidths = signal<ReadonlyMap<string, number>>(new Map());
   const tabEdgeFades = signal<ReadonlyMap<string, TabEdgeFade>>(new Map());
   const paneCorners = signal<ReadonlyMap<string, PaneTopCorners>>(new Map());
   const tabRefs = new Map<string, ViewRef>();
@@ -922,26 +997,6 @@ function DockWorkspace(props: {
       activeTabNaturalWidth: activeNatural,
     });
   };
-  // Keep unified `DesktopTopNav` synced with the leftmost pane's responsive prefix budget.
-  effect(() => {
-    if (!props.sidebarCollapsed) {
-      untracked(() => props.onPrefixBudgetChange?.(null));
-      return;
-    }
-    const leftmostPanel = topRow()[0]?.panels[0];
-    if (!leftmostPanel) {
-      untracked(() => props.onPrefixBudgetChange?.(null));
-      return;
-    }
-    const b = headerPrefixBudgetFor(leftmostPanel, zoomedGroup() ?? undefined);
-    untracked(() =>
-      props.onPrefixBudgetChange?.({
-        path: b.path,
-        pathMaxWidth: b.pathMaxWidth,
-        reservedPrefixWidth: b.reservedPrefixWidth,
-      }),
-    );
-  });
   const groupStripInfo = (panelId: string, groupId?: number) => {
     const group = groupOf(panelId);
     const width = paneWidthOf(panelId);
@@ -986,7 +1041,7 @@ function DockWorkspace(props: {
   };
   const isGroupOverflowing = (panelId: string, groupId?: number) =>
     groupStripInfo(panelId, groupId)?.overflowing ?? false;
-  const tabWidth = (panelId: string, active: boolean, groupId?: number) => {
+  const baseTabWidth = (panelId: string, active: boolean, groupId?: number) => {
     const info = groupStripInfo(panelId, groupId);
     if (!info) {
       return naturalTabWidthFor(panelId, isFlushLeftTab(panelId, groupId), active);
@@ -1005,8 +1060,34 @@ function DockWorkspace(props: {
     if (idx < 0) return naturalTabWidthFor(panelId, false, active);
     return computeNaturalTabWidths(specs, room)[idx] ?? TAB_MIN_WIDTH;
   };
+  const tabMotion = createTabMotion({
+    layout: dockMotion.effectiveLayout,
+    panels,
+    showPrefixForGroup: (firstPanelId) => hasPrefixFor(firstPanelId, zoomedGroup() ?? undefined),
+    baseWidthFor: (id, active) => baseTabWidth(id, active),
+  });
+  const targetTabWidth = (panelId: string, active: boolean, groupId?: number) => {
+    const gKey = groupMeasureKey(panelId);
+    const locked = tabMotion.lockedWidthFor(gKey, panelId);
+    const target = locked ?? baseTabWidth(panelId, active, groupId);
+    tabMotion.recordTabWidth(panelId, target);
+    return target;
+  };
+  const tabWidth = (panelId: string, active: boolean, groupId?: number) =>
+    tabMotion.renderedTabWidth(panelId, targetTabWidth(panelId, active, groupId));
   const measureStripGeometry = async (): Promise<string> => {
     if (disposed) return "";
+    if (clipRef) {
+      const clipRect = await clipRef.measure();
+      if (clipRect) {
+        splitMotion.recordClipBounds({
+          x: clipRect.pagePosition.x,
+          y: clipRect.pagePosition.y,
+          width: clipRect.bounds.size.width,
+          height: clipRect.bounds.size.height,
+        });
+      }
+    }
     const groups = tabGroups(untracked(layout));
     const positionParts: string[] = [];
     const results = await Promise.all(
@@ -1033,6 +1114,25 @@ function DockWorkspace(props: {
         if (!pRect || !tRect) return null;
         const stripLeft = pRect.pagePosition.x + pRect.bounds.size.width;
         const stripRight = tRect.pagePosition.x;
+        const barTop = Math.min(pRect.pagePosition.y, tRect.pagePosition.y);
+        const barBottom = Math.max(
+          pRect.pagePosition.y + pRect.bounds.size.height,
+          tRect.pagePosition.y + tRect.bounds.size.height,
+        );
+        tabMotion.recordGroupStripBounds(gKey, {
+          left: pRect.pagePosition.x,
+          right: tRect.pagePosition.x + tRect.bounds.size.width,
+          top: barTop,
+          bottom: barBottom,
+        });
+        if (activeId && paneRect && paneRect.bounds.size.width > 0 && paneRect.bounds.size.height > 0) {
+          splitMotion.recordPaneBounds(activeId, {
+            x: paneRect.pagePosition.x,
+            y: paneRect.pagePosition.y,
+            width: paneRect.bounds.size.width,
+            height: paneRect.bounds.size.height,
+          });
+        }
         const measuredTabs = tabRects.filter((item): item is { id: string; rect: NonNullable<typeof item.rect> } => item.rect != null);
         if (measuredTabs.length === 0) return null;
 
@@ -1202,23 +1302,33 @@ function DockWorkspace(props: {
     <View
       class="relative min-h-0 flex-1 flex-row"
       onWheel={() => scheduleStripGeometryRefresh(true)}
+      onMouseMove={(event) => tabMotion.onWorkspaceMouseMove(event.pagePosition)}
+      onMouseLeave={() => tabMotion.onWorkspaceMouseLeave()}
       onLayout={(event) => {
         const w = Math.round(event.bounds.size.width);
         if (w > 0) dockWidth.set(w);
       }}
     >
       <View
+        ref={(node) => {
+          clipRef = node;
+        }}
         testID="desktop-dock-motion-clip"
         class="relative min-h-0 min-w-0 flex-1 overflow-hidden"
-        onLayout={(event) =>
-          dockMotion.onClipLayout({
-            width: Math.round(event.bounds.size.width),
-            height: Math.round(event.bounds.size.height),
-          })
-        }
+        onLayout={(event) => {
+          const width = Math.round(event.bounds.size.width);
+          const height = Math.round(event.bounds.size.height);
+          dockMotion.onClipLayout({ width, height });
+          if (width > 0 && height > 0) {
+            splitMotion.recordClipBounds({ x: 0, y: 0, width, height });
+          }
+        }}
       >
         <View
-          ref={dockMotion.setInnerRef}
+          ref={(node) => {
+            innerRef = node;
+            dockMotion.setInnerRef(node);
+          }}
           testID="desktop-dock-motion-inner"
           class="relative min-h-0 min-w-0 flex-row"
           style={dockMotion.innerStyle()}
@@ -1232,20 +1342,22 @@ function DockWorkspace(props: {
         class="min-h-0 min-w-0 flex-1 bg-transparent"
         style={{ backgroundColor: "transparent" }}
         compact={false}
-        layout={dockMotion.effectiveLayout()}
+        layout={tabMotion.effectiveLayout()}
         onLayoutChange={(event) => onLayoutChange(event.layout)}
         onZoomChange={(event) => {
           if (event.panel == null) zoom.syncExternalUnzoom();
           scheduleStripGeometryRefresh(true);
         }}
-        panels={panels().map((p) => ({
-          id: p.panelId,
-          closable: shell.registry.get(p.target.kind)?.closable !== false,
-        }))}
+        panels={tabMotion.effectivePanelOptions(
+          panels().map((p) => ({
+            id: p.panelId,
+            closable: shell.registry.get(p.target.kind)?.closable !== false,
+          })),
+        )}
         // Transparent chrome over the unified window backdrop; active tab fuses into its solid panel.
         tabBarClass="items-end gap-0 border-b-0 bg-transparent"
         tabBarStyle={{ backgroundColor: "transparent", borderBottomWidth: 0 }}
-        tabClass="shrink-0 -ml-1.5 first:ml-0"
+        tabClass="shrink-0 -ml-1.5 first:ml-0 z-[2] selected:z-[1]"
         groupClass="bg-transparent"
         groupStyle={zoom.groupStyle()}
         dockClass="bg-transparent"
@@ -1283,12 +1395,15 @@ function DockWorkspace(props: {
                   ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
                 },
                 dockSlideFor(panel.id) ?? null,
+                splitMotion.paneStyleFor(panel.id) ?? null,
               ]}
               onTouchStartCapture={() => focusPanel(panel.id)}
               onLayout={(event) => {
                 const width = Math.round(event.bounds.size.width);
-                if (width > 0 && untracked(widths).get(panel.id) !== width) {
+                const prevW = untracked(widths).get(panel.id);
+                if (width > 0 && prevW !== width) {
                   widths.set(new Map(untracked(widths)).set(panel.id, width));
+                  if (prevW != null) tabMotion.unlockGroup(groupMeasureKey(panel.id));
                 }
                 scheduleStripGeometryRefresh(false);
               }}
@@ -1302,24 +1417,40 @@ function DockWorkspace(props: {
           return <DockDragPreview title={entry ? panelTitle(shell, entry) : ""} />;
         }}
         renderTab={(tab) => (
-          <If when={byId(tab.panel)}>
+          <If when={byId(tab.panel) ?? tabMotion.resolvePanel(tab.panel)}>
             {(entry) => (
-              <View style={dockSlideFor(tab.panel)}>
+              <View style={[dockSlideFor(tab.panel) ?? null, splitMotion.paneStyleFor(tab.panel) ?? null]}>
                 <ContextMenu>
                   <ContextMenuTrigger
                     focusable={false}
                     onTouchStartCapture={() => {
-                      if (tab.active) focusPanel(tab.panel);
+                      if (tab.active && !tabMotion.isExiting(tab.panel)) focusPanel(tab.panel);
                     }}
                   >
                     <ChromeTab
                       panel={entry()}
-                      active={tab.active}
+                      active={tab.active && !tabMotion.isExiting(tab.panel)}
                       width={tabWidth(tab.panel, tab.active, tab.group)}
+                      contentWidth={tabMotion.contentWidthFor(
+                        tab.panel,
+                        targetTabWidth(tab.panel, tab.active, tab.group),
+                      )}
+                      slotStyle={tabMotion.tabSlotStyle(tab.panel)}
+                      exiting={tabMotion.isExiting(tab.panel)}
+                      activePlateStyle={tabMotion.activePlateStyle(
+                        groupMeasureKey(tab.panel),
+                        tab.panel,
+                        tab.active && !tabMotion.isExiting(tab.panel),
+                      )}
+                      footOpacity={tabMotion.footOpacityFor(
+                        groupMeasureKey(tab.panel),
+                        tab.active && !tabMotion.isExiting(tab.panel),
+                      )}
                       first={isFlushLeftTab(tab.panel, tab.group)}
                       edgeFade={tabEdgeFades().get(tab.panel)}
                       tabRef={(node) => {
                         tabRefs.set(tab.panel, node);
+                        tabMotion.registerTabRef(tab.panel, node);
                       }}
                       onActiveReveal={() => scheduleStripGeometryRefresh(true)}
                       onNaturalTextWidth={(w) => {
@@ -1329,6 +1460,7 @@ function DockWorkspace(props: {
                       }}
                       onClose={
                         // `tab.closable` is false for a lone tab, but closing goes through the store.
+                        !tabMotion.isExiting(tab.panel) &&
                         shell.registry.get(entry().target.kind)?.closable !== false
                           ? () => shell.requestClose([entry()])
                           : undefined
@@ -1492,7 +1624,7 @@ function DockWorkspace(props: {
               else={
                 <View
                   class="relative h-10 flex-row items-end gap-0.5 pr-1 pl-0.5"
-                  style={dockSlideFor(tab.panel)}
+                  style={[dockSlideFor(tab.panel) ?? null, splitMotion.paneStyleFor(tab.panel) ?? null]}
                 >
                   {buttons()}
                 </View>
@@ -1500,7 +1632,7 @@ function DockWorkspace(props: {
             >
               <TitleBar
                 class="relative h-11 items-end gap-0.5 pr-1 pl-0.5"
-                style={dockSlideFor(tab.panel)}
+                style={[dockSlideFor(tab.panel) ?? null, splitMotion.paneStyleFor(tab.panel) ?? null]}
               >
                 {buttons()}
               </TitleBar>
@@ -1587,6 +1719,7 @@ function DockWorkspace(props: {
         )}
       />
         </View>
+        <SplitExitGhosts ghosts={splitMotion.exitingGhosts()} />
       </View>
       <RightEmptyDockMotion open={rightEmptyShown()} width={rightEmptyWidth()}>
         <RightEmptyDock

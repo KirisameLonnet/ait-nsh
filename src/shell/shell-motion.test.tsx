@@ -245,4 +245,54 @@ describe("Group 1 shell transitions (virtual clock, zero shipped scaffolding)", 
       reduced.dispose();
     }
   }, 60_000);
+
+  test("Review #12: hiding sidebar mid-drag resets dragging so future sidebar layout animations still run", async () => {
+    const app = await open(ENTRY, { width: 1440, height: 900, platform: "linux", clock: {} });
+    try {
+      await app.waitFor("id:desktop-sidebar-slot");
+      await app.waitFor("id:desktop-sidebar-resize-handle");
+
+      // Warm up one close/open + focus-mode cycle so initial measurements and focus match both runs.
+      await app.press("label:Toggle sidebar");
+      await app.waitUntil(() => boxOf(app, "desktop-sidebar-slot")?.hidden === true);
+      await app.press("label:Toggle sidebar");
+      await app.waitUntil(() => (boxOf(app, "desktop-sidebar-slot")?.width ?? 0) > 200);
+      await app.press("label:toggle-focus-mode");
+      await app.waitUntil(() => !app.shows("id:desktop-sidebar-resize-handle"));
+      await app.press("label:toggle-focus-mode");
+      await app.waitFor("id:desktop-sidebar-resize-handle");
+
+      // Measure baseline ops/mountItems emitted by a normal animated close + open cycle (includes animateLayout).
+      app.clock!.pause();
+      const baseStart = app.workCounts();
+      await app.press("label:Toggle sidebar");
+      await app.clock!.runFor(450);
+      await app.press("label:Toggle sidebar");
+      await app.clock!.runFor(450);
+      const baseEnd = app.workCounts();
+      const baselineOps = baseEnd.ops - baseStart.ops;
+
+      // Start dragging the sidebar resize handle via touch (keeps finger down) and hide the sidebar mid-drag via focus mode.
+      app.clock!.resume();
+      await app.touch([{ id: 1, actions: [{ type: "down", target: "id:desktop-sidebar-resize-handle" }] }]);
+      await app.press("label:toggle-focus-mode");
+      await app.waitUntil(() => !app.shows("id:desktop-sidebar-resize-handle"));
+      await app.touch([{ id: 1, actions: [{ type: "up" }] }]);
+      await app.press("label:toggle-focus-mode");
+      await app.waitFor("id:desktop-sidebar-resize-handle");
+
+      // Subsequent close + open must emit the exact same ops (including both animateLayout ops) as baseline.
+      app.clock!.pause();
+      const afterStart = app.workCounts();
+      await app.press("label:Toggle sidebar");
+      await app.clock!.runFor(450);
+      await app.press("label:Toggle sidebar");
+      await app.clock!.runFor(450);
+      const afterEnd = app.workCounts();
+      const afterOps = afterEnd.ops - afterStart.ops;
+      expect(afterOps).toBe(baselineOps);
+    } finally {
+      app.dispose();
+    }
+  }, 60_000);
 });

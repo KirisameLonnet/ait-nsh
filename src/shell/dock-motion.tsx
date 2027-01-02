@@ -1,7 +1,7 @@
 // Right and bottom dock open/close motion without per-frame content re-wrap.
 
 import type { AnimatedValue, CompositeAnimation, JSX, ViewRef, ViewStyle } from "nsh";
-import { cleanup, computed, createAnimatedValue, effect, reduceMotion, signal, untracked, View } from "nsh";
+import { cleanup, computed, createAnimatedValue, effect, linkedSignal, reduceMotion, signal, untracked, View } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 
 import { DESKTOP_TOKENS } from "@/theme";
@@ -24,7 +24,24 @@ function useEdgeDockTrack(opts: {
   readonly minCenter: number;
   readonly getInnerRef: () => ViewRef | undefined;
 }): { readonly closingExtent: () => number; readonly slide: AnimatedValue } {
-  const closingExtent = signal(0);
+  let init = false;
+  let prevLinkedOpen = false;
+  const closingExtent = linkedSignal(() => {
+    const open = opts.wantOpen();
+    if (!init) {
+      init = true;
+      prevLinkedOpen = open;
+      return 0;
+    }
+    const wasOpen = prevLinkedOpen;
+    prevLinkedOpen = open;
+    if (open || !wasOpen || reduceMotion()) return 0;
+    const raw = untracked(opts.rawSize);
+    const has = untracked(opts.hasRegion);
+    const clip = untracked(opts.clipExtent);
+    const extent = clip > 0 ? Math.max(0, Math.min(raw, Math.max(0, clip - opts.minCenter))) : raw;
+    return has && extent > 0 && clip > 0 ? extent : 0;
+  });
   const slide = createAnimatedValue(0);
   let lastOpen = untracked(opts.wantOpen);
   let gen = 0;
@@ -46,25 +63,22 @@ function useEdgeDockTrack(opts: {
     const raw = untracked(opts.rawSize);
     const has = untracked(opts.hasRegion);
     untracked(() => {
+      const wasClosing = timer != null;
       stop();
       if (reduceMotion()) {
-        closingExtent.set(0);
         slide.set(0);
         return;
       }
       const clip = opts.clipExtent();
       const extent = clip > 0 ? Math.max(0, Math.min(raw, Math.max(0, clip - opts.minCenter))) : raw;
       if (open) {
-        const wasClosing = closingExtent() > 0;
         animateViewLayout(opts.getInnerRef(), "layout", "enter");
-        closingExtent.set(0);
         if (!wasClosing) slide.set(extent);
         anim = animateSpring(slide, 0, "enter");
       } else {
         anim = animateSpring(slide, 0, "exit");
         if (has && extent > 0 && clip > 0) {
           animateViewLayout(opts.getInnerRef(), "layout", "exit");
-          closingExtent.set(extent);
           timer = setTimeout(() => { if (gen === id) closingExtent.set(0); }, layoutSettleDuration("exit", false));
         }
       }
@@ -132,7 +146,15 @@ export function useDockMotion(layout: () => DockAreaLayout): DockMotionControlle
 
 export function RightEmptyDockMotion(props: { readonly open: boolean; readonly width: number; readonly children: JSX.Element }) {
   let boxRef: ViewRef | undefined;
-  const mounted = signal(untracked(() => props.open));
+  let init = false;
+  const mounted = linkedSignal(() => {
+    const isOpen = props.open;
+    if (!init) {
+      init = true;
+      return isOpen;
+    }
+    return isOpen || !reduceMotion();
+  });
   let lastOpen = untracked(() => props.open);
   let gen = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -146,10 +168,9 @@ export function RightEmptyDockMotion(props: { readonly open: boolean; readonly w
     untracked(() => {
       if (timer != null) clearTimeout(timer);
       timer = null;
-      if (reduceMotion()) { mounted.set(isOpen); return; }
+      if (reduceMotion()) return;
       animateViewLayout(boxRef, "layout", isOpen ? "enter" : "exit");
-      if (isOpen) mounted.set(true);
-      else timer = setTimeout(() => { if (gen === id) mounted.set(false); }, layoutSettleDuration("exit", false));
+      if (!isOpen) timer = setTimeout(() => { if (gen === id) mounted.set(false); }, layoutSettleDuration("exit", false));
     });
   });
 
