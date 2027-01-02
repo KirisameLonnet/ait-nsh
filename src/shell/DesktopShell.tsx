@@ -14,7 +14,7 @@ import { titleBar } from "nsh/desktop";
 import { hostScopedKey, type OpenWorkspacePanel, type PanelHostZone } from "@/contracts";
 import { OpenInEditorButton } from "@/desktop/OpenInEditorButton";
 import { SettingsNav, SettingsPage } from "@/settings";
-import { DESKTOP_TOKENS, IS_APPLE_PLATFORM } from "@/theme";
+import { DESKTOP_TOKENS, designTokens, IS_APPLE_PLATFORM } from "@/theme";
 import {
   IconPanelLeft,
   IconPanelRight,
@@ -582,11 +582,17 @@ function RightEmptyDock(props: {
       }}
     >
       <TitleBar class="relative h-11 items-end gap-1 pr-1 pl-1">
-        <View class="h-[32px] self-end items-center justify-center">
+        <View
+          class="self-end items-center justify-center"
+          style={{ height: designTokens("desktop").listRowMinHeight }}
+        >
           <NewTabMenu zone="right" />
         </View>
         <View class="h-full min-w-4 flex-1" />
-        <View class="h-[32px] shrink-0 self-end flex-row items-center">
+        <View
+          class="shrink-0 self-end flex-row items-center"
+          style={{ height: designTokens("desktop").listRowMinHeight }}
+        >
           <IconButton
             size="sm"
             class="h-6 w-6 min-w-0 p-0"
@@ -1372,7 +1378,8 @@ function DockWorkspace(props: {
                 ref={(node) => {
                   toolbarRefs.set(groupMeasureKey(tab.panel), node);
                 }}
-                class="h-[32px] shrink-0 self-end flex-row items-center gap-0.5"
+                class="shrink-0 self-end flex-row items-center gap-0.5"
+                style={{ height: designTokens("desktop").listRowMinHeight }}
               >
                 <If when={isGroupOverflowing(tab.panel, tab.group)}>
                   <TabOverflowPicker
@@ -1399,7 +1406,8 @@ function DockWorkspace(props: {
               </View>
               <View class="h-full min-w-1 flex-1" />
               <View
-                class="h-[32px] shrink-0 self-end flex-row items-center gap-0.5"
+                class="shrink-0 self-end flex-row items-center gap-0.5"
+                style={{ height: designTokens("desktop").listRowMinHeight }}
                 onLayout={(event) => {
                   const width = Math.ceil(event.bounds.size.width);
                   const gKey = groupMeasureKey(tab.panel);
@@ -1511,7 +1519,10 @@ function DockWorkspace(props: {
               }}
             >
               <View class="flex-1" />
-              <View class="h-[32px] shrink-0 self-end flex-row items-center gap-0.5">
+              <View
+                class="shrink-0 self-end flex-row items-center gap-0.5"
+                style={{ height: designTokens("desktop").listRowMinHeight }}
+              >
                 <OpenInEditorButton />
                 <If when={!rightOpen() && !rightEmptyShown()}>
                   <IconButton

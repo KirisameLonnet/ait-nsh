@@ -6,6 +6,7 @@
 import type { JSX } from "nsh";
 import { horizontalSizeClass, signal, Text, token, View } from "nsh";
 
+import { designTokens, uiDensityScale } from "@/theme";
 import {
   Button,
   ChevronDownIcon,
@@ -79,7 +80,7 @@ export function SettingsInfoTip(props: { readonly text: string; readonly label?:
       tooltip={tooltipBubble(props.text, { rich: true })}
       class="shrink-0 items-center justify-center p-0.5"
     >
-      <Icon icon={InfoIcon} size={13} tint={token("muted-foreground")} />
+      <Icon icon={InfoIcon} size={designTokens().iconSize.sm} tint={token("muted-foreground")} />
     </View>
   );
 }
@@ -227,12 +228,18 @@ function RowTextColumn(props: {
 /** A title + up to two lines of description with one right-aligned control; uniform >=52pt row height. */
 export function SettingsRow(props: SettingsRowProps) {
   const showChevron = () => props.chevron ?? props.onPress != null;
+  const rowMinH = () => Math.round(52 * uiDensityScale());
+  const rowPadY = () => Math.round(10 * uiDensityScale());
+  const chevronSize = () => Math.max(12, designTokens().iconSize.md - 1);
 
   return (
     <If
       when={props.onPress != null}
       else={
-        <View class="min-h-[52px] flex-row items-center justify-between gap-4 py-2.5">
+        <View
+          class="flex-row items-center justify-between gap-4"
+          style={{ minHeight: rowMinH(), paddingVertical: rowPadY() }}
+        >
           <View class="min-w-0 flex-1 flex-row items-center gap-3">
             <If when={props.leading != null}>
               <View class="shrink-0">{props.leading}</View>
@@ -252,7 +259,7 @@ export function SettingsRow(props: SettingsRowProps) {
             <View class="shrink-0 flex-row items-center justify-end gap-2">
               <If when={props.trailing != null}>{props.trailing}</If>
               <If when={showChevron()}>
-                <Icon icon={ChevronRightIcon} size={15} tint={token("muted-foreground")} />
+                <Icon icon={ChevronRightIcon} size={chevronSize()} tint={token("muted-foreground")} />
               </If>
             </View>
           </If>
@@ -269,7 +276,8 @@ export function SettingsRow(props: SettingsRowProps) {
             disabled={props.disabled}
             accessibilityLabel={props.accessibilityLabel ?? props.title}
             onPress={() => props.onPress?.()}
-            class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-4 rounded-xl px-2.5 py-2.5 hover:bg-foreground/6 active:bg-foreground/16"
+            class="-mx-2.5 flex-row items-center justify-between gap-4 rounded-xl px-2.5 hover:bg-foreground/6 active:bg-foreground/16"
+            style={{ minHeight: rowMinH(), paddingVertical: rowPadY() }}
           >
             <View class="min-w-0 flex-1 flex-row items-center gap-3">
               <If when={props.leading != null}>
@@ -288,13 +296,16 @@ export function SettingsRow(props: SettingsRowProps) {
             </View>
             <If when={showChevron()}>
               <View class="shrink-0">
-                <Icon icon={ChevronRightIcon} size={15} tint={token("muted-foreground")} />
+                <Icon icon={ChevronRightIcon} size={chevronSize()} tint={token("muted-foreground")} />
               </View>
             </If>
           </View>
         }
       >
-        <View class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-3 rounded-xl px-2.5 hover:bg-foreground/6">
+        <View
+          class="-mx-2.5 flex-row items-center justify-between gap-3 rounded-xl px-2.5 hover:bg-foreground/6"
+          style={{ minHeight: rowMinH() }}
+        >
           <View
             role="button"
             accessible
@@ -302,7 +313,8 @@ export function SettingsRow(props: SettingsRowProps) {
             disabled={props.disabled}
             accessibilityLabel={props.accessibilityLabel ?? props.title}
             onPress={() => props.onPress?.()}
-            class="min-w-0 flex-1 flex-row items-center gap-3 py-2.5 active:opacity-80"
+            class="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-80"
+            style={{ paddingVertical: rowPadY() }}
           >
             <If when={props.leading != null}>
               <View class="shrink-0">{props.leading}</View>
@@ -328,7 +340,7 @@ export function SettingsRow(props: SettingsRowProps) {
                 onPress={() => props.onPress?.()}
                 class="items-center justify-center py-2 pl-0.5 active:opacity-70"
               >
-                <Icon icon={ChevronRightIcon} size={15} tint={token("muted-foreground")} />
+                <Icon icon={ChevronRightIcon} size={chevronSize()} tint={token("muted-foreground")} />
               </View>
             </If>
           </View>

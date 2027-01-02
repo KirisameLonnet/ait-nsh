@@ -1,17 +1,28 @@
 import type { Bounds, JSX } from "nsh";
 import { cleanup, Clipboard, computed, Image, openUrl, Scroll, signal, Text, token, View } from "nsh";
-import type { TextViewCodeBlock, TextViewLinkPressEvent, TextViewRange, TextViewRef } from "nsh/base";
+import type {
+  TextViewCodeBlock,
+  TextViewLinkPressEvent,
+  TextViewRange,
+  TextViewRef,
+  TextViewStyles,
+} from "nsh/base";
 
 import {
   AitStoreContext,
+  compensateUiFontScale,
   DaemonClientContext,
+  DEFAULT_BODY_FONT_SIZE,
+  DEFAULT_CODE_FONT_SIZE,
+  DEFAULT_UI_FONT_SIZE,
+  userMessageTargetFontSize,
   type ComposerAttachment,
   type PanelHostZone,
   type RewindScope,
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { isMobileLayout, SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme";
+import { effectiveMonoFontFamily, isMobileLayout, SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme";
 import {
   Attachment,
   AttachmentContent,
@@ -33,6 +44,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Editor,
   IconAction,
   iconActionGap,
   Menu,
@@ -263,8 +275,16 @@ function StreamCodeBlock(props: {
   readonly streaming?: boolean;
   readonly onQuoteCode?: (code: string, language?: string | null) => void;
 }) {
+  const store = AitStoreContext();
   const isMermaid = computed(
     () => (props.block.language ?? "").trim().toLowerCase() === "mermaid",
+  );
+  const customCodeSize = computed(
+    () => store.settings().codeFontSize !== DEFAULT_CODE_FONT_SIZE,
+  );
+  const codeLineHeight = computed(() => Math.round(store.settings().codeFontSize * 1.5));
+  const codeLineCount = computed(() =>
+    Math.max(1, props.block.code.replace(/\n$/, "").split("\n").length),
   );
 
   return (
@@ -305,14 +325,47 @@ function StreamCodeBlock(props: {
                   : undefined
               }
             >
-              <CodeBlockContent
-                language={props.block.language || undefined}
-                wrap={props.block.wrap}
-                fadingEdgeLength={isMobileLayout() ? { start: 12, end: 24 } : 0}
-                style={isMobileLayout() ? { marginRight: 10 } : undefined}
+              <If
+                when={customCodeSize() && Boolean(props.block.language)}
+                else={
+                  <CodeBlockContent
+                    language={props.block.language || undefined}
+                    wrap={props.block.wrap}
+                    fadingEdgeLength={isMobileLayout() ? { start: 12, end: 24 } : 0}
+                    style={isMobileLayout() ? { marginRight: 10 } : undefined}
+                  >
+                    {props.block.code}
+                  </CodeBlockContent>
+                }
               >
-                {props.block.code}
-              </CodeBlockContent>
+                <View class="px-2.5 py-2">
+                  <Editor
+                    value={props.block.code.replace(/\n$/, "")}
+                    language={props.block.language || undefined}
+                    readOnly
+                    highlighting
+                    lineNumbers={false}
+                    softWrap={props.block.wrap}
+                    minRows={1}
+                    activeLine={false}
+                    indentGuides={false}
+                    scrollBeyondLastLine={false}
+                    folding={false}
+                    fontFamily={effectiveMonoFontFamily()}
+                    fontSize={store.settings().codeFontSize}
+                    lineHeight={codeLineHeight()}
+                    accessibilityLabel={props.block.language || "Code block"}
+                    style={{
+                      height: codeLineCount() * codeLineHeight() + 4,
+                      backgroundColor: "transparent",
+                      borderWidth: 0,
+                      borderRadius: 0,
+                      boxShadow: "none",
+                      outlineWidth: 0,
+                    }}
+                  />
+                </View>
+              </If>
               <If when={isMobileLayout() && !props.block.wrap && !SUPPORTS_MASK_IMAGE}>
                 <View
                   style={{
@@ -565,12 +618,34 @@ function UserMessageView(props: {
         </If>
 
         <If when={hasText()}>
-          <Text
-            class={isMobileLayout() ? "text-[15px] leading-[22px] text-foreground" : "text-[15px] leading-[21px] text-foreground"}
-            style={{ userSelect: "text" }}
-          >
-            {props.item.text}
-          </Text>
+          {(() => {
+            const bodySize = () => store.settings().bodyFontSize;
+            const uiSize = () => store.settings().uiFontSize;
+            const isDefault = () =>
+              bodySize() === DEFAULT_BODY_FONT_SIZE && uiSize() === DEFAULT_UI_FONT_SIZE;
+            const targetSize = () => userMessageTargetFontSize(bodySize());
+            return (
+              <Text
+                allowFontScaling={uiSize() === DEFAULT_UI_FONT_SIZE}
+                class={
+                  isMobileLayout()
+                    ? "text-[15px] leading-[22px] text-foreground"
+                    : "text-[15px] leading-[21px] text-foreground"
+                }
+                style={
+                  isDefault()
+                    ? { userSelect: "text" }
+                    : {
+                        userSelect: "text",
+                        fontSize: targetSize(),
+                        lineHeight: Math.round(targetSize() * (isMobileLayout() ? 1.47 : 1.4)),
+                      }
+                }
+              >
+                {props.item.text}
+              </Text>
+            );
+          })()}
         </If>
 
         <If when={props.item.transcript}>
@@ -810,6 +885,33 @@ function AssistantMessageView(props: {
     }
   }
 
+  const assistantTextStyles = computed<TextViewStyles | undefined>(() => {
+    const settings = store.settings();
+    const mono = effectiveMonoFontFamily();
+    const isDefault =
+      settings.bodyFontSize === DEFAULT_BODY_FONT_SIZE &&
+      settings.uiFontSize === DEFAULT_UI_FONT_SIZE &&
+      settings.codeFontSize === DEFAULT_CODE_FONT_SIZE &&
+      !mono;
+    if (isDefault) return undefined;
+    const bodyPt = compensateUiFontScale(settings.bodyFontSize, settings.uiFontSize);
+    const codePt = compensateUiFontScale(settings.codeFontSize, settings.uiFontSize);
+    return {
+      root: {
+        fontSize: bodyPt,
+        lineHeight: Math.round(bodyPt * 1.5),
+      },
+      code: {
+        fontSize: Math.max(9, Number((codePt * 0.92).toFixed(2))),
+        ...(mono ? { fontFamily: mono } : {}),
+      },
+      codeBlockCode: {
+        fontSize: codePt,
+        ...(mono ? { fontFamily: mono } : {}),
+      },
+    };
+  });
+
   return (
     <ReadingCanvas variant="canvas" class="gap-2">
       <View>
@@ -819,6 +921,7 @@ function AssistantMessageView(props: {
           selectable
           links="report"
           options={{ streaming: props.item.streaming }}
+          styles={assistantTextStyles()}
           searchMatches={searchMatches()}
           currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
           contextMenu={[

@@ -141,8 +141,7 @@ export function Button(props: ButtonProps) {
   };
   const resolvedHitSlop = () => {
     if (own.hitSlop != null) return own.hitSlop;
-    if (!isMobileLayout()) return undefined;
-    const t = designTokens("mobile");
+    const t = designTokens(isMobileLayout() ? "mobile" : "desktop");
     return hitSlopFor(t.buttonHeight[step()], t.minHitTarget);
   };
   return (
@@ -186,8 +185,7 @@ export function IconButton(props: IconButtonProps) {
   };
   const resolvedHitSlop = () => {
     if (own.hitSlop != null) return own.hitSlop;
-    if (!isMobileLayout()) return undefined;
-    const t = designTokens("mobile");
+    const t = designTokens(isMobileLayout() ? "mobile" : "desktop");
     return hitSlopFor(t.iconButtonSize[step()], t.minHitTarget);
   };
   return (
@@ -215,9 +213,9 @@ export function RoundButton(props: RoundButtonProps) {
   };
   const resolvedHitSlop = () => {
     if (own.hitSlop != null) return own.hitSlop;
-    if (!isMobileLayout()) return undefined;
-    const d = diameter() ?? designTokens("mobile").roundActionDiameter;
-    return hitSlopFor(d, designTokens("mobile").minHitTarget);
+    const t = designTokens(isMobileLayout() ? "mobile" : "desktop");
+    const d = diameter() ?? t.roundActionDiameter;
+    return hitSlopFor(d, t.minHitTarget);
   };
   return (
     <BaseRoundButton
@@ -271,9 +269,8 @@ export function MenuTrigger(props: MenuTriggerProps) {
   };
   const resolvedHitSlop = () => {
     if (own.hitSlop != null) return own.hitSlop;
-    if (!isMobileLayout()) return undefined;
     if (!iconOnly() && typeof rest.children !== "string") return undefined;
-    const t = designTokens("mobile");
+    const t = designTokens(isMobileLayout() ? "mobile" : "desktop");
     const side = iconOnly() ? t.iconButtonSize[step()] : t.buttonHeight[step()];
     return hitSlopFor(side, t.minHitTarget);
   };
@@ -335,9 +332,8 @@ export function PopoverTrigger(props: PopoverTriggerProps) {
   };
   const resolvedHitSlop = () => {
     if (own.hitSlop != null) return own.hitSlop;
-    if (!isMobileLayout()) return undefined;
     if (!iconOnly() && typeof rest.children !== "string") return undefined;
-    const t = designTokens("mobile");
+    const t = designTokens(isMobileLayout() ? "mobile" : "desktop");
     const side = iconOnly() ? t.iconButtonSize[step()] : t.buttonHeight[step()];
     return hitSlopFor(side, t.minHitTarget);
   };

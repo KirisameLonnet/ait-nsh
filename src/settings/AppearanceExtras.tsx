@@ -6,9 +6,29 @@
  * - Live unified diff preview (`appearance-preview.tsx` + `preview-snippet.ts`)
  */
 
-import { computed, platform, Text, View } from "nsh";
+import { computed, platform, signal, Text, View } from "nsh";
 
-import { AitStoreContext } from "@/contracts";
+import {
+  AitStoreContext,
+  DEFAULT_BODY_FONT_SIZE,
+  DEFAULT_CODE_FONT_SIZE,
+  DEFAULT_READING_MAX_WIDTH,
+  DEFAULT_UI_FONT_SIZE,
+  isFontFamilyInstalled,
+  MAX_BODY_FONT_SIZE,
+  MAX_CODE_FONT_SIZE,
+  MAX_READING_MAX_WIDTH,
+  MAX_UI_FONT_SIZE,
+  MIN_BODY_FONT_SIZE,
+  MIN_CODE_FONT_SIZE,
+  MIN_READING_MAX_WIDTH,
+  MIN_UI_FONT_SIZE,
+  normalizeFontFamily,
+  normalizeUiDensity,
+  sanitizeFontFamily,
+  UI_DENSITY_OPTIONS,
+  type UiDensity,
+} from "@/contracts";
 import {
   reorderSidebarNavItem,
   resolveSidebarNavItems,
@@ -16,7 +36,9 @@ import {
   sidebarNavLabel,
 } from "@/sidebar/nav-order";
 import {
+  applyAppearancePreferences,
   DEFAULT_SYNTAX_THEME_ID,
+  effectiveMonoFontFamily,
   resolvedColorScheme,
   resolveSyntaxPalette,
   setSyntaxTheme,
@@ -24,9 +46,16 @@ import {
   syntaxThemeId,
   type SyntaxThemeId,
 } from "@/theme";
-import { impactHaptic, Input, Item, ItemGroup, Switch } from "@/ui";
+import { Button, impactHaptic, Input, Item, ItemGroup, Slider, Switch } from "@/ui";
 
-import { isNarrow, SettingsCard, SettingsChoiceRow } from "./settings-ui";
+import {
+  isNarrow,
+  SettingsCard,
+  SettingsChoiceRow,
+  SettingsRow,
+  SettingsSegmentedRow,
+} from "./settings-ui";
+import { listInstalledMonoFonts, listInstalledSystemFonts } from "./system-fonts";
 
 export function SidebarNavSettingsSection() {
   const store = AitStoreContext();
@@ -89,49 +118,302 @@ export function SidebarNavSettingsSection() {
   );
 }
 
-export function FontFamilySettingsRows() {
-  const store = AitStoreContext();
+const SYSTEM_DEFAULT_SENTINEL = "__system_default__";
+
+function FontSettingRow(props: {
+  readonly title: string;
+  readonly accessibilityLabel: string;
+  readonly value: string;
+  readonly options: readonly { readonly family: string }[];
+  readonly allInstalled: readonly { readonly family: string }[];
+  readonly onCommit: (family: string) => void;
+}) {
+  const invalidDraftSig = signal<string | null>(null);
+  const current = () => normalizeFontFamily(props.value);
+  const missingSaved = () =>
+    current().length > 0 &&
+    props.allInstalled.length > 0 &&
+    !isFontFamilyInstalled(current(), props.allInstalled);
+
+  const choiceOptions = computed(() => {
+    const seen = new Set<string>();
+    const list: { value: string; label: string }[] = [
+      { value: SYSTEM_DEFAULT_SENTINEL, label: "System default" },
+    ];
+    for (const entry of props.options) {
+      const key = entry.family.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ value: entry.family, label: entry.family });
+    }
+    return list;
+  });
+
+  const selectedValue = () => {
+    const cur = current();
+    if (!cur || missingSaved()) return SYSTEM_DEFAULT_SENTINEL;
+    const exact = props.options.find((entry) => entry.family.toLowerCase() === cur.toLowerCase());
+    return exact ? exact.family : SYSTEM_DEFAULT_SENTINEL;
+  };
+
+  const description = () => {
+    if (invalidDraftSig()) return invalidDraftSig()!;
+    if (missingSaved()) {
+      return `Font "${current()}" is not installed — using system default`;
+    }
+    return undefined;
+  };
+
+  const descriptionTone = () => (invalidDraftSig() || missingSaved() ? "warning" : "muted");
 
   return (
-    <View class="gap-3">
+    <If
+      when={props.options.length > 0}
+      else={
+        <SettingsRow
+          title={props.title}
+          description={description()}
+          descriptionTone={descriptionTone()}
+          trailing={
+            <View class="flex-row items-center gap-2">
+              <If when={current().length > 0}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  accessibilityLabel={`Reset ${props.title.toLowerCase()}`}
+                  onPress={() => {
+                    invalidDraftSig.set(null);
+                    props.onCommit("");
+                  }}
+                >
+                  Reset
+                </Button>
+              </If>
+              <View class={isNarrow() ? "w-40" : "w-48"}>
+                <Input
+                  size="sm"
+                  value={current()}
+                  placeholder="System default"
+                  accessibilityLabel={props.accessibilityLabel}
+                  onValueChange={(raw) => {
+                    const sanitized = sanitizeFontFamily(raw);
+                    if (sanitized === null) {
+                      invalidDraftSig.set("Invalid font name — using system default");
+                      props.onCommit("");
+                      return;
+                    }
+                    invalidDraftSig.set(null);
+                    props.onCommit(sanitized);
+                  }}
+                />
+              </View>
+            </View>
+          }
+        />
+      }
+    >
+      <SettingsChoiceRow
+        title={props.title}
+        description={description()}
+        value={selectedValue()}
+        options={choiceOptions()}
+        onChange={(next) => {
+          invalidDraftSig.set(null);
+          props.onCommit(next === SYSTEM_DEFAULT_SENTINEL ? "" : next);
+        }}
+      />
+    </If>
+  );
+}
+
+export function FontFamilySettingsRows() {
+  const store = AitStoreContext();
+  const installedFonts = computed(() => listInstalledSystemFonts());
+  const monoFonts = computed(() => listInstalledMonoFonts(installedFonts()));
+
+  const commitUiFont = (family: string) => {
+    const next = normalizeFontFamily(family);
+    store.updateSettings({ uiFontFamily: next });
+    applyAppearancePreferences({
+      ...store.settings(),
+      uiFontFamily: next,
+      installedFonts: installedFonts(),
+    });
+  };
+
+  const commitMonoFont = (family: string) => {
+    const next = normalizeFontFamily(family);
+    store.updateSettings({ monoFontFamily: next });
+    applyAppearancePreferences({
+      ...store.settings(),
+      monoFontFamily: next,
+      installedFonts: installedFonts(),
+    });
+  };
+
+  return (
+    <View>
       <If when={platform.desktop}>
-        <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1">
-          <View class="min-w-[140px] flex-1 gap-0.5">
-            <Text class="text-xs font-medium text-foreground">Interface font</Text>
-            <Text class="text-xs text-muted-foreground">
-              Used across the app. Leave empty for the system default
-            </Text>
-          </View>
-          <View class={isNarrow() ? "w-full" : "w-48"}>
-            <Input
-              size="sm"
-              value={store.settings().uiFontFamily ?? ""}
-              placeholder="System default"
-              accessibilityLabel="Interface font family"
-              onValueChange={(value) => store.updateSettings({ uiFontFamily: value.trim() })}
-            />
-          </View>
-        </View>
+        <FontSettingRow
+          title="Interface font"
+          accessibilityLabel="Interface font family"
+          value={store.settings().uiFontFamily ?? ""}
+          options={installedFonts()}
+          allInstalled={installedFonts()}
+          onCommit={commitUiFont}
+        />
       </If>
 
-      <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1">
-        <View class="min-w-[140px] flex-1 gap-0.5">
-          <Text class="text-xs font-medium text-foreground">Code font</Text>
-          <Text class="text-xs text-muted-foreground">
-            Used in code, diffs, and the terminal output. Leave empty for the system default
+      <FontSettingRow
+        title="Code font"
+        accessibilityLabel="Code font family"
+        value={store.settings().monoFontFamily ?? ""}
+        options={monoFonts()}
+        allInstalled={installedFonts()}
+        onCommit={commitMonoFont}
+      />
+    </View>
+  );
+}
+
+function SizeSliderRow(props: {
+  readonly testID?: string;
+  readonly title: string;
+  readonly valueLabel: string;
+  readonly accessibilityLabel: string;
+  readonly resetLabel: string;
+  readonly value: number;
+  readonly defaultValue: number;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly onChange: (value: number) => void;
+}) {
+  return (
+    <View testID={props.testID} class="gap-1.5 py-2">
+      <View class="flex-row items-center justify-between gap-2">
+        <Text class="min-w-0 shrink truncate text-sm font-medium text-foreground">
+          {props.title}
+        </Text>
+        <View class="shrink-0 flex-row items-center gap-2">
+          <If when={props.value !== props.defaultValue}>
+            <Button
+              size="sm"
+              variant="ghost"
+              accessibilityLabel={props.resetLabel}
+              onPress={() => props.onChange(props.defaultValue)}
+            >
+              Reset
+            </Button>
+          </If>
+          <Text
+            class="text-xs text-muted-foreground"
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            {props.valueLabel}
           </Text>
         </View>
-        <View class={isNarrow() ? "w-full" : "w-48"}>
-          <Input
-            size="sm"
-            value={store.settings().monoFontFamily ?? ""}
-            placeholder="System default"
-            accessibilityLabel="Code font family"
-            onValueChange={(value) => store.updateSettings({ monoFontFamily: value.trim() })}
-          />
-        </View>
       </View>
+      <Slider
+        min={props.min}
+        max={props.max}
+        step={props.step}
+        value={props.value}
+        accessibilityLabel={props.accessibilityLabel}
+        onValueChange={(val) => props.onChange(val)}
+      />
     </View>
+  );
+}
+
+export function TypographyAndSizeCard() {
+  const store = AitStoreContext();
+  const installedFonts = computed(() => listInstalledSystemFonts());
+  const density = computed<UiDensity>(() => normalizeUiDensity(store.settings().uiDensity));
+
+  const applyWithPatch = (patch: Partial<ReturnType<typeof store.settings>>) => {
+    store.updateSettings(patch);
+    applyAppearancePreferences({
+      ...store.settings(),
+      ...patch,
+      installedFonts: installedFonts(),
+    });
+  };
+
+  const textSizeLabel = () => {
+    const size = store.settings().uiFontSize;
+    if (!platform.desktop && size === DEFAULT_UI_FONT_SIZE) return "System";
+    return `${size}pt`;
+  };
+
+  return (
+    <SettingsCard testID="typography-size-card" class="gap-1 px-5 py-3">
+      <FontFamilySettingsRows />
+
+      <SettingsSegmentedRow
+        title="Interface size"
+        size="sm"
+        value={density()}
+        options={UI_DENSITY_OPTIONS}
+        onChange={(val) => applyWithPatch({ uiDensity: normalizeUiDensity(val) })}
+      />
+
+      <SizeSliderRow
+        testID="slider-text-size"
+        title="Text size"
+        valueLabel={textSizeLabel()}
+        accessibilityLabel="Text size"
+        resetLabel="Reset text size to default"
+        value={store.settings().uiFontSize}
+        defaultValue={DEFAULT_UI_FONT_SIZE}
+        min={MIN_UI_FONT_SIZE}
+        max={MAX_UI_FONT_SIZE}
+        step={1}
+        onChange={(v) => applyWithPatch({ uiFontSize: v })}
+      />
+
+      <SizeSliderRow
+        testID="slider-message-text-size"
+        title="Message text size"
+        valueLabel={`${store.settings().bodyFontSize}pt`}
+        accessibilityLabel="Message text size"
+        resetLabel="Reset message text size to default"
+        value={store.settings().bodyFontSize}
+        defaultValue={DEFAULT_BODY_FONT_SIZE}
+        min={MIN_BODY_FONT_SIZE}
+        max={MAX_BODY_FONT_SIZE}
+        step={1}
+        onChange={(v) => store.updateSettings({ bodyFontSize: v })}
+      />
+
+      <SizeSliderRow
+        testID="slider-code-size"
+        title="Code size"
+        valueLabel={`${store.settings().codeFontSize}pt`}
+        accessibilityLabel="Code size"
+        resetLabel="Reset code size to default"
+        value={store.settings().codeFontSize}
+        defaultValue={DEFAULT_CODE_FONT_SIZE}
+        min={MIN_CODE_FONT_SIZE}
+        max={MAX_CODE_FONT_SIZE}
+        step={1}
+        onChange={(v) => store.updateSettings({ codeFontSize: v })}
+      />
+
+      <SizeSliderRow
+        testID="slider-content-width"
+        title="Content width"
+        valueLabel={`${store.settings().readingMaxWidth}px`}
+        accessibilityLabel="Content width in pixels"
+        resetLabel="Reset content width to default"
+        value={store.settings().readingMaxWidth}
+        defaultValue={DEFAULT_READING_MAX_WIDTH}
+        min={MIN_READING_MAX_WIDTH}
+        max={MAX_READING_MAX_WIDTH}
+        step={20}
+        onChange={(v) => store.updateSettings({ readingMaxWidth: v })}
+      />
+    </SettingsCard>
   );
 }
 
@@ -248,10 +530,7 @@ export function AppearanceDiffPreview() {
       resolvedColorScheme() === "dark" ? "dark" : "light",
     ),
   );
-  const codeFamily = computed(() => {
-    const raw = store.settings().monoFontFamily?.trim();
-    return raw ? raw : undefined;
-  });
+  const codeFamily = computed(() => effectiveMonoFontFamily());
 
   const colorFor = (role: PreviewSpan["role"]) => palette()[role];
 
@@ -261,6 +540,7 @@ export function AppearanceDiffPreview() {
       accessibilityLabel="Live preview of content typography, syntax theme, and code font"
     >
       <Text
+        allowFontScaling={store.settings().uiFontSize === DEFAULT_UI_FONT_SIZE}
         class="px-3 pb-2 text-foreground"
         style={{ fontSize: store.settings().bodyFontSize }}
       >
@@ -278,6 +558,7 @@ export function AppearanceDiffPreview() {
             }`}
           >
             <Text
+              allowFontScaling={store.settings().uiFontSize === DEFAULT_UI_FONT_SIZE}
               class={`font-mono ${
                 row().kind === "add"
                   ? "text-success"
@@ -293,6 +574,7 @@ export function AppearanceDiffPreview() {
               {row().marker}
             </Text>
             <Text
+              allowFontScaling={store.settings().uiFontSize === DEFAULT_UI_FONT_SIZE}
               class="flex-1 font-mono"
               style={{
                 fontSize: store.settings().codeFontSize,

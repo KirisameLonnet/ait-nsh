@@ -19,7 +19,7 @@ import { Input as MessageInput } from "nsh/base";
 
 import type { ComposerAttachment, ComposerPort, DraftAgentConfig, StreamItem } from "@/contracts";
 import { AitStoreContext, DaemonClientContext, InteractionContext } from "@/contracts";
-import { DESKTOP_TOKENS, isMobileLayout } from "@/theme";
+import { DESKTOP_TOKENS, designTokens, isMobileLayout } from "@/theme";
 import {
   Button,
   Dialog,
@@ -696,10 +696,13 @@ export function ComposerBar(props: ComposerBarProps) {
                 pasteMaxSize={ATTACHMENT_MAX_BYTES}
                 class={
                   isMobileLayout()
-                    ? "min-h-12 max-h-48 bg-transparent px-4 pt-3.5 pb-2 text-[15px] text-foreground"
-                    : "min-h-11 max-h-48 bg-transparent px-2.5 py-2 text-[15px] leading-[21px] text-foreground"
+                    ? "max-h-48 bg-transparent px-4 pt-3.5 pb-2 text-[15px] text-foreground"
+                    : "max-h-48 bg-transparent px-2.5 py-2 text-[15px] leading-[21px] text-foreground"
                 }
-                style={{ placeholderColor: token("ait-placeholder") }}
+                style={{
+                  minHeight: designTokens().composerMinInputHeight,
+                  placeholderColor: token("ait-placeholder"),
+                }}
                 onChange={({ value }) => {
                   error.set("");
                   field.type(value);

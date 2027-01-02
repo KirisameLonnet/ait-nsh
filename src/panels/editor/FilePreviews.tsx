@@ -263,6 +263,7 @@ export function ConflictDiffDialog(props: {
   path: string;
   diskContent: string;
   localContent: string;
+  fontFamily?: string;
   fontSize: number;
   onOpenChange: (open: boolean) => void;
   onReload: () => void;
@@ -282,7 +283,14 @@ export function ConflictDiffDialog(props: {
             Comparing version on disk (−) with your unsaved changes (+).
           </Text>
           <View class="h-96 overflow-hidden rounded-lg border border-border">
-            <DiffView patch={patch()} layout="unified" fontSize={props.fontSize} class="min-h-0 flex-1" />
+            <DiffView
+              patch={patch()}
+              layout="unified"
+              fontFamily={props.fontFamily}
+              fontSize={props.fontSize}
+              lineHeight={Math.round(props.fontSize * 1.5)}
+              class="min-h-0 flex-1"
+            />
           </View>
         </View>
         <DialogFooter>

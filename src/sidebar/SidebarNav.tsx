@@ -6,7 +6,7 @@ import { openUrl, signal, Text, token, View } from "nsh";
 import { AitStoreContext, CommandRegistryContext } from "@/contracts";
 import { AddHostMethodModal } from "@/hosts";
 import { AccountContext, signedIn, useAccount } from "@/settings";
-import { isMobileLayout, PANE_ROW } from "@/theme";
+import { designTokens, isMobileLayout, PANE_ROW } from "@/theme";
 import { Icon, IconButton, Menu, MenuContent, MenuGroupLabel, MenuItem, MenuSeparator, MenuTrigger, SpringPress, toast } from "@/ui";
 import { UsageSidebarItem } from "@/usage";
 
@@ -68,17 +68,26 @@ export function SidebarNavRows(props: { onNavigate?: () => void }) {
             onPress={() => row().press()}
             class={
               isMobileLayout()
-                ? `min-h-[48px] flex-row items-center gap-3 rounded-xl px-3.5 py-3 ${PANE_ROW.hover} ${PANE_ROW.pressed}`
-                : `min-h-[32px] flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${PANE_ROW.hover}`
+                ? `flex-row items-center gap-3 rounded-xl px-3.5 py-3 ${PANE_ROW.hover} ${PANE_ROW.pressed}`
+                : `flex-row items-center gap-2.5 rounded-lg ${PANE_ROW.hover}`
+            }
+            style={
+              isMobileLayout()
+                ? { minHeight: designTokens("mobile").listRowMinHeight }
+                : {
+                    minHeight: designTokens("desktop").listRowMinHeight,
+                    paddingHorizontal: designTokens("desktop").listRowPaddingX,
+                    paddingVertical: designTokens("desktop").listRowPaddingY,
+                  }
             }
             classList={{ "opacity-50": row().disabled }}
           >
             <Icon
               icon={row().icon}
-              size={isMobileLayout() ? 18 : 16}
+              size={designTokens().iconSize.md}
               tint={token("muted-foreground")}
             />
-            <Text class={isMobileLayout() ? "text-[15px] text-foreground" : "text-sm text-foreground"}>
+            <Text class={isMobileLayout() ? "min-w-0 flex-1 truncate text-[15px] text-foreground" : "min-w-0 flex-1 truncate text-sm text-foreground"}>
               {row().title}
             </Text>
           </SpringPress>
@@ -137,10 +146,15 @@ export function SidebarFooter() {
                 compact
                 accessibilityLabel="Settings"
                 onPress={() => store.openSettings()}
-                class={`min-h-[32px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                class={`min-w-0 flex-1 flex-row items-center gap-2.5 rounded-lg ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                style={{
+                  minHeight: designTokens().listRowMinHeight,
+                  paddingHorizontal: designTokens().listRowPaddingX,
+                  paddingVertical: designTokens().listRowPaddingY,
+                }}
               >
-                <Icon icon={IconSettings} size={16} tint={token("muted-foreground")} />
-                <Text class="text-sm text-foreground">Settings</Text>
+                <Icon icon={IconSettings} size={designTokens().iconSize.md} tint={token("muted-foreground")} />
+                <Text class="min-w-0 flex-1 truncate text-sm text-foreground">Settings</Text>
               </SpringPress>
             }
           >
