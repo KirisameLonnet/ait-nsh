@@ -1,1 +1,1 @@
-export const SHOTS_DIR = "/Users/lonnetkirisame/Documents/Developer/ait-nsh/worktrees/mac-qa/.tmp/diag";
+export const SHOTS_DIR = "/home/KirisameLonnet/Developers/ait-nsh/worktrees/polish/target/shots";

@@ -5,6 +5,8 @@ import { batch, computed, effect, signal, Text, token, untracked, View, windowSi
 import {
   createNavStack,
   NavPage,
+  // The plain stack: the styled one fills its ground with the page color, over the window's base.
+  NavStack,
   TitleBar,
   type DockAreaLayout,
   type DockAreaRef,
@@ -34,7 +36,6 @@ import {
   FloatingChrome,
   Icon,
   IconButton,
-  NavStack,
   SplitView,
   tooltipBubble,
 } from "@/ui";
