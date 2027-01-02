@@ -415,12 +415,16 @@ export type GitWriteOutcome<T = void> =
  * lock. Never auto-retries after a lost connection or timeout.
  */
 export async function runGitWorkspaceWriteOnce<T = void>(args: {
+  readonly serverId?: string;
   readonly workspaceId: string;
   readonly label: string;
   readonly write: () => Promise<T>;
   readonly bumpDiff?: boolean;
 }): Promise<GitWriteOutcome<T>> {
-  const { workspaceId, label, write, bumpDiff = true } = args;
+  const { serverId, workspaceId, label, write, bumpDiff = true } = args;
+  const resolvedServerId =
+    serverId ?? (workspaceId.includes("/") ? workspaceId.slice(0, workspaceId.indexOf("/")) : undefined);
+  const scope = { ...(resolvedServerId ? { serverId: resolvedServerId } : {}), workspaceId };
   if (isGitWorkspaceLocked(workspaceId)) return { status: "locked" };
   busySig.update((map) => ({ ...map, [workspaceId]: true }));
   try {
@@ -438,22 +442,22 @@ export async function runGitWorkspaceWriteOnce<T = void>(args: {
         },
       }));
       notify({
-        id: `git-error:${workspaceId}:${label}`,
+        id: `git-error:${resolvedServerId ?? ""}:${workspaceId}:${label}`,
         source: "git",
         level: "error",
         title: `${label} outcome unknown`,
         body: formatted,
-        scope: { workspaceId },
+        scope,
       });
       return { status: "unknown", error };
     }
     notify({
-      id: `git-error:${workspaceId}:${label}`,
+      id: `git-error:${resolvedServerId ?? ""}:${workspaceId}:${label}`,
       source: "git",
       level: "error",
       title: `${label} failed`,
       body: formatted,
-      scope: { workspaceId },
+      scope,
     });
     return { status: "error", error };
   } finally {
@@ -492,6 +496,7 @@ export async function executeGitActionOnce(args: {
   }
 
   const outcome = await runGitWorkspaceWriteOnce({
+    serverId,
     workspaceId,
     label,
     write: async () => {

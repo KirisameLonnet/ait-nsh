@@ -1,4 +1,5 @@
 // Persistence for per-device Notification Center history (latest 200 items, no full messages or tokens).
+// Also persists the active account key so account switches or sign-outs across restarts clear stale items.
 
 import { Storage } from "nsh";
 
@@ -42,7 +43,13 @@ interface PersistedNotificationItem {
 
 interface PersistedPayload {
   readonly version: number;
+  readonly accountKey?: string | null;
   readonly items: readonly PersistedNotificationItem[];
+}
+
+export interface PersistedNotificationState {
+  readonly accountKey: string | null;
+  readonly items: NotificationRecord[];
 }
 
 function defaultDurationForLevel(level: NotificationLevel, sticky: boolean): number {
@@ -51,8 +58,11 @@ function defaultDurationForLevel(level: NotificationLevel, sticky: boolean): num
   return 5_000;
 }
 
-/** Serializes up to `MAX_PERSISTED_NOTIFICATIONS` items with scrubbed text and zero callbacks/tokens. */
-export function serializeNotifications(records: readonly NotificationRecord[]): string {
+/** Serializes up to `MAX_PERSISTED_NOTIFICATIONS` items plus the active account key (scrubbed, zero callbacks/tokens). */
+export function serializeNotificationState(
+  records: readonly NotificationRecord[],
+  accountKey: string | null = null,
+): string {
   const sorted = [...records]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_PERSISTED_NOTIFICATIONS);
@@ -69,22 +79,41 @@ export function serializeNotifications(records: readonly NotificationRecord[]): 
     read: record.read,
     ...(record.accountKey ? { accountKey: record.accountKey } : {}),
   }));
-  const payload: PersistedPayload = { version: STORAGE_VERSION, items };
+  const payload: PersistedPayload = {
+    version: STORAGE_VERSION,
+    accountKey: accountKey ?? null,
+    items,
+  };
   return JSON.stringify(payload);
 }
 
-/** Parses persisted notifications; returns an empty list on corrupt or incompatible data. */
-export function parseNotifications(raw: string | null | undefined): NotificationRecord[] {
-  if (!raw || typeof raw !== "string") return [];
+/** Backwards-compatible wrapper that serializes notifications without an explicit account key. */
+export function serializeNotifications(
+  records: readonly NotificationRecord[],
+  accountKey: string | null = null,
+): string {
+  return serializeNotificationState(records, accountKey);
+}
+
+/** Parses persisted notification state; returns empty state on corrupt or incompatible data. */
+export function parseNotificationState(raw: string | null | undefined): PersistedNotificationState {
+  if (!raw || typeof raw !== "string") return { accountKey: null, items: [] };
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return [];
+    return { accountKey: null, items: [] };
   }
-  if (!parsed || typeof parsed !== "object") return [];
-  const obj = parsed as { version?: unknown; items?: unknown };
-  if (obj.version !== STORAGE_VERSION || !Array.isArray(obj.items)) return [];
+  if (!parsed || typeof parsed !== "object") return { accountKey: null, items: [] };
+  const obj = parsed as { version?: unknown; accountKey?: unknown; items?: unknown };
+  if (obj.version !== STORAGE_VERSION || !Array.isArray(obj.items)) {
+    return { accountKey: null, items: [] };
+  }
+
+  const persistedAccountKey =
+    typeof obj.accountKey === "string" && obj.accountKey.trim()
+      ? obj.accountKey.trim()
+      : null;
 
   const seen = new Set<string>();
   const valid: NotificationRecord[] = [];
@@ -148,28 +177,44 @@ export function parseNotifications(raw: string | null | undefined): Notification
     if (valid.length >= MAX_PERSISTED_NOTIFICATIONS) break;
   }
   valid.sort((a, b) => b.updatedAt - a.updatedAt);
-  return valid;
+  return { accountKey: persistedAccountKey, items: valid };
 }
 
-/** Loads persisted history from `Storage`, tolerating storage errors or corrupt JSON. */
-export async function loadPersistedNotifications(
+/** Parses persisted notifications; returns an empty list on corrupt or incompatible data. */
+export function parseNotifications(raw: string | null | undefined): NotificationRecord[] {
+  return parseNotificationState(raw).items;
+}
+
+/** Loads persisted notification state from `Storage`, tolerating storage errors or corrupt JSON. */
+export async function loadPersistedNotificationState(
   storage: NotificationStorageAdapter = Storage,
-): Promise<NotificationRecord[]> {
+): Promise<PersistedNotificationState> {
   try {
     const raw = await storage.getItem(NOTIFICATIONS_STORAGE_KEY);
-    return parseNotifications(raw);
+    return parseNotificationState(raw);
   } catch {
-    return [];
+    return { accountKey: null, items: [] };
   }
 }
 
-/** Saves history to `Storage`, ignoring transient persistence failures. */
+/** Loads persisted history items from `Storage`, tolerating storage errors or corrupt JSON. */
+export async function loadPersistedNotifications(
+  storage: NotificationStorageAdapter = Storage,
+): Promise<NotificationRecord[]> {
+  return (await loadPersistedNotificationState(storage)).items;
+}
+
+/** Saves history and active account key to `Storage`, ignoring transient persistence failures. */
 export async function savePersistedNotifications(
   records: readonly NotificationRecord[],
   storage: NotificationStorageAdapter = Storage,
+  accountKey: string | null = null,
 ): Promise<void> {
   try {
-    await storage.setItem(NOTIFICATIONS_STORAGE_KEY, serializeNotifications(records));
+    await storage.setItem(
+      NOTIFICATIONS_STORAGE_KEY,
+      serializeNotificationState(records, accountKey),
+    );
   } catch {
     // Best-effort persistence: never crash UI on quota or unavailable storage.
   }

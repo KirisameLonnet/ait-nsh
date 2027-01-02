@@ -2,12 +2,14 @@
 // 200-item persistence, corrupt storage resilience, secret/message scrubbing, host/account cleanup,
 // source registration, and 15s steady host disconnect/recovery watcher.
 
+import { effect, signal, untracked } from "nsh";
 import { describe, expect, test } from "nsh/test";
 
+import type { LoadState, WorkspaceScriptDescriptor } from "@/contracts";
 import { InfoIcon } from "@/ui";
 
 import { formatNotificationTime, groupNotificationsByDay } from "./NotificationCenterPanel";
-import { scrubNotificationText } from "./sanitize";
+import { MAX_BODY_LENGTH, scrubNotificationText, stableNotificationHash } from "./sanitize";
 import {
   getNotificationSource,
   registerNotificationSource,
@@ -18,6 +20,7 @@ import {
   NOTIFICATIONS_STORAGE_KEY,
   parseNotifications,
   serializeNotifications,
+  serializeNotificationState,
 } from "./storage";
 import {
   createNotificationStore,
@@ -30,7 +33,11 @@ import type {
   NotificationStorageAdapter,
   NotificationToastSink,
 } from "./types";
-import { HostConnectionWatcher, isTargetCurrentlyVisible } from "./watchers";
+import {
+  HostConnectionWatcher,
+  isTargetCurrentlyVisible,
+  WorkspaceScriptsWatcher,
+} from "./watchers";
 
 function createMemoryStorage(initial?: Record<string, string>): NotificationStorageAdapter & {
   readonly data: Map<string, string>;
@@ -304,7 +311,7 @@ describe("persistence, scrubbing, and corrupt storage", () => {
     await restored.restore();
     expect(restored.records().length).toBe(MAX_PERSISTED_NOTIFICATIONS);
     expect(restored.records()[0]!.id).toBe("item-214");
-    expect(restored.records()[0]!.body!.length).toBeLessThanOrEqual(160);
+    expect(restored.records()[0]!.body!.length).toBeLessThanOrEqual(MAX_BODY_LENGTH);
 
     // Clear by host removes only that host's notifications.
     restored.clearForHost("host-a");
@@ -342,14 +349,62 @@ describe("persistence, scrubbing, and corrupt storage", () => {
     expect(resilient.records().length).toBe(1);
   });
 
-  test("scrubs JWTs, GitHub tokens, Bearer headers, and query params", () => {
-    const dirty =
-      "Failed with Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF1234567890 and ghp_abcdefghijklmnopqrstuvwxyz1234 and api_key=mysecretvalue";
-    const cleaned = scrubNotificationText(dirty, 200);
-    expect(cleaned).not.toContain("eyJhbGciOiJIUzI1NiJ9");
-    expect(cleaned).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz1234");
-    expect(cleaned).not.toContain("mysecretvalue");
-    expect(cleaned).toContain("[redacted]");
+  test("scrubs URL creds, GitLab/GitHub/JWT tokens, *_TOKEN/*_SECRET/*_KEY/*_PASSWORD, JSON keys, and CLI flags", async () => {
+    const fakeJwt = ["eyJ", "hbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", "demoSig1234567890"].join("");
+    const fakeGh = ["gh", "p_", "demo00001111222233334444"].join("");
+    const fakeGl = ["gl", "pat-", "demo000011112222"].join("");
+    const fakeUrlPass = ["demo", "UrlPass99"].join("");
+    const fakeGhEnv = ["demo", "GhEnvTok77"].join("");
+    const fakeClientSec = ["demo", "ClientSec88"].join("");
+    const fakeAppKey = ["demo", "AppKey66"].join("");
+    const fakeDbPass = ["demo", "DbPass55"].join("");
+    const fakeJsonPass = ["demo", "JsonPass44"].join("");
+    const fakeCliTok = ["demo", "CliTok33"].join("");
+    const fakeCliPass = ["demo", "CliPass22"].join("");
+
+    const samples = [
+      `https://alice:${fakeUrlPass}@git.example.com/org/repo.git`,
+      `oauth2:${fakeGl}@gitlab.example.com/group/proj.git`,
+      `Bearer ${fakeJwt} and ${fakeGh} and ${fakeGl}`,
+      `GITHUB_TOKEN=${fakeGhEnv} client_secret=${fakeClientSec} MY_APP_KEY=${fakeAppKey} DB_PASSWORD=${fakeDbPass}`,
+      `{"password": "${fakeJsonPass}", "client_secret": "${fakeClientSec}"}`,
+      `ait login --token ${fakeCliTok} --password ${fakeCliPass}`,
+    ];
+
+    const secrets = [
+      fakeJwt,
+      fakeGh,
+      fakeGl,
+      fakeUrlPass,
+      fakeGhEnv,
+      fakeClientSec,
+      fakeAppKey,
+      fakeDbPass,
+      fakeJsonPass,
+      fakeCliTok,
+      fakeCliPass,
+    ];
+
+    const storage = createMemoryStorage();
+    const store = createNotificationStore({ storage });
+    for (let i = 0; i < samples.length; i += 1) {
+      const cleaned = scrubNotificationText(samples[i]!, 280);
+      for (const secret of secrets) {
+        expect(cleaned).not.toContain(secret);
+      }
+      expect(cleaned).toContain("[redacted]");
+      store.notify({ id: `sec-${i}`, source: "system", title: "Error", body: samples[i]! });
+    }
+    await Promise.resolve();
+    const persistedRaw = storage.data.get(NOTIFICATIONS_STORAGE_KEY) ?? "";
+    for (const secret of secrets) {
+      expect(persistedRaw).not.toContain(secret);
+    }
+
+    // Regular mailto links are not treated as credentials.
+    expect(scrubNotificationText("Contact mailto:support@example.com for help", 200)).toContain(
+      "mailto:support@example.com",
+    );
 
     // Serialized payload never stores callbacks.
     const raw = serializeNotifications([
@@ -367,6 +422,292 @@ describe("persistence, scrubbing, and corrupt storage", () => {
       },
     ]);
     expect(raw).not.toContain("Retry");
+  });
+
+  test("clears untagged startup items on sign-out, filters stale account data across restart, and preserves pre-restore cleanup", async () => {
+    // 1. Items created before account id resolves are cleared on sign-out.
+    const s1 = createMemoryStorage();
+    const live = createNotificationStore({ storage: s1 });
+    live.notify({ id: "pre-auth", source: "agent", title: "Created before account resolved" });
+    live.setAccountKey("center:acct-a");
+    live.notify({ id: "acct-a-1", source: "agent", title: "Account A item" });
+    live.setAccountKey(null);
+    expect(live.records()).toEqual([]);
+
+    // 2. App closed under Account A, reopened under Account B -> stale Account A items (including untagged) are dropped.
+    const savedForA = serializeNotificationState(
+      [
+        {
+          id: "old-a-tagged",
+          source: "agent",
+          level: "info",
+          title: "Old A tagged",
+          sticky: false,
+          durationMs: 5_000,
+          createdAt: 10,
+          updatedAt: 10,
+          read: false,
+          accountKey: "center:acct-a",
+        },
+        {
+          id: "old-a-untagged",
+          source: "agent",
+          level: "info",
+          title: "Old A untagged",
+          sticky: false,
+          durationMs: 5_000,
+          createdAt: 9,
+          updatedAt: 9,
+          read: false,
+        },
+      ],
+      "center:acct-a",
+    );
+    const s2 = createMemoryStorage({ [NOTIFICATIONS_STORAGE_KEY]: savedForA });
+    const reopened = createNotificationStore({ storage: s2 });
+    await reopened.restore();
+    expect(reopened.records().length).toBe(2);
+    reopened.setAccountKey("center:acct-b");
+    expect(reopened.records()).toEqual([]);
+
+    // 3. Cleanup issued BEFORE slow restore resolves must not be overwritten when restore completes.
+    let resolveLoad!: (val: string | null) => void;
+    const slowStorage: NotificationStorageAdapter = {
+      getItem: () => new Promise<string | null>((r) => { resolveLoad = r; }),
+      setItem: async () => {},
+    };
+    const racing = createNotificationStore({ storage: slowStorage });
+    const restoring = racing.restore();
+    racing.clearForHost("host-removed");
+    racing.setAccountKey("center:acct-b");
+    resolveLoad(
+      serializeNotificationState(
+        [
+          {
+            id: "from-removed-host",
+            source: "git",
+            level: "error",
+            title: "Stale host error",
+            scope: { serverId: "host-removed" },
+            sticky: true,
+            durationMs: Number.POSITIVE_INFINITY,
+            createdAt: 20,
+            updatedAt: 20,
+            read: false,
+            accountKey: "center:acct-b",
+          },
+          {
+            id: "from-other-acct",
+            source: "agent",
+            level: "info",
+            title: "Other account",
+            sticky: false,
+            durationMs: 5_000,
+            createdAt: 19,
+            updatedAt: 19,
+            read: false,
+            accountKey: "center:acct-a",
+          },
+          {
+            id: "valid-acct-b",
+            source: "agent",
+            level: "info",
+            title: "Keep me",
+            scope: { serverId: "host-keep" },
+            sticky: false,
+            durationMs: 5_000,
+            createdAt: 18,
+            updatedAt: 18,
+            read: false,
+            accountKey: "center:acct-b",
+          },
+        ],
+        "center:acct-b",
+      ),
+    );
+    await restoring;
+    expect(racing.records().map((r) => r.id)).toEqual(["valid-acct-b"]);
+  });
+});
+
+describe("reactive isolation, scripts baseline, and exact terminal visibility", () => {
+  test("notify inside untracked actionError effect does not re-fire on focus or panel switches and preserves full body", () => {
+    const store = createNotificationStore({ persist: false });
+    const fake = createFakeSink();
+    store.setToastSink(fake.sink);
+
+    const activePanelSig = signal("panel-1");
+    const focusedSig = signal(true);
+    store.setVisibilityChecker(() => {
+      activePanelSig();
+      focusedSig();
+      return false;
+    });
+
+    const actionErrorSig = signal<string | null>(null);
+    let runs = 0;
+    effect(() => {
+      const message = actionErrorSig();
+      if (!message) return;
+      runs += 1;
+      untracked(() => {
+        store.notify({
+          id: `action-error:${stableNotificationHash(message)}`,
+          source: "system",
+          level: "error",
+          title: "Action failed",
+          body: message,
+        });
+      });
+    });
+
+    const longError = "Failed to synchronize workspace branch because remote origin rejected the fast-forward update.";
+    actionErrorSig.set(longError);
+    expect(runs).toBe(1);
+    expect(fake.presented.length).toBe(1);
+    expect(store.records().length).toBe(1);
+    expect(store.records()[0]!.title).toBe("Action failed");
+    expect(store.records()[0]!.body).toBe(longError);
+
+    // Switching panels or window focus must NOT re-trigger the actionError effect.
+    activePanelSig.set("panel-2");
+    focusedSig.set(false);
+    focusedSig.set(true);
+    expect(runs).toBe(1);
+    expect(fake.presented.length).toBe(1);
+    expect(store.records().length).toBe(1);
+  });
+
+  test("WorkspaceScriptsWatcher skips unloaded workspaces, establishes per-workspace ready baseline, and notifies only new failures", () => {
+    const store = createNotificationStore({ persist: false });
+    const watcher = new WorkspaceScriptsWatcher(store);
+    const scriptFetches: string[] = [];
+
+    const states = new Map<string, LoadState | undefined>();
+    const scriptsByWs = new Map<string, WorkspaceScriptDescriptor[]>();
+    let workspaces: { id: string; serverId: string; title: string }[] = [
+      { id: "ws-1", serverId: "srv-1", title: "Workspace 1" },
+    ];
+
+    const reader = {
+      workspaces: () => workspaces,
+      resourceState: (_name: string, scopeId: string) => states.get(scopeId),
+      workspaceScripts: (workspaceId: string) => {
+        scriptFetches.push(workspaceId);
+        return scriptsByWs.get(workspaceId) ?? [];
+      },
+    };
+
+    // 1. Scripts not loaded yet / loading -> never calls workspaceScripts (zero extra fetches).
+    watcher.sync(reader);
+    states.set("ws-1", { status: "loading" });
+    watcher.sync(reader);
+    expect(scriptFetches).toEqual([]);
+    expect(store.records().length).toBe(0);
+
+    // 2. First ready snapshot contains an already-failed script -> baseline only, zero notifications.
+    states.set("ws-1", { status: "ready" });
+    scriptsByWs.set("ws-1", [
+      { id: "api", name: "api", kind: "service", command: "npm start", status: "error", exitCode: 1 },
+      { id: "web", name: "web", kind: "service", command: "npm run dev", status: "running" },
+    ]);
+    watcher.sync(reader);
+    expect(store.records().length).toBe(0);
+
+    // 3. A second workspace arrives later with an already-failed script -> per-workspace baseline, zero notifications.
+    workspaces = [...workspaces, { id: "ws-2", serverId: "srv-1", title: "Workspace 2" }];
+    states.set("ws-2", { status: "ready" });
+    scriptsByWs.set("ws-2", [
+      { id: "worker", name: "worker", kind: "service", command: "cargo run", status: "error", exitCode: 2 },
+    ]);
+    watcher.sync(reader);
+    expect(store.records().length).toBe(0);
+
+    // 4. Subsequent failure on ws-1 ("web" transitions running -> error) -> notifies once; recovery dismisses.
+    scriptsByWs.set("ws-1", [
+      { id: "api", name: "api", kind: "service", command: "npm start", status: "error", exitCode: 1 },
+      { id: "web", name: "web", kind: "service", command: "npm run dev", status: "error", exitCode: 137 },
+    ]);
+    watcher.sync(reader);
+    expect(store.records().length).toBe(1);
+    expect(store.records()[0]!.title).toBe("web failed");
+    expect(store.records()[0]!.body).toContain("137");
+    expect(store.activeToastIds()).toEqual(["script-fail:srv-1:ws-1:web"]);
+
+    scriptsByWs.set("ws-1", [
+      { id: "api", name: "api", kind: "service", command: "npm start", status: "error", exitCode: 1 },
+      { id: "web", name: "web", kind: "service", command: "npm run dev", status: "running" },
+    ]);
+    watcher.sync(reader);
+    expect(store.activeToastIds()).toEqual([]);
+  });
+
+  test("suppresses terminal card only when the exact terminal and server are currently shown", () => {
+    const mkTermRecord = (serverId: string, terminalId: string): NotificationRecord => ({
+      id: `term-${serverId}-${terminalId}`,
+      source: "terminal",
+      level: "error",
+      title: "Terminal exited abnormally",
+      scope: { serverId, workspaceId: "ws-1", terminalId },
+      sticky: true,
+      durationMs: Number.POSITIVE_INFINITY,
+      createdAt: 1,
+      updatedAt: 1,
+      read: false,
+    });
+    const mainDockPanel = {
+      panelId: "p-main",
+      serverId: "srv-1",
+      workspaceId: "ws-1",
+      zone: "bottom" as const,
+      target: { kind: "terminal" as const, terminalId: "main" },
+    };
+
+    // Main dock showing term-1 on srv-1: suppresses term-1@srv-1, NOT term-2@srv-1, NOT term-1@srv-2.
+    expect(
+      isTargetCurrentlyVisible(mkTermRecord("srv-1", "term-1"), {
+        appActive: true,
+        windowFocused: true,
+        settingsOpen: false,
+        activeServerId: "srv-1",
+        activeWorkspaceId: "ws-1",
+        visiblePanels: [mainDockPanel],
+        resolveShownTerminalId: () => "srv-1/term-1",
+      }),
+    ).toBe(true);
+    expect(
+      isTargetCurrentlyVisible(mkTermRecord("srv-1", "term-2"), {
+        appActive: true,
+        windowFocused: true,
+        settingsOpen: false,
+        activeServerId: "srv-1",
+        activeWorkspaceId: "ws-1",
+        visiblePanels: [mainDockPanel],
+        resolveShownTerminalId: () => "srv-1/term-1",
+      }),
+    ).toBe(false);
+    expect(
+      isTargetCurrentlyVisible(mkTermRecord("srv-2", "term-1"), {
+        appActive: true,
+        windowFocused: true,
+        settingsOpen: false,
+        activeServerId: "srv-1",
+        activeWorkspaceId: "ws-1",
+        visiblePanels: [mainDockPanel],
+        resolveShownTerminalId: () => "srv-1/term-1",
+      }),
+    ).toBe(false);
+    // Without resolveShownTerminalId, the generic "main" dock never blindly suppresses every terminal.
+    expect(
+      isTargetCurrentlyVisible(mkTermRecord("srv-1", "term-1"), {
+        appActive: true,
+        windowFocused: true,
+        settingsOpen: false,
+        activeServerId: "srv-1",
+        activeWorkspaceId: "ws-1",
+        visiblePanels: [mainDockPanel],
+      }),
+    ).toBe(false);
   });
 });
 

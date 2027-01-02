@@ -1,5 +1,5 @@
 // Headless reactive notification store: merge-by-id, 3-card active cap, foreground suppression,
-// 200-item per-device persistence, and host/account cleanup.
+// 200-item per-device persistence, and race-safe host/account cleanup across restarts & restores.
 
 import { batch, computed, signal, Storage, untracked } from "nsh";
 
@@ -11,7 +11,7 @@ import {
 } from "./sanitize";
 import { getNotificationSource } from "./sources";
 import {
-  loadPersistedNotifications,
+  loadPersistedNotificationState,
   MAX_PERSISTED_NOTIFICATIONS,
   savePersistedNotifications,
 } from "./storage";
@@ -97,6 +97,18 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
   let restored = false;
   let restorePromise: Promise<void> | null = null;
   let currentAccountKey: string | null = null;
+  let accountResolved = false;
+  let persistedAccountKey: string | null = null;
+  // Records loaded from storage that had no per-item accountKey, or belonged to `persistedAccountKey`.
+  const restoredRecordIds = new Set<string>();
+  // Cleanup directives issued before `restore()` resolves so restored items never resurrect cleared data.
+  let clearedAllBeforeRestore = false;
+  let signedOutBeforeRestore = false;
+  const clearedHostsBeforeRestore = new Set<string>();
+  const clearedSourcesBeforeRestore = new Set<string>();
+  const clearedAccountsBeforeRestore = new Set<string>();
+  const removedIdsBeforeRestore = new Set<string>();
+
   let toastSink: NotificationToastSink | null = null;
   let visibilityChecker: NotificationVisibilityChecker | null = null;
   let navigator: NotificationNavigateContext | null = null;
@@ -107,7 +119,8 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
     persistQueued = true;
     queueMicrotask(() => {
       persistQueued = false;
-      void savePersistedNotifications(untracked(() => recordsSig()), storage);
+      const effectiveAccount = accountResolved ? currentAccountKey : persistedAccountKey;
+      void savePersistedNotifications(untracked(() => recordsSig()), storage, effectiveAccount);
     });
   };
 
@@ -138,7 +151,7 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
 
   const presentToast = (record: NotificationRecord, silent?: boolean) => {
     if (silent) return;
-    if (visibilityChecker && visibilityChecker(record)) return;
+    if (visibilityChecker && untracked(() => visibilityChecker!(record))) return;
 
     const currentActive = untracked(() => activeToastIdsSig());
     const alreadyShowing = currentActive.includes(record.id);
@@ -181,6 +194,7 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
         : undefined;
 
     const existing = findRecord(id);
+    const effectiveAccount = currentAccountKey ?? existing?.accountKey;
     const record: NotificationRecord = {
       id,
       source: input.source,
@@ -195,8 +209,11 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
       createdAt: existing ? existing.createdAt : timestamp,
       updatedAt: timestamp,
       read: false,
-      ...(currentAccountKey ? { accountKey: currentAccountKey } : existing?.accountKey ? { accountKey: existing.accountKey } : {}),
+      ...(effectiveAccount ? { accountKey: effectiveAccount } : {}),
     };
+
+    removedIdsBeforeRestore.delete(id);
+    restoredRecordIds.delete(id);
 
     batch(() => {
       const current = untracked(() => recordsSig());
@@ -301,6 +318,8 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
   };
 
   const remove = (id: string): void => {
+    if (!restored) removedIdsBeforeRestore.add(id);
+    restoredRecordIds.delete(id);
     batch(() => {
       dismiss(id);
       const current = untracked(() => recordsSig());
@@ -313,11 +332,17 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
   const clear = (filter?: { readonly source?: string; readonly serverId?: string }): void => {
     const current = untracked(() => recordsSig());
     if (!filter || (!filter.source && !filter.serverId)) {
+      if (!restored) clearedAllBeforeRestore = true;
+      restoredRecordIds.clear();
       batch(() => {
         dismiss();
         setRecords([]);
       });
       return;
+    }
+    if (!restored) {
+      if (filter.serverId && !filter.source) clearedHostsBeforeRestore.add(filter.serverId);
+      else if (filter.source && !filter.serverId) clearedSourcesBeforeRestore.add(filter.source);
     }
     const removedIds = new Set<string>();
     const kept = current.filter((item) => {
@@ -325,6 +350,7 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
       const matchServer = !filter.serverId || item.scope?.serverId === filter.serverId;
       if (matchSource && matchServer) {
         removedIds.add(item.id);
+        restoredRecordIds.delete(item.id);
         return false;
       }
       return true;
@@ -343,16 +369,28 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
 
   const clearForAccount = (accountKey: string): void => {
     if (!accountKey) return;
+    if (!restored) clearedAccountsBeforeRestore.add(accountKey);
     const current = untracked(() => recordsSig());
     const removedIds = new Set<string>();
     const kept = current.filter((item) => {
-      if (item.accountKey === accountKey) {
+      const belongsToAccount =
+        item.accountKey === accountKey ||
+        (item.accountKey === undefined && persistedAccountKey === accountKey && restoredRecordIds.has(item.id));
+      if (belongsToAccount) {
         removedIds.add(item.id);
+        restoredRecordIds.delete(item.id);
         return false;
       }
       return true;
     });
-    if (removedIds.size === 0) return;
+    if (removedIds.size === 0) {
+      if (persistedAccountKey === accountKey) {
+        persistedAccountKey = null;
+        persistNow();
+      }
+      return;
+    }
+    if (persistedAccountKey === accountKey) persistedAccountKey = null;
     batch(() => {
       for (const removedId of removedIds) dismiss(removedId);
       setRecords(kept);
@@ -360,29 +398,143 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
   };
 
   const setAccountKey = (accountKey: string | null): void => {
+    const normalized = accountKey?.trim() || null;
     const prev = currentAccountKey;
-    currentAccountKey = accountKey;
-    if (prev && prev !== accountKey) {
-      clearForAccount(prev);
+    const hadAccount = accountResolved;
+    currentAccountKey = normalized;
+    accountResolved = true;
+
+    const current = untracked(() => recordsSig());
+    const removedIds = new Set<string>();
+
+    // Sign-out: clear records for the previous account AND any untagged records created before
+    // the account id resolved (so nothing from the signed-in session lingers after logout).
+    if (normalized === null) {
+      if (!restored) {
+        signedOutBeforeRestore = true;
+        if (prev) clearedAccountsBeforeRestore.add(prev);
+      }
+      const shouldDrop = (item: NotificationRecord) =>
+        item.accountKey !== undefined ||
+        (prev !== null && item.accountKey === undefined) ||
+        (persistedAccountKey !== null && restoredRecordIds.has(item.id)) ||
+        !hadAccount;
+      const kept = current.filter((item) => {
+        if (shouldDrop(item)) {
+          removedIds.add(item.id);
+          restoredRecordIds.delete(item.id);
+          return false;
+        }
+        return true;
+      });
+      persistedAccountKey = null;
+      batch(() => {
+        for (const id of removedIds) dismiss(id);
+        setRecords(kept);
+      });
+      return;
     }
+
+    // Account switch (live or across app restart): purge records belonging to any other account
+    // as well as untagged items restored from a different persisted account.
+    const switchedLive = prev !== null && prev !== normalized;
+    const switchedAcrossRestart = persistedAccountKey !== null && persistedAccountKey !== normalized;
+    if (switchedLive || switchedAcrossRestart) {
+      if (!restored) {
+        if (prev) clearedAccountsBeforeRestore.add(prev);
+      }
+      const kept = current.filter((item) => {
+        const drop =
+          (item.accountKey !== undefined && item.accountKey !== normalized) ||
+          (switchedLive && item.accountKey === undefined) ||
+          (switchedAcrossRestart && restoredRecordIds.has(item.id));
+        if (drop) {
+          removedIds.add(item.id);
+          restoredRecordIds.delete(item.id);
+          return false;
+        }
+        return true;
+      });
+      persistedAccountKey = normalized;
+      batch(() => {
+        for (const id of removedIds) dismiss(id);
+        setRecords(kept);
+      });
+      return;
+    }
+
+    // Initial account resolution for the same account: adopt any untagged items created during
+    // startup so a later logout clears them cleanly too.
+    persistedAccountKey = normalized;
+    const tagged = current.map((item) =>
+      item.accountKey ? item : { ...item, accountKey: normalized },
+    );
+    setRecords(tagged);
   };
 
   const restore = (): Promise<void> => {
     if (restored) return Promise.resolve();
     if (restorePromise) return restorePromise;
-    restorePromise = loadPersistedNotifications(storage)
-      .then((loaded) => {
+    restorePromise = loadPersistedNotificationState(storage)
+      .then((loadedState) => {
         restored = true;
-        if (loaded.length === 0) return;
+        const loadedAccount = loadedState.accountKey;
+        const loadedItems = loadedState.items;
+        if (!accountResolved) {
+          persistedAccountKey = loadedAccount;
+        }
+        if (loadedItems.length === 0) return;
+
+        // If `clear()` was called before restore resolved, keep it cleared.
+        if (clearedAllBeforeRestore) {
+          persistNow();
+          return;
+        }
+
+        // If signed out or switched to a different account before restore resolved, drop stale items.
+        const staleAccountPayload =
+          accountResolved &&
+          ((currentAccountKey === null && (signedOutBeforeRestore || loadedAccount !== null)) ||
+            (currentAccountKey !== null && loadedAccount !== null && loadedAccount !== currentAccountKey));
+
+        let filteredAny = false;
+        const surviving: NotificationRecord[] = [];
+        for (const item of loadedItems) {
+          const dropped =
+            staleAccountPayload ||
+            removedIdsBeforeRestore.has(item.id) ||
+            (item.scope?.serverId != null && clearedHostsBeforeRestore.has(item.scope.serverId)) ||
+            clearedSourcesBeforeRestore.has(item.source) ||
+            (item.accountKey != null && clearedAccountsBeforeRestore.has(item.accountKey)) ||
+            (accountResolved &&
+              currentAccountKey === null &&
+              (item.accountKey != null || signedOutBeforeRestore)) ||
+            (accountResolved &&
+              currentAccountKey !== null &&
+              item.accountKey != null &&
+              item.accountKey !== currentAccountKey);
+          if (dropped) {
+            filteredAny = true;
+            continue;
+          }
+          const taggedItem =
+            accountResolved && currentAccountKey && !item.accountKey
+              ? { ...item, accountKey: currentAccountKey }
+              : item;
+          restoredRecordIds.add(taggedItem.id);
+          surviving.push(taggedItem);
+        }
+
         const current = untracked(() => recordsSig());
         const existingIds = new Set(current.map((item) => item.id));
         const merged = [
           ...current,
-          ...loaded.filter((item) => !existingIds.has(item.id)),
+          ...surviving.filter((item) => !existingIds.has(item.id)),
         ]
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .slice(0, maxStored);
         recordsSig.set(merged);
+        if (filteredAny) persistNow();
       })
       .finally(() => {
         restorePromise = null;
@@ -420,6 +572,15 @@ export function createNotificationStore(options: NotificationStoreOptions = {}):
     restored = false;
     restorePromise = null;
     currentAccountKey = null;
+    accountResolved = false;
+    persistedAccountKey = null;
+    restoredRecordIds.clear();
+    clearedAllBeforeRestore = false;
+    signedOutBeforeRestore = false;
+    clearedHostsBeforeRestore.clear();
+    clearedSourcesBeforeRestore.clear();
+    clearedAccountsBeforeRestore.clear();
+    removedIdsBeforeRestore.clear();
     batch(() => {
       activeToastIdsSig.set([]);
       recordsSig.set([]);

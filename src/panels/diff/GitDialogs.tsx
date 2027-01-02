@@ -37,6 +37,7 @@ export async function confirmMergeFromBase(
   git: GitPort,
   workspaceId: string,
   baseBranch?: string,
+  serverId?: string,
 ): Promise<boolean> {
   if (isGitWorkspaceLocked(workspaceId)) return false;
   const target = baseBranch ?? "base";
@@ -50,6 +51,7 @@ export async function confirmMergeFromBase(
   });
   if (answer.action !== "merge") return false;
   const outcome = await runGitWorkspaceWriteOnce({
+    serverId,
     workspaceId,
     label: `Merge from ${target}`,
     write: () => git.mergeFromBase(workspaceId, baseBranch),
@@ -178,6 +180,7 @@ export function SwitchBranchDialog(props: {
       });
       if (answer.action !== "stash") return;
       const stashOutcome = await runGitWorkspaceWriteOnce({
+        serverId: snap.serverId,
         workspaceId: wsId,
         label: "Stash changes",
         write: () => props.git.stashSave(wsId, snap.currentBranch),
@@ -209,6 +212,7 @@ export function SwitchBranchDialog(props: {
     }
 
     const switchOutcome = await runGitWorkspaceWriteOnce({
+      serverId: snap.serverId,
       workspaceId: wsId,
       label: `Switch to ${target}`,
       write: () => props.git.switchBranch(wsId, target),
@@ -246,6 +250,7 @@ export function SwitchBranchDialog(props: {
         });
         if (restore.action === "restore") {
           const popOutcome = await runGitWorkspaceWriteOnce({
+            serverId: snap.serverId,
             workspaceId: wsId,
             label: "Restore stash",
             write: () => props.git.stashPop(wsId, match.index),
@@ -464,9 +469,11 @@ export function BaseBranchDialog(props: {
   });
 
   const selectBase = async (branch: string) => {
-    const wsId = pinned().workspaceId;
+    const snap = pinned();
+    const wsId = snap.workspaceId;
     if (isGitWorkspaceLocked(wsId)) return;
     const outcome = await runGitWorkspaceWriteOnce({
+      serverId: snap.serverId,
       workspaceId: wsId,
       label: "Set base branch",
       write: () => props.git.setBase(wsId, branch),
@@ -624,11 +631,13 @@ export function RenameBranchDialog(props: {
   });
 
   const submit = async () => {
-    const wsId = pinned().workspaceId;
+    const snap = pinned();
+    const wsId = snap.workspaceId;
     const next = name().trim();
     if (!next || isGitWorkspaceLocked(wsId)) return;
     error.set(null);
     const outcome = await runGitWorkspaceWriteOnce({
+      serverId: snap.serverId,
       workspaceId: wsId,
       label: "Rename branch",
       write: () => props.git.renameBranch(wsId, next),
@@ -769,6 +778,7 @@ export function StashDialog(props: {
     if (isGitWorkspaceLocked(wsId)) return;
     error.set(null);
     const outcome = await runGitWorkspaceWriteOnce({
+      serverId: snap.serverId,
       workspaceId: wsId,
       label: "Stash changes",
       write: () => props.git.stashSave(wsId, snap.currentBranch),
@@ -795,6 +805,7 @@ export function StashDialog(props: {
     if (answer.action !== "pop") return;
     error.set(null);
     const outcome = await runGitWorkspaceWriteOnce({
+      serverId: pinned().serverId,
       workspaceId: wsId,
       label: "Pop stash",
       write: () => props.git.stashPop(wsId, entry.index),

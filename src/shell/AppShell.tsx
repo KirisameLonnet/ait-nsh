@@ -13,7 +13,6 @@ import {
   PanelRegistryContext,
 } from "@/contracts";
 import { DesktopOpenerContext, FileDownloadPortContext } from "@/desktop";
-import { DownloadToast } from "@/desktop/DownloadToast";
 import { setupApplicationMenu } from "@/desktop/menu";
 import { NoHost } from "@/hosts";
 import {
@@ -21,9 +20,11 @@ import {
   NotificationWatchers,
   notify,
   restoreNotifications,
+  stableNotificationHash,
 } from "@/notifications";
 import { BotPortContext } from "@/panels/bots";
 import { QuickOpenModal } from "@/panels/files";
+import { shownTerminal } from "@/panels/terminal";
 import { newWorkspaceOpen, setNewWorkspaceOpen, setOpenNewWindowHandler, SidebarDialogs } from "@/sidebar";
 import { toast } from "@/ui";
 import { UsageTrayPublisher } from "@/usage";
@@ -65,13 +66,16 @@ export function AppShell() {
   // An action nobody awaits says why it failed.
   effect(() => {
     const message = store.actionError?.();
-    if (message) {
+    if (!message) return;
+    untracked(() => {
       notify({
+        id: `action-error:${stableNotificationHash(message)}`,
         source: "system",
         level: "error",
-        title: message,
+        title: "Action failed",
+        body: message,
       });
-    }
+    });
   });
 
   // Picking another workspace leaves the settings page and the new-workspace page.
@@ -227,6 +231,7 @@ export function AppShell() {
             );
             return open.filter((p) => shownIds.has(p.panelId));
           }}
+          resolveShownTerminalId={(panel) => shownTerminal(panel)?.id}
           onOpenTarget={(target, zone, at) => {
             if (at) {
               store.selectWorkspace(at.serverId, at.workspaceId);
@@ -236,7 +241,6 @@ export function AppShell() {
             shell.open(target, zone);
           }}
         />
-        <DownloadToast />
         <NotificationToaster />
       </View>
     </ShellContext.Provider>

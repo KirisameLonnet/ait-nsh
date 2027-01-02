@@ -24,6 +24,7 @@ export {
   MAX_TITLE_LENGTH,
   sanitizeScope,
   scrubNotificationText,
+  stableNotificationHash,
 } from "./sanitize";
 
 export {
@@ -37,11 +38,15 @@ export {
 
 export {
   loadPersistedNotifications,
+  loadPersistedNotificationState,
   MAX_PERSISTED_NOTIFICATIONS,
   NOTIFICATIONS_STORAGE_KEY,
   parseNotifications,
+  parseNotificationState,
+  type PersistedNotificationState,
   savePersistedNotifications,
   serializeNotifications,
+  serializeNotificationState,
 } from "./storage";
 
 export {
@@ -92,8 +97,10 @@ export {
   HostConnectionWatcher,
   isTargetCurrentlyVisible,
   NotificationWatchers,
+  WorkspaceScriptsWatcher,
   type HostConnectionSample,
   type HostConnectionTrackerDeps,
   type NotificationWatchersProps,
   type VisibleContextSnapshot,
+  type WorkspaceScriptsReader,
 } from "./watchers";
