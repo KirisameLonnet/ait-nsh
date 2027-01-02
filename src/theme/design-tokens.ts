@@ -255,8 +255,11 @@ export const AIT_THEME_CONTROLS: ThemePatch["controls"] = {
   },
   switch: {
     size: { pointer: [36, 20] },
-    // Visible off-state track on light surfaces (foreground wash) while keeping dark inset well.
-    trackOffFace: { light: { color: "foreground", alpha: 0.26 }, dark: { surface: "inset" } },
+    // Visible off-state track on both light and dark cards (>= 1.5:1 vs card surface, distinct from on-state).
+    trackOffFace: {
+      light: { color: "foreground", alpha: 0.26 },
+      dark: { color: "foreground", alpha: 0.28 },
+    },
     // The knob is white (the `thumb` token's value; the switch recipe takes no such color name) on
     // and off. The Apple base paints it with `primary-foreground`,
     // which is black on a dark palette's light primary.

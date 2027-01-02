@@ -7,18 +7,20 @@ describe("access rules", () => {
     const { app, log, logged } = await start("ready", "access-rules");
     await app.waitFor("Demo project");
     // Nothing is made up: a Host without rules lists none.
-    expect(app.shows("text:Remove")).toBe(false);
+    expect(app.shows("label:Remove · All guests can’t write in all shares")).toBe(false);
     await app.press("text:Add rule");
+    await app.waitFor("text:Save rule");
+    await app.press("text:Save rule");
     await logged("rules [");
     expect(log()).toContain('"subject":"everyone"');
     expect(log()).toContain('"operation":"write"');
     expect(log()).toContain('"shareId":null');
     expect(log()).toContain('"when":"night"');
     expect(log()).toContain('"allow":false');
-    await app.waitFor("All guests write in all shares");
-    await app.press("label:Remove · All guests write in all shares");
+    await app.waitFor("All guests can’t write in all shares");
+    await app.press("label:Remove · All guests can’t write in all shares");
     await logged("rules []");
-    await app.waitUntil(() => !app.shows("All guests write in all shares"));
+    await app.waitUntil(() => !app.shows("All guests can’t write in all shares"));
     app.dispose();
   });
 
@@ -35,13 +37,17 @@ describe("access rules", () => {
     const refused = await start("refused", "access-rules");
     await refused.app.waitFor("Demo project");
     await refused.app.press("text:Add rule");
+    await refused.app.waitFor("text:Save rule");
+    await refused.app.press("text:Save rule");
     await refused.app.waitFor("Could not update sharing: disk is full");
-    expect(refused.app.shows("All guests write in all shares")).toBe(false);
+    expect(refused.app.shows("All guests can’t write in all shares")).toBe(false);
     refused.app.dispose();
 
     const lost = await start("lost", "access-rules");
     await lost.app.waitFor("Demo project");
     await lost.app.press("text:Add rule");
+    await lost.app.waitFor("text:Save rule");
+    await lost.app.press("text:Save rule");
     await lost.logged("rules [");
     await lost.app.waitFor("text:Reload");
     expect(lost.log().split("rules [").length).toBe(2);

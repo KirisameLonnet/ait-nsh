@@ -27,7 +27,7 @@ const lastServer = signal("none");
 let switchOnDiagnostic = false;
 let diagnostics = 0;
 // A native dialog holds every press until it is answered: its title reading the name switches.
-let switchOnNameRead = false;
+let switchOnNameReads = 0;
 const mockStore = createMockAitStore();
 
 const codex = (): ProviderDescriptor => ({
@@ -43,15 +43,25 @@ const codex = (): ProviderDescriptor => ({
 const myAcp = (): ProviderDescriptor => ({
   id: "my-acp",
   get name() {
-    if (switchOnNameRead) {
-      switchOnNameRead = false;
-      queueMicrotask(() => serverIdSig.set("s2"));
+    if (switchOnNameReads > 0) {
+      switchOnNameReads -= 1;
+      if (switchOnNameReads === 0) queueMicrotask(() => serverIdSig.set("s2"));
     }
     return "My ACP";
   },
   status: "available",
   enabled: true,
   source: "custom",
+  authState: "unknown",
+  models: [],
+});
+
+const missingClaude = (): ProviderDescriptor => ({
+  id: "claude",
+  name: "Claude Code",
+  status: "not_installed",
+  enabled: true,
+  source: "builtin",
   authState: "unknown",
   models: [],
 });
@@ -73,7 +83,12 @@ const store = {
       scripts: false,
     },
   }),
-  providers: () => (empty() ? [] : customPresent() ? [codex(), myAcp()] : [codex()]),
+  providers: () =>
+    empty()
+      ? []
+      : customPresent()
+        ? [codex(), myAcp(), missingClaude()]
+        : [codex(), missingClaude()],
 };
 
 const unused = async (): Promise<never> => {
@@ -162,7 +177,7 @@ mount(() => (
               <Button size="sm" variant="outline" onPress={() => (switchOnDiagnostic = true)}>
                 Switch on diagnostic
               </Button>
-              <Button size="sm" variant="outline" onPress={() => (switchOnNameRead = true)}>
+              <Button size="sm" variant="outline" onPress={() => (switchOnNameReads = 2)}>
                 Switch on confirm
               </Button>
             </View>
