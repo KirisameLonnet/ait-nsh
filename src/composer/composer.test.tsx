@@ -258,6 +258,18 @@ describe("composer dock", () => {
       "label:Queue",
     ]);
 
+    // A long model name gives way; what follows it stays inside.
+    await app.press("label:Long model at width 400");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("a-custom-model")));
+    assertNoOverlap(app, 412, [
+      "label:Attach",
+      "label:Mode: Accept Edits",
+      "label:Dictate",
+      "label:Stop turn",
+      "label:Queue",
+    ]);
+    await app.press("label:Back to the first agent");
+
     // Very narrow split pane (200px): folds secondary controls into a single popover trigger; nothing overlaps.
     await app.press("label:Set width 200");
     await app.waitUntil(() => !app.shows("label:Mode: Accept Edits"));
@@ -270,6 +282,7 @@ describe("composer dock", () => {
       "label:Stop turn",
       "label:Queue",
     ]);
+
     // Collapsed controls remain reachable inside the popover.
     await app.press("label:Gemini Pro High");
     await app.waitFor("Mode");

@@ -337,26 +337,40 @@ impl AgentRuntime {
             .get("pendingPermissions")
             .and_then(Value::as_array)
             .cloned();
-        let status = view.status;
         let queue = pending.is_some().then(|| {
             view.wire
                 .get("inputQueue")
                 .cloned()
                 .unwrap_or_else(|| json!({ "nextTurn": [] }))
         });
-        let was_running = {
-            let mut inner = self.inner.borrow_mut();
-            inner
-                .agent
-                .replace(view)
-                .is_some_and(|agent| agent.status == AgentStatus::Running)
-        };
+        let status = view.status;
+        let was_running = self.replace_view(view);
         if let Some(pending) = pending {
             self.seed_permissions(&pending);
         }
         if let Some(queue) = queue {
             self.set_queue(&queue);
         }
+        self.settle_status(was_running, status);
+    }
+
+    /// Takes a view whose snapshot is the one already applied: only its status is news.
+    pub(crate) fn update_agent_status(self: &Rc<Self>, view: AgentView) {
+        let status = view.status;
+        let was_running = self.replace_view(view);
+        self.settle_status(was_running, status);
+    }
+
+    /// Returns whether the view before it was running.
+    fn replace_view(&self, view: AgentView) -> bool {
+        self.inner
+            .borrow_mut()
+            .agent
+            .replace(view)
+            .is_some_and(|agent| agent.status == AgentStatus::Running)
+    }
+
+    fn settle_status(self: &Rc<Self>, was_running: bool, status: AgentStatus) {
         self.set_turn_running(status);
         self.schedule_screen_flush();
         if was_running && status == AgentStatus::Idle && self.queue_owner() == QueueOwner::Local {

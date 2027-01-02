@@ -422,6 +422,7 @@ async fn a_guest_agent_updates_status_from_turn_stream_events() {
                     "agent.list.request".to_owned(),
                     "agent.timeline.get.request".to_owned(),
                     "agent.timeline.set_subscription.request".to_owned(),
+                    "agent.queue.update.request".to_owned(),
                 ],
             )),
             ..FakeDaemonConfig::default()
@@ -430,12 +431,20 @@ async fn a_guest_agent_updates_status_from_turn_stream_events() {
             "agent.list.request",
             json!({
                 "entries": [{
-                    "agent": {
-                        "id": "a1", "workspaceId": "ws-1", "provider": "claude",
-                        "cwd": "/repo", "status": "running",
-                        "activeTurn": { "turnId": "t1", "startedAt": "2027-01-01T00:00:00Z" }
+                    "agent": crate::testkit::harness::wire_agent(&json!({
+                        "workspaceId": "ws-1", "status": "running",
+                        "activeTurn": { "turnId": "t1", "startedAt": "2027-01-01T00:00:00Z" },
+                        "inputQueue": { "nextTurn": [], "nextStep": [] }
+                    })),
+                    "project": {
+                        "projectKey": "p", "projectName": "P",
+                        "checkout": {
+                            "cwd": "/w", "isGit": false, "currentBranch": null, "remoteUrl": null,
+                            "worktreeRoot": null, "isManagedWorktree": false, "mainRepoRoot": null
+                        }
                     }
-                }]
+                }],
+                "pageInfo": { "hasMore": false, "nextCursor": null, "prevCursor": null }
             }),
         );
         daemon.set_default_response(
@@ -458,12 +467,33 @@ async fn a_guest_agent_updates_status_from_turn_stream_events() {
         .await;
         let host = core.host("srv_shared").expect("host");
         let _agent = host.agent("a1");
+        let runtime = host.agent_runtime("a1", || unreachable!("the session holds it"));
+        daemon.push_event(
+            "agent.stream",
+            json!({
+                "agentId": "a1", "timestamp": "2027-01-01T00:00:01Z",
+                "event": {
+                    "type": "queue_updated", "provider": "claude",
+                    "queue": {
+                        "nextTurn": [{
+                            "messageId": "m1", "text": "next", "imageCount": 0,
+                            "attachmentCount": 0, "createdAt": null
+                        }],
+                        "nextStep": []
+                    }
+                }
+            }),
+        );
+        until("the queue shows", || {
+            runtime.screen().queue.items.len() == 1
+        })
+        .await;
         daemon.push_event(
             "agent.stream",
             json!({
                 "agentId": "a1",
                 "timestamp": "2027-01-01T00:00:02Z",
-                "event": { "type": "turn_completed", "turnId": "t1" }
+                "event": { "type": "turn_completed", "turnId": "t1", "provider": "claude" }
             }),
         );
         until("turn_completed marks guest agent idle", || {
@@ -472,11 +502,13 @@ async fn a_guest_agent_updates_status_from_turn_stream_events() {
         })
         .await;
         let turn = |kind: &str, id: &str, at: &str| {
+            let mut event = json!({ "type": kind, "turnId": id, "provider": "claude" });
+            if kind == "turn_canceled" {
+                event["reason"] = json!("stop");
+            }
             daemon.push_event(
                 "agent.stream",
-                json!({
-                    "agentId": "a1", "timestamp": at, "event": { "type": kind, "turnId": id }
-                }),
+                json!({ "agentId": "a1", "timestamp": at, "event": event }),
             );
         };
         let status = || core.tree_agent("srv_shared", "a1").map(|a| a.status);
@@ -485,6 +517,11 @@ async fn a_guest_agent_updates_status_from_turn_stream_events() {
             status() == Some(crate::AgentStatus::Running)
         })
         .await;
+        assert_eq!(
+            runtime.screen().queue.items.len(),
+            1,
+            "a turn event says nothing of the queue"
+        );
         turn("turn_completed", "t1", "2027-01-01T00:00:02Z");
         tokio::time::sleep(std::time::Duration::from_secs(1)).await; // virtual time
         assert_eq!(
@@ -541,12 +578,12 @@ async fn a_guest_timeline_subscription_narrows_around_a_forbidden_agent() {
         daemon.push_action("agent.timeline.set_subscription.request", forbidden.clone());
         daemon.push_action(
             "agent.timeline.set_subscription.request",
-            crate::testkit::ScriptedAction::Respond(json!({})),
+            crate::testkit::ScriptedAction::Respond(json!({ "agentIds": ["a-guest"] })),
         );
         daemon.push_action("agent.timeline.set_subscription.request", forbidden);
         daemon.push_action(
             "agent.timeline.set_subscription.request",
-            crate::testkit::ScriptedAction::Respond(json!({})),
+            crate::testkit::ScriptedAction::Respond(json!({ "agentIds": ["a-guest"] })),
         );
         host.watch_timeline("a-guest");
         until("narrowed subscription sent", || {

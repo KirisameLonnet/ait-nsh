@@ -200,6 +200,8 @@ pub(crate) struct HostRuntime {
     downloads: RefCell<HashMap<String, Arc<AtomicBool>>>,
     links: RefCell<Vec<Weak<subscription::MainLink>>>,
     creating: Cell<u32>,
+    /// Counts the timeline subscriptions begun: only the latest may go on.
+    timeline_syncs: Rc<Cell<u64>>,
 }
 
 /// Why a connection stopped being the one in use.
@@ -238,8 +240,14 @@ fn start_driving(conn: &DaemonConnection) {
 }
 
 /// Subscribes `conn` to `ids`. If a narrowed guest grant refuses one id (or one disappeared),
-/// falls back to the admitted subset so allowed agents continue streaming.
-async fn sync_timeline_set(conn: DaemonConnection, ids: Vec<String>) {
+/// falls back to the admitted subset so allowed agents continue streaming. Every request replaces
+/// the whole set, so once a later call has raised `latest` past `turn` this one stops.
+async fn sync_timeline_set(
+    conn: DaemonConnection,
+    ids: Vec<String>,
+    latest: Rc<Cell<u64>>,
+    turn: u64,
+) {
     const METHOD: &str = "agent.timeline.set_subscription.request";
     match conn
         .request(METHOD, json!({ "agentIds": &ids }), None)
@@ -252,6 +260,9 @@ async fn sync_timeline_set(conn: DaemonConnection, ids: Vec<String>) {
     }
     let mut kept = Vec::new();
     for id in ids {
+        if latest.get() != turn {
+            return;
+        }
         if conn
             .request(METHOD, json!({ "agentIds": [&id] }), None)
             .await
@@ -260,7 +271,7 @@ async fn sync_timeline_set(conn: DaemonConnection, ids: Vec<String>) {
             kept.push(id);
         }
     }
-    if !kept.is_empty() {
+    if !kept.is_empty() && latest.get() == turn {
         let _ = conn
             .request(METHOD, json!({ "agentIds": kept }), None)
             .await;
@@ -347,6 +358,7 @@ impl HostRuntime {
             downloads: RefCell::default(),
             links: RefCell::default(),
             creating: Cell::new(0),
+            timeline_syncs: Rc::default(),
         })
     }
 
@@ -807,11 +819,18 @@ impl HostRuntime {
 
     fn send_timeline_set(&self) {
         let Ok(conn) = self.connection() else { return };
-        let ids = self.timeline_ids();
-        time::spawn_local(async move {
-            // A lost connection sends the whole set again when it returns.
-            sync_timeline_set(conn, ids).await;
-        });
+        // A lost connection sends the whole set again when it returns.
+        time::spawn_local(self.sync_timelines(conn, self.timeline_ids()));
+    }
+
+    fn sync_timelines(
+        &self,
+        conn: DaemonConnection,
+        ids: Vec<String>,
+    ) -> impl Future<Output = ()> + 'static {
+        let turn = self.timeline_syncs.get().wrapping_add(1);
+        self.timeline_syncs.set(turn);
+        sync_timeline_set(conn, ids, Rc::clone(&self.timeline_syncs), turn)
     }
 
     /// Takes the frames that came for `slot` before its terminal knew it.
@@ -1112,6 +1131,18 @@ impl HostRuntime {
             self.put_agent(agent.clone());
             agent
         })
+    }
+
+    /// Shows a status learned from an agent's own stream, which says nothing of what is pending
+    /// or queued.
+    pub(crate) fn put_agent_status(&self, agent: AgentView) {
+        let runtime = self.sessions.borrow().agents.get(&agent.agent_id).cloned();
+        if let Some(core) = self.core.upgrade() {
+            core.edit_tree(|tree| tree.upsert_agent(agent.clone()));
+        }
+        if let Some(runtime) = runtime {
+            runtime.update_agent_status(agent);
+        }
     }
 
     pub(crate) fn put_agent(&self, agent: AgentView) {
@@ -1488,7 +1519,7 @@ impl HostRuntime {
         }
         let timeline_ids = self.timeline_ids();
         if !timeline_ids.is_empty() {
-            sync_timeline_set(conn.clone(), timeline_ids).await;
+            self.sync_timelines(conn.clone(), timeline_ids).await;
         }
         if !self.is_current(epoch) {
             return;

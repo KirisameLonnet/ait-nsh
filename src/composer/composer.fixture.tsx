@@ -65,6 +65,11 @@ const voice: VoiceControlsPort = {
 };
 const other: Agent = { ...running, id: "agent-other", subagents: [] };
 const cloud: Agent = { ...other, id: "agent-cloud", modelLocked: true };
+const longNamed: Agent = {
+  ...running,
+  id: "agent-long",
+  modelId: "a-custom-model-with-a-name-far-longer-than-the-room",
+};
 const shownAgent = signal<string | undefined>(running.id);
 const shownDraft = signal<string | undefined>(undefined);
 const boxWidth = signal<number | undefined>(undefined);
@@ -72,7 +77,7 @@ const store = {
   ...base,
   dictationState: () => dictation(),
   realtimeVoiceState: () => realtime(),
-  agentById: (id: string) => [running, other, cloud].find((a) => a.id === id) ?? base.agentById(id),
+  agentById: (id: string) => [running, other, cloud, longNamed].find((a) => a.id === id) ?? base.agentById(id),
   queuedMessages: (id: string) => (id === running.id ? queued : []),
 };
 const daemon = {
@@ -159,6 +164,11 @@ mount(() => (
             });
           })}
           {control("Set width 320", () => boxWidth.set(320))}
+          {control("Long model at width 400", () => {
+            shownAgent.set(longNamed.id);
+            boxWidth.set(400);
+          })}
+          {control("Back to the first agent", () => shownAgent.set(running.id))}
           {control("Set width 200", () => boxWidth.set(200))}
           {control("Lose the receipt", () => {
             const target = composer(shownAgent()!);

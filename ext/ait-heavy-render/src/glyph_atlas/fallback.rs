@@ -67,7 +67,6 @@ impl Face {
 
 /// What a font file that did not help covers, kept instead of its many megabytes.
 struct Coverage {
-    is_emoji: bool,
     /// Inclusive, sorted codepoint ranges.
     ranges: Vec<(u32, u32)>,
 }
@@ -90,10 +89,7 @@ impl Coverage {
                 _ => ranges.push((codepoint, codepoint)),
             }
         }
-        Self {
-            is_emoji: face.is_emoji,
-            ranges,
-        }
+        Self { ranges }
     }
 
     fn has(&self, ch: char) -> bool {
@@ -263,9 +259,10 @@ fn process_lookup(ch: char, prefer_emoji: bool) {
             let skip = {
                 let state = mutex.lock().unwrap_or_else(PoisonError::into_inner);
                 state.loaded_files.contains(&file_key)
-                    || state.unhelpful.get(&file_key).is_some_and(|coverage| {
-                        !coverage.has(ch) || (prefer_emoji && !coverage.is_emoji)
-                    })
+                    || state
+                        .unhelpful
+                        .get(&file_key)
+                        .is_some_and(|coverage| !coverage.has(ch))
             };
             if skip {
                 continue;

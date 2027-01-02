@@ -320,6 +320,20 @@ export function keepDockOpenState(
   };
 }
 
+/** A reported layout whose right dock has the width the window forced, with the saved width put back. */
+export function keepRequestedDockSize(
+  reported: DockAreaLayout,
+  shown: DockAreaLayout,
+  saved: DockAreaLayout | undefined,
+): DockAreaLayout {
+  const requested = saved?.right?.size;
+  const forced = shown.right?.size;
+  const size = reported.right?.size;
+  if (!reported.right || requested == null || forced == null || size == null) return reported;
+  if (forced === requested || Math.abs(size - forced) >= 1) return reported;
+  return { ...reported, right: { ...reported.right, size: requested } };
+}
+
 export type PaneDirection = "left" | "right" | "up" | "down";
 
 /** The indices of the children leading to the group that holds `panelId`. */

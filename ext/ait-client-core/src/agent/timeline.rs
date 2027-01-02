@@ -557,7 +557,7 @@ impl AgentRuntime {
                 Some(agent)
             });
             if let Some(agent) = updated {
-                self.host.put_agent(agent);
+                self.host.put_agent_status(agent);
             }
         }
         self.schedule_timeline_flush();

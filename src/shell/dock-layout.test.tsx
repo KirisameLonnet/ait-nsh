@@ -15,6 +15,7 @@ import {
   closeDocks,
   displayedPanels,
   keepDockOpenState,
+  keepRequestedDockSize,
   pickedPanel,
   reconcileLayout,
   tabGroups,
@@ -129,6 +130,17 @@ describe("dock layout", () => {
     const clamped = clampSplitSizes([0.02, 0.98], 2)!;
     expect(clamped[0]).toBeCloseTo(0.1, 4);
     expect(clamped[1]).toBeCloseTo(0.9, 4);
+  });
+
+  test("a width the window forced never replaces the saved one", () => {
+    const base = reconcileLayout(undefined, [center("a"), right("files")], { activeId: "a" });
+    const saved = { ...base, right: { ...base.right!, size: 600 } };
+    const shown = applyViewportConstraintsToDockLayout(saved, 700);
+    expect(shown.right?.size).toBe(300);
+    expect(keepRequestedDockSize(shown, shown, saved).right?.size).toBe(600);
+    // Dragged while narrow: that is a choice.
+    const dragged = { ...shown, right: { ...shown.right!, size: 260 } };
+    expect(keepRequestedDockSize(dragged, shown, saved).right?.size).toBe(260);
   });
 
   test("status bar density hides lower-priority items progressively as bar narrows", () => {

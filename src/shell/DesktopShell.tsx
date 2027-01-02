@@ -57,6 +57,7 @@ import {
   closeDocks,
   enforceAllowedZones,
   keepDockOpenState,
+  keepRequestedDockSize,
   pickedPanel,
   reconcileLayout,
 } from "./dock-layout";
@@ -178,7 +179,12 @@ export function DesktopShell() {
                   style={{ backgroundColor: "transparent" }}
                   onLayout={(event) => {
                     const width = Math.round(event.bounds.size.width);
-                    if (width >= 200 && width <= 600) setSidebarWidth(width);
+                    // A width the window forced is not one the user chose.
+                    const ideal = untracked(resolvedSidebarIdeal);
+                    const forced = ideal !== untracked(sidebarWidth) && width === ideal;
+                    if (!forced && width >= MIN_SIDEBAR_WIDTH && width <= MAX_SIDEBAR_WIDTH) {
+                      setSidebarWidth(width);
+                    }
                   }}
                 >
                   <View
@@ -434,9 +440,10 @@ function DockWorkspace(props: {
   });
 
   const onLayoutChange = (reported: DockAreaLayout) => {
-    const chosen = pickedPanel(layout(), reported);
+    const shown = layout();
+    const chosen = pickedPanel(shown, reported);
     const normalized = enforceAllowedZones(
-      reported,
+      keepRequestedDockSize(reported, shown, getDockLayout(workspaceId, serverId)),
       allowedZonesFor,
       (id) => byId(id)?.zone ?? "center",
     );
