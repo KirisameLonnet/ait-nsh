@@ -80,7 +80,7 @@ describe("the account against a local center", () => {
         await app.press("Online Service");
         await app.waitFor("Ada E2E", slow);
         await app.waitFor("Online", slow);
-        await app.waitUntil(() => shows("Login name: ada@example.invalid"), slow);
+        await app.waitUntil(() => shows("ada@example.invalid"), slow);
       });
       await step("the host says whether it publishes itself", async () => {
         await app.press("Connections");
@@ -93,8 +93,8 @@ describe("the account against a local center", () => {
         await app.press("Devices");
         await app.waitFor("Old phone", slow);
         await app.press("Refresh devices");
-        await app.press("label:Remove Old phone");
-        await app.press("label:Confirm removing Old phone");
+        await app.press("label:Revoke Old phone");
+        await app.press("label:Confirm revoking Old phone");
         await app.waitUntil(() => !shows("Old phone"), slow);
       });
       await step("the refreshed token keeps the host connected", async () => {

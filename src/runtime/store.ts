@@ -238,7 +238,8 @@ export function createAitStore(deps: StoreDeps) {
     const first = new Set(restored ? next.listed.filter((serverId) => !checked.has(serverId)) : []);
     for (const serverId of first) checked.add(serverId);
     if (first.size === 0 && goneWorkspaces.size === 0 && goneAgents.size === 0) return;
-    const server = (id: string) => splitKey(id)[0];
+    // A page of no workspace (the Task Board, Shared) is listed under an id that is no key.
+    const server = (id: string) => (id.includes("/") ? splitKey(id)[0] : "");
     client.dropPanels(
       (workspaceId) =>
         goneWorkspaces.has(workspaceId) || (first.has(server(workspaceId)) && !workspaceKeys.has(workspaceId)),

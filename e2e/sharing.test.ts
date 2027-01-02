@@ -27,11 +27,6 @@ describe("guest sharing against a real daemon", () => {
       };
 
       const authorizations = () => app.openedUrls().filter((url) => url.includes("/v1/auth/authorize"));
-      const openSettings = async () => {
-        await app.press("text:Guest E2E >> nth=0");
-        await app.waitFor("text:Settings", slow);
-        await app.press("text:Settings");
-      };
 
       await step("sign in as the guest account on the local center", async () => {
         await app.waitFor("Welcome to Ait", slow);
@@ -52,9 +47,7 @@ describe("guest sharing against a real daemon", () => {
       });
 
       await step("single-agent collaborator can view history and reply", async () => {
-        await openSettings();
-        await app.waitFor("Shared", slow);
-        await app.press("Shared");
+        await app.press("text:Shared >> nth=0");
         await app.waitFor("Owner box", slow);
         await app.waitFor("Collaborator", slow);
         await app.press("label:Open Owner session");
@@ -69,7 +62,7 @@ describe("guest sharing against a real daemon", () => {
       await step("single-agent viewer is read-only and cannot reply", async () => {
         ask("agent-viewer");
         // Go back to SharedWithMePage and wait for the live reconnected "Viewer" role badge.
-        await app.press("text:Back >> nth=1");
+        await app.press("text:Back >> nth=0");
         await app.waitFor("Viewer", slow);
         await app.press("label:Open Owner session");
         await app.waitUntil(() => shows("Read-only") && !shows("This Host is unavailable."), slow);
@@ -78,10 +71,10 @@ describe("guest sharing against a real daemon", () => {
       });
 
       await step("workspace collaborator can create an agent, reply, and use files/git/terminal", async () => {
-        await app.press("label:Back");
         ask("workspace-collaborator");
-        await app.waitFor("Seeded space", slow);
-        await app.press("Seeded space");
+        // The Shared page names the workspace before the sidebar lists it.
+        await app.waitUntil(() => app.texts().filter((text) => text === "Seeded space").length > 1, slow);
+        await app.press("text:Seeded space >> nth=0");
         await app.waitFor("label:New tab", slow);
         await app.press("label:New tab");
         await app.waitFor("text:Agent", slow);

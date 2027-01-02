@@ -115,33 +115,33 @@ export function AccountDevices() {
   const currentDevices = computed(() => devices().filter((d) => d.current));
   const otherDevices = computed(() => devices().filter((d) => !d.current));
 
-  const renderDeviceRow = (device: AccountNodeWithFingerprint, index: number) => {
-    const family = deviceFamily(device.platform);
-    const fingerprint = formatDeviceFingerprint(device);
-    const displayName = device.name || "Unnamed device";
-    const isCopied = () => copied() === device.nodeId;
-    const isConfirming = () => confirming() === device.nodeId;
+  const renderDeviceRow = (device: () => AccountNodeWithFingerprint, index: () => number) => {
+    const family = () => deviceFamily(device().platform);
+    const fingerprint = () => formatDeviceFingerprint(device());
+    const displayName = () => device().name || "Unnamed device";
+    const isCopied = () => copied() === device().nodeId;
+    const isConfirming = () => confirming() === device().nodeId;
 
     return (
       <View>
-        <If when={index > 0}>
+        <If when={index() > 0}>
           <SettingsDivider />
         </If>
         <View class="flex-row items-center gap-3 py-3">
-          <Icon icon={family.icon} size={16} tint={token("muted-foreground")} />
+          <Icon icon={family().icon} size={16} tint={token("muted-foreground")} />
           <View class="min-w-0 flex-1 gap-0.5">
-            <Text class="line-clamp-1 text-sm font-medium text-foreground">{displayName}</Text>
+            <Text class="line-clamp-1 text-sm font-medium text-foreground">{displayName()}</Text>
             <View class="flex-row flex-wrap items-center gap-1.5">
               <Text class="text-xs text-muted-foreground">
-                {`${family.label} · ${device.platform || "unknown"} · ${
-                  fingerprint ? `Fingerprint ${fingerprint}` : "Unverified"
+                {`${family().label} · ${device().platform || "unknown"} · ${
+                  fingerprint() ? `Fingerprint ${fingerprint()}` : "Unverified"
                 }`}
               </Text>
-              <If when={device.nodeId.length > 0}>
+              <If when={device().nodeId.length > 0}>
                 <SpringPress
                   compact
-                  accessibilityLabel={`${isCopied() ? "Copied" : "Copy device ID"} · ${displayName}`}
-                  onPress={() => handleCopy(device.nodeId)}
+                  accessibilityLabel={`${isCopied() ? "Copied" : "Copy device ID"} · ${displayName()}`}
+                  onPress={() => handleCopy(device().nodeId)}
                   class="flex-row items-center gap-1 rounded px-1.5 py-0.5 hover:bg-ait-hover"
                 >
                   <Icon
@@ -157,7 +157,7 @@ export function AccountDevices() {
             </View>
           </View>
           <If
-            when={device.current}
+            when={device().current}
             else={
               <View class="flex-row items-center gap-1.5">
                 <If when={isConfirming()}>
@@ -169,8 +169,8 @@ export function AccountDevices() {
                   size="sm"
                   variant={isConfirming() ? "destructive" : isNarrow() ? "ghost" : "outline"}
                   disabled={busy()}
-                  accessibilityLabel={`${isConfirming() ? "Confirm revoking" : "Revoke"} ${displayName}`}
-                  onPress={() => void remove(device.nodeId)}
+                  accessibilityLabel={`${isConfirming() ? "Confirm revoking" : "Revoke"} ${displayName()}`}
+                  onPress={() => void remove(device().nodeId)}
                 >
                   {isConfirming() ? "Confirm revocation" : "Revoke"}
                 </Button>
@@ -178,7 +178,7 @@ export function AccountDevices() {
             }
           >
             <Badge size="sm" variant="outline">
-              {device.online ? "Online" : "Offline"}
+              {device().online ? "Online" : "Offline"}
             </Badge>
           </If>
         </View>
@@ -219,7 +219,7 @@ export function AccountDevices() {
             <Text class="text-xs font-semibold text-muted-foreground">This device</Text>
             <SettingsCard class="px-5 py-1">
               <Each of={currentDevices()} key={(device) => device.nodeId}>
-                {(device, index) => renderDeviceRow(device(), index())}
+                {(device, index) => renderDeviceRow(device, index)}
               </Each>
             </SettingsCard>
           </View>
@@ -230,7 +230,7 @@ export function AccountDevices() {
             <Text class="text-xs font-semibold text-muted-foreground">Other devices</Text>
             <SettingsCard class="px-5 py-1">
               <Each of={otherDevices()} key={(device) => device.nodeId}>
-                {(device, index) => renderDeviceRow(device(), index())}
+                {(device, index) => renderDeviceRow(device, index)}
               </Each>
             </SettingsCard>
             <Text class="text-xs text-muted-foreground">

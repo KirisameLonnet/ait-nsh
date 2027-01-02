@@ -3,6 +3,8 @@
 import type { TreeSnapshot } from "ait-client-core";
 import { describe, expect, test } from "nsh/test";
 
+import { APP_SCOPE } from "@/contracts";
+
 import type { CorePort } from "./host";
 import { createAitStore } from "./store";
 import { recordingCore, sampleTree, settle } from "./testing";
@@ -94,5 +96,16 @@ describe("persistence", () => {
     // An agent that goes while the app runs takes its tab.
     after.move({ ...listed, agents: [] });
     expect(kinds(after)).toEqual([]);
+  });
+
+  test("a page of no workspace stays open while a Host is read for the first time", async () => {
+    const storage = memory();
+    const before = await start(storage, listed);
+    before.store.openWorkspaceTarget({ kind: "agent", agentId: "s1/a1" }, "center", at);
+    await settle();
+    const after = await start(storage, { ...sampleTree, workspaces: [], agents: [], listed: [] });
+    after.store.openWorkspaceTarget({ kind: "sharing" }, "center", { serverId: "", workspaceId: APP_SCOPE });
+    after.move(listed);
+    expect(after.store.openPanels(APP_SCOPE).map((one) => one.target.kind)).toEqual(["sharing"]);
   });
 });
