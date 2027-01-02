@@ -924,7 +924,7 @@ function ImportSessionDialog() {
                     <View class="gap-1.5">
                       <Each of={sessions()?.entries ?? []} key={(s) => `${s.providerId}:${s.providerHandleId}`}>
                         {(entry) => (
-                          <View class="flex-row items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5">
+                          <View class="flex-row items-center gap-3 rounded-lg bg-ait-card-header px-3 py-2.5">
                             <View
                               role="button"
                               accessibilityLabel={`Preview ${entry().title}`}

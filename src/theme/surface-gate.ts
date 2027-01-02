@@ -84,9 +84,13 @@ const MACOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, MacOsBackdrop> = {
   sidebar: { material: "sidebar", blending: "behindWindow", state: "active" },
   "dock-pill": { material: "hudWindow", blending: "withinWindow", state: "active" },
   "header-bubble": { material: "hudWindow", blending: "withinWindow", state: "active" },
-  popover: { material: "sidebar", blending: "behindWindow", state: "active" },
+  // A card inside the window blurs the window's own content, not what is behind the window.
+  popover: { material: "popover", blending: "withinWindow", state: "active" },
   sheet: { material: "sheet", blending: "withinWindow", state: "active" },
 };
+
+/** A menu is a window of its own over ours, so what it blurs is this app. */
+const MACOS_MENU_MATERIAL: MacOsBackdrop = { material: "menu", blending: "behindWindow", state: "active" };
 
 const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
   "window-backdrop": "regular",
@@ -103,6 +107,12 @@ const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
 export const BACKDROP_TINT_ALPHA = {
   dark: 0.72,
   light: 0.66,
+} as const;
+
+/** Over a menu's or card's material: thin, or its blur would not show over this app's own panes. */
+export const OVERLAY_TINT_ALPHA = {
+  dark: 0.4,
+  light: 0.5,
 } as const;
 
 /** Laid over a pane's material: near black in the dark, white in the light. */
@@ -141,6 +151,13 @@ export function computeBackdropTint(
   // Ait's own theme keeps the tint approved on real Mac windows; other palettes tint with their own.
   if (base.toLowerCase() === fallback) return dark ? PANE_TINT.dark : PANE_TINT.light;
   return withAlpha(base, dark ? BACKDROP_TINT_ALPHA.dark : BACKDROP_TINT_ALPHA.light);
+}
+
+/** The tint of a menu or a floating card: the pane's color, thin enough for the blur to show. */
+export function computeOverlayTint(dark: boolean, sidebarColor: string, opaque: boolean): string {
+  if (opaque) return computeBackdropTint(dark, sidebarColor, true);
+  const solid = computeBackdropTint(dark, sidebarColor, true);
+  return withAlpha(solid, dark ? OVERLAY_TINT_ALPHA.dark : OVERLAY_TINT_ALPHA.light);
 }
 
 function activeSidebarColor(override?: string): string {
@@ -246,7 +263,12 @@ export function computeFloatingChromeSurface(
         glassEffect,
         backdropFilter: "blur(20px)",
         borderCurve: "continuous",
-        backgroundColor: dark ? "rgba(24, 24, 27, 0.08)" : "rgba(255, 255, 255, 0.08)",
+        backgroundColor:
+          role === "popover"
+            ? computeOverlayTint(dark, sidebarBase, false)
+            : dark
+              ? "rgba(24, 24, 27, 0.08)"
+              : "rgba(255, 255, 255, 0.08)",
         borderWidth: 0.5,
         borderColor: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)",
       },
@@ -271,6 +293,9 @@ export function computeFloatingChromeSurface(
             backgroundColor: dark ? "rgba(18, 18, 22, 0.02)" : "rgba(255, 255, 255, 0.02)",
           }
         : {}),
+      ...(role === "popover"
+        ? { backgroundColor: computeOverlayTint(dark, sidebarBase, false) }
+        : {}),
       borderWidth: 0.5,
       borderColor: dark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.08)",
     },
@@ -289,8 +314,8 @@ export interface OverlayBackdropSurface {
 }
 
 /**
- * Menus, context menus, submenus, select dropdowns, popovers, and hover cards share the exact same
- * backdrop material and `ait-sidebar` tint as the window backdrop, with a hairline border.
+ * Menus, context menus, submenus, select dropdowns, popovers, and hover cards share one frosted
+ * material tinted in the window backdrop's `ait-sidebar` color, with a hairline border.
  * Falls back to opaque `ait-sidebar` on non-Apple platforms or reduced transparency / high contrast.
  */
 export function computeOverlayBackdropSurface(ctx: SurfacePlatformContext): OverlayBackdropSurface {
@@ -298,7 +323,7 @@ export function computeOverlayBackdropSurface(ctx: SurfacePlatformContext): Over
   const opaque = tier === "flat-crisp" || prefersOpaqueSurface(ctx);
   const dark = ctx.dark ?? colorScheme() === "dark";
   const sidebarBase = activeSidebarColor(ctx.sidebarColor);
-  const backgroundColor = computeBackdropTint(dark, sidebarBase, opaque);
+  const backgroundColor = computeOverlayTint(dark, sidebarBase, opaque);
 
   if (opaque) {
     return {
@@ -319,7 +344,7 @@ export function computeOverlayBackdropSurface(ctx: SurfacePlatformContext): Over
       borderColor: token("border"),
     },
     ...(ctx.os === "macos" && !liquid
-      ? { popupMacos: { backdrop: MACOS_MATERIAL_BY_ROLE.popover } }
+      ? { popupMacos: { backdrop: MACOS_MENU_MATERIAL } }
       : {}),
     ...(ctx.os === "ios" ? { ios: { backdropMaterial: IOS_MATERIAL_BY_ROLE.popover } } : {}),
   };

@@ -65,6 +65,27 @@ impl Face {
     }
 }
 
+/// Nerd Font symbols, as prompts and terminal programs draw them. Systems resolve no font for
+/// these private codepoints (macOS never does), so the terminal brings its own, as kitty does.
+static SYMBOLS: &[u8] = include_bytes!("../../fonts/SymbolsNerdFontMono-Regular.ttf");
+
+/// The bundled symbol face, when `ch` is one of its private codepoints or power symbols.
+fn symbol_face(ch: char) -> Option<Face> {
+    static FACE: OnceLock<Face> = OnceLock::new();
+    if !matches!(
+        ch,
+        '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{ffffd}' | '\u{23fb}'..='\u{23fe}' | '\u{2b58}'
+    ) {
+        return None;
+    }
+    let face = FACE.get_or_init(|| Face {
+        index: 0,
+        is_emoji: false,
+        data: SYMBOLS.into(),
+    });
+    face.has(ch).then(|| face.clone())
+}
+
 /// What a font file that did not help covers, kept instead of its many megabytes.
 struct Coverage {
     /// Inclusive, sorted codepoint ranges.
@@ -176,6 +197,11 @@ fn worker_sender() -> Option<&'static mpsc::Sender<(char, bool)>> {
 /// and returns [`FallbackLookup::Pending`]. When loading finishes, `waker` is triggered so the
 /// renderer draws a fresh frame with the real glyph.
 pub(super) fn lookup(ch: char, prefer_emoji: bool, waker: Option<&GpuWaker>) -> FallbackLookup {
+    // Before any system face: others put their own glyphs at the same private codepoints.
+    if let Some(face) = symbol_face(ch) {
+        return FallbackLookup::Found(face);
+    }
+
     let (mutex, _) = shared_state();
     let mut state = mutex.lock().unwrap_or_else(PoisonError::into_inner);
 

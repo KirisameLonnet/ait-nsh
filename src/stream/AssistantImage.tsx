@@ -129,7 +129,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
       <If
         when={phase() === "ready" ? uri() : null}
         else={
-          <View class="flex-row items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+          <View class="flex-row items-center gap-2.5 rounded-lg bg-muted/40 px-3 py-2.5">
             <If
               when={phase() === "error"}
               else={
@@ -168,7 +168,7 @@ export function AssistantReplyImage(props: AssistantReplyImageProps) {
               role={props.inLink ? undefined : "button"}
               accessibilityLabel={props.inLink ? altLabel() : `Zoom ${altLabel()}`}
               onPress={props.inLink ? undefined : () => zoomed.set(true)}
-              class="self-start overflow-hidden rounded-lg border border-border bg-card"
+              class="self-start overflow-hidden rounded-lg bg-ait-card-header"
             >
               <Image
                 src={srcUri()}

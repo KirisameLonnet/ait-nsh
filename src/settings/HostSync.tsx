@@ -13,6 +13,7 @@ import {
   startSync,
   stopSync,
 } from "./host-sync";
+import { steadyLink } from "./steady";
 
 const REFRESH_MS = 5_000;
 
@@ -23,21 +24,32 @@ export function HostSync(props: { readonly serverId: string; readonly name: stri
   const publication = signal<Publication | null>(null);
   const busy = signal(false);
   const failure = signal<string | null>(null);
+  const unread = signal<string | null>(null);
 
   const load = async () => {
     const serverId = props.serverId;
     try {
       const next = await publicationStatus(request, serverId);
-      if (serverId === props.serverId) publication.set(next);
+      if (serverId !== props.serverId) return;
+      publication.set(next);
+      unread.set(null);
     } catch (error) {
-      if (serverId === props.serverId) failure.set(errorText(error));
+      if (serverId === props.serverId) unread.set(errorText(error));
     }
   };
+  // What is known of a host stays on screen while its connection comes back.
+  let shown = "";
   effect(() => {
-    const ready = props.online && props.serverId !== "";
+    const serverId = props.serverId;
+    const ready = props.online && serverId !== "";
+    const changed = serverId !== shown;
+    shown = serverId;
     queueMicrotask(() => {
-      publication.set(null);
-      failure.set(null);
+      if (changed) {
+        publication.set(null);
+        failure.set(null);
+        unread.set(null);
+      }
       if (ready) void load();
     });
     if (!ready) return;
@@ -52,13 +64,25 @@ export function HostSync(props: { readonly serverId: string; readonly name: stri
     const known = publication();
     return known != null && publishes(known);
   };
+  const host = steadyLink(() => props.online, () => props.serverId);
+  const sync = steadyLink(
+    () => publication()?.hub.status.online === true,
+    () => `${props.serverId} ${enabled()}`,
+  );
   const status = () => {
-    if (!props.online) return "Host disconnected";
     const known = publication();
+    if (!props.online && (known == null || host() === "down")) return "Host disconnected";
     if (known == null) return "Checking…";
     if (!known.management?.autonomous) return "Update the host";
-    if (known.hub.status.online) return "Online";
-    return known.hub.status.connecting ? "Connecting…" : "Offline";
+    if (!enabled()) return "Offline";
+    if (sync() === "up") return "Online";
+    return sync() === "down" ? "Not connected. Retrying…" : "Connecting…";
+  };
+  // An error shows with the state it explains, not while a short drop is being made up for.
+  const problem = () => {
+    if (failure() != null) return failure();
+    if (publication() == null) return unread();
+    return sync() === "up" ? null : (publication()?.hub.status.error ?? null);
   };
   const toggle = async () => {
     const serverId = props.serverId;
@@ -100,7 +124,7 @@ export function HostSync(props: { readonly serverId: string; readonly name: stri
           {busy() ? "Syncing…" : enabled() ? "Stop syncing" : "Sync computer"}
         </Button>
       </View>
-      <If when={failure() ?? publication()?.hub.status.error}>
+      <If when={problem()}>
         {(text) => <Text class="text-xs text-destructive">{text()}</Text>}
       </If>
     </View>

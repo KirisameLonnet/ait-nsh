@@ -134,10 +134,10 @@ export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
       <View
         class={
           isMobileLayout()
-            ? "w-full gap-4 rounded-[20px] border border-border bg-card p-5"
+            ? "w-full gap-4 rounded-[20px] bg-ait-card-header p-5"
             : props.bare
               ? "w-full gap-4 py-1"
-              : "w-full gap-4 rounded-lg border border-border bg-card p-5"
+              : "w-full gap-4 rounded-lg bg-ait-card-header p-5"
         }
       >
         <View class="flex-row flex-wrap items-center justify-between gap-2">

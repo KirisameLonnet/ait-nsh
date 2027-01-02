@@ -6,6 +6,7 @@
 
 export * from "shadcn-nsh";
 export {
+  Badge,
   ActionBar,
   type ActionBarProps,
   ActionCluster,

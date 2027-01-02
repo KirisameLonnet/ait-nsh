@@ -234,7 +234,7 @@ export function UsageCard(props: UsageCardProps) {
   });
 
   return (
-    <View class="gap-4 rounded-lg border border-border bg-card p-5">
+    <View class="gap-4 rounded-lg bg-ait-card-header p-5">
       <View class="flex-row items-center justify-between gap-2">
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-2">
@@ -386,7 +386,7 @@ export function UsageHistoryChart(props: UsageHistoryChartProps) {
   const gridColor = computed(() => token("border"));
 
   return (
-    <View class="gap-5 rounded-lg border border-border bg-card p-5">
+    <View class="gap-5 rounded-lg bg-ait-card-header p-5">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
         <View class="gap-0.5">
           <Text class="text-sm font-semibold text-foreground">Daily Token Usage</Text>
@@ -683,7 +683,7 @@ export function UsageSettingsPage(props: UsageSettingsPageProps) {
       </If>
 
       <If when={isOffline() && reports().length === 0}>
-        <View class="items-center justify-center gap-2 rounded-lg border border-border bg-card p-8">
+        <View class="items-center justify-center gap-2 rounded-lg bg-ait-card-header p-8">
           <Text class="text-sm font-medium text-foreground">
             {targetHost()
               ? `Connect to ${targetHost()!.name} to see usage`
@@ -719,7 +719,7 @@ export function UsageSettingsPage(props: UsageSettingsPageProps) {
           reports().length === 0
         }
       >
-        <View class="items-center justify-center gap-2 rounded-lg border border-border bg-card p-8">
+        <View class="items-center justify-center gap-2 rounded-lg bg-ait-card-header p-8">
           <Spinner tint={token("muted-foreground")} />
           <Text class="text-sm font-medium text-foreground">Loading usage...</Text>
         </View>
@@ -736,7 +736,7 @@ export function UsageSettingsPage(props: UsageSettingsPageProps) {
               !refreshingAllSig()
             }
           >
-            <View class="items-center justify-center gap-2 rounded-lg border border-border bg-card p-8">
+            <View class="items-center justify-center gap-2 rounded-lg bg-ait-card-header p-8">
               <Text class="text-sm font-medium text-foreground">No usage data</Text>
             </View>
           </If>
@@ -768,7 +768,7 @@ export function UsageSettingsPage(props: UsageSettingsPageProps) {
       <UsageHistoryChart history={allHistory()} />
 
       {/* Display preferences */}
-      <View class="gap-4 rounded-lg border border-border bg-card p-5">
+      <View class="gap-4 rounded-lg bg-ait-card-header p-5">
         <Text class="text-sm font-semibold text-foreground">Display</Text>
 
         <View class="flex-row flex-wrap items-center justify-between gap-3">

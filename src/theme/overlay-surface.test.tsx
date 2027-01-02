@@ -2,6 +2,7 @@ import { describe, expect, test } from "nsh/test";
 
 import {
   computeBackdropTint,
+  computeOverlayTint,
   computeFloatingChromeSurface,
   computeOverlayBackdropSurface,
   computeThemeSurfacesFor,
@@ -12,10 +13,8 @@ import {
 const GHOSTTY_SIDEBAR = "#2d3139";
 
 describe("one base under the window and its menus", () => {
-  test("menus take the window base's own tint on every desktop system", () => {
+  test("where nothing blurs, menus are the window base's own color", () => {
     for (const [os, version] of [
-      ["macos", "15.5"],
-      ["macos", "26.0"],
       ["windows", "11"],
       ["linux", "6"],
     ] as const) {
@@ -26,6 +25,20 @@ describe("one base under the window and its menus", () => {
         expect(computeOverlayBackdropSurface(ctx).style.backgroundColor).toBe(base);
       }
     }
+  });
+
+  test("a menu and a card in the window are frosted: a thin tint over their own material", () => {
+    for (const version of ["15.5", "26.0"]) {
+      const ctx = { os: "macos", version, dark: true, sidebarColor: GHOSTTY_SIDEBAR } as const;
+      const menu = computeOverlayBackdropSurface(ctx);
+      const card = computeFloatingChromeSurface(ctx, "popover");
+      expect(menu.style.backgroundColor).toBe(computeOverlayTint(true, GHOSTTY_SIDEBAR, false));
+      expect(card.style.backgroundColor).toBe(menu.style.backgroundColor);
+      expect(menu.style.backgroundColor).not.toBe(computeBackdropTint(true, GHOSTTY_SIDEBAR, false));
+    }
+    // A card in the window must not blur what is behind the window: it would look through it.
+    const card = computeFloatingChromeSurface({ os: "macos", version: "15.5", dark: true }, "popover");
+    expect(card.platformProps.macos?.backdrop.blending).toBe("withinWindow");
   });
 
   test("the default theme keeps its approved tint, other palettes tint with their own color", () => {

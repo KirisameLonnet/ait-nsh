@@ -195,7 +195,7 @@ function ProjectListView(props: {
       <If
         when={props.projects.length > 0}
         else={
-          <View class={isNarrow() ? "rounded-lg border border-border bg-card p-6" : "py-3"}>
+          <View class={isNarrow() ? "rounded-lg bg-ait-card-header p-6" : "py-3"}>
             <Text class="text-xs text-muted-foreground">No projects registered on this host.</Text>
           </View>
         }
@@ -209,7 +209,7 @@ function ProjectListView(props: {
                   if (props.editable) props.onOpen(proj().id);
                 }}
                 class={`gap-1.5 rounded-lg active:bg-muted ${
-                  isNarrow() ? "border border-border bg-card p-4" : "-mx-3 px-3 py-3 hover:bg-ait-hover"
+                  isNarrow() ? "bg-ait-card-header p-4" : "-mx-3 px-3 py-3 hover:bg-ait-hover"
                 }`}
               >
                 <View class="flex-row items-center justify-between gap-2">
@@ -353,7 +353,7 @@ function ProjectSettingsDetail(props: {
       <If
         when={canEdit()}
         else={
-          <View class={isNarrow() ? "gap-3 rounded-lg border border-border bg-card p-5" : "gap-3 py-2"}>
+          <View class={isNarrow() ? "gap-3 rounded-lg bg-ait-card-header p-5" : "gap-3 py-2"}>
             <Text class="text-sm text-muted-foreground">
               {hostState().online
                 ? "This project isn't editable on this host."
@@ -458,7 +458,7 @@ function ProjectAvatar(props: {
       when={props.uri}
       else={
         <View
-          class="items-center justify-center rounded-md border border-border bg-muted"
+          class="items-center justify-center rounded-md bg-muted"
           style={{ width: props.size, height: props.size }}
         >
           <Text class="text-sm font-semibold text-foreground">
@@ -837,7 +837,7 @@ function ProjectConfigForm(props: {
           </Text>
         </View>
 
-        <View class={isNarrow() ? "gap-4 rounded-lg border border-border bg-card p-4" : "gap-4"}>
+        <View class={isNarrow() ? "gap-4 rounded-lg bg-ait-card-header p-4" : "gap-4"}>
           <If when={props.hasUncommittedWorktreeSetupChanges}>
             <View class="gap-1 rounded-md bg-muted p-3">
               <Text class="text-xs font-semibold text-foreground">Commit ait.json changes</Text>
@@ -887,7 +887,7 @@ function ProjectConfigForm(props: {
           </Button>
         </View>
 
-        <View class={isNarrow() ? "rounded-lg border border-border bg-card" : ""}>
+        <View class={isNarrow() ? "rounded-lg bg-ait-card-header" : ""}>
           <If
             when={draft().scripts.length > 0}
             else={
@@ -949,7 +949,7 @@ function ProjectConfigForm(props: {
           </Text>
         </View>
 
-        <View class={isNarrow() ? "gap-4 rounded-lg border border-border bg-card p-4" : "gap-4"}>
+        <View class={isNarrow() ? "gap-4 rounded-lg bg-ait-card-header p-4" : "gap-4"}>
           <Each of={METADATA_PROMPT_KEYS} key={(k) => k}>
             {(key) => (
               <View class="gap-1.5">

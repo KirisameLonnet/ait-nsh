@@ -22,6 +22,7 @@ import {
 } from "@/ui";
 
 import { ChoiceSelect, isNarrow, SettingsDivider, SettingsRow } from "./settings-ui";
+import { steadyLink } from "./steady";
 
 import {
   AccountContext,
@@ -108,6 +109,7 @@ export function AccountPanel(props: AccountPanelProps) {
   const infoFailed = signal(false);
   const identity = computed(() => (props.details ? view().userName ?? null : null));
   const online = computed(() => view().phase === "online");
+  const link = steadyLink(online, () => view().userName ?? null);
   const loadInfo = async () => {
     const owner = identity();
     try {
@@ -116,9 +118,8 @@ export function AccountPanel(props: AccountPanelProps) {
       info.set(next);
       infoFailed.set(false);
     } catch {
-      if (identity() !== owner) return;
-      info.set(null);
-      infoFailed.set(true);
+      // What was read before still holds; only a page with nothing to show says so.
+      if (identity() === owner && info() == null) infoFailed.set(true);
     }
   };
   effect(() => {
@@ -248,8 +249,8 @@ export function AccountPanel(props: AccountPanelProps) {
             <Text class="line-clamp-1 min-w-0 shrink text-sm font-medium text-foreground">
               {view().userName ?? ""}
             </Text>
-            <Text class={`flex-1 text-xs ${online() ? "text-success" : "text-muted-foreground"}`}>
-              {online() ? "Online" : view().phase === "failed" ? "Disconnected" : "Connecting…"}
+            <Text class={`flex-1 text-xs ${link() === "up" ? "text-success" : "text-muted-foreground"}`}>
+              {link() === "up" ? "Online" : view().phase === "failed" ? "Disconnected" : "Connecting…"}
             </Text>
             <Button
               size="sm"

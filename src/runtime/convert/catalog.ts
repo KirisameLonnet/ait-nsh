@@ -78,7 +78,8 @@ export function toUsage(serverId: string, result: unknown, history: unknown, pin
     const provider = obj(raw);
     const id = str(provider.providerId) ?? str(provider.provider) ?? "";
     const last = obj(provider.lastSuccessful);
-    const report = obj(provider.report ?? last.report);
+    // The quotas are the provider's own fields. A failed read has none: the last good one stands in.
+    const report = list(provider.windows).length > 0 || list(provider.balances).length > 0 ? provider : obj(last.report);
     const windows: UsageWindow[] = list(report.windows).map((rawWindow) => {
       const window = obj(rawWindow);
       const used = num(window.usedPct) ?? (num(window.remainingPct) !== undefined ? 100 - num(window.remainingPct)! : 0);
@@ -103,9 +104,9 @@ export function toUsage(serverId: string, result: unknown, history: unknown, pin
       serverId,
       providerId: id,
       providerName: str(provider.displayName) ?? str(provider.label) ?? id,
-      accountLabel: str(provider.accountLabel) ?? str(last.accountLabel),
-      planBadge: str(report.planLabel),
-      updatedAt: time(provider.successfulAt) ?? time(obj(result).fetchedAt) ?? 0,
+      accountLabel: str(provider.accountLabel),
+      planBadge: str(provider.planLabel) ?? str(report.planLabel),
+      updatedAt: time(provider.successfulAt) ?? time(last.fetchedAt) ?? time(provider.fetchedAt) ?? time(obj(result).fetchedAt) ?? 0,
       windows,
       balance,
       history: rows.filter((row) => row.providerId === id),

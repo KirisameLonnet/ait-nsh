@@ -270,8 +270,7 @@ describe("Item 7: AppearanceCard and shared host badge", () => {
     await ready.app.waitFor("Example workspace");
     await ready.app.waitFor("Owner Mac");
 
-    await ready.app.press("label:Color, Default");
-    await ready.app.press("text:Emerald");
+    await ready.app.press("label:Emerald");
     await ready.logged('ait.hostAppearance={"s1":{"color":"emerald","badgeDisplay":null}}');
 
     await ready.app.press("label:Host badge, Name");
@@ -281,8 +280,7 @@ describe("Item 7: AppearanceCard and shared host badge", () => {
 
     const failing = await start("storageFail", "appearance");
     await failing.app.waitFor("Example workspace");
-    await failing.app.press("label:Color, Default");
-    await failing.app.press("text:Sky");
+    await failing.app.press("label:Sky");
     await failing.app.waitFor("Unable to save changes.");
     failing.app.dispose();
   });

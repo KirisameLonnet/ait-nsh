@@ -121,11 +121,11 @@ describe("tab-order helpers", () => {
     expect(list).toEqual(["a", "b", "c"]);
   });
 
-  test("computeTabWidth guarantees active >= 140pt, inactive >= 72pt, and caps at 220pt", () => {
+  test("computeTabWidth gives the active tab 140pt, 96pt when crowded, inactive >= 72pt, and caps at 220pt", () => {
     expect(computeTabWidth(1, 700, true)).toBe(220);
     expect(computeTabWidth(5, 600, true)).toBe(140);
     expect(computeTabWidth(5, 600, false)).toBe(115);
-    expect(computeTabWidth(15, 550, true)).toBe(140);
+    expect(computeTabWidth(15, 550, true)).toBe(96);
     expect(computeTabWidth(15, 550, false)).toBe(72);
     expect(computeTabWidth(3, 900, false)).toBe(220);
   });

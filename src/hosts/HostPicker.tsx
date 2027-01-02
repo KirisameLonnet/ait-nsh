@@ -422,7 +422,7 @@ export function HostPicker(props: HostPickerProps) {
         <SpringPress
           compact
           accessibilityLabel="Open host settings"
-          class="h-8 w-8 items-center justify-center rounded-md border border-ait-divider bg-card hover:bg-ait-hover active:bg-ait-hover"
+          class="h-8 w-8 items-center justify-center rounded-md bg-ait-card-header hover:bg-ait-hover active:bg-ait-hover"
           onPress={() => {
             const targetId = selectedHost()?.id;
             if (!targetId) return;

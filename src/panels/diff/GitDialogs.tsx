@@ -309,7 +309,7 @@ export function SwitchBranchDialog(props: {
 
           <If when={validation()}>
             {(v) => (
-              <View class="flex-row items-center justify-between gap-2 rounded-md border border-border bg-muted px-3 py-2">
+              <View class="flex-row items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
                 <Text class="min-w-0 flex-1 text-xs text-foreground">
                   {v().error
                     ? v().error
@@ -861,7 +861,7 @@ export function StashDialog(props: {
                 <View class="gap-2">
                   <Each of={entries()} key={(s) => `${s.index}:${s.message}`}>
                     {(entry) => (
-                      <View class="flex-row items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2">
+                      <View class="flex-row items-center justify-between gap-2 rounded-md bg-ait-card-header px-3 py-2">
                         <View class="min-w-0 flex-1 gap-0.5">
                           <Text class="truncate text-xs font-medium text-foreground">
                             {`stash@{${entry().index}}: ${entry().message}`}

@@ -170,7 +170,7 @@ export function QuotaResumeCard(props: QuotaResumeCardProps) {
       <SpringReveal>
         <View
           testID="quota-resume-card"
-          class="gap-2.5 rounded-xl border border-border bg-card px-4 py-3"
+          class="gap-2.5 rounded-xl bg-ait-card-header px-4 py-3"
         >
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="min-w-0 flex-1 gap-0.5">

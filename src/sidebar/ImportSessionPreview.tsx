@@ -127,7 +127,7 @@ export function ImportSessionPreview(props: ImportSessionPreviewProps) {
         </View>
       </If>
 
-      <Scroll class="max-h-[300px] rounded-lg border border-border bg-card">
+      <Scroll class="max-h-[300px] rounded-lg bg-ait-card-header">
         <View class="gap-2 p-3">
           <If
             when={supported()}

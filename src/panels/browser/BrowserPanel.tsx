@@ -345,7 +345,7 @@ function LinuxWebKitGuide(props: {
         <View class="gap-2">
           <Each of={LINUX_INSTALL_COMMANDS} key={(item) => item.distro}>
             {(item) => (
-              <View class="flex-row items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5">
+              <View class="flex-row items-center justify-between gap-3 rounded-lg bg-ait-card-header px-3 py-2.5">
                 <View class="flex-1 gap-0.5">
                   <Text class="text-[11px] font-medium text-muted-foreground">
                     {item().distro}
@@ -1177,8 +1177,8 @@ export function BrowserPanel(props: BrowserPanelProps) {
             <View
               class={
                 isCompact()
-                  ? "w-full flex-row items-center gap-2 rounded-lg border border-border bg-muted px-2.5"
-                  : "w-full max-w-[560px] flex-row items-center gap-2 rounded-lg border border-border bg-muted px-3"
+                  ? "w-full flex-row items-center gap-2 rounded-lg bg-muted px-2.5"
+                  : "w-full max-w-[560px] flex-row items-center gap-2 rounded-lg bg-muted px-3"
               }
             >
               <If

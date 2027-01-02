@@ -1,7 +1,7 @@
 import { describe, expect, test } from "nsh/test";
 
 import { applyTimeline, applyTree } from "./bind";
-import { toSchedule } from "./convert/catalog";
+import { toSchedule, toUsage } from "./convert/catalog";
 import { toDiffResult, turnDiff } from "./convert/diff";
 import { toPermission, toStreamState, toToolDetail } from "./convert/stream";
 import { toAgent, toAgentStatus, toFeatureFlags, toMetrics, toWorkspace } from "./convert/tree";
@@ -270,5 +270,34 @@ describe("patches", () => {
     expect(next.workspaces[0]).toBe(changed);
     expect(next.agents).toEqual([]);
     expect(applyTree(next, patch)).toBeNull();
+  });
+});
+
+describe("provider quotas", () => {
+  const window = { id: "5h", label: "5 hours", usedPct: 42, resetsAt: "2027-01-02T07:00:00Z" };
+
+  test("the windows, plan and balance are the provider's own fields", () => {
+    const [report] = toUsage("s", {
+      fetchedAt: "2027-01-02T05:00:00Z",
+      providers: [{
+        providerId: "claude", displayName: "Claude", status: "available", planLabel: "Max",
+        windows: [window], balances: [{ id: "b", label: "Balance", remaining: 12, unit: "cny" }],
+      }],
+    }, {}, new Set(["s/claude/5h"]));
+    expect(report!.planBadge).toBe("Max");
+    expect(report!.windows.map((one) => [one.id, one.used, one.pinned])).toEqual([["5h", 42, true]]);
+    expect(report!.balance).toEqual({ currency: "CNY", remaining: 12, total: undefined });
+  });
+
+  test("a failed read keeps the last quotas with their own time", () => {
+    const [report] = toUsage("s", {
+      fetchedAt: "2027-01-02T05:00:00Z",
+      providers: [{
+        providerId: "claude", displayName: "Claude", status: "error", planLabel: null, windows: [],
+        lastSuccessful: { fetchedAt: "2027-01-02T04:00:00Z", report: { status: "available", windows: [window] } },
+      }],
+    }, {}, new Set());
+    expect(report!.windows.length).toBe(1);
+    expect(report!.updatedAt).toBe(Date.parse("2027-01-02T04:00:00Z"));
   });
 });

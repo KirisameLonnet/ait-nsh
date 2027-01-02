@@ -71,3 +71,14 @@ fn emoji_preference_distinguishes_pictographs_from_text() {
     assert!(!prefers_emoji_font('A'));
     assert!(!prefers_emoji_font('中'));
 }
+
+#[test]
+fn prompt_symbols_come_with_the_terminal() {
+    // Branch, Apple logo, git status and folder icons, in both private planes.
+    for ch in ['\u{e0a0}', '\u{f179}', '\u{f418}', '\u{f024b}', '\u{23fb}'] {
+        let FallbackLookup::Found(face) = lookup(ch, false, None) else {
+            panic!("{ch:?} needs no system font");
+        };
+        assert!(face.has(ch) && !face.is_emoji());
+    }
+}

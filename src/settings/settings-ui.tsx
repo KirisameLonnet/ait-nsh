@@ -1,5 +1,5 @@
-// The rows and groups of a settings page. A wide pane draws no frame and no rules: rows are told
-// apart by their spacing, with controls at the right. A narrow one (a phone, a tablet upright, a
+// The rows and groups of a settings page. A wide pane groups rows on a quiet tint, without a frame
+// and without rules between them, with controls at the right. A narrow one (a phone, a tablet upright, a
 // narrow window) draws one level only: a tint without a frame, single-line frameless choices (title left, muted value + chevron right, >=52pt
 // tall, whole row clickable, no box/shadow), and right-aligned text actions.
 
@@ -39,11 +39,11 @@ export function setSettingsPaneWidth(width: number) {
 export const isNarrow = () =>
   horizontalSizeClass() === "compact" || (paneWidth() > 0 && paneWidth() < NARROW_WIDTH);
 
-/** A group of rows: bare on a wide pane, on a narrow pane a tint without a frame. */
+/** A group of rows: one tint without a frame. */
 export function SettingsCard(props: { readonly class?: string; readonly children: JSX.Element }) {
   return (
     <View
-      class={`${isNarrow() ? "rounded-2xl bg-muted" : "-mx-5"} ${props.class ?? ""}`}
+      class={`rounded-2xl ${isNarrow() ? "bg-muted" : "bg-ait-card-header"} ${props.class ?? ""}`}
     >
       {props.children}
     </View>

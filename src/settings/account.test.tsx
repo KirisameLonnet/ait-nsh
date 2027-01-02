@@ -88,6 +88,45 @@ describe("account screens", () => {
   });
 });
 
+describe("the state of the sync", () => {
+  test("a short drop stays quiet, a lasting one is said once, and a stop shows at once", async () => {
+    const app = await open("host-sync.fixture.tsx", { width: 700, height: 400, platform: "linux", clock: {} });
+    const shows = (text: string) => app.texts().includes(text);
+    await app.waitFor("text:Online");
+
+    // The daemon reconnects, then the Host itself: both come back in time.
+    await app.press("relay drops");
+    await app.wait(10_000); // virtual time
+    expect(shows("Online")).toBe(true);
+    expect(shows("relay lost")).toBe(false);
+    await app.press("relay returns");
+    await app.wait(6_000); // virtual time
+    await app.press("host drops");
+    await app.wait(10_000); // virtual time
+    expect(shows("Online")).toBe(true);
+    await app.press("host returns");
+    await app.wait(20_000); // virtual time
+    expect(shows("Online")).toBe(true);
+
+    await app.press("relay drops");
+    await app.wait(25_000); // virtual time
+    expect(shows("Not connected. Retrying…")).toBe(true);
+    expect(shows("relay lost")).toBe(true);
+    await app.press("relay returns");
+    await app.wait(6_000); // virtual time
+    expect(shows("Online")).toBe(true);
+
+    await app.press("host drops");
+    await app.wait(16_000); // virtual time
+    expect(shows("Host disconnected")).toBe(true);
+    await app.press("host returns");
+    await app.waitFor("text:Online");
+
+    await app.press("Stop syncing");
+    await app.waitFor("Sync computer");
+  });
+});
+
 describe("Online Service sync of a host", () => {
   const publication = (phase: string) => ({
     serverId: "srv",

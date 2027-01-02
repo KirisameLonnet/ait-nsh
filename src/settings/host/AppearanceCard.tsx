@@ -2,10 +2,11 @@
 // Mirrors upstream `vendor/ait/apps/mobile/src/screens/settings/host-appearance-section.tsx`.
 // Persisted per-device via `Storage` (never written to `daemon.config`).
 
-import { computed, effect, signal, Text, token, View } from "nsh";
+import { computed, effect, signal, Text, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { HostBadgeChip } from "@/hosts";
+import { tooltipBubble } from "@/ui";
 
 import { SettingsCard, SettingsDivider, SettingsRow } from "../settings-ui";
 import {
@@ -22,11 +23,34 @@ import {
 import { HostName } from "./HostName";
 import { ChoiceSelect } from "./select";
 
-function ColorSwatch(props: { readonly color: HostColor }) {
+/** The color this Host's badge wears: a dot for each, the chosen one ringed. */
+function BadgeColors(props: {
+  readonly value: HostColor;
+  readonly disabled: boolean;
+  readonly onChange: (color: HostColor) => void;
+}) {
   return (
     <View
-      class={`size-3 rounded-full border border-border ${HOST_COLOR_DOT_CLASS[props.color]}`}
-    />
+      role="radiogroup"
+      accessibilityLabel={`Badge color, ${HOST_COLOR_LABELS[props.value]}`}
+      class="shrink flex-row flex-wrap items-center justify-end gap-1"
+    >
+      <Each of={HOST_COLOR_NAMES} key={(color) => color}>
+        {(color) => (
+          <View
+            role="radio"
+            accessibilityLabel={HOST_COLOR_LABELS[color()]}
+            accessibilityState={{ checked: props.value === color(), disabled: props.disabled }}
+            tooltip={tooltipBubble(HOST_COLOR_LABELS[color()])}
+            disabled={props.disabled}
+            onPress={() => props.onChange(color())}
+            class={`size-6 items-center justify-center rounded-full ${props.value === color() ? "bg-ait-selected" : "hover:bg-ait-hover"}`}
+          >
+            <View class={`size-3 rounded-full ${HOST_COLOR_DOT_CLASS[color()]}`} />
+          </View>
+        )}
+      </Each>
+    </View>
   );
 }
 
@@ -46,10 +70,6 @@ export function AppearanceCard(props: { readonly serverId: string }) {
     resolveHostBadgeDisplay(appearance(), host()?.isLocal === true),
   );
 
-  const colorOptions = HOST_COLOR_NAMES.map((color) => ({
-    value: color,
-    label: HOST_COLOR_LABELS[color],
-  }));
   const badgeOptions = HOST_BADGE_DISPLAYS.map((display) => ({
     value: display,
     label: HOST_BADGE_LABELS[display],
@@ -81,30 +101,12 @@ export function AppearanceCard(props: { readonly serverId: string }) {
 
   return (
     <View class="gap-2">
-      <Text class="text-sm font-semibold text-foreground">Appearance</Text>
+      <Text class="text-sm font-semibold text-foreground">Name and badge</Text>
       <SettingsCard class="px-5 py-1">
         <SettingsRow
           title="Name"
           description={host()?.name ?? props.serverId}
           trailing={<HostName serverId={props.serverId} />}
-        />
-        <SettingsDivider />
-        <SettingsRow
-          title="Color"
-          trailing={
-            <View class="flex-row items-center gap-2">
-              <ColorSwatch color={appearance().color} />
-              <View class="w-[152px]">
-                <ChoiceSelect
-                  label={`Color, ${HOST_COLOR_LABELS[appearance().color]}`}
-                  value={appearance().color}
-                  disabled={saving()}
-                  options={colorOptions}
-                  onChange={(next) => void saveColor(next as HostColor)}
-                />
-              </View>
-            </View>
-          }
         />
         <SettingsDivider />
         <SettingsRow
@@ -121,6 +123,19 @@ export function AppearanceCard(props: { readonly serverId: string }) {
             </View>
           }
         />
+        <If when={badgeDisplay() !== "hidden"}>
+          <SettingsDivider />
+          <SettingsRow
+            title="Badge color"
+            trailing={
+              <BadgeColors
+                value={appearance().color}
+                disabled={saving()}
+                onChange={(next) => void saveColor(next)}
+              />
+            }
+          />
+        </If>
         <SettingsDivider />
         <View
           class="flex-col items-start gap-1 py-3"

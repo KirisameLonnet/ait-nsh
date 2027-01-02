@@ -111,36 +111,64 @@ function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
   );
 }
 
+/** How far the chosen tab flares out at its foot, where it runs into its pane. */
+export const FOOT = 6;
+
+/** The quarter curve between a tab's side and the top of its pane: a ring showing one corner. */
+function TabFoot(props: { side: "left" | "right" }) {
+  const size = FOOT * 4;
+  return (
+    <View
+      class="absolute bottom-0 overflow-hidden"
+      style={{
+        width: FOOT,
+        height: FOOT,
+        pointerEvents: "none",
+        ...(props.side === "left" ? { left: 0 } : { right: 0 }),
+      }}
+    >
+      <View
+        class="absolute border-background"
+        style={{
+          width: size,
+          height: size,
+          borderWidth: FOOT,
+          borderRadius: size / 2,
+          top: -size / 2,
+          left: props.side === "left" ? -size / 2 : FOOT - size / 2,
+        }}
+      />
+    </View>
+  );
+}
+
 export function ChromeTab(props: {
   panel: OpenWorkspacePanel;
   active: boolean;
+  /** At the pane's own left edge, which it continues straight up. */
+  first: boolean;
   width: number;
-  /** Retained for call-site compatibility; tabs on the shared backdrop have no vertical rules. */
-  divided?: boolean;
-  onHover: (hovered: boolean) => void;
   onClose?: () => void;
 }) {
   const shell = useShell();
-  const hovered = signal(false);
   const title = () => panelTitle(shell, props.panel);
 
   return (
     <View
       class="h-[32px] shrink-0 flex-row items-center"
       style={{ width: props.width, minWidth: props.width, flexShrink: 0 }}
-      onMouseEnter={() => {
-        hovered.set(true);
-        props.onHover(true);
-      }}
-      onMouseLeave={() => {
-        hovered.set(false);
-        props.onHover(false);
-      }}
       onAuxClick={(event) => {
         if (event.button === "middle") props.onClose?.();
       }}
     >
+      <If when={props.active}>
+        <If when={!props.first}>
+          <TabFoot side="left" />
+        </If>
+        <TabFoot side="right" />
+      </If>
       <View
+        style={{ marginLeft: props.first ? 0 : FOOT, marginRight: FOOT }}
         class={`min-w-0 flex-1 flex-row items-center gap-1.5 pr-1.5 pl-2.5 ${
           props.active
             ? "h-full rounded-t-[10px] bg-background"

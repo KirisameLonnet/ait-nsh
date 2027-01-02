@@ -673,9 +673,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               position: "absolute",
               top: 12,
               bottom: hasBottomTray() ? bottomHeightSig() + 20 : 12,
-              right: 8,
+              left: 8,
               justifyContent: "center",
-              alignItems: "flex-end",
+              alignItems: "flex-start",
               zIndex: 18,
               pointerEvents: "box-none",
             }}
@@ -683,10 +683,10 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             <View
               onMouseEnter={() => outlineHoverSig.set(true)}
               onMouseLeave={() => outlineHoverSig.set(false)}
-              class="flex-row items-center gap-2"
+              class="flex-row-reverse items-center gap-2"
             >
               <If when={desktopExpanded()}>
-                <SpringReveal from="right" distance={6} spring={AIT_SPRING_SNAPPY}>
+                <SpringReveal from="left" distance={6} spring={AIT_SPRING_SNAPPY}>
                   <FloatingChrome
                     chromeRole="popover"
                     class="rounded-xl p-1.5"
@@ -762,7 +762,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
               <View
                 role="tablist"
                 accessibilityLabel="Turn outline"
-                class={`items-end gap-1.5 py-2 pl-2 pr-0.5 ${desktopExpanded() ? "opacity-100" : "opacity-45"}`}
+                class={`items-start gap-1.5 py-2 pr-2 pl-0.5 ${desktopExpanded() ? "opacity-100" : "opacity-45"}`}
               >
                 <Each of={outlineEntries()} key={(e) => e.rowId}>
                   {(entry) => {
@@ -1156,7 +1156,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           )}
         </If>
         <If when={syncFailed()}>
-          <View class="flex-row items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2">
+          <View class="flex-row items-center justify-between gap-3 rounded-md bg-ait-card-header px-3 py-2">
             <Text class="text-xs text-foreground">Couldn't refresh agent history.</Text>
             <Button size="sm" variant="ghost" pending={retryingSig()} onPress={() => void reloadTimeline()}>
               {retryingSig() ? "Retrying…" : "Retry"}

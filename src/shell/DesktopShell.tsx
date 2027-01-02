@@ -47,7 +47,7 @@ import {
 import { useShell } from "./actions";
 import { AppPanel, appPanel } from "./AppPanel";
 import { HomeScreen } from "./HomeScreen";
-import { ACTIVE_TAB_MIN_WIDTH, ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
+import { ACTIVE_TAB_MIN_WIDTH, ChromeTab, FOOT, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
 import {
   applyViewportConstraintsToDockLayout,
   canDesktopAppSidebarShare,
@@ -373,14 +373,21 @@ function topGroups(node: DockNode): Extract<DockNode, { type: "tabs" }>[] {
   return children.flatMap(topGroups);
 }
 
-/** What a tab bar holds besides its tabs: the buttons after them and the room around them. */
-const STRIP_RESERVE = 150;
+/** What a tab bar holds besides its tabs and its buttons at the end: padding, gaps and room to drag. */
+const STRIP_RESERVE = 44;
+/** The button that adds a tab. */
+const NEW_TAB_WIDTH = 36;
+/** What the buttons at the end take until they are laid out. */
+const TOOLS_WIDTH = 106;
 /** The most a hidden sidebar's tab bar gives to the path before its tabs. */
 const STRIP_PATH_WIDTH = 208;
 
+/** What the active tab shrinks to before the strip scrolls. */
+const ACTIVE_TAB_FLOOR = 96;
+
 /**
- * Width of one tab in a desktop tab bar: active tab is guaranteed at least `ACTIVE_TAB_MIN_WIDTH`
- * (140pt) and inactive tabs at least `TAB_MIN_WIDTH` (72pt); past that the strip scrolls.
+ * Width of one tab in a desktop tab bar: the active tab wants `ACTIVE_TAB_MIN_WIDTH`
+ * (140pt) and gives way to 96pt, inactive tabs to `TAB_MIN_WIDTH` (72pt); past that the strip scrolls.
  */
 export function computeTabWidth(
   panelCount: number,
@@ -389,14 +396,16 @@ export function computeTabWidth(
 ): number {
   const room = Math.max(0, availableWidth);
   if (panelCount <= 1) {
-    return Math.max(ACTIVE_TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, room));
+    // Alone it gives way instead of scrolling: cut off, it would lose its corner and close button.
+    return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, room));
   }
   const equal = Math.floor(room / panelCount);
   if (equal >= ACTIVE_TAB_MIN_WIDTH) {
     return Math.min(TAB_MAX_WIDTH, equal);
   }
-  if (active) return ACTIVE_TAB_MIN_WIDTH;
-  const remaining = Math.floor((room - ACTIVE_TAB_MIN_WIDTH) / (panelCount - 1));
+  const chosen = Math.max(ACTIVE_TAB_FLOOR, Math.min(ACTIVE_TAB_MIN_WIDTH, room - (panelCount - 1) * TAB_MIN_WIDTH));
+  if (active) return chosen;
+  const remaining = Math.floor((room - chosen) / (panelCount - 1));
   return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, remaining));
 }
 
@@ -568,7 +577,7 @@ function DockWorkspace(props: {
 
   // Active tab keeps >=140pt and inactive tabs >=72pt; past the available width, the strip scrolls.
   const widths = signal<ReadonlyMap<string, number>>(new Map());
-  const hovered = signal<string | null>(null);
+  const tools = signal<ReadonlyMap<number, number>>(new Map());
   const availableStripWidth = (panelId: string) => {
     const group = groupOf(panelId);
     const shown = group?.panels[group.activeIndex ?? 0];
@@ -577,9 +586,13 @@ function DockWorkspace(props: {
     const chrome = titleBar();
     const reserve =
       STRIP_RESERVE +
+      (tools().get(group.id ?? -1) ?? TOOLS_WIDTH) +
+      (byId(panelId)?.zone === "center" ? NEW_TAB_WIDTH : 0) +
       (rightmost(panelId) ? chrome.right : 0) +
       (leftmost(panelId) && props.sidebarToggle ? chrome.left + 36 + STRIP_PATH_WIDTH : 0);
-    return { group, room: Math.max(ACTIVE_TAB_MIN_WIDTH, width - reserve) };
+    // Neighbours share the room of their feet.
+    const shared = (group.panels.length - 1) * FOOT;
+    return { group, room: Math.max(TAB_MIN_WIDTH, width - reserve + shared) };
   };
   const tabWidth = (panelId: string, active: boolean) => {
     const info = availableStripWidth(panelId);
@@ -589,19 +602,9 @@ function DockWorkspace(props: {
   const stripOverflows = (panelId: string) => {
     const info = availableStripWidth(panelId);
     if (!info || info.group.panels.length <= 1) return false;
-    const minTotal = ACTIVE_TAB_MIN_WIDTH + (info.group.panels.length - 1) * TAB_MIN_WIDTH;
+    const minTotal = ACTIVE_TAB_FLOOR + (info.group.panels.length - 1) * TAB_MIN_WIDTH;
     return minTotal > info.room;
   };
-  const divided = (panelId: string) => {
-    const group = groupOf(panelId);
-    const index = group?.panels.indexOf(panelId) ?? 0;
-    if (!group || index < 1) return false;
-    const active = group.panels[group.activeIndex ?? 0];
-    const before = group.panels[index - 1]!;
-    const busy = (id: string) => id === active || id === hovered();
-    return !busy(panelId) && !busy(before);
-  };
-
   return (
     <View
       class="min-h-0 flex-1"
@@ -624,7 +627,7 @@ function DockWorkspace(props: {
       // Transparent chrome over the unified window backdrop; active tab fuses into its solid panel.
       tabBarClass="h-10 items-end gap-0 border-b-0 bg-transparent"
       tabBarStyle={{ backgroundColor: "transparent", borderBottomWidth: 0 }}
-      tabClass="shrink-0 ml-1.5 first:ml-0"
+      tabClass="shrink-0 -ml-1.5 first:ml-0"
       groupClass="bg-transparent"
       groupStyle={{ backgroundColor: "transparent" }}
       dockClass="bg-transparent"
@@ -676,11 +679,7 @@ function DockWorkspace(props: {
                   panel={entry()}
                   active={tab.active}
                   width={tabWidth(tab.panel, tab.active)}
-                  divided={false}
-                  onHover={(over) => {
-                    if (over) hovered.set(tab.panel);
-                    else if (untracked(hovered) === tab.panel) hovered.set(null);
-                  }}
+                  first={groupOf(tab.panel)?.panels[0] === tab.panel}
                   onClose={
                     // `tab.closable` is false for a lone tab, but closing goes through the store.
                     shell.registry.get(entry().target.kind)?.closable !== false
@@ -721,6 +720,14 @@ function DockWorkspace(props: {
               </View>
             </If>
             <View class="h-full min-w-6 flex-1" />
+            <View
+              class="shrink-0 flex-row items-center gap-1"
+              onLayout={(event) => {
+                const width = Math.ceil(event.bounds.size.width);
+                if (untracked(tools).get(tab.group) === width) return;
+                tools.set(new Map(untracked(tools)).set(tab.group, width));
+              }}
+            >
             <If when={center()}>
               <If
                 when={store.settings().focusMode}
@@ -767,6 +774,7 @@ function DockWorkspace(props: {
                 onPress={shell.toggleExplorer}
               />
             </If>
+            </View>
           </>
         );
         // A bar in the window's top row drags the window and keeps clear of its buttons.

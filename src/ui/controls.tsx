@@ -7,6 +7,8 @@ import { batch, cleanup, colorScheme, computed, linkedSignal, signal, split, Tex
 import {
   Attachment as BaseAttachment,
   type AttachmentProps,
+  Badge as BaseBadge,
+  type BadgeProps,
   Button as BaseButton,
   type ButtonProps as BaseButtonProps,
   Checkbox as BaseCheckbox,
@@ -90,6 +92,14 @@ export type ButtonProps = BaseButtonProps & {
   readonly pill?: boolean;
 };
 
+// No control draws an edge: its fill tells it apart. `variant="outline"` is the quiet fill here.
+
+/** A badge is a tint in its tone, never an outline. */
+export function Badge(props: BadgeProps) {
+  const [, rest] = split(props, ["variant"]);
+  return <BaseBadge {...rest} />;
+}
+
 export type IconButtonProps = BaseIconButtonProps & {
   /** Circular outline/surface radius (`999pt`). */
   readonly round?: boolean;
@@ -108,7 +118,7 @@ export function Button(props: ButtonProps) {
   const step = (): ControlStep => own.size ?? "md";
   const surfaceClass = () => {
     const v = rest.variant ?? "default";
-    if (v === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (v === "secondary" || v === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
     if (v === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -148,7 +158,7 @@ export function IconButton(props: IconButtonProps) {
   const step = (): ControlStep => own.size ?? "md";
   const surfaceClass = () => {
     const v = rest.variant ?? "ghost";
-    if (v === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (v === "secondary" || v === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
     if (v === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -215,7 +225,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
   const iconOnly = () => rest.icon != null && rest.children == null;
   const iconOnlyGhost = () => !rest.disabled && rest.variant === "ghost" && iconOnly();
   const surfaceClass = () => {
-    if (rest.variant === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (rest.variant === "secondary" || rest.variant === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
     if (rest.variant === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -275,7 +285,7 @@ export function PopoverTrigger(props: PopoverTriggerProps) {
   const iconOnly = () => rest.icon != null && rest.children == null;
   const iconOnlyGhost = () => !rest.disabled && rest.variant === "ghost" && iconOnly();
   const surfaceClass = () => {
-    if (rest.variant === "secondary") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
+    if (rest.variant === "secondary" || rest.variant === "outline") return "bg-ait-secondary border-transparent hover:bg-ait-selected";
     if (rest.variant === "ghost") return "hover:bg-ait-hover";
     return "";
   };
@@ -341,7 +351,7 @@ export function SelectTrigger(props: SelectTriggerProps) {
       borderRadius: t.inputRadius,
     };
   };
-  return <BaseSelectTrigger {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
+  return <BaseSelectTrigger variant="soft" {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
 }
 
 export function Input(props: InputProps) {
@@ -354,7 +364,7 @@ export function Input(props: InputProps) {
     if (rest.multiline) return { ...placeholder, borderRadius: t.inputRadius };
     return { ...placeholder, minHeight: t.inputHeight[step()], borderRadius: t.inputRadius };
   };
-  return <BaseInput {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
+  return <BaseInput variant="soft" {...rest} size={own.size} style={[boxStyle(), own.style ?? null]} />;
 }
 
 /**
