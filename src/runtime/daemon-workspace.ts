@@ -41,6 +41,7 @@ type WorkspaceActions = Pick<
   | "getWorkspaceNotepad"
   | "terminals"
   | "runWorkspaceScript"
+  | "refreshProvider"
   | "refreshUsage"
   | "saveSchedule"
   | "deleteSchedule"
@@ -550,6 +551,9 @@ export function createWorkspaceActions(
       const params = { workspaceId: id, scriptName: scriptId };
       if (action !== "start") await send(serverId, "workspace.script.stop.request", params);
       if (action !== "stop") await send(serverId, "workspace.script.start.request", params);
+    },
+    async refreshProvider(serverId, providerId) {
+      await send(context.server(serverId), "provider.snapshot.refresh.request", { providers: [providerId] });
     },
     async refreshUsage(serverId, providerId) {
       await send(context.server(serverId), "provider.usage.list.request", { providerId, forceRefresh: true });

@@ -905,7 +905,13 @@ export function createMockAitStore(): AitStorePort {
       batch(() => {
         openPanelsSig.update((map) => ({
           ...map,
-          [wKey]: (map[wKey] ?? []).map((p) => (p.panelId === panelId ? { ...p, panelId: next, target } : p)),
+          [wKey]: (map[wKey] ?? [])
+            .filter((p) => p.panelId === panelId || p.panelId !== next)
+            .map((p) =>
+              p.panelId === panelId
+                ? { ...p, panelId: next, target, replacedFromPanelId: panelId }
+                : p,
+            ),
         }));
         if (activePanelByWksSig()[wKey] === panelId) {
           activePanelByWksSig.update((map) => ({ ...map, [wKey]: next }));

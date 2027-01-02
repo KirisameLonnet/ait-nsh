@@ -92,6 +92,6 @@ export function shownTerminal(panel: OpenWorkspacePanel): ShownTerminal | undefi
   const shown = read?.();
   if (shown) return shown;
   // Not listed yet: a tab of a terminal is still that terminal's.
-  if (targetId === "main" || newTerminalRequest(targetId)) return undefined;
+  if (!targetId.trim() || targetId === "main" || newTerminalRequest(targetId)) return undefined;
   return { id: targetId, title: "" };
 }

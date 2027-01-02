@@ -24,6 +24,7 @@ const workspace = store.workspaces()[0]!;
 const base = createMockDaemonClient();
 const closed = signal<readonly string[]>([]);
 const target = signal<string | null>(null);
+const shouldFailCreate = signal(true);
 let publish: ((items: readonly TerminalSummary[]) => void) | undefined;
 const scripts: readonly TerminalSummary[] = [{ id: "script", name: "Script", title: "Script" }];
 
@@ -36,26 +37,53 @@ const daemon = {
       return () => {};
     },
     create: async () => {
-      throw new Error("No shell");
+      if (shouldFailCreate()) throw new Error("No shell");
+      return "created-real-1";
     },
   }),
 };
 
-const context = (terminalId: string) =>
-  ({
-    panelId: terminalId,
+const panelFor = (terminalId: string) => {
+  const open = store
+    .openPanels(workspace.id, workspace.serverId)
+    .find((p) => p.target.kind === "terminal");
+  if (open) return open;
+  return {
+    panelId: `panel-terminal:${terminalId}`,
     serverId: workspace.serverId,
     workspaceId: workspace.id,
-    target: { kind: "terminal", terminalId },
+    zone: "bottom" as const,
+    target: { kind: "terminal" as const, terminalId },
+  };
+};
+
+const context = (panel: OpenWorkspacePanel) =>
+  ({
+    panelId: panel.panelId,
+    serverId: panel.serverId,
+    workspaceId: panel.workspaceId,
+    target: panel.target,
     openTarget: () => {},
-    closeSelf: () => closed.update((all) => [...all, terminalId]),
+    closeSelf: () => closed.update((all) => [...all, panel.target.kind === "terminal" ? panel.target.terminalId : panel.panelId]),
   }) as PanelRenderContext;
 
-const shown = () => {
+const currentPanel = () => {
   const terminalId = target();
-  if (terminalId == null) return "none";
-  const panel = { ...context(terminalId), zone: "center" } as unknown as OpenWorkspacePanel;
+  if (terminalId == null) return null;
+  return panelFor(terminalId);
+};
+
+const shown = () => {
+  const panel = currentPanel();
+  if (!panel) return "none";
   return shownTerminal(panel)?.id ?? "none";
+};
+
+const openTargetId = () => {
+  const open = store
+    .openPanels(workspace.id, workspace.serverId)
+    .find((p) => p.target.kind === "terminal");
+  return open && open.target.kind === "terminal" ? open.target.terminalId : "none";
 };
 
 mount(() => (
@@ -64,14 +92,24 @@ mount(() => (
       <AitStoreContext.Provider value={store}>
         <DaemonClientContext.Provider value={daemon}>
           <View class="flex-1 bg-background">
-            <Text onPress={() => target.set("ended")}>open ended</Text>
-            <Text onPress={() => target.set("script")}>open script</Text>
-            <Text onPress={() => target.set("1767225600000")}>open new</Text>
+            <Text onPress={() => { shouldFailCreate.set(true); target.set("ended"); }}>open ended</Text>
+            <Text onPress={() => { shouldFailCreate.set(true); target.set("script"); }}>open script</Text>
+            <Text onPress={() => { shouldFailCreate.set(true); target.set("1767225600000"); }}>open new</Text>
+            <Text
+              onPress={() => {
+                shouldFailCreate.set(false);
+                store.openWorkspaceTarget({ kind: "terminal", terminalId: "1767225600001" }, "bottom");
+                target.set("1767225600001");
+              }}
+            >
+              open created
+            </Text>
             <Text onPress={() => publish?.(scripts)}>list arrives</Text>
             <Text>{`shown ${shown()}`}</Text>
+            <Text>{`panel ${openTargetId()}`}</Text>
             <Text>{`closed ${closed().join(",")}`}</Text>
-            <Each of={target() ? [target()!] : []} key={(id) => id}>
-              {(id) => <TerminalPanel ctx={context(id())} />}
+            <Each of={currentPanel() ? [currentPanel()!] : []} key={(p) => p.panelId}>
+              {(p) => <TerminalPanel ctx={context(p())} />}
             </Each>
           </View>
         </DaemonClientContext.Provider>
