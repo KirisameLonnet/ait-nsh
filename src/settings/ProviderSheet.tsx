@@ -15,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Separator,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -182,8 +181,7 @@ function ProviderSheetBody(props: { serverId: string; providerId: string | null 
           </If>
 
           <If when={connections()}>
-            <View class="gap-4">
-              <Separator />
+            <View class="gap-4 pt-2">
               <AitConnections serverId={props.serverId} providerId="ait-agent" />
             </View>
           </If>

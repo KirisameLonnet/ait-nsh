@@ -5,6 +5,7 @@
 import { computed, cleanup, effect, signal, Text, View } from "nsh";
 
 import type { CompactOutcome, DoctorOutcome, WorkspaceStorage } from "@/contracts/host-settings";
+import { isMobileLayout } from "@/theme";
 import { Button, Checkbox } from "@/ui";
 
 import { ConfirmDialog, HostCard, HostSectionHeader, LoadError, Notice, WriteProblem } from "./common";
@@ -24,7 +25,6 @@ import {
   timeAgo,
   unlisted,
 } from "./storage-model";
-import { isNarrow } from "../settings-ui";
 
 /** While the Host measures, its progress is read this often. */
 const SCAN_POLL_MS = 1_000;
@@ -323,7 +323,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
             </View>
             <Each of={rows()} key={(row) => row.workspace.id}>
               {(row) => (
-                <View class={`flex-row items-center gap-3 py-3 ${isNarrow() ? "border-t border-border" : ""}`}>
+                <View class={`flex-row items-center gap-3 py-3 ${isMobileLayout() ? "border-t border-border" : ""}`}>
                   <Checkbox
                     accessibilityLabel={`Select ${row().workspace.name}`}
                     checked={selected().has(row().workspace.id)}

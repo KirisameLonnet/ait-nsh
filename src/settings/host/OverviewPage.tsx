@@ -3,6 +3,7 @@ import { computed, signal, Text, View } from "nsh";
 import { AitStoreContext } from "@/contracts";
 import { HostStatusDot, isGuestHost, LocalDaemonCard, useLocalDaemon } from "@/hosts";
 import { HostSharingSheet } from "@/sharing";
+import { isMobileLayout } from "@/theme";
 import { Badge, Button, Progress } from "@/ui";
 
 import { AppearanceCard } from "./AppearanceCard";
@@ -36,7 +37,7 @@ export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
         else={<Text class="text-xs text-muted-foreground">Select a host.</Text>}
       >
         {(h) => (
-          <View class="gap-5">
+          <View class="gap-7">
             <HostCard class="gap-4 p-5">
               <View class="flex-row items-center justify-between gap-2">
                 <View class="flex-row items-center gap-2.5">
@@ -119,7 +120,7 @@ export function HostOverviewSettingsPage(props: { readonly serverId: string }) {
             </If>
 
             <If when={isBuiltIn()}>
-              <LocalDaemonCard />
+              <LocalDaemonCard bare={!isMobileLayout()} />
             </If>
 
             {/* The built-in daemon restarts from its own card. */}

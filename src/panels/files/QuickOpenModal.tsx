@@ -117,6 +117,10 @@ export function QuickOpenModal() {
               borderRadius: 0,
               boxShadow: "none",
             }}
+            searchBarStyle={{ borderBottomWidth: 0, paddingTop: 2, paddingBottom: 2 }}
+            groupClass="pt-2 pb-1"
+            separatorClass="bg-transparent"
+            separatorStyle={{ height: 12, marginVertical: 0, backgroundColor: "transparent" }}
             items={items()}
             query={query()}
             onQueryChange={(event) => query.set(event.query)}

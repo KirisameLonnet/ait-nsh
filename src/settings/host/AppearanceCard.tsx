@@ -6,9 +6,8 @@ import { computed, effect, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
 import { HostBadgeChip } from "@/hosts";
-import { Separator } from "@/ui";
 
-import { SettingsCard, SettingsRow } from "../settings-ui";
+import { SettingsCard, SettingsDivider, SettingsRow } from "../settings-ui";
 import {
   HOST_BADGE_DISPLAYS,
   HOST_BADGE_LABELS,
@@ -89,7 +88,7 @@ export function AppearanceCard(props: { readonly serverId: string }) {
           description={host()?.name ?? props.serverId}
           trailing={<HostName serverId={props.serverId} />}
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Color"
           trailing={
@@ -107,7 +106,7 @@ export function AppearanceCard(props: { readonly serverId: string }) {
             </View>
           }
         />
-        <Separator />
+        <SettingsDivider />
         <SettingsRow
           title="Host badge"
           trailing={
@@ -122,7 +121,7 @@ export function AppearanceCard(props: { readonly serverId: string }) {
             </View>
           }
         />
-        <Separator />
+        <SettingsDivider />
         <View
           class="flex-col items-start gap-1 py-3"
           testID="host-appearance-preview"
