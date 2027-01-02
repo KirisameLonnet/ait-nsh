@@ -7,6 +7,12 @@ import {
 } from "@/contracts";
 
 import {
+  clearNotificationsForHost,
+  notifications,
+  resetNotificationStore,
+} from "@/notifications";
+
+import {
   checkGitWorkspaceStatus,
   clearGitWorkspaceState,
   computeGitActionsModel,
@@ -14,6 +20,7 @@ import {
   gitWorkspaceUnknownOutcome,
   isGitWorkspace,
   isGitWorkspaceLocked,
+  runGitWorkspaceWriteOnce,
 } from "./git-actions-model";
 import type { GitPort } from "./git-port";
 
@@ -385,5 +392,46 @@ describe("shared Git actions model", () => {
     expect(refreshed).toBe(2);
     expect(isGitWorkspaceLocked("ws-lost")).toBe(false);
     clearGitWorkspaceState("ws-lost");
+  });
+
+  test("attaches serverId to Git failure notifications so removing a host clears them", async () => {
+    resetNotificationStore();
+    try {
+      const outcome1 = await runGitWorkspaceWriteOnce({
+        serverId: "host-git-a",
+        workspaceId: "ws-git-1",
+        label: "Push",
+        write: async () => {
+          throw new Error("rejected");
+        },
+      });
+      expect(outcome1.status).toBe("error");
+
+      const outcome2 = await runGitWorkspaceWriteOnce({
+        workspaceId: "host-git-b/ws-git-2",
+        label: "Pull",
+        write: async () => {
+          throw Object.assign(new Error("timed out"), { code: "core_timeout" });
+        },
+      });
+      expect(outcome2.status).toBe("unknown");
+
+      const items = notifications();
+      expect(items.find((n) => n.scope?.workspaceId === "ws-git-1")?.scope?.serverId).toBe("host-git-a");
+      expect(items.find((n) => n.scope?.workspaceId === "host-git-b/ws-git-2")?.scope?.serverId).toBe(
+        "host-git-b",
+      );
+
+      clearNotificationsForHost("host-git-a");
+      expect(notifications().some((n) => n.scope?.serverId === "host-git-a")).toBe(false);
+      expect(notifications().some((n) => n.scope?.serverId === "host-git-b")).toBe(true);
+
+      clearNotificationsForHost("host-git-b");
+      expect(notifications().length).toBe(0);
+    } finally {
+      clearGitWorkspaceState("ws-git-1");
+      clearGitWorkspaceState("host-git-b/ws-git-2");
+      resetNotificationStore();
+    }
   });
 });

@@ -330,7 +330,9 @@ export function computeOverlayBackdropSurface(ctx: SurfacePlatformContext): Over
       style: {
         glassEffect: "none",
         backgroundColor,
-        borderColor: token("border"),
+        ...(ctx.highContrast
+          ? { borderColor: token("border") }
+          : { borderWidth: 0, borderColor: "transparent" }),
       },
     };
   }
@@ -444,12 +446,15 @@ export function computeThemeSurfacesFor(
       hint: frostedOverlay,
     };
   }
+  // Floating overlays (cards, toasts, popovers) on flat platforms rely on fill and elevation shadow
+  // alone without a border; high-contrast mode restores the hairline outline.
+  const overlayBorder = options?.highContrast ? ("border" as const) : ("transparent" as const);
   const flatOverlay = {
     material: null,
     background: "popover" as const,
-    border: "border" as const,
-    light: { border: "border" as const },
-    dark: { border: "border" as const },
+    border: overlayBorder,
+    light: { border: overlayBorder },
+    dark: { border: overlayBorder },
   };
   return {
     chrome: {

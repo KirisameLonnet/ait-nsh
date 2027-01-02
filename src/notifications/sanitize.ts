@@ -3,20 +3,31 @@
 import type { NotificationScope } from "./types";
 
 export const MAX_TITLE_LENGTH = 100;
-export const MAX_BODY_LENGTH = 160;
+export const MAX_BODY_LENGTH = 280;
 export const MAX_CARD_TITLE_LENGTH = 36;
 export const MAX_CARD_BODY_LENGTH = 72;
 
-const SECRET_PATTERNS: readonly RegExp[] = [
-  // Bearer / Basic authorization headers
-  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  // Query / key-value secret params (`token=...`, `api_key=...`, `password=...`, etc.)
-  /\b(token|access_token|refresh_token|id_token|api[_-]?key|secret|password|passwd|auth|authorization|session[_-]?id)\s*[:=]\s*["']?[^\s&"',;)}\]]+/gi,
-  // Common provider / forge / chat secret prefixes
-  /\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,})\b/g,
-  // JWT three-segment base64url strings
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-];
+// Pre-filter must match every pattern scrubbed below so no secret ever bypasses redaction.
+const MAY_CONTAIN_SECRET =
+  /(?:Bearer|Basic|token|key|secret|pass|auth|session|cred|sk-|gh[pousr]_|github_pat_|gl[a-z]{2,3}-|xox|AIza|AKIA|eyJ|@)/i;
+
+// 1. URL embedded credentials: `https://user:pass@host`, `http://oauth2:glpat-xxx@host`, etc.
+const URL_CRED_PATTERN = /(\b[a-z][a-z0-9+.-]*:\/\/[^/\s:@"'()[\]]+:)([^/\s@"'()[\]]+)(@)/gi;
+// 2. Bare `user:password@host` (e.g. `oauth2:glpat-xxx@gitlab.example.com` or `user:secret@host`), excluding `mailto:`.
+const BARE_CRED_PATTERN =
+  /((?:^|[\s"'(\[])(?!mailto:)[A-Za-z0-9._-]+:)([^/\s@"'()[\]]+)(@[A-Za-z0-9.-]+(?::\d+)?)/gi;
+// 3. Bearer / Basic auth headers
+const AUTH_HEADER_PATTERN = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi;
+// 4. Key-value / env / query / JSON pairs (including `GITHUB_TOKEN=...`, `client_secret=...`,
+//    any `*_TOKEN` / `*_SECRET` / `*_KEY` / `*_PASSWORD` / `*_PASSWD`, and quoted JSON `{"password": "..."}`).
+const KV_SECRET_PATTERN =
+  /(["']?)([A-Za-z0-9_-]*(?:token|secret|password|passwd|auth(?:orization)?|session[_-]?id|credential|(?:api|access|private|secret|signing|client|ssh|encryption)[_-]?key|[A-Za-z0-9]+[_-]key))\1(\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&"',;)}\]]+)/gi;
+// 5. Space-separated CLI flags: `--token <val>`, `--password <val>`, `--secret <val>`, `--api-key <val>`, etc.
+const CLI_FLAG_SECRET_PATTERN =
+  /(--[A-Za-z0-9-]*(?:token|password|passwd|secret|key|auth))(\s+)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"';)}\]]+)/gi;
+// 6. Known standalone provider / forge / chat / cloud token prefixes and JWTs.
+const TOKEN_PREFIX_PATTERN =
+  /\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|gl(?:pat|oas|rt|dt|cbt)-[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g;
 
 function stripMarkdown(raw: string): string {
   if (!/[`*_~[\]\r]/.test(raw)) return raw;
@@ -31,24 +42,36 @@ function stripMarkdown(raw: string): string {
     .replace(/~~([^~]+)~~/g, "$1");
 }
 
-const MAY_CONTAIN_SECRET = /(?:Bearer|Basic|token|key|secret|pass|auth|session|sk-|gh[pousr]_|github_pat_|xox|AIza|eyJ)/i;
+function redactSecrets(text: string): string {
+  if (!MAY_CONTAIN_SECRET.test(text)) return text;
+  let cleaned = text;
+  cleaned = cleaned.replace(URL_CRED_PATTERN, "$1[redacted]$3");
+  cleaned = cleaned.replace(BARE_CRED_PATTERN, "$1[redacted]$3");
+  cleaned = cleaned.replace(AUTH_HEADER_PATTERN, "[redacted]");
+  cleaned = cleaned.replace(KV_SECRET_PATTERN, "$1$2$1$3[redacted]");
+  cleaned = cleaned.replace(CLI_FLAG_SECRET_PATTERN, "$1$2[redacted]");
+  cleaned = cleaned.replace(TOKEN_PREFIX_PATTERN, "[redacted]");
+  return cleaned;
+}
 
 /** Removes credentials/tokens, collapses whitespace, and caps length so full messages are never kept. */
 export function scrubNotificationText(raw: string, maxLength: number): string {
-  let cleaned = stripMarkdown(raw);
-  if (MAY_CONTAIN_SECRET.test(cleaned)) {
-    for (const pattern of SECRET_PATTERNS) {
-      cleaned = cleaned.replace(pattern, (match, key?: string) =>
-        typeof key === "string" && key.length > 0 && /[:=]/.test(match)
-          ? `${key}=[redacted]`
-          : "[redacted]",
-      );
-    }
-  }
+  const cleaned = redactSecrets(stripMarkdown(raw));
   const normalized = cleaned.replace(/\s+/g, " ").trim();
   if (normalized.length <= maxLength) return normalized;
   const sliced = normalized.slice(0, Math.max(0, maxLength - 1)).trimEnd();
   return sliced.length > 0 ? `${sliced}…` : normalized.slice(0, maxLength);
+}
+
+/** Deterministic, secret-free short hash for stable deduplication ids (FNV-1a 32-bit). */
+export function stableNotificationHash(raw: string): string {
+  const safe = scrubNotificationText(raw, MAX_BODY_LENGTH);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < safe.length; i += 1) {
+    hash ^= safe.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 /** Formats a single-line title for a toast card. */

@@ -55,12 +55,20 @@ describe("one base under the window and its menus", () => {
     }
   });
 
-  test("dialogs stay solid", () => {
+  test("dialogs stay solid and flat Linux overlays draw no border unless high contrast is enabled", () => {
     expect(modalSurfaceStyle().backgroundColor).toBeTruthy();
     for (const version of ["15.5", "26.0"]) {
       const surfaces = computeThemeSurfacesFor("macos", version);
       expect(surfaces?.modal?.material).toBeNull();
       expect(surfaces?.overlay?.material).toBeTruthy();
     }
+    const linuxSurfaces = computeThemeSurfacesFor("linux", "6");
+    expect(linuxSurfaces?.overlay?.border).toBe("transparent");
+    expect(linuxSurfaces?.overlay?.light?.border).toBe("transparent");
+    expect(linuxSurfaces?.overlay?.dark?.border).toBe("transparent");
+    expect(computeOverlayBackdropSurface({ os: "linux", version: "6", dark: true }).style.borderWidth).toBe(0);
+
+    const linuxHighContrast = computeThemeSurfacesFor("linux", "6", { highContrast: true });
+    expect(linuxHighContrast?.overlay?.border).toBe("border");
   });
 });

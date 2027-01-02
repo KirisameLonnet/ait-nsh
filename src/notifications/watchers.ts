@@ -1,21 +1,28 @@
 // Reactive notification watchers & foreground visibility checker:
 // - Host disconnect (> 15s steady grace, matching `src/settings/steady.ts`) & recovery + host removal cleanup
-// - Workspace scripts abnormal exit / failure
-// - File downloads complete / failed
-// - Foreground panel visibility check (suppresses toast card when user is already looking at the session)
+// - Workspace scripts abnormal exit / failure (per-workspace ready baseline, zero extra list requests)
+// - File downloads progress / complete / failed (replaces standalone DownloadToast)
+// - Foreground panel visibility check (suppresses toast card when user is already looking at the exact session/terminal)
 
-import { cleanup, effect, lifecycle } from "nsh";
+import { cleanup, effect, lifecycle, untracked } from "nsh";
 import { isAvailable as desktopAvailable, windowState } from "nsh/desktop";
 
 import {
   AitStoreContext,
   type AitStorePort,
   type HostConnectionStatus,
+  type LoadState,
   type OpenWorkspacePanel,
   type PanelHostZone,
+  type WorkspaceDescriptor,
+  type WorkspaceScriptDescriptor,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { FileDownloadPortContext, type FileDownloadStatus } from "@/desktop";
+import {
+  type FileDownloadEntry,
+  FileDownloadPortContext,
+  type FileDownloadStatus,
+} from "@/desktop";
 
 import { defaultNotificationStore, type NotificationStore } from "./store";
 import type { NotificationRecord } from "./types";
@@ -30,11 +37,13 @@ export interface VisibleContextSnapshot {
   readonly activeServerId: string | null;
   readonly activeWorkspaceId: string | null;
   readonly visiblePanels: readonly OpenWorkspacePanel[];
+  /** Resolves the active terminal id displayed inside a terminal panel (e.g. `"main"` dock). */
+  readonly resolveShownTerminalId?: (panel: OpenWorkspacePanel) => string | undefined;
 }
 
 /**
  * Pure foreground suppression predicate: returns `true` when the window is active/focused AND
- * the notification's target session/panel is currently visible on screen.
+ * the notification's target session or exact terminal is currently visible on screen.
  */
 export function isTargetCurrentlyVisible(
   record: NotificationRecord,
@@ -59,13 +68,20 @@ export function isTargetCurrentlyVisible(
   }
   if (scope.terminalId) {
     const bare = scope.terminalId.slice(scope.terminalId.lastIndexOf("/") + 1);
-    return view.visiblePanels.some(
-      (panel) =>
-        panel.target.kind === "terminal" &&
-        (panel.target.terminalId === scope.terminalId ||
-          panel.target.terminalId === bare ||
-          panel.target.terminalId === "main"),
-    );
+    return view.visiblePanels.some((panel) => {
+      if (panel.target.kind !== "terminal") return false;
+      if (scope.serverId && panel.serverId !== scope.serverId) return false;
+      if (scope.workspaceId && panel.workspaceId !== scope.workspaceId) return false;
+      const shownId = view.resolveShownTerminalId?.(panel);
+      if (shownId !== undefined) {
+        const shownBare = shownId.slice(shownId.lastIndexOf("/") + 1);
+        return shownId === scope.terminalId || shownBare === bare;
+      }
+      // Without a resolved active terminal id, the multi-terminal "main" dock must not suppress every terminal.
+      if (panel.target.terminalId === "main") return false;
+      const panelBare = panel.target.terminalId.slice(panel.target.terminalId.lastIndexOf("/") + 1);
+      return panel.target.terminalId === scope.terminalId || panelBare === bare;
+    });
   }
   return false;
 }
@@ -187,16 +203,6 @@ export class HostConnectionWatcher {
   }
 }
 
-export interface NotificationWatchersProps {
-  readonly store?: NotificationStore;
-  readonly getVisiblePanels: () => readonly OpenWorkspacePanel[];
-  readonly onOpenTarget: (
-    target: WorkspaceTabTarget,
-    zone?: PanelHostZone,
-    at?: { readonly serverId: string; readonly workspaceId: string },
-  ) => void;
-}
-
 interface ScriptSnap {
   readonly status: string;
   readonly exitCode?: number;
@@ -210,10 +216,122 @@ function isScriptFailed(status: string, exitCode?: number): boolean {
   return status === "error" || status === "failed" || (exitCode != null && exitCode !== 0 && !isScriptActive(status));
 }
 
+export interface WorkspaceScriptsReader {
+  readonly workspaces: () => readonly Pick<WorkspaceDescriptor, "id" | "serverId" | "title">[];
+  readonly workspaceScripts: (workspaceId: string, serverId?: string) => readonly WorkspaceScriptDescriptor[];
+  readonly resourceState?: (name: string, scopeId: string) => LoadState | undefined;
+}
+
+/**
+ * Watches already-loaded workspace scripts without issuing extra `workspace.script.list.request`
+ * fetches. Records the first `ready` snapshot per workspace as a baseline so pre-existing failures
+ * (initial async load or newly appearing workspaces) never fire spurious toast cards.
+ */
+export class WorkspaceScriptsWatcher {
+  private readonly store: NotificationStore;
+  private readonly baselines = new Map<string, Map<string, ScriptSnap>>();
+
+  constructor(store: NotificationStore) {
+    this.store = store;
+  }
+
+  sync(reader: WorkspaceScriptsReader): void {
+    const activeWorkspaceKeys = new Set<string>();
+    for (const ws of reader.workspaces()) {
+      const wsKey = `${ws.serverId}:${ws.id}`;
+      activeWorkspaceKeys.add(wsKey);
+
+      // Never trigger lazy fetches for workspaces whose scripts were not loaded elsewhere.
+      if (reader.resourceState) {
+        const loadState = reader.resourceState("scripts", ws.id);
+        if (!loadState || loadState.status !== "ready") continue;
+      }
+
+      const list = reader.workspaceScripts(ws.id, ws.serverId);
+      const nextMap = new Map<string, ScriptSnap>();
+      for (const script of list) {
+        nextMap.set(script.id, { status: script.status, exitCode: script.exitCode });
+      }
+
+      const prevMap = this.baselines.get(wsKey);
+      this.baselines.set(wsKey, nextMap);
+      // First ready snapshot for this workspace only establishes the baseline.
+      if (!prevMap) continue;
+
+      for (const script of list) {
+        const prev = prevMap.get(script.id);
+        const notifId = `script-fail:${wsKey}:${script.id}`;
+        if (isScriptActive(script.status)) {
+          if (prev && isScriptFailed(prev.status, prev.exitCode)) {
+            untracked(() => this.store.dismiss(notifId));
+          }
+          continue;
+        }
+        const newlyFailed =
+          isScriptFailed(script.status, script.exitCode) &&
+          (!prev || !isScriptFailed(prev.status, prev.exitCode));
+        if (newlyFailed) {
+          untracked(() =>
+            this.store.notify({
+              id: notifId,
+              source: "script",
+              level: "error",
+              title: `${script.name} failed`,
+              body:
+                script.exitCode != null && script.exitCode !== 0
+                  ? `Exited with code ${script.exitCode}.`
+                  : `Command "${script.command}" stopped unexpectedly.`,
+              scope: {
+                serverId: ws.serverId,
+                workspaceId: ws.id,
+                workspaceName: ws.title,
+                terminalId: script.terminalId,
+              },
+            }),
+          );
+        }
+      }
+    }
+
+    for (const staleKey of [...this.baselines.keys()]) {
+      if (!activeWorkspaceKeys.has(staleKey)) this.baselines.delete(staleKey);
+    }
+  }
+}
+
+function formatDownloadSpeed(bytesPerSecond: number): string {
+  if (bytesPerSecond < 1024) return `${Math.round(bytesPerSecond)} B/s`;
+  if (bytesPerSecond < 1024 * 1024) return `${(bytesPerSecond / 1024).toFixed(1)} KB/s`;
+  return `${(bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s`;
+}
+
+function formatDownloadEta(seconds: number): string {
+  if (seconds < 1) return "< 1s";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+}
+
+function downloadProgressBody(entry: FileDownloadEntry): string {
+  const progress = entry.progress;
+  if (!progress) return "Starting download…";
+  return `${Math.round(progress.percent * 100)}% · ${formatDownloadSpeed(progress.speed)} · ${formatDownloadEta(progress.eta)}`;
+}
+
+export interface NotificationWatchersProps {
+  readonly store?: NotificationStore;
+  readonly getVisiblePanels: () => readonly OpenWorkspacePanel[];
+  readonly resolveShownTerminalId?: (panel: OpenWorkspacePanel) => string | undefined;
+  readonly onOpenTarget: (
+    target: WorkspaceTabTarget,
+    zone?: PanelHostZone,
+    at?: { readonly serverId: string; readonly workspaceId: string },
+  ) => void;
+}
+
 /**
  * Mount inside `AppShell` (has access to `AitStoreContext` and `FileDownloadPortContext`).
  * Wires navigation, foreground visibility suppression, host disconnect/recovery, script failures,
- * and download completions/failures into the Notification Store.
+ * and unified download notifications into the Notification Store.
  */
 export function NotificationWatchers(props: NotificationWatchersProps) {
   const appStore: AitStorePort = AitStoreContext();
@@ -241,6 +359,7 @@ export function NotificationWatchers(props: NotificationWatchersProps) {
         activeServerId: appStore.activeServerId(),
         activeWorkspaceId: appStore.activeWorkspaceId(),
         visiblePanels: props.getVisiblePanels(),
+        resolveShownTerminalId: props.resolveShownTerminalId,
       });
     }),
   );
@@ -258,58 +377,17 @@ export function NotificationWatchers(props: NotificationWatchersProps) {
         errorMessage: snap?.errorMessage,
       };
     });
-    hostWatcher.update(samples);
+    untracked(() => hostWatcher.update(samples));
   });
 
-  // 2. Workspace scripts abnormal exit / failure
-  let scriptsInitialized = false;
-  const prevScripts = new Map<string, ScriptSnap>();
+  // 2. Workspace scripts abnormal exit / failure (per-workspace ready baseline, zero extra fetches)
+  const scriptsWatcher = new WorkspaceScriptsWatcher(notificationStore);
   effect(() => {
-    const nextScripts = new Map<string, ScriptSnap>();
-    for (const ws of appStore.workspaces()) {
-      for (const script of appStore.workspaceScripts(ws.id, ws.serverId)) {
-        const key = `${ws.serverId}:${ws.id}:${script.id}`;
-        const snap: ScriptSnap = { status: script.status, exitCode: script.exitCode };
-        nextScripts.set(key, snap);
-        if (!scriptsInitialized) continue;
-        const prev = prevScripts.get(key);
-        const notifId = `script-fail:${key}`;
-        if (isScriptActive(script.status)) {
-          if (prev && isScriptFailed(prev.status, prev.exitCode)) {
-            notificationStore.dismiss(notifId);
-          }
-          continue;
-        }
-        const newlyFailed =
-          isScriptFailed(script.status, script.exitCode) &&
-          (!prev || !isScriptFailed(prev.status, prev.exitCode));
-        if (newlyFailed) {
-          notificationStore.notify({
-            id: notifId,
-            source: "script",
-            level: "error",
-            title: `${script.name} failed`,
-            body:
-              script.exitCode != null && script.exitCode !== 0
-                ? `Exited with code ${script.exitCode}.`
-                : `Command "${script.command}" stopped unexpectedly.`,
-            scope: {
-              serverId: ws.serverId,
-              workspaceId: ws.id,
-              workspaceName: ws.title,
-              terminalId: script.terminalId,
-            },
-          });
-        }
-      }
-    }
-    prevScripts.clear();
-    for (const [k, v] of nextScripts) prevScripts.set(k, v);
-    scriptsInitialized = true;
+    scriptsWatcher.sync(appStore);
   });
 
-  // 3. Downloads complete / failed
-  const prevDownloads = new Map<string, FileDownloadStatus>();
+  // 3. Downloads progress / complete / failed (single unified notification surface)
+  const prevDownloads = new Map<string, { status: FileDownloadStatus; percent?: number }>();
   effect(() => {
     if (!downloads) return;
     const list = downloads.downloads();
@@ -317,26 +395,77 @@ export function NotificationWatchers(props: NotificationWatchersProps) {
     for (const entry of list) {
       seen.add(entry.id);
       const prev = prevDownloads.get(entry.id);
-      prevDownloads.set(entry.id, entry.status);
-      if (prev === entry.status) continue;
+      const percent = entry.progress?.percent;
+      prevDownloads.set(entry.id, { status: entry.status, percent });
+      const id = `download:${entry.id}`;
+
+      if (entry.status === "downloading") {
+        const body = downloadProgressBody(entry);
+        if (!prev) {
+          untracked(() =>
+            notificationStore.notify({
+              id,
+              source: "download",
+              level: "info",
+              sticky: true,
+              progress: percent ?? 0,
+              title: entry.fileName,
+              body,
+              actions: [
+                {
+                  label: "Cancel",
+                  onPress: () => downloads.cancelDownload(entry.id),
+                },
+              ],
+              scope: { serverId: entry.serverId, downloadId: entry.id },
+            }),
+          );
+        } else if (prev.percent !== percent) {
+          untracked(() =>
+            notificationStore.update(id, {
+              title: entry.fileName,
+              body,
+              progress: percent ?? 0,
+            }),
+          );
+        }
+        continue;
+      }
+
+      if (prev?.status === entry.status) continue;
       if (entry.status === "complete") {
-        notificationStore.notify({
-          id: `download:${entry.id}`,
-          source: "download",
-          level: "success",
-          title: `Downloaded ${entry.fileName}`,
-          body: "Download complete.",
-          scope: { serverId: entry.serverId, downloadId: entry.id },
+        untracked(() =>
+          notificationStore.notify({
+            id,
+            source: "download",
+            level: "success",
+            sticky: false,
+            progress: null,
+            actions: [],
+            title: `Downloaded ${entry.fileName}`,
+            body: "Download complete.",
+            scope: { serverId: entry.serverId, downloadId: entry.id },
+          }),
+        );
+      } else if (entry.status === "cancelled") {
+        untracked(() => {
+          notificationStore.dismiss(id);
+          notificationStore.remove(id);
         });
       } else if (entry.status === "error" || entry.status === "unknown") {
-        notificationStore.notify({
-          id: `download:${entry.id}`,
-          source: "download",
-          level: "error",
-          title: `Download failed: ${entry.fileName}`,
-          body: entry.message ?? "Download failed.",
-          scope: { serverId: entry.serverId, downloadId: entry.id },
-        });
+        untracked(() =>
+          notificationStore.notify({
+            id,
+            source: "download",
+            level: "error",
+            sticky: true,
+            progress: null,
+            actions: [],
+            title: `Download failed: ${entry.fileName}`,
+            body: entry.message ?? "Download failed.",
+            scope: { serverId: entry.serverId, downloadId: entry.id },
+          }),
+        );
       }
     }
     for (const oldId of [...prevDownloads.keys()]) {

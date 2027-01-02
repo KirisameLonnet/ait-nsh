@@ -334,7 +334,7 @@ function NotificationRow(props: {
           </View>
           <If when={props.record.body}>
             {(body) => (
-              <Text class="line-clamp-2 text-xs text-muted-foreground">{body()}</Text>
+              <Text class="text-xs text-muted-foreground">{body()}</Text>
             )}
           </If>
           <Text class="truncate text-xs text-muted-foreground">{metaText()}</Text>

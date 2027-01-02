@@ -33,6 +33,7 @@ interface Entry extends Loaded<unknown> {
 
 export function createResources(online: (serverId: string) => boolean, later: Later = timer) {
   const entries = new Map<string, Entry>();
+  const registryVersion = signal(0);
 
   function entry<T>(
     serverId: string,
@@ -94,6 +95,7 @@ export function createResources(online: (serverId: string) => boolean, later: La
     entries.set(id, made as unknown as Entry);
     // A read may come from a computation, which must not write.
     queueMicrotask(() => {
+      registryVersion.update((v) => v + 1);
       if (!started) void made.reload();
     });
     return made;
@@ -115,6 +117,7 @@ export function createResources(online: (serverId: string) => boolean, later: La
       return one ? one.reload() : Promise.resolve();
     },
     state(serverId: string, name: string): LoadState | undefined {
+      registryVersion();
       return entries.get(`${serverId}\n${name}`)?.state();
     },
   };
