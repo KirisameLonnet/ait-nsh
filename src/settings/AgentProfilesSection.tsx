@@ -14,15 +14,26 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Badge,
+  ArrowDownIcon,
+  ArrowUpIcon,
   Button,
+  CopyIcon,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Icon,
   Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  MoreIcon,
+  PencilIcon,
+  profileIcon,
   Select,
   SelectContent,
   SelectItem,
@@ -35,9 +46,11 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
+  Trash2Icon,
 } from "@/ui";
 
 import { type AgentProfileRecord, useAgentProfilesPort } from "./agent-profiles-port";
+import { SettingsEmpty, SettingsGroup, SettingsRow } from "./settings-ui";
 
 const UNKNOWN_OUTCOME = "The Host did not confirm the change. Check status to see what it holds.";
 const UNSET = "__unset__";
@@ -144,6 +157,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
   const confirmRemove = signal<RemoveProfileTarget | null>(null);
 
   const profiles = computed<readonly AgentProfileRecord[]>(() => profilesQuery() ?? []);
+  const hasProfiles = () => online() && supported() && !profilesQuery.error() && profiles().length > 0;
 
   const checkStatus = () => {
     failure.set(null);
@@ -191,202 +205,195 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
     await commit(target.serverId, next, "Unable to remove profile.");
   };
 
-  const cardClass = () =>
-    isCompact()
-      ? "rounded-lg bg-card px-4 py-2"
-      : "py-2";
+  const openCreate = () =>
+    editor.set({ mode: "create", serverId: props.serverId, list: profiles() });
 
   return (
     <If when={port}>
-      <View class="gap-2">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs font-semibold text-muted-foreground">Agent profiles</Text>
-          <If when={online() && supported()}>
+      <SettingsGroup
+        title="Agent profiles"
+        bare={!hasProfiles()}
+        action={
+          <If when={hasProfiles()}>
             <Button
               size="sm"
-              variant="ghost"
-              disabled={busy() || Boolean(profilesQuery.error())}
+              variant="outline"
+              disabled={busy()}
               accessibilityLabel="Add agent profile"
-              onPress={() => editor.set({ mode: "create", serverId: props.serverId, list: profiles() })}
+              onPress={openCreate}
             >
               New profile
             </Button>
           </If>
-        </View>
-
+        }
+      >
         <If
           when={online() && supported()}
           else={
-            <View class={cardClass()}>
-              <View class="py-3">
-                <Text class="text-xs text-muted-foreground">
-                  {online()
-                    ? "This host runs a daemon that does not support agent profiles yet"
-                    : "Connect to this host to manage agent profiles"}
-                </Text>
-              </View>
-            </View>
+            <SettingsEmpty
+              message={
+                online()
+                  ? "This host runs a daemon that does not support agent profiles yet"
+                  : "Connect to this host to manage agent profiles"
+              }
+            />
           }
         >
-          <View class={cardClass()}>
-            <Loading fallback={<Spinner tint={token("muted-foreground")} />}>
-              <If
-                when={profilesQuery.error()}
-                else={
-                  <If
-                    when={profiles().length > 0}
-                    else={
-                      <View class="items-center gap-3 py-5">
-                        <Text class="text-center text-xs text-muted-foreground">
-                          No profiles yet. Add one to start agents from a saved provider and model.
-                        </Text>
+          <Loading fallback={<View class="py-3"><Spinner tint={token("muted-foreground")} /></View>}>
+            <If
+              when={profilesQuery.error()}
+              else={
+                <If
+                  when={profiles().length > 0}
+                  else={
+                    <SettingsEmpty
+                      message="No profiles yet. Save a provider and model to start agents quickly."
+                      action={
                         <Button
                           size="sm"
                           variant="outline"
                           disabled={busy()}
-                          onPress={() => editor.set({ mode: "create", serverId: props.serverId, list: profiles() })}
+                          accessibilityLabel="Add agent profile"
+                          onPress={openCreate}
                         >
                           New profile
                         </Button>
-                      </View>
-                    }
-                  >
-                    <View class="gap-1">
-                      <Each of={profiles()} key={(profile) => profile.id}>
-                        {(profile, index) => {
-                          const summary = computed(() => profileSummary(profile(), providers()));
-                          return (
-                            <View class="flex-row flex-wrap items-center justify-between gap-3 py-2.5">
-                              <View class="min-w-0 flex-1 gap-0.5">
-                                <View class="flex-row flex-wrap items-center gap-2">
-                                  <Text class="truncate text-sm font-medium text-foreground">
-                                    {profile().name}
-                                  </Text>
-                                  <If when={profile().icon}>
-                                    {(iconKey) => (
-                                      <Badge size="sm" variant="outline">
-                                        {iconKey()}
-                                      </Badge>
-                                    )}
-                                  </If>
-                                </View>
-                                <Text
-                                  class={`truncate text-xs ${
-                                    summary().unresolved ? "text-destructive" : "text-muted-foreground"
-                                  }`}
-                                >
-                                  {summary().label}
-                                </Text>
-                                <If when={profile().notes}>
-                                  {(notes) => (
-                                    <Text class="line-clamp-2 text-xs text-muted-foreground">
-                                      {notes()}
-                                    </Text>
-                                  )}
-                                </If>
-                                <If when={summary().unresolved}>
-                                  <Text class="text-xs text-destructive">
-                                    Not offered by this host
-                                  </Text>
-                                </If>
+                      }
+                    />
+                  }
+                >
+                  <View>
+                    <Each of={profiles()} key={(profile) => profile.id}>
+                      {(profile, index) => {
+                        const summary = computed(() => profileSummary(profile(), providers()));
+                        const description = () =>
+                          summary().unresolved
+                            ? `${summary().label} · Not offered by this host`
+                            : summary().label;
+                        return (
+                          <SettingsRow
+                            leading={
+                              <View class="h-6 w-6 items-center justify-center">
+                                <Icon
+                                  icon={profileIcon(profile().icon)}
+                                  size={18}
+                                  tint={token("muted-foreground")}
+                                />
                               </View>
-                              <View class="flex-row flex-wrap items-center gap-1">
-                                <Button
+                            }
+                            title={profile().name}
+                            description={description()}
+                            descriptionTone={summary().unresolved ? "destructive" : "muted"}
+                            tooltip={profile().notes}
+                            accessibilityLabel={`Edit ${profile().name}`}
+                            onPress={() =>
+                              editor.set({
+                                mode: "edit",
+                                serverId: props.serverId,
+                                profile: profile(),
+                                list: profiles(),
+                              })
+                            }
+                            trailing={
+                              <Menu>
+                                <MenuTrigger
                                   size="sm"
                                   variant="ghost"
-                                  disabled={busy() || index() === 0}
-                                  accessibilityLabel={`Move ${profile().name} up`}
-                                  onPress={() => move(profile().id, -1)}
-                                >
-                                  ↑
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={busy() || index() === profiles().length - 1}
-                                  accessibilityLabel={`Move ${profile().name} down`}
-                                  onPress={() => move(profile().id, 1)}
-                                >
-                                  ↓
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
+                                  icon={MoreIcon}
                                   disabled={busy()}
-                                  accessibilityLabel={`Duplicate ${profile().name}`}
-                                  onPress={() =>
-                                    editor.set({
-                                      mode: "duplicate",
-                                      serverId: props.serverId,
-                                      profile: profile(),
-                                      list: profiles(),
-                                    })
-                                  }
-                                >
-                                  Duplicate
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={busy()}
-                                  accessibilityLabel={`Edit ${profile().name}`}
-                                  onPress={() =>
-                                    editor.set({
-                                      mode: "edit",
-                                      serverId: props.serverId,
-                                      profile: profile(),
-                                      list: profiles(),
-                                    })
-                                  }
-                                >
-                                  Edit
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={busy()}
-                                  accessibilityLabel={`Remove ${profile().name}`}
-                                  onPress={() =>
-                                    confirmRemove.set({
-                                      serverId: props.serverId,
-                                      profile: profile(),
-                                      list: profiles(),
-                                    })
-                                  }
-                                >
-                                  Remove
-                                </Button>
-                              </View>
-                            </View>
-                          );
-                        }}
-                      </Each>
-                    </View>
-                  </If>
-                }
-              >
-                <View class="flex-row flex-wrap items-center justify-between gap-2 py-3">
-                  <Text class="min-w-0 flex-1 text-xs text-destructive">
-                    Unable to load agent profiles.
-                  </Text>
+                                  accessibilityLabel={`Actions for ${profile().name}`}
+                                />
+                                <MenuContent align="end">
+                                  <MenuItem
+                                    icon={PencilIcon}
+                                    accessibilityLabel={`Edit ${profile().name}`}
+                                    onSelect={() =>
+                                      editor.set({
+                                        mode: "edit",
+                                        serverId: props.serverId,
+                                        profile: profile(),
+                                        list: profiles(),
+                                      })
+                                    }
+                                  >
+                                    Edit
+                                  </MenuItem>
+                                  <MenuItem
+                                    icon={CopyIcon}
+                                    accessibilityLabel={`Duplicate ${profile().name}`}
+                                    onSelect={() =>
+                                      editor.set({
+                                        mode: "duplicate",
+                                        serverId: props.serverId,
+                                        profile: profile(),
+                                        list: profiles(),
+                                      })
+                                    }
+                                  >
+                                    Duplicate
+                                  </MenuItem>
+                                  <MenuItem
+                                    icon={ArrowUpIcon}
+                                    disabled={index() === 0}
+                                    accessibilityLabel={`Move ${profile().name} up`}
+                                    onSelect={() => move(profile().id, -1)}
+                                  >
+                                    Move up
+                                  </MenuItem>
+                                  <MenuItem
+                                    icon={ArrowDownIcon}
+                                    disabled={index() === profiles().length - 1}
+                                    accessibilityLabel={`Move ${profile().name} down`}
+                                    onSelect={() => move(profile().id, 1)}
+                                  >
+                                    Move down
+                                  </MenuItem>
+                                  <MenuSeparator />
+                                  <MenuItem
+                                    destructive
+                                    icon={Trash2Icon}
+                                    accessibilityLabel={`Remove ${profile().name}`}
+                                    onSelect={() =>
+                                      confirmRemove.set({
+                                        serverId: props.serverId,
+                                        profile: profile(),
+                                        list: profiles(),
+                                      })
+                                    }
+                                  >
+                                    Remove
+                                  </MenuItem>
+                                </MenuContent>
+                              </Menu>
+                            }
+                          />
+                        );
+                      }}
+                    </Each>
+                    <If when={failure()}>
+                      {(text) => (
+                        <View class="mb-2 flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-muted px-3.5 py-2">
+                          <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
+                          <Button size="sm" variant="outline" onPress={checkStatus}>
+                            Check status
+                          </Button>
+                        </View>
+                      )}
+                    </If>
+                  </View>
+                </If>
+              }
+            >
+              <SettingsEmpty
+                message="Unable to load agent profiles."
+                action={
                   <Button size="sm" variant="outline" onPress={checkStatus}>
                     Retry
                   </Button>
-                </View>
-              </If>
-            </Loading>
-
-            <If when={failure()}>
-              {(text) => (
-                <View class="mb-2 flex-row flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
-                  <Text class="min-w-0 flex-1 text-xs text-destructive">{text()}</Text>
-                  <Button size="sm" variant="outline" onPress={checkStatus}>
-                    Check status
-                  </Button>
-                </View>
-              )}
+                }
+              />
             </If>
-          </View>
+          </Loading>
 
           <If when={editor()}>
             {(state) => (
@@ -439,7 +446,7 @@ export function AgentProfilesSection(props: AgentProfilesSectionProps) {
             </AlertDialogContent>
           </AlertDialog>
         </If>
-      </View>
+      </SettingsGroup>
     </If>
   );
 }
@@ -657,7 +664,7 @@ function AgentProfileEditorModal(props: {
         Cancel
       </Button>
       <Button size="sm" disabled={!canSave()} onPress={save}>
-        {props.saving ? "Saving..." : "Save"}
+        {props.saving ? "Saving…" : "Save"}
       </Button>
     </View>
   );

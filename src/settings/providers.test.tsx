@@ -6,17 +6,31 @@ describe("ProvidersPage", () => {
     await app.waitFor("Codex");
     await app.press("label:Enable Codex");
     await app.waitFor("text:last:codex=false");
-    await app.waitFor("text:disabled");
+    await app.waitFor("text:Disabled");
     app.dispose();
   });
 
-  test("only custom providers show Remove, and removing asks for confirmation", async () => {
+  test("uninstalled providers sit in Not installed without a switch or raw status string", async () => {
+    const app = await open("providers.fixture.tsx", { width: 800, height: 700, platform: "linux" });
+    await app.waitFor("Not installed");
+    await app.waitFor("Claude Code");
+    expect(app.count("label:Enable Claude Code")).toBe(0);
+    expect(app.texts().some((text) => text.includes("not_installed"))).toBe(false);
+    await app.press("label:Install Claude Code");
+    await app.waitFor("Install Claude Code");
+    await app.press("Done");
+    app.dispose();
+  });
+
+  test("only custom providers offer Remove in the row menu, and removing asks for confirmation", async () => {
     const app = await open("providers.fixture.tsx", { width: 800, height: 600, platform: "linux" });
     await app.waitFor("My ACP");
-    expect(app.count("label:Remove Codex")).toBe(0);
-    expect(app.count("label:Remove My ACP")).toBe(1);
+    expect(app.count("label:More actions for Codex")).toBe(0);
+    expect(app.count("label:More actions for My ACP")).toBe(1);
     app.onDialog((dialog) => (dialog.title === "Remove My ACP?" ? "Remove" : null));
-    await app.press("label:Remove My ACP");
+    await app.press("label:More actions for My ACP");
+    await app.waitFor("text:Remove");
+    await app.press("text:Remove");
     await app.waitFor("text:last:remove:my-acp");
     await app.waitUntil(() => !app.texts().includes("My ACP"));
     expect(app.dialogs().at(-1)?.title).toBe("Remove My ACP?");
@@ -48,7 +62,7 @@ describe("ProvidersPage", () => {
   test("runs provider diagnostic inside ProviderSheet", async () => {
     const app = await open("providers.fixture.tsx", { width: 800, height: 900, platform: "linux" });
     await app.waitFor("Codex");
-    await app.press("Configure >> nth=0");
+    await app.press("label:Configure Codex");
     await app.waitFor("label:Refresh diagnostic");
     await app.press("label:Refresh diagnostic");
     await app.waitUntil(() => app.texts().join("\n").includes("diag ok for codex@s1"));
@@ -61,7 +75,7 @@ describe("ProvidersPage", () => {
 
     // ProviderSheet opened on s1 keeps targeting s1 even if serverId changes to s2.
     await app.press("Switch on diagnostic");
-    await app.press("Configure >> nth=0");
+    await app.press("label:Configure Codex");
     await app.waitFor("label:Refresh diagnostic");
     await app.press("label:Refresh diagnostic");
     await app.waitFor("text:shown:s2");
@@ -77,7 +91,9 @@ describe("ProvidersPage", () => {
     await app.press("Switch host");
     await app.press("Switch on confirm");
     app.onDialog(() => "Remove");
-    await app.press("label:Remove My ACP");
+    await app.press("label:More actions for My ACP");
+    await app.waitFor("text:Remove");
+    await app.press("text:Remove");
     await app.waitFor("text:shown:s2");
     await app.waitFor("text:last:remove:my-acp");
     await app.waitFor("text:last-server:s1");

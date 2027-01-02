@@ -1,17 +1,17 @@
 // The rows and groups of a settings page. A wide pane groups rows on a quiet tint, without a frame
-// and without rules between them, with controls at the right. A narrow one (a phone, a tablet upright, a
-// narrow window) draws one level only: a tint without a frame, single-line frameless choices (title left, muted value + chevron right, >=52pt
-// tall, whole row clickable, no box/shadow), and right-aligned text actions.
+// and without rules between them, with controls aligned on the same right edge. A narrow pane
+// (a phone, a tablet upright, a narrow window) uses the same structure with compact padding and
+// single-line frameless pickers.
 
 import type { JSX } from "nsh";
 import { horizontalSizeClass, signal, Text, token, View } from "nsh";
 
-import { isMobileLayout } from "@/theme";
 import {
   Button,
   ChevronDownIcon,
-  Separator,
+  ChevronRightIcon,
   Icon,
+  InfoIcon,
   Menu,
   MenuContent,
   MenuRadioGroup,
@@ -24,6 +24,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  tooltipBubble,
 } from "@/ui";
 
 /** Below this the settings pane is narrow, whatever the device. */
@@ -39,42 +40,272 @@ export function setSettingsPaneWidth(width: number) {
 export const isNarrow = () =>
   horizontalSizeClass() === "compact" || (paneWidth() > 0 && paneWidth() < NARROW_WIDTH);
 
-/** A group of rows: one tint without a frame. */
+/** Horizontal inset shared by group headers and card contents so titles align on one vertical line. */
+export const settingsCardPadX = () => (isNarrow() ? "px-4" : "px-5");
+
+/** Top-level vertical rhythm of every settings page. */
+export function SettingsPageBody(props: { readonly class?: string; readonly children: JSX.Element }) {
+  return <View class={`gap-6 ${props.class ?? ""}`.trim()}>{props.children}</View>;
+}
+
+/** A group of rows: one quiet tint without a frame and without dividers. */
 export function SettingsCard(props: { readonly class?: string; readonly children: JSX.Element }) {
   return (
     <View
-      class={`rounded-2xl ${isNarrow() ? "bg-muted" : "bg-ait-card-header"} ${props.class ?? ""}`}
+      class={`rounded-2xl ${isNarrow() ? "bg-muted" : "bg-ait-card-header"} ${props.class ?? ""}`.trim()}
     >
       {props.children}
     </View>
   );
 }
 
-/** The rule between two rows of a mobile pane's group; desktop separates rows by spacing. */
+/** Rows are separated by uniform height and spacing, never by divider lines. */
 export function SettingsDivider() {
+  return null;
+}
+
+/** Quiet info glyph that reveals longer explanatory details on hover. */
+export function SettingsInfoTip(props: { readonly text: string; readonly label?: string }) {
   return (
-    <If when={isMobileLayout()}>
-      <Separator />
-    </If>
+    <View
+      accessible
+      accessibilityLabel={props.label ?? "More information"}
+      accessibilityDescription={props.text}
+      tooltip={tooltipBubble(props.text, { rich: true })}
+      class="shrink-0 items-center justify-center p-0.5"
+    >
+      <Icon icon={InfoIcon} size={13} tint={token("muted-foreground")} />
+    </View>
   );
 }
 
-/** A title with its control at the right; uniform >=52pt row height. */
-export function SettingsRow(props: {
-  readonly title: string;
+export interface SettingsGroupProps {
+  readonly title?: string;
   readonly description?: string;
-  readonly trailing: JSX.Element;
+  readonly tooltip?: string;
+  readonly action?: JSX.Element;
+  /** Optional element rendered between the header and the card (e.g. a borderless SearchInput). */
+  readonly beforeCard?: JSX.Element;
+  /** Render children without a card wrapper (e.g. frameless empty states), aligned to the same inset. */
+  readonly bare?: boolean;
+  readonly cardClass?: string;
+  readonly children: JSX.Element;
+}
+
+/**
+ * A titled group of settings: small muted heading (+ optional one-line description and right action)
+ * left-aligned with the text inside the frameless `SettingsCard` below it.
+ */
+export function SettingsGroup(props: SettingsGroupProps) {
+  return (
+    <View class="gap-2">
+      <If when={props.title != null || props.description != null || props.action != null}>
+        <View class={`flex-row items-center justify-between gap-3 ${settingsCardPadX()}`}>
+          <View class="min-w-0 flex-1 gap-0.5">
+            <If when={props.title != null}>
+              <View class="flex-row items-center gap-1.5">
+                <Text class="text-xs font-medium text-muted-foreground">{props.title}</Text>
+                <If when={props.tooltip != null}>
+                  <SettingsInfoTip text={props.tooltip!} />
+                </If>
+              </View>
+            </If>
+            <If when={props.description != null}>
+              <View class="flex-row items-center gap-1.5">
+                <Text class="min-w-0 shrink text-xs text-muted-foreground">{props.description}</Text>
+                <If when={props.title == null && props.tooltip != null}>
+                  <SettingsInfoTip text={props.tooltip!} />
+                </If>
+              </View>
+            </If>
+          </View>
+          <If when={props.action != null}>
+            <View class="shrink-0">{props.action}</View>
+          </If>
+        </View>
+      </If>
+      <If when={props.beforeCard != null}>{props.beforeCard}</If>
+      <If
+        when={props.bare}
+        else={
+          <SettingsCard class={`${settingsCardPadX()} py-1.5 ${props.cardClass ?? ""}`.trim()}>
+            {props.children}
+          </SettingsCard>
+        }
+      >
+        <View class={settingsCardPadX()}>{props.children}</View>
+      </If>
+    </View>
+  );
+}
+
+/** Frameless empty state inside a `SettingsGroup bare`: short sentence and at most one action. */
+export function SettingsEmpty(props: {
+  readonly message: string;
+  readonly action?: JSX.Element;
 }) {
   return (
-    <View class="min-h-[52px] flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-      <View class="min-w-[120px] flex-1 gap-0.5">
-        <Text class="text-sm font-medium text-foreground">{props.title}</Text>
-        <If when={props.description}>
-          {(desc) => <Text class="text-xs text-muted-foreground">{desc()}</Text>}
+    <View class="items-start gap-2.5 py-2">
+      <Text class="text-xs text-muted-foreground">{props.message}</Text>
+      <If when={props.action != null}>{props.action}</If>
+    </View>
+  );
+}
+
+export interface SettingsRowProps {
+  readonly leading?: JSX.Element;
+  readonly title: string;
+  readonly badge?: JSX.Element;
+  readonly description?: string;
+  readonly descriptionTone?: "muted" | "destructive" | "warning";
+  /** Longer details moved out of the row description into a hover tooltip. */
+  readonly tooltip?: string;
+  readonly trailing?: JSX.Element;
+  /** Makes the row pressable (for navigation or opening a detail sheet) with a trailing chevron. */
+  readonly onPress?: () => void;
+  readonly accessibilityLabel?: string;
+  readonly disabled?: boolean;
+  /** Show a trailing chevron when `onPress` is set (defaults to `true` when `onPress` is provided). */
+  readonly chevron?: boolean;
+}
+
+function descriptionToneClass(tone: SettingsRowProps["descriptionTone"]): string {
+  if (tone === "destructive") return "text-destructive";
+  if (tone === "warning") return "text-warning";
+  return "text-muted-foreground";
+}
+
+function RowTextColumn(props: {
+  readonly title: string;
+  readonly badge?: JSX.Element;
+  readonly description?: string;
+  readonly descriptionTone?: SettingsRowProps["descriptionTone"];
+  readonly tooltip?: string;
+}) {
+  return (
+    <View class="min-w-0 flex-1 gap-0.5">
+      <View class="flex-row items-center gap-2">
+        <Text class="min-w-0 shrink truncate text-sm font-medium text-foreground">{props.title}</Text>
+        <If when={props.badge != null}>
+          <View class="shrink-0">{props.badge}</View>
+        </If>
+        <If when={props.tooltip != null}>
+          <SettingsInfoTip text={props.tooltip!} />
         </If>
       </View>
-      <View class="shrink-0">{props.trailing}</View>
+      <If when={props.description}>
+        {(desc) => (
+          <Text class={`line-clamp-2 text-xs ${descriptionToneClass(props.descriptionTone)}`}>
+            {desc()}
+          </Text>
+        )}
+      </If>
     </View>
+  );
+}
+
+/** A title + up to two lines of description with one right-aligned control; uniform >=52pt row height. */
+export function SettingsRow(props: SettingsRowProps) {
+  const showChevron = () => props.chevron ?? props.onPress != null;
+
+  return (
+    <If
+      when={props.onPress != null}
+      else={
+        <View class="min-h-[52px] flex-row items-center justify-between gap-4 py-2.5">
+          <View class="min-w-0 flex-1 flex-row items-center gap-3">
+            <If when={props.leading != null}>
+              <View class="shrink-0">{props.leading}</View>
+            </If>
+            <RowTextColumn
+              title={props.title}
+              badge={props.badge}
+              description={props.description}
+              descriptionTone={props.descriptionTone}
+              tooltip={props.tooltip}
+            />
+          </View>
+          <If when={props.trailing != null || showChevron()}>
+            <View class="shrink-0 flex-row items-center justify-end gap-2">
+              <If when={props.trailing != null}>{props.trailing}</If>
+              <If when={showChevron()}>
+                <Icon icon={ChevronRightIcon} size={15} tint={token("muted-foreground")} />
+              </If>
+            </View>
+          </If>
+        </View>
+      }
+    >
+      <If
+        when={props.trailing != null}
+        else={
+          <View
+            role="button"
+            accessible
+            focusable
+            disabled={props.disabled}
+            accessibilityLabel={props.accessibilityLabel ?? props.title}
+            onPress={() => props.onPress?.()}
+            class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-4 rounded-xl px-2.5 py-2.5 hover:bg-ait-hover active:bg-ait-hover"
+          >
+            <View class="min-w-0 flex-1 flex-row items-center gap-3">
+              <If when={props.leading != null}>
+                <View class="shrink-0">{props.leading}</View>
+              </If>
+              <RowTextColumn
+                title={props.title}
+                badge={props.badge}
+                description={props.description}
+                descriptionTone={props.descriptionTone}
+                tooltip={props.tooltip}
+              />
+            </View>
+            <If when={showChevron()}>
+              <View class="shrink-0">
+                <Icon icon={ChevronRightIcon} size={15} tint={token("muted-foreground")} />
+              </View>
+            </If>
+          </View>
+        }
+      >
+        <View class="-mx-2.5 min-h-[52px] flex-row items-center justify-between gap-3 rounded-xl px-2.5 hover:bg-ait-hover">
+          <View
+            role="button"
+            accessible
+            focusable
+            disabled={props.disabled}
+            accessibilityLabel={props.accessibilityLabel ?? props.title}
+            onPress={() => props.onPress?.()}
+            class="min-w-0 flex-1 flex-row items-center gap-3 py-2.5 active:opacity-80"
+          >
+            <If when={props.leading != null}>
+              <View class="shrink-0">{props.leading}</View>
+            </If>
+            <RowTextColumn
+              title={props.title}
+              badge={props.badge}
+              description={props.description}
+              descriptionTone={props.descriptionTone}
+              tooltip={props.tooltip}
+            />
+          </View>
+          <View class="shrink-0 flex-row items-center justify-end gap-2">
+            {props.trailing}
+            <If when={showChevron()}>
+              <View
+                role="button"
+                accessible={false}
+                disabled={props.disabled}
+                onPress={() => props.onPress?.()}
+                class="items-center justify-center py-2 pl-0.5 active:opacity-70"
+              >
+                <Icon icon={ChevronRightIcon} size={15} tint={token("muted-foreground")} />
+              </View>
+            </If>
+          </View>
+        </View>
+      </If>
+    </If>
   );
 }
 
@@ -170,7 +401,7 @@ function NarrowChoiceRow(props: {
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="text-sm font-medium text-foreground">{props.title}</Text>
             <If when={props.description}>
-              {(desc) => <Text class="text-xs text-muted-foreground">{desc()}</Text>}
+              {(desc) => <Text class="line-clamp-2 text-xs text-muted-foreground">{desc()}</Text>}
             </If>
           </View>
           <View class="shrink-0 flex-row items-center gap-1.5">

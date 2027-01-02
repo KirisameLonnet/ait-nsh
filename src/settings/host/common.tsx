@@ -14,46 +14,51 @@ import {
   Switch,
 } from "@/ui";
 
-import { isNarrow, SettingsCard as HostCard } from "../settings-ui";
+import {
+  isNarrow,
+  SettingsCard as HostCard,
+  SettingsRow,
+  settingsCardPadX,
+} from "../settings-ui";
 import type { HostConfig, Problem } from "./state";
 
 export { HostCard, isNarrow };
 
 /** What the page is about; its title is the settings shell's. */
 export function HostSectionHeader(props: { readonly description: string }) {
-  return <Text class="text-xs text-muted-foreground">{props.description}</Text>;
+  return <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>{props.description}</Text>;
 }
 
 export function HostRow(props: {
   readonly title: string;
   readonly description?: string;
+  readonly tooltip?: string;
   readonly trailing: JSX.Element;
 }) {
   return (
-    <View class="flex-row items-center justify-between gap-4 py-3.5">
-      <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-sm font-medium text-foreground">{props.title}</Text>
-        <If when={props.description}>
-          {(text) => <Text class="text-xs text-muted-foreground">{text()}</Text>}
-        </If>
-      </View>
-      <View class="shrink-0">{props.trailing}</View>
-    </View>
+    <SettingsRow
+      title={props.title}
+      description={props.description}
+      tooltip={props.tooltip}
+      trailing={props.trailing}
+    />
   );
 }
 
 export function SwitchRow(props: {
   readonly title: string;
   readonly description: string;
+  readonly tooltip?: string;
   readonly label: string;
   readonly checked: boolean;
   readonly disabled: boolean;
   readonly onChange: (next: boolean) => void;
 }) {
   return (
-    <HostRow
+    <SettingsRow
       title={props.title}
       description={props.description}
+      tooltip={props.tooltip}
       trailing={
         <Switch
           accessibilityLabel={props.label}
@@ -68,8 +73,8 @@ export function SwitchRow(props: {
 
 export function Notice(props: { readonly text: string }) {
   return (
-    <HostCard class="p-5">
-      <Text class="text-sm text-muted-foreground">{props.text}</Text>
+    <HostCard class={`${settingsCardPadX()} py-4`}>
+      <Text class="text-xs text-muted-foreground">{props.text}</Text>
     </HostCard>
   );
 }
@@ -77,7 +82,7 @@ export function Notice(props: { readonly text: string }) {
 /** A failed read, with a way to read again. */
 export function LoadError(props: { readonly message: string; readonly onRetry: () => void }) {
   return (
-    <View class="items-start gap-2">
+    <View class={`items-start gap-2 ${settingsCardPadX()}`}>
       <Text class="text-sm text-destructive">{props.message}</Text>
       <Button size="sm" variant="outline" onPress={() => props.onRetry()}>
         Retry
@@ -91,7 +96,7 @@ export function WriteProblem(props: { readonly problem: Problem | null; readonly
   return (
     <If when={props.problem}>
       {(problem) => (
-        <View class="items-start gap-2">
+        <View class={`items-start gap-2 ${settingsCardPadX()}`}>
           <Text class="text-sm text-destructive">
             {problem().title}: {problem().message}
           </Text>
