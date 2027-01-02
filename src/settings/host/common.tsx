@@ -33,6 +33,7 @@ export function HostRow(props: {
   readonly title: string;
   readonly description?: string;
   readonly tooltip?: string;
+  readonly wrapDescription?: boolean;
   readonly trailing: JSX.Element;
 }) {
   return (
@@ -40,6 +41,7 @@ export function HostRow(props: {
       title={props.title}
       description={props.description}
       tooltip={props.tooltip}
+      wrapDescription={props.wrapDescription}
       trailing={props.trailing}
     />
   );
@@ -49,6 +51,7 @@ export function SwitchRow(props: {
   readonly title: string;
   readonly description: string;
   readonly tooltip?: string;
+  readonly wrapDescription?: boolean;
   readonly label: string;
   readonly checked: boolean;
   readonly disabled: boolean;
@@ -59,6 +62,7 @@ export function SwitchRow(props: {
       title={props.title}
       description={props.description}
       tooltip={props.tooltip}
+      wrapDescription={props.wrapDescription}
       trailing={
         <Switch
           accessibilityLabel={props.label}

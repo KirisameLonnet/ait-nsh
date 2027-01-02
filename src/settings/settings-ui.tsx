@@ -360,7 +360,7 @@ export function ChoiceSelect(props: {
         >
           <SelectTrigger
             size="sm"
-            variant={isNarrow() ? "ghost" : "default"}
+            variant={isNarrow() ? "ghost" : "soft"}
             class={isNarrow() ? "w-full border-0 bg-transparent px-0" : "w-full"}
             style={
               isNarrow()
