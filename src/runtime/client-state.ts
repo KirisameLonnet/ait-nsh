@@ -5,7 +5,9 @@ import { batch, horizontalSizeClass, signal } from "nsh";
 
 import type { AttachmentInput } from "ait-client-core";
 import {
+  DEFAULT_UI_DENSITY,
   DEFAULT_WORK_DETAIL_LEVEL,
+  normalizeAppearanceFields,
   normalizeWorkDetailLevel,
   type AppSettings,
   type ComposerAttachment,
@@ -16,6 +18,7 @@ import {
 import { isAppTarget, type OpenWorkspacePanel, type SheetStackEntry, workspaceTabTargetKey } from "../contracts/panels";
 import { hostScopedKey } from "../contracts/store-context";
 import { type AitStorePort, APP_SCOPE, type SettingsRoute } from "../contracts/stores";
+import { applyAppearancePreferences } from "../theme/theme-bus";
 
 export interface StoragePort {
   getItem(key: string): Promise<string | null>;
@@ -72,6 +75,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   uiFontSize: 13,
   bodyFontSize: 14,
   codeFontSize: 13,
+  uiDensity: DEFAULT_UI_DENSITY,
   readingMaxWidth: 820,
   terminalScrollback: 5000,
   experimentalFeatures: true,
@@ -247,7 +251,12 @@ export function createClientState(
 
   const normalizeAppSettings = (value: AppSettings): AppSettings => {
     const level = normalizeWorkDetailLevel(value.toolDetailDensity);
-    return level === value.toolDetailDensity ? value : { ...value, toolDetailDensity: level };
+    const appearance = normalizeAppearanceFields(value as unknown as Record<string, unknown>);
+    return {
+      ...value,
+      toolDetailDensity: level,
+      ...appearance,
+    };
   };
 
   // Nothing is written until what was saved is read, or the first change would drop it.
@@ -325,7 +334,9 @@ export function createClientState(
     settings: () => settings(),
     updateSettings(patch) {
       settings.update((value) => normalizeAppSettings({ ...value, ...patch }));
-      save("ait.settings", settings());
+      const next = settings();
+      applyAppearancePreferences(next);
+      save("ait.settings", next);
     },
     draftConfig: (draftId) => drafts()[draftId] ?? {},
     updateDraftConfig(draftId, patch) {
@@ -462,7 +473,9 @@ export function createClientState(
     restore: () =>
       Promise.all([
         load("ait.sidebarPrefs", sidebar),
-        load("ait.settings", settings, normalizeAppSettings),
+        load("ait.settings", settings, normalizeAppSettings).then(() => {
+          applyAppearancePreferences(settings());
+        }),
         restoreWork(),
       ]),
   };

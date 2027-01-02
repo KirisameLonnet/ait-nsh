@@ -6,6 +6,7 @@ import { effect, token, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 
 import type { OpenWorkspacePanel } from "@/contracts";
+import { designTokens } from "@/theme";
 import { PANE_ROW } from "@/theme/surface-gate";
 import {
   BellIcon,
@@ -107,21 +108,25 @@ export function TabIcon(props: { panel: OpenWorkspacePanel; active: boolean }) {
     const id = agent()?.providerId;
     return hasProviderIcon(id) ? id : undefined;
   };
+  const iconPx = () => Math.max(12, designTokens().iconSize.sm + 1);
   return (
-    <View class="h-3.5 w-3.5 shrink-0 items-center justify-center">
+    <View
+      class="shrink-0 items-center justify-center"
+      style={{ width: iconPx(), height: iconPx() }}
+    >
       <AgentStatusIcon status={agent()?.status} unread={agent()?.unread && !props.active}>
         <If
           when={branded()}
           else={
             <If
               when={fileName()}
-              else={<Icon icon={kindIcon(props.panel.target.kind)} size={14} tint={tint()} />}
+              else={<Icon icon={kindIcon(props.panel.target.kind)} size={iconPx()} tint={tint()} />}
             >
-              {(name) => <FileTypeIcon name={name()} size={14} />}
+              {(name) => <FileTypeIcon name={name()} size={iconPx()} />}
             </If>
           }
         >
-          {(id) => <ProviderIcon providerId={id()} size={14} tint={tint()} />}
+          {(id) => <ProviderIcon providerId={id()} size={iconPx()} tint={tint()} />}
         </If>
       </AgentStatusIcon>
     </View>
@@ -238,8 +243,9 @@ export function ChromeTab(props: {
           revealSelf();
         }
       }}
-      class="relative h-[32px] shrink-0 flex-row items-center"
+      class="relative shrink-0 flex-row items-center"
       style={{
+        height: designTokens("desktop").listRowMinHeight,
         width: props.width,
         minWidth: props.width,
         flexShrink: 0,
@@ -262,11 +268,12 @@ export function ChromeTab(props: {
           marginRight: FOOT,
           paddingLeft: TAB_PADDING_LEFT,
           paddingRight: TAB_PADDING_RIGHT,
+          ...(props.active ? {} : { height: designTokens("desktop").buttonHeight.md }),
         }}
         class={`min-w-0 flex-1 flex-row items-center gap-1 ${
           props.active
             ? "h-full rounded-t-[10px] bg-background"
-            : `mb-0.5 h-[28px] rounded-lg ${PANE_ROW.hover}`
+            : `mb-0.5 rounded-lg ${PANE_ROW.hover}`
         }`}
       >
         <View testID={`chrome-tab-icon-${props.panel.panelId}`} class="shrink-0">
@@ -295,7 +302,11 @@ export function ChromeTab(props: {
             onPress={() => props.onClose?.()}
           >
             <View testID={`chrome-tab-close-icon-${props.panel.panelId}`} class="shrink-0">
-              <Icon icon={CloseIcon} size={12} tint={token("muted-foreground")} />
+              <Icon
+                icon={CloseIcon}
+                size={Math.max(10, designTokens("desktop").iconSize.sm - 1)}
+                tint={token("muted-foreground")}
+              />
             </View>
           </BaseButton>
         </If>

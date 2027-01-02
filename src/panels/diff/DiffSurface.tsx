@@ -11,6 +11,7 @@ import {
   type ReviewCompareContext,
   reviewCompareKey,
 } from "@/contracts";
+import { effectiveMonoFontFamily } from "@/theme";
 import {
   bumpDiffRevision,
   CollapseIcon,
@@ -430,7 +431,9 @@ export function DiffSurface(props: DiffSurfaceProps) {
               layout={layout()}
               ignoreWhitespace={prefs().ignoreWhitespace}
               softWrap={prefs().softWrap}
+              fontFamily={effectiveMonoFontFamily()}
               fontSize={store.settings().codeFontSize}
+              lineHeight={Math.round(store.settings().codeFontSize * 1.5)}
               class="min-h-0 flex-1"
               contentInset={{ bottom: !isReadOnlyDiff() && drafts().length > 0 ? 56 : 0 }}
               annotations={isReadOnlyDiff() ? undefined : annotations()}

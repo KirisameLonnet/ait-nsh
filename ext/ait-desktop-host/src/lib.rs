@@ -240,6 +240,15 @@ pub struct OpenEditorRequest {
     pub column: Option<u32>,
 }
 
+/// An installed font family discovered on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct SystemFontInfo {
+    /// Family name suitable for `fontFamily`.
+    pub family: String,
+    /// Whether the family is fixed-width / monospace.
+    pub monospace: bool,
+}
+
 /// This machine's daemon and shell.
 #[module]
 pub struct DesktopHost;
@@ -519,6 +528,19 @@ impl DesktopHost {
         {
             let _ = (path, sys);
             false
+        }
+    }
+
+    /// Lists installed system font families on desktop platforms.
+    pub fn list_system_fonts(sys: System) -> Vec<SystemFontInfo> {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            desktop::HostRuntime::from_system(&sys).list_system_fonts()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            let _ = sys;
+            Vec::new()
         }
     }
 }

@@ -1,4 +1,7 @@
 import type { QuestionItemSpec } from "@/ui/questionnaire";
+import type { UiDensity } from "./appearance";
+
+export * from "./appearance";
 
 // ============================================================================
 // 1. Hosts & Connections
@@ -1268,6 +1271,7 @@ export interface AppSettings {
   readonly uiFontSize: number;
   readonly bodyFontSize: number;
   readonly codeFontSize: number;
+  readonly uiDensity?: UiDensity;
   readonly readingMaxWidth: number;
   readonly terminalScrollback: number;
   readonly experimentalFeatures: boolean;
