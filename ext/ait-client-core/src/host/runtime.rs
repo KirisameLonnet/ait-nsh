@@ -237,6 +237,36 @@ fn start_driving(conn: &DaemonConnection) {
     });
 }
 
+/// Subscribes `conn` to `ids`. If a narrowed guest grant refuses one id (or one disappeared),
+/// falls back to the admitted subset so allowed agents continue streaming.
+async fn sync_timeline_set(conn: DaemonConnection, ids: Vec<String>) {
+    const METHOD: &str = "agent.timeline.set_subscription.request";
+    match conn
+        .request(METHOD, json!({ "agentIds": &ids }), None)
+        .await
+    {
+        Ok(_) => return,
+        Err(error)
+            if ids.len() > 1 && matches!(error.code.as_str(), "forbidden" | "agent_not_found") => {}
+        Err(_) => return,
+    }
+    let mut kept = Vec::new();
+    for id in ids {
+        if conn
+            .request(METHOD, json!({ "agentIds": [&id] }), None)
+            .await
+            .is_ok()
+        {
+            kept.push(id);
+        }
+    }
+    if !kept.is_empty() {
+        let _ = conn
+            .request(METHOD, json!({ "agentIds": kept }), None)
+            .await;
+    }
+}
+
 impl HostRuntime {
     /// A runtime that does nothing until [`Self::start`].
     pub(crate) fn new(
@@ -404,6 +434,11 @@ impl HostRuntime {
             .features
             .iter()
             .any(|name| name == feature)
+    }
+
+    /// Whether this client is connected as a guest through a share.
+    pub(crate) fn is_guest(&self) -> bool {
+        self.state.borrow().allows.is_some()
     }
 
     /// Whether this client may call `method` to write. A guest may only when its grant names
@@ -766,19 +801,16 @@ impl HostRuntime {
         }
     }
 
-    fn timeline_set(&self) -> Value {
-        let ids: Vec<String> = self.state.borrow().timelines.keys().cloned().collect();
-        json!({ "agentIds": ids })
+    fn timeline_ids(&self) -> Vec<String> {
+        self.state.borrow().timelines.keys().cloned().collect()
     }
 
     fn send_timeline_set(&self) {
         let Ok(conn) = self.connection() else { return };
-        let params = self.timeline_set();
+        let ids = self.timeline_ids();
         time::spawn_local(async move {
             // A lost connection sends the whole set again when it returns.
-            let _ = conn
-                .request("agent.timeline.set_subscription.request", params, None)
-                .await;
+            sync_timeline_set(conn, ids).await;
         });
     }
 
@@ -1082,7 +1114,7 @@ impl HostRuntime {
         })
     }
 
-    fn put_agent(&self, agent: AgentView) {
+    pub(crate) fn put_agent(&self, agent: AgentView) {
         let runtime = self.sessions.borrow().agents.get(&agent.agent_id).cloned();
         if let Some(core) = self.core.upgrade() {
             core.edit_tree(|tree| tree.upsert_agent(agent.clone()));
@@ -1176,9 +1208,11 @@ impl HostRuntime {
 
     /// Begins a list of `directory`: updates are held from now on.
     fn begin_list(&self, directory: Directory) -> Value {
+        // Real aitd refuses directory subscriptions on guest listings because they describe
+        // whole-host streams.
         let options = ListOptions {
             sync: self.supports_feature("directorySync"),
-            subscribe: true,
+            subscribe: !self.is_guest(),
             observed: self.supports_feature("unifiedSubagentAgents"),
         };
         self.directories.borrow_mut()[directory_index(directory)].begin(directory, options)
@@ -1452,14 +1486,9 @@ impl HostRuntime {
         if !self.is_current(epoch) {
             return;
         }
-        if !self.state.borrow().timelines.is_empty() {
-            let _ = conn
-                .request(
-                    "agent.timeline.set_subscription.request",
-                    self.timeline_set(),
-                    None,
-                )
-                .await;
+        let timeline_ids = self.timeline_ids();
+        if !timeline_ids.is_empty() {
+            sync_timeline_set(conn.clone(), timeline_ids).await;
         }
         if !self.is_current(epoch) {
             return;

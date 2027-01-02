@@ -367,6 +367,204 @@ async fn an_unknown_role_may_write_nothing_whatever_it_advertises() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_guest_lists_directories_without_subscribe_or_sync() {
+    local(async {
+        let world = World::new();
+        let daemon = FakeDaemon::new(FakeDaemonConfig {
+            server_id: "srv_shared".to_owned(),
+            guest: Some((
+                json!("collaborator"),
+                vec![
+                    "workspace.list.request".to_owned(),
+                    "agent.list.request".to_owned(),
+                ],
+            )),
+            ..FakeDaemonConfig::default()
+        });
+        world.serve("unused:1", daemon.clone());
+        world.hub.serve("node-9", &daemon);
+        let (core, _account) = signed_in(&world).await;
+        world.hub.set_shares(vec![json!({
+            "shareId": "share-1", "hostId": "h-9", "nodeId": "node-9",
+            "hostName": "Their box", "resourceKind": "workspace", "resourceKey": "ws-1",
+            "displayName": "Shared space",
+        })]);
+        online(&core, "srv_shared").await;
+        until("workspace and agent lists ran", || {
+            daemon.request_count("workspace.list.request") >= 1
+                && daemon.request_count("agent.list.request") >= 1
+        })
+        .await;
+        for method in ["workspace.list.request", "agent.list.request"] {
+            let params = daemon
+                .recorded_requests()
+                .into_iter()
+                .find(|req| req.method == method)
+                .expect("recorded")
+                .params;
+            assert!(params.get("subscribe").is_none(), "{method}: {params}");
+            assert!(params.get("sync").is_none(), "{method}: {params}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guest_agent_updates_status_from_turn_stream_events() {
+    local(async {
+        let world = World::new();
+        let daemon = FakeDaemon::new(FakeDaemonConfig {
+            server_id: "srv_shared".to_owned(),
+            guest: Some((
+                json!("collaborator"),
+                vec![
+                    "workspace.list.request".to_owned(),
+                    "agent.list.request".to_owned(),
+                    "agent.timeline.get.request".to_owned(),
+                    "agent.timeline.set_subscription.request".to_owned(),
+                ],
+            )),
+            ..FakeDaemonConfig::default()
+        });
+        daemon.set_default_response(
+            "agent.list.request",
+            json!({
+                "entries": [{
+                    "agent": {
+                        "id": "a1", "workspaceId": "ws-1", "provider": "claude",
+                        "cwd": "/repo", "status": "running",
+                        "activeTurn": { "turnId": "t1", "startedAt": "2027-01-01T00:00:00Z" }
+                    }
+                }]
+            }),
+        );
+        daemon.set_default_response(
+            "agent.timeline.get.request",
+            json!({ "epoch": "e1", "entries": [], "hasOlder": false, "hasNewer": false }),
+        );
+        world.serve("unused:1", daemon.clone());
+        world.hub.serve("node-9", &daemon);
+        let (core, _account) = signed_in(&world).await;
+        world.hub.set_shares(vec![json!({
+            "shareId": "share-1", "hostId": "h-9", "nodeId": "node-9",
+            "hostName": "Their box", "resourceKind": "workspace", "resourceKey": "ws-1",
+            "displayName": "Shared space",
+        })]);
+        online(&core, "srv_shared").await;
+        until("agent listed as running", || {
+            core.tree_agent("srv_shared", "a1")
+                .is_some_and(|a| a.status == crate::AgentStatus::Running)
+        })
+        .await;
+        let host = core.host("srv_shared").expect("host");
+        let _agent = host.agent("a1");
+        daemon.push_event(
+            "agent.stream",
+            json!({
+                "agentId": "a1",
+                "timestamp": "2027-01-01T00:00:02Z",
+                "event": { "type": "turn_completed", "turnId": "t1" }
+            }),
+        );
+        until("turn_completed marks guest agent idle", || {
+            core.tree_agent("srv_shared", "a1")
+                .is_some_and(|a| a.status == crate::AgentStatus::Idle)
+        })
+        .await;
+        let turn = |kind: &str, id: &str, at: &str| {
+            daemon.push_event(
+                "agent.stream",
+                json!({
+                    "agentId": "a1", "timestamp": at, "event": { "type": kind, "turnId": id }
+                }),
+            );
+        };
+        let status = || core.tree_agent("srv_shared", "a1").map(|a| a.status);
+        turn("turn_started", "t2", "2027-01-01T00:00:05Z");
+        until("the next turn runs", || {
+            status() == Some(crate::AgentStatus::Running)
+        })
+        .await;
+        turn("turn_completed", "t1", "2027-01-01T00:00:02Z");
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await; // virtual time
+        assert_eq!(
+            status(),
+            Some(crate::AgentStatus::Running),
+            "a late end of the first turn"
+        );
+        turn("turn_canceled", "t2", "2027-01-01T00:00:06Z");
+        until("canceling ends it", || {
+            status() == Some(crate::AgentStatus::Idle)
+        })
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guest_timeline_subscription_narrows_around_a_forbidden_agent() {
+    local(async {
+        let world = World::new();
+        let daemon = FakeDaemon::new(FakeDaemonConfig {
+            server_id: "srv_shared".to_owned(),
+            guest: Some((
+                json!({ "custom": {} }),
+                vec![
+                    "agent.timeline.set_subscription.request".to_owned(),
+                    "agent.timeline.get.request".to_owned(),
+                ],
+            )),
+            ..FakeDaemonConfig::default()
+        });
+        world.serve("unused:1", daemon.clone());
+        world.hub.serve("node-9", &daemon);
+        let (core, _account) = signed_in(&world).await;
+        world.hub.set_shares(vec![json!({
+            "shareId": "share-1", "hostId": "h-9", "nodeId": "node-9",
+            "hostName": "Their box", "resourceKind": "workspace", "resourceKey": "ws-1",
+            "displayName": "Shared space",
+        })]);
+        online(&core, "srv_shared").await;
+        let host = core.host("srv_shared").expect("host");
+        host.watch_timeline("a-owner");
+        until("first watch sent", || {
+            daemon.request_count("agent.timeline.set_subscription.request") >= 1
+        })
+        .await;
+        let forbidden = crate::testkit::ScriptedAction::Error {
+            code: "forbidden".to_owned(),
+            message: "Forbidden".to_owned(),
+            retryable: false,
+        };
+        // Adding a second agent sends [a-guest, a-owner] -> forbidden; probe [a-guest] -> ok,
+        // probe [a-owner] -> forbidden; final subscription -> [a-guest].
+        daemon.push_action("agent.timeline.set_subscription.request", forbidden.clone());
+        daemon.push_action(
+            "agent.timeline.set_subscription.request",
+            crate::testkit::ScriptedAction::Respond(json!({})),
+        );
+        daemon.push_action("agent.timeline.set_subscription.request", forbidden);
+        daemon.push_action(
+            "agent.timeline.set_subscription.request",
+            crate::testkit::ScriptedAction::Respond(json!({})),
+        );
+        host.watch_timeline("a-guest");
+        until("narrowed subscription sent", || {
+            daemon.request_count("agent.timeline.set_subscription.request") >= 5
+        })
+        .await;
+        let last = daemon
+            .recorded_requests()
+            .into_iter()
+            .filter(|req| req.method == "agent.timeline.set_subscription.request")
+            .last()
+            .expect("last subscription");
+        assert_eq!(last.params, json!({ "agentIds": ["a-guest"] }));
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_resumed_link_loses_and_repeats_nothing() {
     local(async {
         let world = World::new();

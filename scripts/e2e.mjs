@@ -30,6 +30,7 @@ import {
   until,
 } from "./e2e-desktop.mjs";
 import { createCenter } from "./e2e-center.mjs";
+import { createSharingCenter, ENROLL_TOKEN } from "./e2e-sharing-center.mjs";
 import { createProxy } from "./e2e-proxy.mjs";
 import { toolchainEnv } from "./toolchain.mjs";
 
@@ -92,7 +93,7 @@ function providers() {
   };
 }
 
-async function startDaemon() {
+async function startDaemon(extraEnv = {}) {
   daemon = spawn(aitd, ["--data-dir", data, "--listen", `127.0.0.1:${port}`, "run"], {
     env: {
       HOME: home,
@@ -102,6 +103,7 @@ async function startDaemon() {
       AIT_SERVER_CREDENTIAL_E2E_TELEGRAM: "0:not-a-real-token",
       DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent",
       ...providers(),
+      ...extraEnv,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -144,6 +146,9 @@ const METHODS = [
   "daemon.config.set.request",
   "rules.list.request",
   "provider.snapshot.get.request",
+  "share.list.request",
+  "share.set.request",
+  "share.remove.request",
 ];
 let workspaceId;
 
@@ -527,8 +532,215 @@ function serverIdentity() {
   });
 }
 
+/**
+ * Real `aitd` enrolled in a local fake center, publishing shares to it, with another account
+ * accepting invitations and connecting as a guest over the Hub.
+ */
+async function sharingSuite() {
+  const center = createSharingCenter({ log: (line) => console.log(`center: ${line}`) });
+  const at = await center.listen();
+  const centerUrl = `http://127.0.0.1:${at}/api`;
+
+  // Enroll the temporary daemon into the local center (async so this process's center can answer).
+  const login = await new Promise((resolve, reject) => {
+    const child = spawn(
+      aitd,
+      ["--data-dir", data, "login", "--token", ENROLL_TOKEN, "--name", "Owner box"],
+      {
+        env: {
+          HOME: home,
+          PATH: "/usr/bin:/bin",
+          AIT_CENTER_URL: centerUrl,
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.once("error", reject);
+    child.once("close", (status) => resolve({ status, stdout, stderr }));
+  });
+  if (login.status !== 0) {
+    center.close();
+    throw new Error(`aitd login failed (${login.status}): ${login.stdout}\n${login.stderr}`);
+  }
+
+  await startDaemon({ AIT_CENTER_URL: centerUrl });
+  await center.reached("daemon-hub-online");
+  await seed();
+  // Leave an uncommitted change so the Changes panel shows a real git diff.
+  appendFileSync(path.join(project, "hello.txt"), "uncommitted line\n");
+
+  // Seed one completed owner Claude agent for single-agent sharing.
+  const ownerAgentId = await direct(async (session) => {
+    const created = await session.request("agent.create.request", {
+      idempotencyKey: "e2e-sharing-owner-agent",
+      workspaceId,
+      config: { provider: "claude", cwd: project, title: "Owner session" },
+    });
+    if (!created.agent) throw new Error(`agent.create: ${created.error}`);
+    await session.request("agent.message.send.request", {
+      agentId: created.agent.id,
+      text: "owner hello",
+      messageId: "10000000-0000-4000-8000-000000000001",
+    });
+    await session.request("agent.finish.wait.request", {
+      agentId: created.agent.id,
+      timeoutMs: 20_000,
+    });
+    return created.agent.id;
+  });
+
+  // Publish a direct share of that single agent as collaborator, then invite and accept as guest.
+  const publishedOne = center.count("shares-published:1");
+  await direct((session) =>
+    session.request("share.set.request", {
+      resourceKind: "agent",
+      resourceKey: ownerAgentId,
+      permission: "collaborator",
+      audience: "people",
+      displayName: "Owner session",
+    }),
+  );
+  await center.reached("shares-published:1", publishedOne + 1);
+  const agentShareId = center.shareIdFor("agent", ownerAgentId);
+  if (!agentShareId) throw new Error("agent share was not published to center");
+  await center.inviteAndAccept(agentShareId);
+
+  let workspaceShareId = null;
+  let revokeProbe = null;
+
+  return {
+    values: { center: centerUrl },
+    requests: {
+      "@@browser": async (url) => {
+        if (!url.startsWith(`http://127.0.0.1:${at}/`)) throw new Error("the app opened another address");
+        const page = await fetch(url, { redirect: "manual" });
+        const back = await fetch(page.headers.get("location"));
+        console.log(`script: the callback answered ${back.status}`);
+      },
+      "@@agent-viewer": async () => {
+        await direct((session) =>
+          session.request("share.set.request", {
+            resourceKind: "agent",
+            resourceKey: ownerAgentId,
+            permission: "viewer",
+            audience: "people",
+            displayName: "Owner session",
+          }),
+        );
+        console.log("script: switched agent share to viewer");
+      },
+      "@@workspace-collaborator": async () => {
+        const zeroBefore = center.count("shares-published:0");
+        await direct((session) =>
+          session.request("share.remove.request", {
+            resourceKind: "agent",
+            resourceKey: ownerAgentId,
+          }),
+        );
+        await center.reached("shares-published:0", zeroBefore + 1);
+
+        const oneBefore = center.count("shares-published:1");
+        await direct((session) =>
+          session.request("share.set.request", {
+            resourceKind: "workspace",
+            resourceKey: workspaceId,
+            permission: "collaborator",
+            audience: "people",
+            displayName: "Seeded space",
+          }),
+        );
+        await center.reached("shares-published:1", oneBefore + 1);
+        workspaceShareId = center.shareIdFor("workspace", workspaceId);
+        if (!workspaceShareId) throw new Error("workspace share was not published to center");
+        await center.inviteAndAccept(workspaceShareId);
+        console.log("script: published workspace collaborator share and accepted as guest");
+      },
+      "@@workspace-viewer": async () => {
+        await direct((session) =>
+          session.request("workspace.title.set.request", {
+            workspaceId,
+            title: "Seeded space (viewer)",
+          }),
+        );
+        await direct((session) =>
+          session.request("share.set.request", {
+            resourceKind: "workspace",
+            resourceKey: workspaceId,
+            permission: "viewer",
+            audience: "people",
+            displayName: "Seeded space",
+          }),
+        );
+        console.log("script: switched workspace share to viewer");
+      },
+      "@@workspace-custom": async () => {
+        await direct((session) =>
+          session.request("workspace.title.set.request", {
+            workspaceId,
+            title: "Seeded space (custom)",
+          }),
+        );
+        await direct((session) =>
+          session.request("share.set.request", {
+            resourceKind: "workspace",
+            resourceKey: workspaceId,
+            permission: {
+              custom: {
+                files: "view",
+                download: false,
+                agents: "own",
+                control: "own",
+                create: true,
+                approve: false,
+                terminal: "view",
+                git: "view",
+              },
+            },
+            audience: "people",
+            displayName: "Seeded space",
+          }),
+        );
+        console.log("script: switched workspace share to custom (own agents only)");
+      },
+      "@@revoke": async () => {
+        const zeroBefore = center.count("shares-published:0");
+        await direct((session) =>
+          session.request("share.remove.request", {
+            resourceKind: "workspace",
+            resourceKey: workspaceId,
+          }),
+        );
+        await center.reached("shares-published:0", zeroBefore + 1);
+        revokeProbe = await center.probeVisitor(workspaceShareId, "workspace", workspaceId);
+        console.log(`script: revoked share; direct aitd probe=${JSON.stringify(revokeProbe)}`);
+      },
+    },
+    verify() {
+      const collab = center.count("guest-accepted:collaborator");
+      const viewer = center.count("guest-accepted:viewer");
+      const custom = center.count("guest-accepted:custom");
+      console.log(
+        `center: guest handshakes collaborator=${collab}, viewer=${viewer}, custom=${custom}, revokeProbe=${JSON.stringify(revokeProbe)}`,
+      );
+      if (collab < 2) throw new Error(`expected >=2 collaborator handshakes, got ${collab}`);
+      if (viewer < 2) throw new Error(`expected >=2 viewer handshakes, got ${viewer}`);
+      if (custom < 1) throw new Error(`expected >=1 custom handshakes, got ${custom}`);
+      if (!revokeProbe || revokeProbe.accepted || revokeProbe.code !== "share_revoked") {
+        throw new Error(`expected aitd to refuse revoked share with share_revoked, got ${JSON.stringify(revokeProbe)}`);
+      }
+    },
+    close: () => center.close(),
+  };
+}
+
 const SUITES = {
   account: { file: "e2e/account.test.ts", setup: accountSuite },
+  sharing: { file: "e2e/sharing.test.ts", fakeProvider: true, seeded: false, setup: sharingSuite },
   shell: {
     file: "e2e/shell.test.ts",
     // Two more repositories for the app to add.

@@ -351,6 +351,16 @@ impl AgentRuntime {
     }
 
     fn take_page(self: &Rc<Self>, page: Page, answer: &Value) -> Option<bool> {
+        // Guests cannot subscribe to `agent.update`, so keep the agent snapshot current from
+        // timeline pages when the daemon includes it.
+        if self.host.is_guest()
+            && !self.provider_subagent
+            && let Some(agent) = answer
+                .get("agent")
+                .and_then(|value| crate::tree::parse_agent_view(self.host.server_id(), value))
+        {
+            self.host.put_agent(agent);
+        }
         let flag = |key: &str| answer.get(key).and_then(Value::as_bool) == Some(true);
         let epoch = text(answer, "epoch").map(str::to_owned);
         if matches!(page, Page::After(_))
@@ -520,6 +530,34 @@ impl AgentRuntime {
                     _ => TurnOutcome::Completed,
                 };
                 timeline.outcomes.insert(key, (outcome, at_ms));
+            }
+        }
+        // Guests receive turn lifecycle events on `agent.stream` without `agent.update`
+        // directory subscriptions; reflect turn transitions on the agent view immediately.
+        if self.host.is_guest() && !self.provider_subagent {
+            let updated = self.inner.borrow().agent.clone().and_then(|mut agent| {
+                let status = match kind {
+                    "turn_started" => AgentStatus::Running,
+                    "turn_failed" => AgentStatus::Error,
+                    "turn_completed" | "turn_canceled" => AgentStatus::Idle,
+                    _ => return None,
+                };
+                // The end of an earlier turn says nothing about the one that runs now.
+                let stale = status != AgentStatus::Running
+                    && agent
+                        .turn_started_at_ms
+                        .zip(at_ms)
+                        .is_some_and(|(started, at)| at < started);
+                if stale || agent.status == AgentStatus::Closed {
+                    return None;
+                }
+                agent.status = status;
+                agent.turn_started_at_ms =
+                    (status == AgentStatus::Running).then_some(at_ms).flatten();
+                Some(agent)
+            });
+            if let Some(agent) = updated {
+                self.host.put_agent(agent);
             }
         }
         self.schedule_timeline_flush();
