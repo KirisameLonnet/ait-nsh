@@ -376,7 +376,7 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
                   tooltip={tooltipBubble(
                     `Shared with ${peopleCount()} ${peopleCount() === 1 ? "person" : "people"}`,
                   )}
-                  class="min-h-[26px] shrink-0 flex-row items-center gap-1 rounded-md px-1.5 hover:bg-ait-hover"
+                  class="min-h-[26px] shrink-0 flex-row items-center gap-1 rounded-md px-1.5 hover:bg-foreground/6"
                 >
                   <View class="size-1.5 rounded-full bg-success" />
                   <Icon icon={UsersIcon} size={12} tint={token("muted-foreground")} />
@@ -390,7 +390,7 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
                 role="button"
                 accessibilityLabel={`Shared workspace: ${guest().label} (${guest().roleLabel})`}
                 tooltip={tooltipBubble(`Shared with you · ${guest().label} (${guest().roleLabel})`)}
-                class="min-h-[26px] shrink-0 flex-row items-center gap-1 rounded-md px-1.5 hover:bg-ait-hover"
+                class="min-h-[26px] shrink-0 flex-row items-center gap-1 rounded-md px-1.5 hover:bg-foreground/6"
               >
                 <Icon
                   icon={guest().readOnly ? EyeIcon : UsersIcon}
@@ -443,7 +443,7 @@ export function StatusBarSharing(props: StatusBarSharingProps) {
                   <View class="gap-1.5">
                     <Each of={activeShares()} key={(row) => row.setting.settingId}>
                       {(row) => (
-                        <View class="flex-row items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-ait-hover">
+                        <View class="flex-row items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-foreground/6">
                           <View class="min-w-0 flex-1 gap-0.5">
                             <Text class="truncate text-xs font-medium text-foreground">
                               {audienceLabel(row())}

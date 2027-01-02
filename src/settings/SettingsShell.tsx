@@ -259,7 +259,7 @@ export function SettingsShell(props: SettingsShellProps) {
                 <SpringPress
                   compact
                   onPress={() => selectAppSection(item().id)}
-                  class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+                  class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-foreground/6 active:bg-foreground/16"
                 >
                   <Text class="text-[15px] font-medium text-foreground">
                     {item().label}
@@ -282,7 +282,7 @@ export function SettingsShell(props: SettingsShellProps) {
               <SpringPress
                 compact
                 onPress={() => addHostOpenSig.set(true)}
-                class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+                class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-foreground/6 active:bg-foreground/16"
               >
                 <Text class="text-[15px] font-medium text-foreground">Add host</Text>
                 <Text class="text-sm text-muted-foreground">›</Text>
@@ -307,7 +307,7 @@ export function SettingsShell(props: SettingsShellProps) {
                     <SpringPress
                       compact
                       onPress={() => selectHostSection(item().id)}
-                      class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-ait-hover active:bg-ait-hover"
+                      class="min-h-[48px] flex-row items-center justify-between rounded-xl px-3.5 py-3 hover:bg-foreground/6 active:bg-foreground/16"
                     >
                       <Text class="text-[15px] font-medium text-foreground">
                         {item().label}

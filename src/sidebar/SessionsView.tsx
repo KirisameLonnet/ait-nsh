@@ -342,7 +342,7 @@ export function SessionsView(props: SessionsViewProps) {
                     class={
                       isMobileLayout()
                         ? "flex-row items-center gap-3 px-5 py-3 hover:bg-muted/60 active:opacity-80"
-                        : "mx-2 flex-row items-center gap-3 rounded-lg px-3 py-3 hover:bg-ait-hover active:opacity-80"
+                        : "mx-2 flex-row items-center gap-3 rounded-lg px-3 py-3 hover:bg-foreground/6 active:opacity-80"
                     }
                   >
                     <View class={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(entry().status)}`} />

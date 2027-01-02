@@ -129,7 +129,7 @@ export function HostMonitor(props: HostMonitorProps) {
               ? `${activeHost()?.name ?? "No host"} · Offline — click to reconnect`
               : `${activeHost()?.name ?? "No host"} · ${activeStatus()}`,
           )}
-          class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-ait-hover"
+          class="min-h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-foreground/6"
         >
           <View class={HOST_DOT[activeStatus()]} />
           <Text
@@ -382,7 +382,7 @@ export function HostMonitorBody(props: HostMonitorBodyProps) {
                 variant="ghost"
                 icon={MonitorIcon}
                 accessibilityLabel="Select monitored host"
-                class="min-w-0 max-w-full shrink border-0 bg-transparent px-1.5 font-semibold text-foreground hover:bg-ait-hover"
+                class="min-w-0 max-w-full shrink border-0 bg-transparent px-1.5 font-semibold text-foreground hover:bg-foreground/6"
                 style={{ minWidth: 0, flexShrink: 1 }}
               />
               <SelectContent

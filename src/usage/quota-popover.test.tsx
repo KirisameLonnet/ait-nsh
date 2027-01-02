@@ -77,8 +77,16 @@ describe("Quota Windows popover layout & zero-overflow", () => {
     });
     try {
       await app.waitFor("id:sidebar-usage-trigger");
+      // The whole row lights up under the pointer, as a layer that shows over any base.
+      const resting = app.viewStyle("id:sidebar-usage-trigger")?.backgroundColor;
+      await app.hover("id:sidebar-usage-trigger");
+      const hovered = app.viewStyle("id:sidebar-usage-trigger")?.backgroundColor;
+      expect(hovered).toBeDefined();
+      expect(hovered).not.toEqual(resting);
       await app.press("id:sidebar-usage-trigger");
       await app.waitFor("id:quota-popover-body");
+      // It stays lit, a step stronger, while its card is open.
+      expect(app.viewStyle("id:sidebar-usage-trigger")?.backgroundColor).not.toEqual(hovered);
       await app.waitFor("text:12% used");
       await app.waitFor("text:82% used");
       await app.waitFor("text:95% used");

@@ -1,3 +1,4 @@
+import { PANE_ROW } from "@/theme/surface-gate";
 import type { ViewProps } from "nsh";
 import { cleanup, computed, effect, platform, signal, split, Text, token, View } from "nsh";
 import { isAvailable as desktopAvailable, Menu, Tray, Window } from "nsh/desktop";
@@ -274,7 +275,7 @@ export function UsageDetailPopoverBody(props: {
           testID="quota-toggle-display"
           accessibilityLabel={props.showRemaining ? "Show used" : "Show left"}
           onPress={props.onToggleDisplayMode}
-          class="-mr-1.5 shrink-0 rounded-md px-1.5 py-0.5 hover:bg-ait-hover active:bg-ait-hover"
+          class="-mr-1.5 shrink-0 rounded-md px-1.5 py-0.5 hover:bg-foreground/6 active:bg-foreground/16"
         >
           <Text class="text-xs font-medium text-muted-foreground">
             {props.showRemaining ? "Show used" : "Show left"}
@@ -453,7 +454,7 @@ export function StatusBarUsageItems(props: StatusBarUsageItemsProps) {
             <SpringPress
               compact
               accessibilityLabel={`Quota usage ${primaryPct()}%`}
-              class="flex-row items-center gap-2 rounded px-1.5 py-0.5 hover:bg-ait-hover active:bg-ait-hover"
+              class="flex-row items-center gap-2 rounded px-1.5 py-0.5 hover:bg-foreground/6 active:bg-foreground/16"
             >
               <UsageProviderMark
                 providerId={primaryItem()?.providerId ?? ""}
@@ -548,7 +549,9 @@ export function UsageSidebarItem(props: UsageSidebarItemProps) {
               compact
               testID="sidebar-usage-trigger"
               accessibilityLabel={`Pinned quota ${pct()}%`}
-              class="flex-row items-center gap-2.5 rounded-md bg-transparent px-3 py-2 hover:bg-ait-hover active:bg-ait-hover"
+              class={`flex-row items-center gap-2.5 rounded-md px-3 py-2 ${
+                openSig() ? PANE_ROW.selected : `bg-transparent ${PANE_ROW.hover}`
+              } ${PANE_ROW.pressed}`}
             >
               <UsageProviderMark
                 providerId={primary()?.providerId ?? ""}

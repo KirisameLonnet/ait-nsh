@@ -168,7 +168,7 @@ function HomeTile(props: {
       testID={props.testID}
       accessibilityLabel={props.title}
       onPress={() => props.onPress()}
-      class="gap-3 rounded-2xl bg-muted/50 p-4 hover:bg-ait-hover active:bg-ait-selected"
+      class="gap-3 rounded-2xl bg-muted/50 p-4 hover:bg-foreground/6 active:bg-ait-selected"
       style={props.compact ? { width: "100%" } : { width: 234, minHeight: 128 }}
     >
       <Icon
