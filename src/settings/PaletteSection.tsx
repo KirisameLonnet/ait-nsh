@@ -951,8 +951,8 @@ export function PaletteSection(props: PaletteSectionProps) {
                     step={1}
                     value={hueSig()}
                     accessibilityLabel="Seed color hue"
-                    trackStyle={{ height: 10, borderRadius: 999, backgroundImage: HUE_GRADIENT_BG }}
-                    rangeStyle={{ backgroundColor: "transparent" }}
+                    indicatorStyle={{ height: 10, borderRadius: 999, backgroundImage: HUE_GRADIENT_BG }}
+                    rangeStyle={{ opacity: 0 }}
                     onValueChange={handleHueChange}
                     onValueCommit={handleHueCommit}
                   />
@@ -970,12 +970,12 @@ export function PaletteSection(props: PaletteSectionProps) {
                     step={1}
                     value={chromaSig()}
                     accessibilityLabel="Seed color chroma"
-                    trackStyle={{
+                    indicatorStyle={{
                       height: 10,
                       borderRadius: 999,
                       backgroundImage: chromaGradientBg(),
                     }}
-                    rangeStyle={{ backgroundColor: "transparent" }}
+                    rangeStyle={{ opacity: 0 }}
                     onValueChange={handleChromaChange}
                     onValueCommit={handleChromaCommit}
                   />
