@@ -35,7 +35,7 @@ const PHASES: Record<DaemonStatus["phase"], string> = {
 type Confirmation = "stop" | "restart" | "pause";
 
 export interface LocalDaemonCardProps {
-  /** Renders without an outer card frame when embedded inside a framed settings surface. */
+  /** Renders without an outer card frame when embedded inside a `SettingsGroup`. */
   readonly bare?: boolean;
 }
 
@@ -71,7 +71,10 @@ export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
 
   const ask = (kind: Confirmation) => {
     const now = status();
-    seen = now?.pid != null && now.startedAtMs != null ? { pid: now.pid, startedAtMs: now.startedAtMs } : null;
+    seen =
+      now?.pid != null && now.startedAtMs != null
+        ? { pid: now.pid, startedAtMs: now.startedAtMs }
+        : null;
     confirming.set(kind);
   };
 
@@ -129,27 +132,42 @@ export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
     };
   };
 
+  const statusLine = () => {
+    const parts = [PHASES[status()?.phase ?? "stopped"]];
+    if (status()?.pid != null) parts.push(`PID ${status()?.pid}`);
+    if (status()?.version) parts.push(status()!.version!);
+    return parts.join(" · ");
+  };
+
   return (
     <If when={daemon.supported && settings()}>
       <View
         class={
-          isMobileLayout()
-            ? "w-full gap-4 rounded-[20px] bg-ait-card-header p-5"
-            : props.bare
-              ? "w-full gap-4 py-1"
-              : "w-full gap-4 rounded-lg bg-ait-card-header p-5"
+          props.bare
+            ? "w-full"
+            : isMobileLayout()
+              ? "w-full rounded-2xl bg-muted px-4 py-1.5"
+              : "w-full rounded-2xl bg-ait-card-header px-5 py-1.5"
         }
       >
-        <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <View class="gap-0.5">
-            <Text class={`text-sm text-foreground ${props.bare ? "font-semibold" : "font-medium"}`}>Daemon</Text>
-            <Text class="text-xs text-muted-foreground">
-              {PHASES[status()?.phase ?? "stopped"]}
-              {status()?.pid != null ? ` · PID ${status()?.pid}` : ""}
-              {status()?.version ? ` · ${status()?.version}` : ""}
+        <View class="min-h-[52px] flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+          <View class="min-w-[180px] flex-1 gap-0.5">
+            <Text class="text-sm font-medium text-foreground">
+              {props.bare ? "Built-in daemon" : "Daemon"}
+            </Text>
+            <Text
+              class="text-xs text-muted-foreground"
+              style={{ fontVariant: ["tabular-nums"] }}
+            >
+              {statusLine()}
             </Text>
             <If when={status()?.listen}>
-              <Text class="text-xs text-muted-foreground">{`${status()?.listen}`}</Text>
+              <Text
+                class="text-xs text-muted-foreground"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
+                {`${status()?.listen}`}
+              </Text>
             </If>
             <If when={hasProcess()}>
               <Text class="text-xs text-muted-foreground">{ownership()}</Text>
@@ -158,7 +176,7 @@ export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
               <Text class="text-xs text-muted-foreground">Updates once its agents are idle</Text>
             </If>
           </View>
-          <View class="flex-row items-center gap-2">
+          <View class="shrink-0 flex-row items-center justify-end gap-2">
             <If when={canStart()}>
               <Button
                 size="sm"
@@ -190,32 +208,39 @@ export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
                 Restart
               </Button>
             </If>
-            <Button size="sm" variant="ghost" onPress={() => void showLog()}>
-              {log() === null ? "View logs" : "Hide logs"}
-            </Button>
           </View>
         </View>
 
         <If when={status()?.failure}>
           {(failure) => (
-            <View class="gap-1">
-              <Text class="text-sm text-destructive">{failure().message}</Text>
+            <View class="gap-1 pb-2.5">
+              <Text class="text-xs text-destructive">{failure().message}</Text>
               <If when={failure().logTail && log() === null}>
-                <Text class="line-clamp-4 text-xs text-muted-foreground">
-                  {failure().logTail}
-                </Text>
+                <Text class="font-mono text-xs text-muted-foreground">{failure().logTail}</Text>
               </If>
             </View>
           )}
         </If>
         <If when={error()}>
-          {(message) => <Text class="text-sm text-destructive">{message()}</Text>}
+          {(message) => <Text class="pb-2.5 text-xs text-destructive">{message()}</Text>}
         </If>
 
+        <View class="min-h-[52px] flex-row items-center justify-between gap-4 py-2.5">
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text class="text-sm font-medium text-foreground">Daemon logs</Text>
+            <Text class="text-xs text-muted-foreground">
+              {status()?.dataDir ? `${status()?.dataDir}/daemon.log` : "View recent daemon output."}
+            </Text>
+          </View>
+          <Button size="sm" variant="outline" onPress={() => void showLog()}>
+            {log() === null ? "View logs" : "Hide logs"}
+          </Button>
+        </View>
+
         <If when={log() !== null}>
-          <View class="gap-2 rounded-md bg-muted p-3">
+          <View class="mb-2.5 gap-2 rounded-xl bg-muted p-3">
             <View class="flex-row items-center justify-between gap-2">
-              <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">
+              <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
                 {`${status()?.dataDir ?? ""}/daemon.log`}
               </Text>
               <Button
@@ -227,13 +252,15 @@ export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
               </Button>
             </View>
             <Scroll class="max-h-[240px]">
-              <Text class="text-xs text-foreground">{log() || "The log is empty."}</Text>
+              <Text class="font-mono text-xs text-foreground">{log() || "The log is empty."}</Text>
             </Scroll>
           </View>
         </If>
 
-        <View class="flex-row items-center justify-between gap-3">
-          <Text class="text-sm text-foreground">Manage built-in daemon</Text>
+        <View class="min-h-[52px] flex-row items-center justify-between gap-4 py-2.5">
+          <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">
+            Manage built-in daemon
+          </Text>
           <Switch
             checked={settings()?.enabled ?? false}
             disabled={busy()}
@@ -241,8 +268,10 @@ export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
             onCheckedChange={toggleManaged}
           />
         </View>
-        <View class="flex-row items-center justify-between gap-3">
-          <Text class="text-sm text-foreground">Keep running after quit</Text>
+        <View class="min-h-[52px] flex-row items-center justify-between gap-4 py-2.5">
+          <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">
+            Keep running after quit
+          </Text>
           <Switch
             checked={settings()?.keepRunningAfterQuit ?? false}
             disabled={busy()}
@@ -292,9 +321,9 @@ function ListenRow(props: { listen: string; disabled: boolean; onSave: (listen: 
     if (next !== props.listen) props.onSave(next);
   };
   return (
-    <View class="flex-row items-center justify-between gap-3">
-      <Text class="text-sm text-foreground">Listen address</Text>
-      <View class="flex-row items-center gap-2">
+    <View class="min-h-[52px] flex-row flex-wrap items-center justify-between gap-3 py-2.5">
+      <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">Listen address</Text>
+      <View class="shrink-0 flex-row items-center gap-2">
         <Input
           size="sm"
           class="w-[180px]"

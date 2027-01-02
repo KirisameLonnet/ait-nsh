@@ -8,7 +8,7 @@ import { AitStoreContext } from "@/contracts";
 import { HostBadgeChip } from "@/hosts";
 import { tooltipBubble } from "@/ui";
 
-import { SettingsCard, SettingsDivider, SettingsRow } from "../settings-ui";
+import { SettingsGroup, SettingsRow, settingsCardPadX } from "../settings-ui";
 import {
   HOST_BADGE_DISPLAYS,
   HOST_BADGE_LABELS,
@@ -101,14 +101,12 @@ export function AppearanceCard(props: { readonly serverId: string }) {
 
   return (
     <View class="gap-2">
-      <Text class="text-sm font-semibold text-foreground">Name and badge</Text>
-      <SettingsCard class="px-5 py-1">
+      <SettingsGroup title="Name and badge">
         <SettingsRow
           title="Name"
           description={host()?.name ?? props.serverId}
           trailing={<HostName serverId={props.serverId} />}
         />
-        <SettingsDivider />
         <SettingsRow
           title="Host badge"
           trailing={
@@ -124,7 +122,6 @@ export function AppearanceCard(props: { readonly serverId: string }) {
           }
         />
         <If when={badgeDisplay() !== "hidden"}>
-          <SettingsDivider />
           <SettingsRow
             title="Badge color"
             trailing={
@@ -136,12 +133,11 @@ export function AppearanceCard(props: { readonly serverId: string }) {
             }
           />
         </If>
-        <SettingsDivider />
         <View
-          class="flex-col items-start gap-1 py-3"
+          class="min-h-[52px] flex-col items-start justify-center gap-1 py-2.5"
           testID="host-appearance-preview"
         >
-          <Text class="line-clamp-1 text-sm text-muted-foreground">Example workspace</Text>
+          <Text class="line-clamp-1 text-xs text-muted-foreground">Example workspace</Text>
           <If
             when={badgeDisplay() !== "hidden"}
             else={<Text class="text-xs text-muted-foreground">Hidden</Text>}
@@ -155,9 +151,11 @@ export function AppearanceCard(props: { readonly serverId: string }) {
             />
           </If>
         </View>
-      </SettingsCard>
+      </SettingsGroup>
       <If when={saveError()}>
-        {(message) => <Text class="text-xs text-destructive">{message()}</Text>}
+        {(message) => (
+          <Text class={`${settingsCardPadX()} text-xs text-destructive`}>{message()}</Text>
+        )}
       </If>
     </View>
   );

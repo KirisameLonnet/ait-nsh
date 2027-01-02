@@ -17,8 +17,12 @@ import {
 } from "@/ui";
 
 import { HostSync } from "../HostSync";
-import { HostCard, HostRow } from "./common";
-import { SettingsDivider } from "../settings-ui";
+import {
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPageBody,
+  SettingsRow,
+} from "../settings-ui";
 
 interface RemoveHostTarget {
   readonly serverId: string;
@@ -46,7 +50,9 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
     if (!sharing || !online() || isGuestHost(host())) return;
     void sharing.listShares(serverId).then(
       (listed) => {
-        if (seq === reading) shared.set(listed.shares.filter((one) => one.state !== "revoked").length);
+        if (seq === reading) {
+          shared.set(listed.shares.filter((one) => one.state !== "revoked").length);
+        }
       },
       () => {}, // Unread is not zero: nothing is shown.
     );
@@ -69,75 +75,73 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
   };
 
   return (
-    <View class="gap-7">
-      <If when={host()}>
+    <SettingsPageBody>
+      <If
+        when={host()}
+        else={
+          <SettingsGroup title="Connections" bare>
+            <SettingsEmpty message="Select a host." />
+          </SettingsGroup>
+        }
+      >
         {(h) => (
-          <View class="gap-5">
-            <HostCard class="gap-4 p-5">
-              <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-sm font-semibold text-foreground">
-                  Endpoints ({h().endpoints.length})
-                </Text>
-              </View>
-
+          <SettingsPageBody>
+            <SettingsGroup title={`Endpoints (${h().endpoints.length})`}>
               <Each of={h().endpoints} key={(ep) => ep.id}>
                 {(ep) => (
-                  <View class="flex-row items-center justify-between gap-2 py-1">
-                    <View class="min-w-0 flex-1">
-                      <Text class="truncate text-xs font-medium text-foreground">{ep().label}</Text>
-                      <Text class="truncate text-xs text-muted-foreground">
-                        {ep().uri ?? ep().kind}
-                      </Text>
-                    </View>
-                    <View class="flex-row items-center gap-1.5">
-                      <If when={ep().latencyMs != null}>
-                        <Badge size="sm" variant="outline">
-                          {`${ep().latencyMs}ms`}
-                        </Badge>
-                      </If>
+                  <SettingsRow
+                    title={ep().label}
+                    badge={
                       <If when={ep().active}>
-                        <Badge size="sm" variant="outline">
-                          Active
-                        </Badge>
+                        <Badge size="sm">Active</Badge>
                       </If>
-                    </View>
-                  </View>
+                    }
+                    description={ep().uri ?? ep().kind}
+                    wrapDescription
+                    trailing={
+                      <If when={ep().latencyMs != null}>
+                        <Text
+                          class="text-xs text-muted-foreground"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {`${ep().latencyMs} ms`}
+                        </Text>
+                      </If>
+                    }
+                  />
                 )}
               </Each>
-            </HostCard>
+            </SettingsGroup>
 
-            <HostCard class="px-5 py-2">
+            <SettingsGroup title="Sync & sharing">
               <HostSync
                 serverId={props.serverId}
                 name={h().name}
                 online={store.hostSnapshot(props.serverId)?.status === "online"}
               />
               <If when={!isGuestHost(h())}>
-                <SettingsDivider />
-                <HostRow
+                <SettingsRow
                   title="Host sharing"
+                  badge={
+                    <If when={shared()}>
+                      {(count) => <Badge size="sm">{`${count()} shared`}</Badge>}
+                    </If>
+                  }
+                  description="Manage people and groups with access to this Host."
+                  wrapDescription
                   trailing={
-                    <View class="flex-row items-center gap-2">
-                      <If when={shared()}>
-                        {(count) => (
-                          <Badge size="sm" variant="outline">
-                            {`${count()} shared`}
-                          </Badge>
-                        )}
-                      </If>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        accessibilityLabel="Manage host sharing"
-                        onPress={() => sharingOpenSig.set(true)}
-                      >
-                        Manage
-                      </Button>
-                    </View>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      accessibilityLabel="Manage host sharing"
+                      onPress={() => sharingOpenSig.set(true)}
+                    >
+                      Manage
+                    </Button>
                   }
                 />
               </If>
-            </HostCard>
+            </SettingsGroup>
 
             <If when={!isGuestHost(h())}>
               <HostSharingSheet
@@ -148,31 +152,41 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
               />
             </If>
 
-            <HostCard class="gap-2 p-5">
-              <View class="flex-row items-center justify-between">
-                <Text class="text-sm font-medium text-destructive">
-                  {isBuiltIn() ? "Remove localhost connection" : "Remove host"}
-                </Text>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onPress={() =>
-                    removeConfirmSig.set({
-                      serverId: h().id,
-                      name: h().name,
-                      isBuiltIn: isBuiltIn(),
-                      stopsDaemon: stopsDaemon(),
-                    })
-                  }
-                >
-                  Remove
-                </Button>
-              </View>
+            <SettingsGroup title="Danger zone">
+              <SettingsRow
+                title={isBuiltIn() ? "Remove localhost connection" : "Remove host"}
+                description={
+                  isBuiltIn()
+                    ? "Turns off built-in daemon management on this machine."
+                    : "Removes this host from your client without modifying the daemon."
+                }
+                wrapDescription
+                trailing={
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onPress={() =>
+                      removeConfirmSig.set({
+                        serverId: h().id,
+                        name: h().name,
+                        isBuiltIn: isBuiltIn(),
+                        stopsDaemon: stopsDaemon(),
+                      })
+                    }
+                  >
+                    Remove
+                  </Button>
+                }
+              />
               <If when={removeError()}>
-                {(message) => <Text class="text-sm text-destructive">{message()}</Text>}
+                {(message) => (
+                  <View class="pb-2.5">
+                    <Text class="text-xs text-destructive">{message()}</Text>
+                  </View>
+                )}
               </If>
-            </HostCard>
-          </View>
+            </SettingsGroup>
+          </SettingsPageBody>
         )}
       </If>
 
@@ -206,6 +220,6 @@ export function HostConnectionsSettingsPage(props: { readonly serverId: string }
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </View>
+    </SettingsPageBody>
   );
 }

@@ -1,12 +1,15 @@
 // The original app's workspaces page: auto-archiving and how the Host creates worktrees.
 
-import { computed, Text, View } from "nsh";
+import { computed, Text } from "nsh";
 
-
-import { ConfigGate, HostCard, HostRow, SwitchRow } from "./common";
-import { ChoiceSelect } from "./select";
+import {
+  SettingsChoiceRow,
+  SettingsGroup,
+  SettingsPageBody,
+  settingsCardPadX,
+} from "../settings-ui";
+import { ConfigGate, SwitchRow } from "./common";
 import { useDaemonConfig } from "./state";
-import { SettingsDivider } from "../settings-ui";
 
 const WORKTREE_COMMANDS = [
   { value: "worktree", label: "Git (default)" },
@@ -20,45 +23,44 @@ export function HostWorkspacesSettingsPage(props: { readonly serverId: string })
   // A value set in the Host's file without an option here shows by its name.
   const options = computed(() => {
     const value = subcommand();
-    if (value === undefined || WORKTREE_COMMANDS.some((one) => one.value === value)) return WORKTREE_COMMANDS;
+    if (value === undefined || WORKTREE_COMMANDS.some((one) => one.value === value)) {
+      return WORKTREE_COMMANDS;
+    }
     return [...WORKTREE_COMMANDS, { value, label: value }];
   });
 
   return (
-    <View class="gap-7">
+    <SettingsPageBody>
       <ConfigGate config={host} unavailable="Connect to this host to manage workspaces">
-        <HostCard class="px-5 py-2">
+        <SettingsGroup title="Workspaces">
           <SwitchRow
             title="Archive merged PR workspaces"
-            description="Automatically archive clean Ait workspaces after their pull request is merged"
+            description="Automatically archive clean Ait workspaces after their pull request is merged."
+            wrapDescription
             label="Archive merged PR workspaces"
             checked={host.config()?.autoArchiveAfterMerge === true}
             disabled={host.writer.busy()}
-            onChange={(next) => void host.patch("Unable to update workspaces", { autoArchiveAfterMerge: next })}
+            onChange={(next) =>
+              void host.patch("Unable to update workspaces", { autoArchiveAfterMerge: next })
+            }
           />
           <If when={subcommand() !== undefined}>
-            <SettingsDivider />
-            <HostRow
+            <SettingsChoiceRow
               title="Git worktrees"
-              description="How worktrees are created and managed"
-              trailing={
-                <View class="w-48">
-                  <ChoiceSelect
-                    label="Git worktrees"
-                    value={subcommand() ?? null}
-                    options={options()}
-                    disabled={host.writer.busy()}
-                    onChange={(next) => void host.patch("Unable to update workspaces", { gitWorktreeSubcommand: next })}
-                  />
-                </View>
+              description="How worktrees are created and managed."
+              value={subcommand() ?? ""}
+              options={options()}
+              disabled={host.writer.busy()}
+              onChange={(next) =>
+                void host.patch("Unable to update workspaces", { gitWorktreeSubcommand: next })
               }
             />
           </If>
-        </HostCard>
+        </SettingsGroup>
         <If when={host.writer.busy()}>
-          <Text class="text-xs text-muted-foreground">Saving...</Text>
+          <Text class={`${settingsCardPadX()} text-xs text-muted-foreground`}>Saving…</Text>
         </If>
       </ConfigGate>
-    </View>
+    </SettingsPageBody>
   );
 }
