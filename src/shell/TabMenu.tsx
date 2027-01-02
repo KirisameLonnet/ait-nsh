@@ -7,9 +7,15 @@ import {
   normalizeWorkDetailLevel,
   WORK_DETAIL_LEVELS,
   type OpenWorkspacePanel,
+  type PanelHostZone,
 } from "@/contracts";
 import { isReadOnly } from "@/panels/files";
-import { RenameTerminalDialog, shownTerminal, TerminalRenamePortContext } from "@/panels/terminal";
+import {
+  RenameTerminalDialog,
+  shownTerminal,
+  terminalActionsFor,
+  TerminalRenamePortContext,
+} from "@/panels/terminal";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
 import {
   resolveEffectiveWorkDetailLevel,
@@ -39,8 +45,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  ExternalLinkIcon,
   FileDiffIcon,
   FilesIcon,
+  GitPullRequestIcon,
   GlobeIcon,
   Icon,
   Input,
@@ -56,19 +64,28 @@ import {
   MenuSubContent,
   MenuSubTrigger,
   MenuTrigger,
+  PanelRightIcon,
   PencilIcon,
   RotateCwIcon,
   Rows2Icon,
+  SearchIcon,
   SlidersIcon,
   SquarePenIcon,
   SquareTerminalIcon,
   StickyNoteIcon,
+  Trash2Icon,
   WrenchIcon,
   toast,
   tooltipBubble,
 } from "@/ui";
 
-import { endingTerminal, isWorkingRootAgent, notepadAvailable, useShell } from "./actions";
+import {
+  endingTerminal,
+  isArchivingWorkingRootAgent,
+  isWorkspaceGit,
+  notepadAvailable,
+  useShell,
+} from "./actions";
 import { panelTitle } from "./PanelHost";
 import {
   closeConfirm,
@@ -200,7 +217,8 @@ export function TabBarOverflowMenu(props: {
     <Menu>
       <MenuTrigger
         variant="ghost"
-        size="md"
+        size="sm"
+        class="h-6 w-6 min-w-0 p-0"
         icon={IconEllipsis}
         accessibilityLabel="More actions"
         tooltip={tooltipBubble("More actions")}
@@ -214,16 +232,10 @@ export function TabBarOverflowMenu(props: {
             </>
           )}
         </If>
-        <MenuItem
-          icon={Columns2Icon}
-          onSelect={() => props.onSplitRight()}
-        >
+        <MenuItem icon={Columns2Icon} onSelect={() => props.onSplitRight()}>
           Split pane right
         </MenuItem>
-        <MenuItem
-          icon={Rows2Icon}
-          onSelect={() => props.onSplitDown()}
-        >
+        <MenuItem icon={Rows2Icon} onSelect={() => props.onSplitDown()}>
           Split pane down
         </MenuItem>
       </MenuContent>
@@ -231,18 +243,21 @@ export function TabBarOverflowMenu(props: {
   );
 }
 
-/** Items of a tab's context menu, aligned to upstream `workspace-tab-menu.ts`. */
+/** Items of a tab's context menu, aligned to upstream `workspace-tab-menu.ts` plus WM placement & terminal actions. */
 export function TabMenuItems(props: {
   panel: OpenWorkspacePanel;
   siblings: readonly OpenWorkspacePanel[];
   /** The tabs are listed top to bottom (the phone's switcher). */
   vertical?: boolean;
+  /** The dock region currently hosting this tab (desktop WM actions). */
+  region?: PanelHostZone;
 }) {
   const shell = useShell();
   const agentId = () =>
     props.panel.target.kind === "agent" ? props.panel.target.agentId : undefined;
   const terminal = () => shownTerminal(props.panel);
   const terminalId = () => terminal()?.id;
+  const termActions = () => terminalActionsFor(props.panel);
   const mayRenameTerminal = () =>
     terminalId() != null &&
     !isReadOnly(shell.store, props.panel.workspaceId, "terminal.rename.request");
@@ -252,14 +267,29 @@ export function TabMenuItems(props: {
     shell.store.workspaceById(props.panel.workspaceId, props.panel.serverId)?.path;
   const filePaths = () => {
     const path = filePath();
-    return path ? resolveTabFilePaths(path, workspaceRoot()) : { absolutePath: null, relativePath: null };
+    return path
+      ? resolveTabFilePaths(path, workspaceRoot())
+      : { absolutePath: null, relativePath: null };
   };
   const agent = () => {
     const id = agentId();
     return id ? shell.store.agentById(id, props.panel.serverId) : undefined;
   };
   const index = () => props.siblings.findIndex((p) => p.panelId === props.panel.panelId);
+  const isClosable = (panel: OpenWorkspacePanel) =>
+    shell.registry.get(panel.target.kind)?.closable !== false;
+  const canCloseSelf = () => isClosable(props.panel);
+  const canCloseLeft = () =>
+    index() > 0 && props.siblings.slice(0, index()).some(isClosable);
+  const canCloseRight = () =>
+    index() >= 0 &&
+    index() < props.siblings.length - 1 &&
+    props.siblings.slice(index() + 1).some(isClosable);
+  const canCloseOthers = () =>
+    props.siblings.some((p) => p.panelId !== props.panel.panelId && isClosable(p));
   const canRename = () => agentId() != null || mayRenameTerminal();
+  const desktopWm = () => !props.vertical && shell.mode() === "desktop";
+  const inRightDock = () => (props.region ?? props.panel.zone) === "right";
 
   const copyResumeCommand = (id: string) => {
     const cmd = shell.store.agentById(id, props.panel.serverId)?.resumeCommand;
@@ -306,7 +336,11 @@ export function TabMenuItems(props: {
       <If when={agentId()}>
         {(id) => (
           <>
-            <MenuItem icon={CopyIcon} onSelect={() => copyResumeCommand(id())}>
+            <MenuItem
+              icon={CopyIcon}
+              disabled={!agent()?.resumeCommand}
+              onSelect={() => copyResumeCommand(id())}
+            >
               Copy resume command
             </MenuItem>
             <MenuItem
@@ -321,13 +355,37 @@ export function TabMenuItems(props: {
       </If>
       <If when={terminalId()}>
         {(id) => (
-          <MenuItem
-            icon={CopyIcon}
-            hint={id().slice(0, 7)}
-            onSelect={() => copyText(id(), "Terminal ID")}
-          >
-            Copy terminal id
-          </MenuItem>
+          <>
+            <MenuItem
+              icon={CopyIcon}
+              hint={id().slice(0, 7)}
+              onSelect={() => copyText(id(), "Terminal ID")}
+            >
+              Copy terminal id
+            </MenuItem>
+            <If when={termActions()}>
+              {(actions) => (
+                <>
+                  <MenuItem icon={SearchIcon} onSelect={() => actions().openFind()}>
+                    Find
+                  </MenuItem>
+                  <If when={!actions().readOnly()}>
+                    <MenuItem icon={CopyIcon} onSelect={() => void actions().paste()}>
+                      Paste
+                    </MenuItem>
+                  </If>
+                  <MenuItem icon={ExternalLinkIcon} onSelect={() => void actions().openLinks()}>
+                    Links
+                  </MenuItem>
+                  <If when={!actions().readOnly()}>
+                    <MenuItem icon={Trash2Icon} onSelect={() => actions().clear()}>
+                      Clear
+                    </MenuItem>
+                  </If>
+                </>
+              )}
+            </If>
+          </>
         )}
       </If>
       <If when={filePath() != null}>
@@ -362,23 +420,40 @@ export function TabMenuItems(props: {
           <MenuSeparator />
         </>
       </If>
+      <If when={desktopWm()}>
+        <>
+          <MenuItem
+            icon={inRightDock() ? Columns2Icon : PanelRightIcon}
+            onSelect={() => shell.movePanelToZone(props.panel, inRightDock() ? "center" : "right")}
+          >
+            {inRightDock() ? "Move to main" : "Move to side"}
+          </MenuItem>
+          <MenuItem icon={Columns2Icon} onSelect={() => shell.splitTab(props.panel, "right")}>
+            Split right
+          </MenuItem>
+          <MenuItem icon={Rows2Icon} onSelect={() => shell.splitTab(props.panel, "down")}>
+            Split down
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      </If>
       <MenuItem
         icon={ArrowLeftToLineIcon}
-        disabled={index() <= 0}
+        disabled={!canCloseLeft()}
         onSelect={() => shell.requestClose(props.siblings.slice(0, index()))}
       >
         {props.vertical ? "Close tabs above" : "Close to the left"}
       </MenuItem>
       <MenuItem
         icon={ArrowRightToLineIcon}
-        disabled={index() >= props.siblings.length - 1}
+        disabled={!canCloseRight()}
         onSelect={() => shell.requestClose(props.siblings.slice(index() + 1))}
       >
         {props.vertical ? "Close tabs below" : "Close to the right"}
       </MenuItem>
       <MenuItem
         icon={CopyXIcon}
-        disabled={props.siblings.length <= 1}
+        disabled={!canCloseOthers()}
         onSelect={() =>
           shell.requestClose(props.siblings.filter((p) => p.panelId !== props.panel.panelId))
         }
@@ -396,70 +471,106 @@ export function TabMenuItems(props: {
           </MenuItem>
         )}
       </If>
-      <MenuItem icon={CloseIcon} onSelect={() => shell.requestClose([props.panel])}>
+      <MenuItem
+        icon={CloseIcon}
+        disabled={!canCloseSelf()}
+        onSelect={() => {
+          if (canCloseSelf()) shell.requestClose([props.panel]);
+        }}
+      >
         Close
       </MenuItem>
     </>
   );
 }
 
-export function NewTabMenu(props: { anchorPanelId?: string }) {
+export function NewTabMenu(props: { anchorPanelId?: string; zone?: PanelHostZone }) {
   const shell = useShell();
   const experimental = () => shell.store.settings().experimentalFeatures;
+  const gitWorkspace = () => isWorkspaceGit(shell.store);
   const profiles = () => {
     const serverId = shell.store.activeServerId();
     return serverId ? shell.store.terminalProfiles(serverId) : [];
   };
+  const menuKey = () => props.anchorPanelId ?? (props.zone ? `zone:${props.zone}` : "");
+  const openInGroup = (target: Parameters<typeof shell.open>[0]) =>
+    shell.open(
+      target,
+      props.zone,
+      props.anchorPanelId ? { anchorPanelId: props.anchorPanelId } : undefined,
+    );
+
   return (
     <Menu
-      open={tabMenuAnchor() === (props.anchorPanelId ?? "")}
-      onOpenChange={(open) => setTabMenuAnchor(open ? (props.anchorPanelId ?? "") : null)}
+      open={tabMenuAnchor() === menuKey()}
+      onOpenChange={(open) => setTabMenuAnchor(open ? menuKey() : null)}
     >
-      <MenuTrigger variant="ghost" size="md" icon={IconPlus} accessibilityLabel="New tab" />
+      <MenuTrigger
+        variant="ghost"
+        size="sm"
+        class="h-6 w-6 min-w-0 p-0"
+        icon={IconPlus}
+        accessibilityLabel="New tab"
+      />
       <MenuContent align="end">
-        <MenuItem icon={SquarePenIcon} onSelect={() => shell.newDraft(props.anchorPanelId)}>
+        <MenuItem
+          icon={SquarePenIcon}
+          onSelect={() => shell.newDraft(props.anchorPanelId, props.zone)}
+        >
           Agent
         </MenuItem>
         <If when={experimental()}>
           <MenuItem
             icon={BotIcon}
+            disabled={!shell.store.activeWorkspaceId()}
             onSelect={() => {
               const workspaceId = shell.store.activeWorkspaceId();
               const serverId = shell.store.activeServerId() ?? undefined;
-              if (workspaceId) shell.open({ kind: "bots", workspaceId, serverId }, "center");
+              if (workspaceId) openInGroup({ kind: "bots", workspaceId, serverId });
             }}
           >
             Bot
           </MenuItem>
         </If>
         <If when={notepadAvailable(shell.store)}>
-          <MenuItem icon={StickyNoteIcon} onSelect={() => shell.open({ kind: "notebook" })}>
+          <MenuItem icon={StickyNoteIcon} onSelect={() => openInGroup({ kind: "notebook" })}>
             Notepad
           </MenuItem>
         </If>
         <MenuItem
           icon={SquareTerminalIcon}
-          onSelect={() => shell.open({ kind: "terminal", terminalId: `${Date.now()}` })}
+          onSelect={() => openInGroup({ kind: "terminal", terminalId: `${Date.now()}` })}
         >
           Terminal
         </MenuItem>
-        <MenuItem icon={FileDiffIcon} onSelect={() => shell.open({ kind: "changes_tree" })}>
-          Changes
-        </MenuItem>
-        <MenuItem icon={FilesIcon} onSelect={() => shell.open({ kind: "files" })}>
+        <If when={gitWorkspace()}>
+          <MenuItem icon={FileDiffIcon} onSelect={() => openInGroup({ kind: "changes_tree" })}>
+            Changes
+          </MenuItem>
+        </If>
+        <MenuItem icon={FilesIcon} onSelect={() => openInGroup({ kind: "files" })}>
           Files
         </MenuItem>
+        <If when={gitWorkspace()}>
+          <MenuItem
+            icon={GitPullRequestIcon}
+            onSelect={() => openInGroup({ kind: "pull_request" })}
+          >
+            Pull request
+          </MenuItem>
+        </If>
         <MenuItem
           icon={GlobeIcon}
-          onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}
+          onSelect={() => openInGroup({ kind: "browser", browserId: `${Date.now()}` })}
         >
           Browser
         </MenuItem>
         <MenuItem
           icon={WrenchIcon}
+          disabled={!shell.store.activeWorkspaceId()}
           onSelect={() => {
             const workspaceId = shell.store.activeWorkspaceId();
-            if (workspaceId) shell.open({ kind: "setup", workspaceId }, "center");
+            if (workspaceId) openInGroup({ kind: "setup", workspaceId });
           }}
         >
           Setup
@@ -473,7 +584,7 @@ export function NewTabMenu(props: { anchorPanelId?: string }) {
                 <MenuItem
                   icon={SquareTerminalIcon}
                   onSelect={() =>
-                    shell.open({ kind: "terminal", terminalId: `${profile().id}-${Date.now()}` })
+                    openInGroup({ kind: "terminal", terminalId: `${profile().id}-${Date.now()}` })
                   }
                 >
                   {profile().name}
@@ -505,7 +616,7 @@ export function TabDialogs() {
     });
   };
   const working = () =>
-    (closeConfirm() ?? []).filter((p) => isWorkingRootAgent(shell.store, p)).length;
+    (closeConfirm() ?? []).filter((p) => isArchivingWorkingRootAgent(shell.store, p, shell.mode())).length;
   const ending = () =>
     (closeConfirm() ?? []).filter((p) => endingTerminal(shell.store, p) !== undefined).length;
   const closeTitle = () => {

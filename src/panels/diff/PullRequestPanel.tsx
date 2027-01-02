@@ -933,7 +933,8 @@ export function PullRequestPanel(props: { ctx: PanelRenderContext }) {
 
 export const pullRequestPanelRegistration: PanelRegistration<"pull_request"> = {
   kind: "pull_request",
-  allowedZones: ["right", "center"],
+  allowedZones: ["right", "center", "bottom"],
+  defaultZone: "right",
   singleton: true,
   closable: true,
   compactSheet: { openAsTab: true },

@@ -389,7 +389,7 @@ export function SettingsShell(props: SettingsShellProps) {
 
 export const settingsPanelRegistration: PanelRegistration<"settings"> = {
   kind: "settings",
-  allowedZones: ["center"],
+  allowedZones: ["center", "right", "bottom"],
   singleton: true,
   closable: true,
   title: () => "Settings",

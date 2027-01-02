@@ -220,3 +220,20 @@ fn a_mirrored_session_answers_no_query_and_ctrl_applies_to_one_character() {
     assert_eq!(written, [b"\x03".to_vec(), b"c".to_vec()]);
     assert!(!session.ctrl_armed());
 }
+
+#[test]
+fn same_cell_jitter_on_empty_space_leaves_no_selection() {
+    let (feed, state) = MockTerminalFeed::new();
+    let mut session = TerminalSession::new(100, 13.0, 1.35);
+    session.attach_feed(Box::new(feed), || {});
+    MockTerminalFeed::push_chunk(&state, TerminalChunk::Bytes(b"hello world".to_vec()));
+    session.drain_feed();
+
+    let _ = session.pointer_down(10, 5, false);
+    assert_eq!(session.pointer_move(10, 5), None);
+    assert!(session.selection().is_empty());
+    // Moving across cells begins a real drag selection.
+    let _ = session.pointer_down(0, 0, false);
+    assert_eq!(session.pointer_move(4, 0).as_deref(), Some("hello"));
+    session.pointer_up();
+}

@@ -74,8 +74,9 @@ function actions(shell: ShellActions): Record<string, Action> {
     const current = shell.focusedPanel();
     const saved = hasWorkspace() ? layout() : undefined;
     const group = current && saved && groupOf(saved, current.panelId);
-    const all = shell.centerPanels();
-    if (!group || shell.mode() !== "desktop") return all;
+    const { workspaceId, serverId } = scope();
+    const all = hasWorkspace() ? store.openPanels(workspaceId, serverId) : shell.centerPanels();
+    if (!group || shell.mode() !== "desktop") return shell.centerPanels();
     return group.panels.flatMap((id) => all.find((panel) => panel.panelId === id) ?? []);
   };
 
@@ -98,7 +99,8 @@ function actions(shell: ShellActions): Record<string, Action> {
       const current = shell.focusedPanel();
       const saved = layout();
       const id = current && saved && neighborPanel(saved, current.panelId, direction);
-      const panel = shell.centerPanels().find((p) => p.panelId === id);
+      const { workspaceId, serverId } = scope();
+      const panel = store.openPanels(workspaceId, serverId).find((p) => p.panelId === id);
       if (panel) shell.selectPanel(panel);
     },
   });
@@ -109,7 +111,7 @@ function actions(shell: ShellActions): Record<string, Action> {
       const saved = layout();
       if (!current || !saved) return;
       const next = moveTab(saved, current.panelId, direction);
-      if (next !== saved) setDockLayout(scope().workspaceId, next, scope().serverId);
+      if (next !== saved) setDockLayout(scope().workspaceId, next, scope().serverId, { userEdit: true });
     },
   });
 

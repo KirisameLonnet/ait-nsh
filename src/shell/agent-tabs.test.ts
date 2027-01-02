@@ -71,14 +71,14 @@ describe("terminal tabs of a workspace", () => {
     expect(terminalScope({ ...store, workspaces: () => [] })).toBe("");
   });
 
-  test("an open dock already shows them", () => {
+  test("an already-open terminal tab is not duplicated", () => {
     const opened = emptied();
     const { store, workspaceId, serverId } = opened;
-    store.openWorkspaceTarget({ kind: "terminal", terminalId: "main" }, "center", {
+    store.openWorkspaceTarget({ kind: "terminal", terminalId: "t1" }, "center", {
       serverId,
       workspaceId,
     });
-    openTerminalTabs(store, ["t1"], new Set());
-    expect(terminalsShown(opened)).toEqual(["main"]);
+    openTerminalTabs(store, ["t1", "t2"], new Set());
+    expect(terminalsShown(opened)).toEqual(["t1", "t2"]);
   });
 });

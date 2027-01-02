@@ -17,6 +17,9 @@ import { SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme/surface-gate";
 
 export interface OverflowTextProps {
   readonly text: string;
+  readonly testID?: string;
+  /** Called whenever the measured natural single-line width of `text` changes. */
+  readonly onNaturalWidth?: (width: number) => void;
   readonly class?: string;
   readonly style?: TextStyle;
   /** Plays one gentle scroll pass when text overflows and `reduceMotion()` is false. Default `true`. */
@@ -217,6 +220,7 @@ export function OverflowText(props: OverflowTextProps) {
 
   return (
     <View
+      testID={props.testID}
       class={props.shrink ? "relative min-w-0 shrink overflow-hidden" : "relative min-w-0 flex-1 overflow-hidden"}
       style={{
         flexShrink: 1,
@@ -263,7 +267,10 @@ export function OverflowText(props: OverflowTextProps) {
           ]}
           onLayout={(e) => {
             const w = Math.ceil(e.bounds.size.width);
-            if (w > 0 && w !== contentWidth()) contentWidth.set(w);
+            if (w > 0 && w !== contentWidth()) {
+              contentWidth.set(w);
+              props.onNaturalWidth?.(w);
+            }
           }}
         >
           {props.text}
@@ -287,6 +294,7 @@ export function OverflowText(props: OverflowTextProps) {
       </If>
       <If when={!useMask() && fadeRight()}>
         <View
+          testID={props.testID ? `${props.testID}-fade-end` : undefined}
           style={{
             position: "absolute",
             right: 0,
