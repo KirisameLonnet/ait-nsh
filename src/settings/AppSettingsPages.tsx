@@ -350,7 +350,7 @@ export function AppearanceSettingsPage() {
   const swatchDotStyle = (swatch?: string) => ({
     ...(swatch ? { backgroundColor: swatch } : {}),
     borderWidth: 1,
-    borderColor: withAlpha(String(token("foreground")), 0.32),
+    borderColor: withAlpha(String(token("foreground")), 0.36),
   });
 
   type PaletteCell =
@@ -391,13 +391,15 @@ export function AppearanceSettingsPage() {
         class={`${
           isMobileLayout()
             ? "min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5"
-            : "min-w-0 flex-1 flex-row items-center gap-2.5 rounded-md border px-2.5 py-2"
+            : "min-w-0 flex-1 flex-row items-center gap-2.5 rounded-lg px-2.5 py-2"
         } ${
-          isActive()
-            ? "border-primary bg-ait-selected"
-            : isNarrow()
-              ? "border-transparent bg-card"
-              : "border-ait-divider bg-card hover:bg-ait-hover"
+          isMobileLayout()
+            ? isActive()
+              ? "border-primary bg-ait-selected"
+              : "border-transparent bg-card"
+            : isActive()
+              ? "bg-ait-selected"
+              : "bg-transparent hover:bg-ait-hover"
         }`}
       >
         <View class="h-4 w-4 shrink-0 rounded-full" style={swatchDotStyle(preset.swatch)} />
@@ -419,13 +421,15 @@ export function AppearanceSettingsPage() {
       class={`${
         isMobileLayout()
           ? "min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5"
-          : "min-w-0 flex-1 flex-row items-center gap-2.5 rounded-md border px-2.5 py-2"
+          : "min-w-0 flex-1 flex-row items-center gap-2.5 rounded-lg px-2.5 py-2"
       } ${
-        activeThemeId() === SYSTEM_THEME_ID
-          ? "border-primary bg-accent"
-          : isNarrow()
-            ? "border-transparent bg-card"
-            : "border-ait-divider bg-card hover:bg-ait-hover"
+        isMobileLayout()
+          ? activeThemeId() === SYSTEM_THEME_ID
+            ? "border-primary bg-accent"
+            : "border-transparent bg-card"
+          : activeThemeId() === SYSTEM_THEME_ID
+            ? "bg-ait-selected"
+            : "bg-transparent hover:bg-ait-hover"
       }`}
     >
       <View
@@ -482,7 +486,7 @@ export function AppearanceSettingsPage() {
 
       <If when={importErrorSig()}>
         {(err) => (
-          <View class={`rounded-md bg-card p-2.5 ${isNarrow() ? "" : "border border-destructive"}`}>
+          <View class="rounded-md bg-muted p-2.5">
             <Text class="text-xs text-destructive">{err()}</Text>
           </View>
         )}
@@ -535,7 +539,7 @@ export function AppearanceSettingsPage() {
 
         <If when={lastThemeError()}>
           {(err) => (
-            <View class={`rounded-md p-2.5 ${isNarrow() ? "" : "border border-destructive bg-ait-card-header"}`}>
+            <View class="rounded-md bg-muted p-2.5">
               <Text class="text-xs text-destructive">{err()}</Text>
             </View>
           )}
@@ -543,7 +547,7 @@ export function AppearanceSettingsPage() {
 
         <If when={lastThemeContrastWarning()}>
           {(warn) => (
-            <View class={`rounded-md p-2.5 ${isNarrow() ? "" : "border border-warning bg-ait-card-header"}`}>
+            <View class="rounded-md bg-muted p-2.5">
               <Text class="text-xs text-warning">{warn()}</Text>
             </View>
           )}
@@ -551,7 +555,7 @@ export function AppearanceSettingsPage() {
 
         <If when={importSuccessSig()}>
           {(msg) => (
-            <View class={`rounded-md p-2.5 ${isNarrow() ? "" : "border border-success bg-muted"}`}>
+            <View class="rounded-md bg-muted p-2.5">
               <Text class="text-xs text-success">{msg()}</Text>
             </View>
           )}

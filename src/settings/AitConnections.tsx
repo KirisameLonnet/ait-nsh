@@ -5,7 +5,7 @@
 
 import { computed, Loading, resource, signal, Text, token, View } from "nsh";
 
-import { Badge, Button, Input, PasswordInput, Separator, Spinner, Switch } from "@/ui";
+import { Badge, Button, Input, PasswordInput, Spinner, Switch } from "@/ui";
 
 import { errorText, type ModelConnection, type ModelConnectionApi, type ModelConnectionInput, useProvidersPort } from "./providers-port";
 
@@ -227,9 +227,7 @@ export function AitConnections(props: AitConnectionsProps) {
         </If>
       </Loading>
 
-      <Separator />
-
-      <Text class="text-xs font-semibold text-muted-foreground">{editingId() ? "Edit connection" : "Add model provider"}</Text>
+      <Text class="pt-3 text-xs font-semibold text-muted-foreground">{editingId() ? "Edit connection" : "Add model provider"}</Text>
       <View class="flex-row flex-wrap gap-2">
         <Each of={API_CHOICES} key={(choice) => choice.id}>
           {(choice) => (

@@ -31,7 +31,6 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  FloatingChrome,
   Icon,
   IconButton,
   Input,
@@ -1002,8 +1001,8 @@ export function BrowserPanel(props: BrowserPanelProps) {
         if (e.bounds.size.width > 0 && e.bounds.size.height > 0) onScreen();
       }}
     >
-      {/* Safari / Arc Quiet Top Bar (Surface-gated: Apple Liquid Glass / Non-Apple crisp 1px flat) */}
-      <FloatingChrome chromeRole="header" class="relative z-10 px-3 py-2">
+      {/* Safari / Arc Quiet Top Bar */}
+      <View class="relative z-10 bg-background px-3 py-2">
         <View class="flex-row items-center gap-3">
           {/* Left: Pure Icon Navigation */}
           <View class="flex-row items-center gap-1">
@@ -1264,14 +1263,14 @@ export function BrowserPanel(props: BrowserPanelProps) {
         <If when={loadingSig()}>
           <View class="absolute right-0 bottom-0 left-0 h-0.5 bg-primary" />
         </If>
-      </FloatingChrome>
+      </View>
 
       {/* Slim Inspect Mode Bar */}
       <If when={inspectingSig()}>
         <SpringReveal
           from="down"
           distance={6}
-          class="flex-row items-center justify-between border-b border-border bg-accent px-3 py-1.5"
+          class="flex-row items-center justify-between bg-accent px-3 py-1.5"
         >
           <View class="flex-row items-center gap-2">
             <View class="h-1.5 w-1.5 rounded-full bg-primary" />

@@ -34,7 +34,12 @@ const PHASES: Record<DaemonStatus["phase"], string> = {
 
 type Confirmation = "stop" | "restart" | "pause";
 
-export function LocalDaemonCard() {
+export interface LocalDaemonCardProps {
+  /** Renders without an outer card frame when embedded inside a framed settings surface. */
+  readonly bare?: boolean;
+}
+
+export function LocalDaemonCard(props: LocalDaemonCardProps = {}) {
   const daemon = useLocalDaemon();
   const busy = signal(false);
   const error = signal<string | null>(null);
@@ -130,12 +135,14 @@ export function LocalDaemonCard() {
         class={
           isMobileLayout()
             ? "w-full gap-4 rounded-[20px] border border-border bg-card p-5"
-            : "w-full gap-4 rounded-lg border border-border bg-card p-5"
+            : props.bare
+              ? "w-full gap-4 py-1"
+              : "w-full gap-4 rounded-lg border border-border bg-card p-5"
         }
       >
         <View class="flex-row flex-wrap items-center justify-between gap-2">
           <View class="gap-0.5">
-            <Text class="text-sm font-medium text-foreground">Daemon</Text>
+            <Text class={`text-sm text-foreground ${props.bare ? "font-semibold" : "font-medium"}`}>Daemon</Text>
             <Text class="text-xs text-muted-foreground">
               {PHASES[status()?.phase ?? "stopped"]}
               {status()?.pid != null ? ` · PID ${status()?.pid}` : ""}

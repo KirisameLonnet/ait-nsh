@@ -3,7 +3,6 @@
 import { computed, effect, horizontalSizeClass, type JSX, type Resource, signal, Text, token, View } from "nsh";
 import { AlertDialog, type DiffAnnotation, type DiffViewRef } from "nsh/base";
 
-import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -244,7 +243,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
 
   return (
     <View class="relative min-h-0 flex-1 flex-col bg-background" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <View class={`min-h-11 flex-row items-center gap-1 ${desktopLine("border-b border-border")} px-2.5 py-1.5`}>
+      <View class="min-h-11 flex-row items-center gap-1 px-2.5 py-2">
         <If when={!narrow()}>
           <ToolAction
             icon={FolderTreeIcon}
@@ -329,7 +328,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
       >
         <View class="min-h-0 flex-1 flex-row">
           <If when={!narrow() && showTree()}>
-            <View class="w-64 border-r border-border py-2">
+            <View class="w-64 py-2 pr-2">
               <Files />
             </View>
           </If>

@@ -6,6 +6,7 @@
 import type { JSX } from "nsh";
 import { horizontalSizeClass, signal, Text, token, View } from "nsh";
 
+import { isMobileLayout } from "@/theme";
 import {
   Button,
   ChevronDownIcon,
@@ -49,10 +50,10 @@ export function SettingsCard(props: { readonly class?: string; readonly children
   );
 }
 
-/** The rule between two rows of a narrow pane's group; a wide pane has only the spacing. */
+/** The rule between two rows of a mobile pane's group; desktop separates rows by spacing. */
 export function SettingsDivider() {
   return (
-    <If when={isNarrow()}>
+    <If when={isMobileLayout()}>
       <Separator />
     </If>
   );
