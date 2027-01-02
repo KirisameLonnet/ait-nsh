@@ -325,16 +325,64 @@ describe("shared Git actions model", () => {
     expect(second).toBe(false);
     expect(calls).toBe(1);
 
-    // Check status calls git.refresh and clears the lock.
+    // Check status when git is unavailable or host is offline or refresh fails must stay locked.
+    const errors: string[] = [];
+    const onError = (title: string, description: string) => {
+      errors.push(`${title}: ${description}`);
+    };
+    const noGit = await checkGitWorkspaceStatus({
+      workspaceId: "ws-lost",
+      serverId: "host-1",
+      git: undefined,
+      onError,
+    });
+    expect(noGit).toBe(false);
+    expect(isGitWorkspaceLocked("ws-lost")).toBe(true);
+
     let refreshed = 0;
+    const offlinePort = {
+      host: () => ({ online: false }),
+      async refresh() {
+        refreshed += 1;
+      },
+    } as unknown as GitPort;
+    const offlineCheck = await checkGitWorkspaceStatus({
+      workspaceId: "ws-lost",
+      serverId: "host-1",
+      git: offlinePort,
+      onError,
+    });
+    expect(offlineCheck).toBe(false);
+    expect(refreshed).toBe(0);
+    expect(isGitWorkspaceLocked("ws-lost")).toBe(true);
+
+    const failingPort = {
+      host: () => ({ online: true }),
+      async refresh() {
+        refreshed += 1;
+        throw new Error("refresh failed");
+      },
+    } as unknown as GitPort;
+    const failCheck = await checkGitWorkspaceStatus({
+      workspaceId: "ws-lost",
+      serverId: "host-1",
+      git: failingPort,
+      onError,
+    });
+    expect(failCheck).toBe(false);
+    expect(refreshed).toBe(1);
+    expect(isGitWorkspaceLocked("ws-lost")).toBe(true);
+    expect(errors).toHaveLength(3);
+
+    // Check status calls git.refresh and clears the lock only on success.
     const gitPort = {
       async refresh() {
         refreshed += 1;
       },
     } as unknown as GitPort;
-    const checked = await checkGitWorkspaceStatus({ workspaceId: "ws-lost", git: gitPort });
+    const checked = await checkGitWorkspaceStatus({ workspaceId: "ws-lost", git: gitPort, onError });
     expect(checked).toBe(true);
-    expect(refreshed).toBe(1);
+    expect(refreshed).toBe(2);
     expect(isGitWorkspaceLocked("ws-lost")).toBe(false);
     clearGitWorkspaceState("ws-lost");
   });

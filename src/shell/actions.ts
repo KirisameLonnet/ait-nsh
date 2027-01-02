@@ -16,13 +16,14 @@ import {
 import { toast } from "@/ui";
 
 import { shouldYieldExplorerToNavigation } from "./desktop-layout";
-import { closeDocks, displayedPanels, tabGroups } from "./dock-layout";
+import { closeDocks, displayedPanels, reconcileLayout, splitOff, tabGroups } from "./dock-layout";
 import {
   drawerOpen,
   explorerOpen,
   type ExplorerKind,
   getDockLayout,
   rememberActivePanel,
+  restoreZoomedPane,
   setAnchorPanelId,
   setCloseConfirm,
   setDockLayout,
@@ -52,6 +53,8 @@ export interface ShellActions {
   readonly centerPanels: () => readonly OpenWorkspacePanel[];
   open(target: WorkspaceTabTarget, zone?: PanelHostZone): void;
   newDraft(anchorPanelId?: string): void;
+  /** Splits a new draft off the anchor (or focused) pane, restoring any maximized pane first. */
+  splitPane(direction: "right" | "down", anchorPanelId?: string): void;
   selectPanel(panel: OpenWorkspacePanel): void;
   /** The next or previous tab of the focused pane. */
   cyclePanel(step: 1 | -1): void;
@@ -316,6 +319,28 @@ export function createShellActions(
       batch(() => {
         setAnchorPanelId(anchorPanelId ?? currentPanel()?.panelId ?? null);
         open({ kind: "draft", draftId: `${Date.now()}` }, "center");
+      });
+    },
+    splitPane(direction, anchorPanelId) {
+      if (mode() !== "desktop") return;
+      const scope = activeScope();
+      const anchorId = anchorPanelId ?? focusedPanel()?.panelId;
+      if (!scope || !anchorId) return;
+      const { workspaceId, serverId } = scope;
+      // A maximized pane would cover the new one.
+      restoreZoomedPane(workspaceId, serverId);
+      batch(() => {
+        const before = new Set(store.openPanels(workspaceId, serverId).map((p) => p.panelId));
+        setAnchorPanelId(anchorId);
+        open({ kind: "draft", draftId: `${Date.now()}` }, "center");
+        const nextPanels = store.openPanels(workspaceId, serverId);
+        const added = nextPanels.find((p) => !before.has(p.panelId));
+        if (!added) return;
+        const next = reconcileLayout(getDockLayout(workspaceId, serverId), nextPanels, {
+          activeId: added.panelId,
+          anchorId,
+        });
+        setDockLayout(workspaceId, splitOff(next, added.panelId, direction), serverId);
       });
     },
     selectPanel: select,

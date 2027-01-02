@@ -674,6 +674,7 @@ export function StatusBar() {
                   {(ws) => (
                     <ScriptsPopoverBody
                       workspaceId={ws().id}
+                      serverId={ws().serverId}
                       readOnly={scriptsReadOnly()}
                       hostOnline={connected()}
                       onOpenTerminal={openScriptTerminal}

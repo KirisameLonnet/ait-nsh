@@ -49,6 +49,7 @@ export {
   sharedHostPrefKey,
   sharedHostPrefsStore,
   shareSheetTarget,
+  type ShareWriter,
   useSharingPort,
   visibleHosts,
 } from "./state";

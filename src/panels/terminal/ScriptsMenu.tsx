@@ -1,4 +1,4 @@
-import { Clipboard, computed, horizontalSizeClass, openUrl, Scroll, signal, Text, View } from "nsh";
+import { batch, Clipboard, computed, horizontalSizeClass, openUrl, Scroll, signal, Text, View } from "nsh";
 
 import {
   AitStoreContext,
@@ -32,6 +32,7 @@ import {
 
 export interface ScriptsMenuProps {
   readonly workspaceId: string;
+  readonly serverId?: string;
   /** Viewers and offline hosts may inspect scripts but not start, stop, or restart anything. */
   readonly readOnly: boolean;
   readonly onOpenTerminal: (terminalId: string) => void;
@@ -39,6 +40,7 @@ export interface ScriptsMenuProps {
 
 export interface ScriptsPopoverBodyProps {
   readonly workspaceId: string;
+  readonly serverId?: string;
   readonly readOnly: boolean;
   readonly hostOnline?: boolean;
   readonly onOpenTerminal: (terminalId: string) => void;
@@ -156,6 +158,92 @@ function isScriptUnknownOutcome(error: unknown): boolean {
   return code === "core_connection_lost" || code === "core_timeout" || code === "core_offline";
 }
 
+// ============================================================================
+// Module-level per-(serverId, workspaceId) lock state (survives popover close/reopen)
+// ============================================================================
+
+const scriptBusySig = signal<Readonly<Record<string, boolean>>>({});
+const scriptUnknownSig = signal<Readonly<Record<string, string | undefined>>>({});
+const scriptCheckingSig = signal<Readonly<Record<string, boolean>>>({});
+const scriptFailureSig = signal<Readonly<Record<string, string | undefined>>>({});
+
+function scriptWorkspaceKey(serverId: string | undefined, workspaceId: string): string {
+  return `${serverId ?? ""}\n${workspaceId}`;
+}
+
+function scriptBusyKey(
+  serverId: string | undefined,
+  workspaceId: string,
+  scriptId: string,
+): string {
+  return `${serverId ?? ""}\n${workspaceId}\n${scriptId}`;
+}
+
+export function isScriptBusy(
+  serverId: string | undefined,
+  workspaceId: string,
+  scriptId: string,
+): boolean {
+  return scriptBusySig()[scriptBusyKey(serverId, workspaceId, scriptId)] === true;
+}
+
+export function scriptWorkspaceUnknownOutcome(
+  serverId: string | undefined,
+  workspaceId: string,
+): string | null {
+  return scriptUnknownSig()[scriptWorkspaceKey(serverId, workspaceId)] ?? null;
+}
+
+export function isScriptWorkspaceChecking(
+  serverId: string | undefined,
+  workspaceId: string,
+): boolean {
+  return scriptCheckingSig()[scriptWorkspaceKey(serverId, workspaceId)] === true;
+}
+
+export function isScriptWorkspaceLocked(
+  serverId: string | undefined,
+  workspaceId: string,
+): boolean {
+  return scriptWorkspaceUnknownOutcome(serverId, workspaceId) != null;
+}
+
+export function clearScriptsState(serverId?: string, workspaceId?: string): void {
+  batch(() => {
+    if (serverId === undefined && workspaceId === undefined) {
+      scriptBusySig.set({});
+      scriptUnknownSig.set({});
+      scriptCheckingSig.set({});
+      scriptFailureSig.set({});
+      return;
+    }
+    const wsKey = scriptWorkspaceKey(serverId, workspaceId ?? "");
+    const busyPrefix = `${wsKey}\n`;
+    scriptBusySig.update((map) => {
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(map)) {
+        if (!k.startsWith(busyPrefix)) next[k] = v;
+      }
+      return next;
+    });
+    scriptUnknownSig.update((map) => {
+      const next = { ...map };
+      delete next[wsKey];
+      return next;
+    });
+    scriptCheckingSig.update((map) => {
+      const next = { ...map };
+      delete next[wsKey];
+      return next;
+    });
+    scriptFailureSig.update((map) => {
+      const next = { ...map };
+      delete next[wsKey];
+      return next;
+    });
+  });
+}
+
 function ScriptRow(props: {
   script: WorkspaceScriptDescriptor;
   readOnly: boolean;
@@ -269,52 +357,131 @@ function ScriptRow(props: {
 export function ScriptsPopoverBody(props: ScriptsPopoverBodyProps) {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
-  const scripts = computed(() => store.workspaceScripts(props.workspaceId));
-  const workspace = computed(() => store.workspaces().find((w) => w.id === props.workspaceId));
-  const busy = signal<ReadonlySet<string>>(new Set<string>());
-  const failure = signal("");
-  const unknownOutcome = signal<string | null>(null);
-  const checking = signal(false);
+  const workspace = computed(() =>
+    store
+      .workspaces()
+      .find(
+        (w) => w.id === props.workspaceId && (!props.serverId || w.serverId === props.serverId),
+      ),
+  );
+  const serverId = computed(
+    () => props.serverId ?? workspace()?.serverId ?? store.activeServerId() ?? "",
+  );
+  const scripts = computed(() =>
+    store.workspaceScripts(props.workspaceId, serverId() || undefined),
+  );
+
+  const wsKey = () => scriptWorkspaceKey(serverId(), props.workspaceId);
+  const unknownOutcome = () => scriptWorkspaceUnknownOutcome(serverId(), props.workspaceId);
+  const checking = () => isScriptWorkspaceChecking(serverId(), props.workspaceId);
+  const failure = () => scriptFailureSig()[wsKey()] ?? "";
+  const setFailureFor = (key: string, message: string) => {
+    scriptFailureSig.update((map) => {
+      if (!message) {
+        const next = { ...map };
+        delete next[key];
+        return next;
+      }
+      return { ...map, [key]: message };
+    });
+  };
 
   const effectiveReadOnly = () => props.readOnly || props.hostOnline === false;
   const locked = () => unknownOutcome() != null;
 
   const run = async (scriptId: string, action: ScriptAction) => {
-    if (effectiveReadOnly() || locked() || busy().has(scriptId)) return;
-    failure.set("");
-    busy.update((ids) => new Set(ids).add(scriptId));
+    const sid = serverId();
+    const wsId = props.workspaceId;
+    const key = scriptWorkspaceKey(sid, wsId);
+    const bKey = scriptBusyKey(sid, wsId, scriptId);
+    if (effectiveReadOnly() || scriptUnknownSig()[key] != null || scriptBusySig()[bKey] === true) {
+      return;
+    }
+    setFailureFor(key, "");
+    scriptBusySig.update((map) => ({ ...map, [bKey]: true }));
     try {
-      const serverId = workspace()?.serverId;
-      const client = serverId ? daemon.forServer(serverId) : daemon;
-      await client.runWorkspaceScript(props.workspaceId, scriptId, action);
+      const client = sid ? daemon.forServer(sid) : daemon;
+      await client.runWorkspaceScript(wsId, scriptId, action);
     } catch (error) {
       if (isScriptUnknownOutcome(error)) {
-        unknownOutcome.set(
-          "Connection lost before the Host answered. The script state may have changed — check status before trying again.",
-        );
+        scriptUnknownSig.update((map) => ({
+          ...map,
+          [key]:
+            "Connection lost before the Host answered. The script state may have changed — check status before trying again.",
+        }));
       } else {
-        failure.set(errorMessage(error));
+        setFailureFor(key, errorMessage(error));
       }
     } finally {
-      busy.update((ids) => new Set([...ids].filter((id) => id !== scriptId)));
+      scriptBusySig.update((map) => {
+        const next = { ...map };
+        delete next[bKey];
+        return next;
+      });
     }
   };
 
-  const checkStatus = () => {
-    if (checking()) return;
-    checking.set(true);
+  const checkStatus = async () => {
+    const sid = serverId();
+    const wsId = props.workspaceId;
+    const key = scriptWorkspaceKey(sid, wsId);
+    if (scriptCheckingSig()[key] === true) return;
+
+    const snapshot = sid ? store.hostSnapshot(sid) : undefined;
+    const offline =
+      props.hostOnline === false || (snapshot != null && snapshot.status !== "online");
+    if (offline) {
+      setFailureFor(key, "Host is offline. Reconnect and check status before trying again.");
+      return;
+    }
+    if (!store.reloadResource) {
+      setFailureFor(key, "Could not check script status from Host.");
+      return;
+    }
+
+    scriptCheckingSig.update((map) => ({ ...map, [key]: true }));
+    setFailureFor(key, "");
     try {
-      store.reloadResource?.("scripts", props.workspaceId);
-      unknownOutcome.set(null);
-      failure.set("");
+      await store.reloadResource("scripts", wsId);
+      if (store.resourceState) {
+        const state = store.resourceState("scripts", wsId);
+        if (state?.status === "ready") {
+          scriptUnknownSig.update((map) => {
+            const next = { ...map };
+            delete next[key];
+            return next;
+          });
+          setFailureFor(key, "");
+        } else if (state?.status === "offline") {
+          setFailureFor(key, "Host is offline. Reconnect and check status before trying again.");
+        } else if (state?.status === "error") {
+          setFailureFor(key, state.error || "Could not read script status from Host.");
+        } else {
+          setFailureFor(key, "Could not verify script status from Host.");
+        }
+        return;
+      }
+      scriptUnknownSig.update((map) => {
+        const next = { ...map };
+        delete next[key];
+        return next;
+      });
+      setFailureFor(key, "");
+    } catch (error) {
+      setFailureFor(key, errorMessage(error));
     } finally {
-      checking.set(false);
+      scriptCheckingSig.update((map) => {
+        const next = { ...map };
+        delete next[key];
+        return next;
+      });
     }
   };
 
   const openServiceLink = (url: string) => {
+    const key = wsKey();
     if (store.settings().serviceUrlMode === "system") {
-      openUrl(url).catch((error) => failure.set(errorMessage(error)));
+      openUrl(url).catch((error) => setFailureFor(key, errorMessage(error)));
       return;
     }
     const browserId = `service-${encodeURIComponent(url).slice(0, 64)}`;
@@ -338,7 +505,7 @@ export function ScriptsPopoverBody(props: ScriptsPopoverBodyProps) {
         {(msg) => (
           <View class="items-start gap-2 rounded-md bg-muted/60 p-2">
             <Text class="text-xs text-warning">{msg()}</Text>
-            <Button size="sm" variant="outline" disabled={checking()} onPress={checkStatus}>
+            <Button size="sm" variant="outline" disabled={checking()} onPress={() => void checkStatus()}>
               Check status
             </Button>
           </View>
@@ -352,7 +519,7 @@ export function ScriptsPopoverBody(props: ScriptsPopoverBodyProps) {
               <ScriptRow
                 script={script()}
                 readOnly={effectiveReadOnly()}
-                busy={busy().has(script().id)}
+                busy={isScriptBusy(serverId(), props.workspaceId, script().id)}
                 locked={locked()}
                 onRun={(action) => void run(script().id, action)}
                 onOpenUrl={openServiceLink}
@@ -360,7 +527,7 @@ export function ScriptsPopoverBody(props: ScriptsPopoverBodyProps) {
                   props.onClose?.();
                   props.onOpenTerminal(terminalId);
                 }}
-                onError={(message) => failure.set(message)}
+                onError={(message) => setFailureFor(wsKey(), message)}
               />
             )}
           </Each>
@@ -377,7 +544,7 @@ export function ScriptsPopoverBody(props: ScriptsPopoverBodyProps) {
 /** Workspace scripts and long-running services: a popover when wide, a sheet when compact. */
 export function ScriptsMenu(props: ScriptsMenuProps) {
   const store = AitStoreContext();
-  const scripts = computed(() => store.workspaceScripts(props.workspaceId));
+  const scripts = computed(() => store.workspaceScripts(props.workspaceId, props.serverId));
   const summary = computed(() => summarizeWorkspaceScripts(scripts()));
   const sheetOpen = signal(false);
 
@@ -398,6 +565,7 @@ export function ScriptsMenu(props: ScriptsMenuProps) {
               <PopoverContent width={360} align="end">
                 <ScriptsPopoverBody
                   workspaceId={props.workspaceId}
+                  serverId={props.serverId}
                   readOnly={props.readOnly}
                   onOpenTerminal={props.onOpenTerminal}
                 />
@@ -418,6 +586,7 @@ export function ScriptsMenu(props: ScriptsMenuProps) {
                 </SheetHeader>
                 <ScriptsPopoverBody
                   workspaceId={props.workspaceId}
+                  serverId={props.serverId}
                   readOnly={props.readOnly}
                   onOpenTerminal={props.onOpenTerminal}
                   onClose={() => sheetOpen.set(false)}

@@ -38,6 +38,29 @@ const statusItemsSig = signal<readonly StatusItemId[]>(DEFAULT_STATUS_ITEMS);
 const terminalFocusSig = signal(false);
 const shortcutsOpenSig = signal(false);
 const tabMenuSig = signal<string | null>(null);
+const paneZoomRestores = new Map<string, () => void>();
+
+/** Registers a callback to un-maximize the active zoomed pane of a desktop DockWorkspace. */
+export function registerPaneZoomRestore(
+  workspaceId: string,
+  restore: () => void,
+  serverId?: string,
+): () => void {
+  const key = dockLayoutKey(workspaceId, serverId);
+  paneZoomRestores.set(key, restore);
+  return () => {
+    if (paneZoomRestores.get(key) === restore) paneZoomRestores.delete(key);
+  };
+}
+
+/** Restores any maximized pane in `(workspaceId, serverId)` before splitting. */
+export function restoreZoomedPane(workspaceId: string, serverId?: string): void {
+  paneZoomRestores.get(dockLayoutKey(workspaceId, serverId))?.();
+}
+
+export function clearPaneZoomRestores(): void {
+  paneZoomRestores.clear();
+}
 
 /** A terminal has the keyboard: the Ctrl chords are its own. */
 export const terminalFocused = () => terminalFocusSig();

@@ -403,6 +403,46 @@ function isUnknownOutcomeError(error: unknown): boolean {
   return (error as { code?: unknown }).code === "core_offline";
 }
 
+export type GitWriteOutcome<T = void> =
+  | { readonly status: "ok"; readonly value: T }
+  | { readonly status: "locked" }
+  | { readonly status: "unknown"; readonly error: unknown }
+  | { readonly status: "error"; readonly error: unknown };
+
+/**
+ * Runs any Git checkout write at most once under the shared per-workspace busy / unknown-outcome
+ * lock. Never auto-retries after a lost connection or timeout.
+ */
+export async function runGitWorkspaceWriteOnce<T = void>(args: {
+  readonly workspaceId: string;
+  readonly label: string;
+  readonly write: () => Promise<T>;
+  readonly bumpDiff?: boolean;
+}): Promise<GitWriteOutcome<T>> {
+  const { workspaceId, label, write, bumpDiff = true } = args;
+  if (isGitWorkspaceLocked(workspaceId)) return { status: "locked" };
+  busySig.update((map) => ({ ...map, [workspaceId]: true }));
+  try {
+    const value = await write();
+    if (bumpDiff) bumpDiffRevision(workspaceId);
+    return { status: "ok", value };
+  } catch (error) {
+    if (isUnknownOutcomeError(error)) {
+      unknownSig.update((map) => ({
+        ...map,
+        [workspaceId]: {
+          actionLabel: label,
+          message: formatGitError(error),
+        },
+      }));
+      return { status: "unknown", error };
+    }
+    return { status: "error", error };
+  } finally {
+    busySig.update((map) => ({ ...map, [workspaceId]: false }));
+  }
+}
+
 /**
  * Sends a Git write action at most once. Shows confirmation for destructive / shared-history
  * operations. If the connection drops or times out with an unknown outcome, locks further writes
@@ -433,33 +473,23 @@ export async function executeGitActionOnce(args: {
     if (answer.action !== "run") return false;
   }
 
-  if (isGitWorkspaceLocked(workspaceId)) return false;
-  busySig.update((map) => ({ ...map, [workspaceId]: true }));
-  try {
-    const client = serverId ? daemon.forServer(serverId) : daemon;
-    await client.runGitAction(workspaceId, action, params);
-    bumpDiffRevision(workspaceId);
-    return true;
-  } catch (error) {
-    if (isUnknownOutcomeError(error)) {
-      unknownSig.update((map) => ({
-        ...map,
-        [workspaceId]: {
-          actionLabel: label,
-          message: formatGitError(error),
-        },
-      }));
-    } else {
-      await AlertDialog.show({
-        title: `${label} failed`,
-        description: errorMessage(error),
-        actions: [{ id: "ok", label: "OK" }],
-      });
-    }
-    return false;
-  } finally {
-    busySig.update((map) => ({ ...map, [workspaceId]: false }));
+  const outcome = await runGitWorkspaceWriteOnce({
+    workspaceId,
+    label,
+    write: async () => {
+      const client = serverId ? daemon.forServer(serverId) : daemon;
+      await client.runGitAction(workspaceId, action, params);
+    },
+  });
+  if (outcome.status === "ok") return true;
+  if (outcome.status === "error") {
+    await AlertDialog.show({
+      title: `${label} failed`,
+      description: errorMessage(outcome.error),
+      actions: [{ id: "ok", label: "OK" }],
+    });
   }
+  return false;
 }
 
 /**
@@ -468,15 +498,37 @@ export async function executeGitActionOnce(args: {
  */
 export async function checkGitWorkspaceStatus(args: {
   readonly workspaceId: string;
+  readonly serverId?: string;
   readonly git: GitPort | undefined;
+  readonly onError?: (title: string, description: string) => Promise<void> | void;
 }): Promise<boolean> {
-  const { workspaceId, git } = args;
+  const { workspaceId, serverId, git, onError } = args;
+  const showError = async (title: string, description: string) => {
+    if (onError) {
+      await onError(title, description);
+      return;
+    }
+    await AlertDialog.show({
+      title,
+      description,
+      actions: [{ id: "ok", label: "OK" }],
+    });
+  };
   if (isGitWorkspaceBusy(workspaceId)) return false;
+  if (!git) {
+    await showError("Refresh failed", "Git status is unavailable right now.");
+    return false;
+  }
+  if (serverId && git.host && !git.host(serverId).online) {
+    await showError(
+      "Refresh failed",
+      "Host is offline. Reconnect and check status before trying again.",
+    );
+    return false;
+  }
   busySig.update((map) => ({ ...map, [workspaceId]: true }));
   try {
-    if (git) {
-      await git.refresh(workspaceId);
-    }
+    await git.refresh(workspaceId);
     bumpDiffRevision(workspaceId);
     unknownSig.update((map) => {
       const next = { ...map };
@@ -485,11 +537,7 @@ export async function checkGitWorkspaceStatus(args: {
     });
     return true;
   } catch (error) {
-    await AlertDialog.show({
-      title: "Refresh failed",
-      description: formatGitError(error),
-      actions: [{ id: "ok", label: "OK" }],
-    });
+    await showError("Refresh failed", formatGitError(error));
     return false;
   } finally {
     busySig.update((map) => ({ ...map, [workspaceId]: false }));

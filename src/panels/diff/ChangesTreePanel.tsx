@@ -11,6 +11,7 @@ import { DiffModePicker } from "./DiffPanel";
 import { confirmDiscard } from "./DiffSurface";
 import { GitActionsMenu } from "./GitActionsMenu";
 import { BaseBranchDialog, SwitchBranchDialog } from "./GitDialogs";
+import { isGitWorkspaceLocked } from "./git-actions-model";
 import { formatGitError, useGitPort } from "./git-port";
 import { createDiffResource } from "./resource";
 import { diffPrefs, requestDiffFocus } from "./state";
@@ -26,18 +27,28 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
   const files = computed(() => data()?.files ?? []);
   const failure = signal("");
   const refreshing = signal(false);
-  const switchOpen = signal(false);
-  const baseOpen = signal(false);
+  const switchTarget = signal<{
+    readonly serverId: string;
+    readonly workspaceId: string;
+    readonly currentBranch?: string;
+    readonly isDirty: boolean;
+  } | null>(null);
+  const baseTarget = signal<{
+    readonly serverId: string;
+    readonly workspaceId: string;
+    readonly currentBase?: string;
+  } | null>(null);
 
   const may = (method: string) => !isReadOnly(store, props.ctx.workspaceId, method);
   const discardable = () => mode() === "uncommitted" && may("checkout.discard_changes.request");
 
   const discard = async (paths: readonly string[], label: string) => {
+    const wsId = workspaceId();
     failure.set("");
     try {
       if (!(await confirmDiscard(paths, label))) return;
-      await daemon.discardChanges(workspaceId(), paths);
-      bumpDiffRevision(workspaceId());
+      await daemon.discardChanges(wsId, paths);
+      bumpDiffRevision(wsId);
     } catch (error) {
       failure.set(errorMessage(error));
     }
@@ -45,11 +56,12 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
 
   const refresh = async () => {
     if (refreshing()) return;
+    const wsId = workspaceId();
     failure.set("");
     refreshing.set(true);
     try {
-      if (git) await git.refresh(workspaceId());
-      bumpDiffRevision(workspaceId());
+      if (git) await git.refresh(wsId);
+      bumpDiffRevision(wsId);
       await data.refetch();
     } catch (error) {
       failure.set(formatGitError(error));
@@ -73,7 +85,15 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
               role="button"
               accessibilityLabel="Switch branch"
               onPress={() => {
-                if (may("checkout.branch.switch.request")) switchOpen.set(true);
+                const ws = workspace();
+                if (ws && may("checkout.branch.switch.request") && !isGitWorkspaceLocked(ws.id)) {
+                  switchTarget.set({
+                    serverId: ws.serverId,
+                    workspaceId: ws.id,
+                    currentBranch: ws.branch,
+                    isDirty: ws.diffStats?.isDirty === true,
+                  });
+                }
               }}
               class="min-w-0 flex-1 rounded-md px-2 py-1 active:bg-muted"
             >
@@ -85,7 +105,16 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
               <View
                 role="button"
                 accessibilityLabel="Base branch"
-                onPress={() => baseOpen.set(true)}
+                onPress={() => {
+                  const ws = workspace();
+                  if (ws && !isGitWorkspaceLocked(ws.id)) {
+                    baseTarget.set({
+                      serverId: ws.serverId,
+                      workspaceId: ws.id,
+                      currentBase: ws.baseBranch,
+                    });
+                  }
+                }}
                 class="rounded-md px-2 py-1 active:bg-muted"
               >
                 <Text class="truncate font-mono text-xs text-muted-foreground">
@@ -126,18 +155,24 @@ export function ChangesTreePanel(props: { ctx: PanelRenderContext }) {
         {(gitPort) => (
           <>
             <SwitchBranchDialog
-              open={switchOpen()}
-              onOpenChange={(open) => switchOpen.set(open)}
-              workspaceId={workspaceId()}
-              currentBranch={workspace()?.branch}
-              isDirty={workspace()?.diffStats?.isDirty === true}
+              open={switchTarget() !== null}
+              onOpenChange={(open) => {
+                if (!open) switchTarget.set(null);
+              }}
+              workspaceId={switchTarget()?.workspaceId ?? workspaceId()}
+              serverId={switchTarget()?.serverId ?? workspace()?.serverId}
+              currentBranch={switchTarget()?.currentBranch}
+              isDirty={switchTarget()?.isDirty === true}
               git={gitPort()}
             />
             <BaseBranchDialog
-              open={baseOpen()}
-              onOpenChange={(open) => baseOpen.set(open)}
-              workspaceId={workspaceId()}
-              currentBase={workspace()?.baseBranch}
+              open={baseTarget() !== null}
+              onOpenChange={(open) => {
+                if (!open) baseTarget.set(null);
+              }}
+              workspaceId={baseTarget()?.workspaceId ?? workspaceId()}
+              serverId={baseTarget()?.serverId ?? workspace()?.serverId}
+              currentBase={baseTarget()?.currentBase}
               git={gitPort()}
             />
           </>

@@ -3,6 +3,8 @@
 import { describe, expect, test } from "nsh/test";
 
 import { createResources, type Later } from "./resources";
+import { createAitStore } from "./store";
+import { recordingCore, sampleTree } from "./testing";
 
 const settled = async () => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
@@ -67,5 +69,77 @@ describe("resources", () => {
     });
     await settled();
     expect(delays()).toEqual([]);
+  });
+
+  test("store reloadResource hits scripts:<id> and commands:<id> without reloading sibling prefixes, and reports ready/error/offline", async () => {
+    const { core, sent } = recordingCore();
+    const w1 = sampleTree.workspaces[0]!;
+    const w10 = { ...w1, key: "s1/w10", workspaceId: "w10" };
+    let hostStatus: "online" | "offline" = "online";
+    let failScripts = false;
+    let onHostsCb: ((hosts: ReturnType<typeof core.hosts>) => void) | undefined;
+
+    const baseHost = core.host("s1");
+    const baseHostView = core.hosts()[0]!;
+    core.onHosts = (cb) => {
+      onHostsCb = cb;
+      return () => {};
+    };
+    core.hosts = () => [{ ...baseHostView, status: hostStatus }];
+    core.tree = () => ({ ...sampleTree, workspaces: [w1, w10] });
+    core.host = () =>
+      Object.assign({}, baseHost, {
+        request: async (method: string, params: unknown) => {
+          if (method === "workspace.script.list.request" && failScripts) {
+            throw new Error("scripts rpc failed");
+          }
+          return baseHost.request(method, params);
+        },
+      }) as ReturnType<typeof core.host>;
+
+    const storage = {
+      getItem: async () => null,
+      setItem: async () => {},
+      removeItem: async () => {},
+    };
+    const runtime = createAitStore({ core, storage });
+    runtime.connect();
+    runtime.started();
+
+    // Load both w1 and w10 scripts so both entries exist in resources.
+    runtime.store.workspaceScripts("s1/w1");
+    runtime.store.workspaceScripts("s1/w10");
+    await settled();
+    sent.length = 0;
+
+    // Reloading w1 must hit ONLY w1, not w10.
+    await runtime.store.reloadResource?.("scripts", "s1/w1");
+    const scriptReqs = sent.filter((s) => s.method === "workspace.script.list.request");
+    expect(scriptReqs).toEqual([{ method: "workspace.script.list.request", params: { workspaceId: "w1" } }]);
+    expect(runtime.store.resourceState?.("scripts", "s1/w1")?.status).toBe("ready");
+
+    // Failed reload reports error state.
+    failScripts = true;
+    await runtime.store.reloadResource?.("scripts", "s1/w1");
+    expect(runtime.store.resourceState?.("scripts", "s1/w1")).toEqual({
+      status: "error",
+      error: "scripts rpc failed",
+    });
+
+    // Offline reload reports offline state.
+    failScripts = false;
+    hostStatus = "offline";
+    onHostsCb?.(core.hosts());
+    await runtime.store.reloadResource?.("scripts", "s1/w1");
+    expect(runtime.store.resourceState?.("scripts", "s1/w1")?.status).toBe("offline");
+
+    // Commands reload also hits exact agent entry.
+    hostStatus = "online";
+    onHostsCb?.(core.hosts());
+    sent.length = 0;
+    await runtime.store.reloadResource?.("commands", "s1/a1");
+    const cmdReqs = sent.filter((s) => s.method === "agent.commands.list.v2.request");
+    expect(cmdReqs).toEqual([{ method: "agent.commands.list.v2.request", params: { agentId: "a1" } }]);
+    expect(runtime.store.resourceState?.("commands", "s1/a1")?.status).toBe("ready");
   });
 });
