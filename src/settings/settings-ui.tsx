@@ -577,20 +577,33 @@ export function SettingsAction(props: {
   readonly onPress: () => void;
 }) {
   return (
-    <Button
-      size="sm"
-      variant={isNarrow() ? "ghost" : "outline"}
-      style={isNarrow() ? { paddingHorizontal: 0, minHeight: 40, height: 40 } : undefined}
-      disabled={props.disabled}
-      pending={props.pending}
-      accessibilityLabel={props.label}
-      onPress={() => props.onPress()}
+    <If
+      when={isNarrow() && props.destructive}
+      else={
+        <Button
+          size="sm"
+          variant={isNarrow() ? "ghost" : props.destructive ? "destructive" : "outline"}
+          style={isNarrow() ? { paddingHorizontal: 0, minHeight: 40, height: 40 } : undefined}
+          disabled={props.disabled}
+          pending={props.pending}
+          accessibilityLabel={props.label}
+          onPress={() => props.onPress()}
+        >
+          {props.label}
+        </Button>
+      }
     >
-      <Text
-        class={`text-sm font-medium ${props.destructive ? "text-destructive" : "text-foreground"}`}
+      <Button
+        size="sm"
+        variant="ghost"
+        style={{ paddingHorizontal: 0, minHeight: 40, height: 40 }}
+        disabled={props.disabled}
+        pending={props.pending}
+        accessibilityLabel={props.label}
+        onPress={() => props.onPress()}
       >
-        {props.label}
-      </Text>
-    </Button>
+        <Text class="text-xs font-medium text-destructive">{props.label}</Text>
+      </Button>
+    </If>
   );
 }
