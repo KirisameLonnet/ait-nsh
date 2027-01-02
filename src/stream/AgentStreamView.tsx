@@ -1412,7 +1412,7 @@ export function DraftStreamView(props: DraftStreamViewProps) {
       class={
         horizontalSizeClass() === "compact"
           ? "flex-1 flex-col justify-between px-4 pb-4"
-          : "flex-1 flex-col justify-between p-2"
+          : "flex-1 flex-col justify-between p-4"
       }
       style={horizontalSizeClass() === "compact" ? { paddingTop: compactHeaderInset() + 8 } : undefined}
     >

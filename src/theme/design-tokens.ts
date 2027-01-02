@@ -128,10 +128,10 @@ export const DESKTOP_TOKENS: FormFactorTokens = Object.freeze({
   sheetTopRadius: 16,
   sheetPaddingX: 16,
   dialogRadius: 16,
-  // The message box sits `composerInset` inside its pane on three sides, and its corners share their
-  // centers with the pane's: 12 + 8 = `windowPaneRadius`. Change one and the others follow.
-  composerRadius: 12,
-  composerInset: 8,
+  // The message box floats in its pane, as far from the sides as from the bottom. Far enough in that
+  // its corners need not share centers with the pane's: with continuous corners they could not.
+  composerRadius: 16,
+  composerInset: 16,
   composerMinInputHeight: 44,
   bubbleRadius: 12,
   bubblePaddingX: 16,
@@ -146,7 +146,7 @@ export const DESKTOP_TOKENS: FormFactorTokens = Object.freeze({
   inputHeight: Object.freeze({ sm: 28, md: 28, lg: 36 }),
   inputRadius: 8,
   windowPaneGap: 8,
-  windowPaneRadius: 20,
+  windowPaneRadius: 12,
 });
 
 export interface SpringPhysics {
