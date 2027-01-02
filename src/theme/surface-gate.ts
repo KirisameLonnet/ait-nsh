@@ -278,13 +278,20 @@ export function computeThemeSurfacesFor(
   version: string,
 ): ThemePatch["surfaces"] {
   const tier = resolveSurfaceTier(os, version);
+  const solidOverlay = {
+    material: null,
+    background: "popover" as const,
+    border: "border" as const,
+    light: { border: "border" as const },
+    dark: { border: "border" as const },
+  };
   if (tier !== "flat-crisp") {
     return {
       chrome: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
       dock: { material: tier === "apple-liquid-glass" ? "glass-regular" : "acrylic" },
-      overlay: { material: "acrylic", intensity: 1 },
-      modal: { material: "acrylic", intensity: 1 },
-      hint: { material: "acrylic" },
+      overlay: solidOverlay,
+      modal: solidOverlay,
+      hint: solidOverlay,
     };
   }
   return {
@@ -300,9 +307,9 @@ export function computeThemeSurfacesFor(
       light: { background: "muted" },
       dark: { background: "card" },
     },
-    overlay: { material: null, border: "border" },
-    modal: { material: null, border: "border" },
-    hint: { material: null, border: "border" },
+    overlay: solidOverlay,
+    modal: solidOverlay,
+    hint: solidOverlay,
   };
 }
 

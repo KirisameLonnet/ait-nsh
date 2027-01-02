@@ -3,20 +3,26 @@
 // `src/theme/design-tokens.ts` so neither layout leaks dimensions into the other.
 
 import type { InputStyle, JSX, ViewProps, ViewStyle } from "nsh";
-import { colorScheme, computed, split, Text, token, View } from "nsh";
+import { batch, cleanup, colorScheme, computed, linkedSignal, signal, split, Text, token, View } from "nsh";
 import {
   Attachment as BaseAttachment,
   type AttachmentProps,
   Button as BaseButton,
   type ButtonProps as BaseButtonProps,
+  ContextMenu as BaseContextMenu,
+  type ContextMenuProps as BaseContextMenuProps,
   DialogContent as BaseDialogContent,
   type DialogContentProps,
+  HoverCard as BaseHoverCard,
+  type HoverCardProps as BaseHoverCardProps,
   IconButton as BaseIconButton,
   type IconButtonProps as BaseIconButtonProps,
   Icon,
   type IconNode,
   Input as BaseInput,
   type InputProps,
+  Menu as BaseMenu,
+  type MenuProps as BaseMenuProps,
   MenuCheckboxItem as BaseMenuCheckboxItem,
   type MenuCheckboxItemProps,
   MenuContent as BaseMenuContent,
@@ -42,6 +48,8 @@ import {
   type RoundButtonProps,
   SegmentedControl as BaseSegmentedControl,
   type SegmentedControlProps,
+  Select as BaseSelect,
+  type SelectProps as BaseSelectProps,
   Switch as BaseSwitch,
   type SwitchProps as BaseSwitchProps,
   SelectTrigger as BaseSelectTrigger,
@@ -546,6 +554,126 @@ export function SectionHeader(props: SectionHeaderProps) {
       <Text class="text-xs font-medium text-muted-foreground">{own.title}</Text>
       <If when={own.trailing}>{(el) => el()}</If>
     </View>
+  );
+}
+
+const openMenusSig = signal(0);
+const menuEpochSig = signal(0);
+
+/** True while any Menu, ContextMenu, or Select dropdown is open across the app. */
+export const anyMenuOpen = () => openMenusSig() > 0;
+
+function createMenuOpenTracker() {
+  let counted = false;
+  const setOpen = (open: boolean) => {
+    if (open === counted) return;
+    counted = open;
+    batch(() => {
+      openMenusSig.update((n) => Math.max(0, n + (open ? 1 : -1)));
+      if (open) menuEpochSig.update((n) => n + 1);
+    });
+  };
+  cleanup(() => setOpen(false));
+  return setOpen;
+}
+
+export type MenuProps = BaseMenuProps;
+
+export function Menu(props: MenuProps) {
+  const track = createMenuOpenTracker();
+  const [own, rest] = split(props, ["onOpenChange", "onOpen", "onClose"]);
+  return (
+    <BaseMenu
+      {...rest}
+      onOpenChange={(open, details) => {
+        track(open);
+        own.onOpenChange?.(open, details);
+      }}
+      onOpen={() => {
+        track(true);
+        own.onOpen?.();
+      }}
+      onClose={() => {
+        track(false);
+        own.onClose?.();
+      }}
+    />
+  );
+}
+
+export type ContextMenuProps = BaseContextMenuProps;
+
+export function ContextMenu(props: ContextMenuProps) {
+  const track = createMenuOpenTracker();
+  const [own, rest] = split(props, ["onOpenChange", "onOpen", "onClose"]);
+  return (
+    <BaseContextMenu
+      {...rest}
+      onOpenChange={(open, details) => {
+        track(open);
+        own.onOpenChange?.(open, details);
+      }}
+      onOpen={() => {
+        track(true);
+        own.onOpen?.();
+      }}
+      onClose={() => {
+        track(false);
+        own.onClose?.();
+      }}
+    />
+  );
+}
+
+export type SelectProps = BaseSelectProps;
+
+export function Select(props: SelectProps) {
+  const track = createMenuOpenTracker();
+  const [own, rest] = split(props, ["onOpenChange", "onOpen", "onClose"]);
+  return (
+    <BaseSelect
+      {...rest}
+      onOpenChange={(open, details) => {
+        track(open);
+        own.onOpenChange?.(open, details);
+      }}
+      onOpen={() => {
+        track(true);
+        own.onOpen?.();
+      }}
+      onClose={() => {
+        track(false);
+        own.onClose?.();
+      }}
+    />
+  );
+}
+
+export type HoverCardProps = BaseHoverCardProps;
+
+/**
+ * Dismisses immediately whenever any menu opens and stays suppressed while a menu is open.
+ */
+export function HoverCard(props: HoverCardProps) {
+  const [own, rest] = split(props, ["open", "defaultOpen", "onOpenChange"]);
+  const internalOpen = linkedSignal(() => {
+    menuEpochSig();
+    return false;
+  });
+  if (own.defaultOpen && !anyMenuOpen()) internalOpen.set(true);
+  const effectiveOpen = () =>
+    anyMenuOpen() ? false : own.open != null ? own.open : internalOpen();
+
+  return (
+    <BaseHoverCard
+      {...rest}
+      open={effectiveOpen()}
+      onOpenChange={(next, details) => {
+        if (next && anyMenuOpen()) return;
+        internalOpen.set(next);
+        own.onOpenChange?.(next, details);
+      }}
+    />
   );
 }
 
