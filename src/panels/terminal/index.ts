@@ -10,4 +10,4 @@ export {
 export { type TerminalRenamePort, TerminalRenamePortContext } from "./rename-port";
 export { RenameTerminalDialog, type RenameTerminalDialogProps } from "./RenameTerminalDialog";
 export { ScriptsMenu, type ScriptsMenuProps } from "./ScriptsMenu";
-export { TerminalPanel, terminalPanelRegistration } from "./TerminalPanel";
+export { ownTerminals, TerminalPanel, terminalPanelRegistration } from "./TerminalPanel";

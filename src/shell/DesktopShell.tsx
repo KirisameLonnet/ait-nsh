@@ -1,9 +1,10 @@
 // Desktop: resizable sidebar, a `DockArea` with center / right / bottom panes, and the status bar.
 
 import type { JSX } from "nsh";
-import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
+import { batch, computed, effect, signal, Text, token, untracked, View } from "nsh";
 import {
   createNavStack,
+  NavPage,
   TitleBar,
   type DockAreaLayout,
   type DockAreaRef,
@@ -12,7 +13,9 @@ import {
 import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel } from "@/contracts";
-import { SURFACE_TIER } from "@/theme";
+import { OpenInEditorButton } from "@/desktop/OpenInEditorButton";
+import { SettingsNav, SettingsPage, settingsSection } from "@/settings";
+import { transparentOf } from "@/theme";
 import {
   IconPanelLeft,
   IconPanelRight,
@@ -27,17 +30,19 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
   DockArea,
+  DockDragPreview,
+  FloatingChrome,
+  Icon,
   IconButton,
   NavStack,
   SplitView,
   SplitViewDetail,
-  SplitViewSidebar,
   tooltipBubble,
 } from "@/ui";
 
 import { useShell } from "./actions";
 import { AppPanel, appPanel } from "./AppPanel";
-import { ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
+import { ACTIVE_TAB_MIN_WIDTH, ChromeTab, TAB_MAX_WIDTH, TAB_MIN_WIDTH } from "./ChromeTab";
 import {
   closeDocks,
   enforceAllowedZones,
@@ -45,13 +50,12 @@ import {
   pickedPanel,
   reconcileLayout,
 } from "./dock-layout";
-import { PanelHost } from "./PanelHost";
+import { PanelHost, panelTitle } from "./PanelHost";
 import {
   anchorPanelId,
   getDockLayout,
   getRememberedActivePanel,
   rememberActivePanel,
-  restoreActivePanel,
   restoreDockLayout,
   setDockLayout,
   setSidebarVisible,
@@ -75,6 +79,9 @@ export function DesktopShell() {
   const sidebarStack = createNavStack(["sidebar"]);
   const detailStack = createNavStack(["workspace"]);
   const focus = () => store.settings().focusMode;
+  // Settings is a page: its directory takes the sidebar's place and the workspace waits behind it,
+  // hidden but mounted, so coming back finds the same tab at the same scroll position.
+  const settingsOpen = () => store.settingsRoute() != null;
   const sidebarShown = () => !focus() && sidebarVisible();
   const explorerOpenDesktop = computed(() => {
     if (focus()) return false;
@@ -108,34 +115,36 @@ export function DesktopShell() {
   return (
     <SplitView
       sidebarWidth={{ min: 240, ideal: sidebarWidth(), max: 600 }}
-      columnVisibility={sidebarShown() ? "all" : "detailOnly"}
+      columnVisibility={settingsOpen() || sidebarShown() ? "all" : "detailOnly"}
       onColumnVisibilityChange={(visibility) => {
-        if (!focus()) setSidebarVisible(visibility !== "detailOnly");
+        if (!focus() && !settingsOpen()) setSidebarVisible(visibility !== "detailOnly");
       }}
       sidebar={
         <NavStack state={sidebarStack}>
           {() => (
-            <SplitViewSidebar
-              class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar border-r border-ait-divider" : undefined}
-              header={
-                <TitleBarChrome
-                  column="sidebar"
-                  title="Ait"
-                  leading={sidebarToggle()}
-                  class={SURFACE_TIER === "flat-crisp" ? "bg-ait-sidebar" : undefined}
-                />
-              }
-            >
-              <View
-                class={SURFACE_TIER === "flat-crisp" ? "min-h-0 flex-1 bg-ait-sidebar" : "min-h-0 flex-1"}
+            // One sheet of material from the window's top to its bottom, so not the library's
+            // column page, whose header and body are surfaces of their own.
+            <NavPage contentBackground={false} class="flex-1">
+              <FloatingChrome
+                chromeRole="sidebar"
+                class="min-h-0 flex-1"
                 onLayout={(event) => {
                   const width = Math.round(event.bounds.size.width);
                   if (width >= 200 && width <= 600) setSidebarWidth(width);
                 }}
               >
-                <LeftSidebar />
-              </View>
-            </SplitViewSidebar>
+                <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
+                  <LeftSidebar
+                    titleBar={() => (
+                      <TitleBarChrome column="sidebar" title="Ait" leading={sidebarToggle()} />
+                    )}
+                  />
+                </View>
+                <If when={settingsOpen()}>
+                  <SettingsNav titleBar={() => <TitleBarChrome column="sidebar" title="" />} />
+                </If>
+              </FloatingChrome>
+            </NavPage>
           )}
         </NavStack>
       }
@@ -144,16 +153,35 @@ export function DesktopShell() {
           {() => (
             <SplitViewDetail
               header={
-                <If when={!tabbed()}>
+                <If
+                  when={settingsOpen()}
+                  else={
+                    <If when={!tabbed()}>
+                      <TitleBarChrome
+                        column="content"
+                        title={store.activeWorkspace()?.title ?? "Ait"}
+                        leading={sidebarShown() ? undefined : sidebarToggle()}
+                      />
+                    </If>
+                  }
+                >
                   <TitleBarChrome
                     column="content"
-                    title={store.activeWorkspace()?.title ?? "Ait"}
-                    leading={sidebarShown() ? undefined : sidebarToggle()}
+                    class="border-b-0 bg-background"
+                    title={settingsSection(store).label}
+                    leading={
+                      <View class="pl-2 pr-1.5">
+                        <Icon icon={settingsSection(store).icon} size={16} tint={token("muted-foreground")} />
+                      </View>
+                    }
                   />
                 </If>
               }
             >
-              <View class="min-h-0 flex-1">
+              <If when={settingsOpen()}>
+                <SettingsPage />
+              </If>
+              <View class="min-h-0 flex-1" style={{ display: settingsOpen() ? "none" : "flex", flexDirection: "column" }}>
                 <If when={appPanel(store)} else={
                   <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
                     <Each of={workspaceScopes()} key={(scope) => scope.key}>
@@ -203,6 +231,28 @@ function topGroups(node: DockNode): Extract<DockNode, { type: "tabs" }>[] {
 /** What a tab bar holds besides its tabs: the buttons after them and the room around them. */
 const STRIP_RESERVE = 150;
 
+/**
+ * Width of one tab in a desktop tab bar: active tab is guaranteed at least `ACTIVE_TAB_MIN_WIDTH`
+ * (140pt) and inactive tabs at least `TAB_MIN_WIDTH` (72pt); past that the strip scrolls.
+ */
+export function computeTabWidth(
+  panelCount: number,
+  availableWidth: number,
+  active: boolean,
+): number {
+  const room = Math.max(0, availableWidth);
+  if (panelCount <= 1) {
+    return Math.max(ACTIVE_TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, room));
+  }
+  const equal = Math.floor(room / panelCount);
+  if (equal >= ACTIVE_TAB_MIN_WIDTH) {
+    return Math.min(TAB_MAX_WIDTH, equal);
+  }
+  if (active) return ACTIVE_TAB_MIN_WIDTH;
+  const remaining = Math.floor((room - ACTIVE_TAB_MIN_WIDTH) / (panelCount - 1));
+  return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, remaining));
+}
+
 /** One `DockArea` per (serverId, workspaceId); its arrangement is persisted in Storage. */
 function DockWorkspace(props: {
   serverId: string;
@@ -225,12 +275,6 @@ function DockWorkspace(props: {
   let lastActive: string | null = null;
 
   restoreDockLayout(workspaceId, serverId);
-  restoreActivePanel(workspaceId, serverId, (restoredPanelId) => {
-    if (panels().some((p) => p.panelId === restoredPanelId)) {
-      store.selectWorkspacePanel(workspaceId, restoredPanelId, serverId);
-    }
-  });
-
   // Re-apply an out-of-tree remembered panel when switching back from compact mode.
   const remembered = untracked(() => getRememberedActivePanel(workspaceId, serverId));
   if (
@@ -256,6 +300,7 @@ function DockWorkspace(props: {
     const saved = getDockLayout(workspaceId, serverId);
     const next = reconciled(saved, activeId !== lastActive);
     lastActive = activeId;
+    if (activeId) untracked(() => rememberActivePanel(workspaceId, activeId, serverId));
     if (next !== saved) untracked(() => setDockLayout(workspaceId, next, serverId));
   });
 
@@ -329,22 +374,31 @@ function DockWorkspace(props: {
   const leftmost = (panelId: string) => holds(topRow()[0], panelId);
   const rightmost = (panelId: string) => holds(topRow().at(-1), panelId);
 
-  // A group's tabs share its width equally, between the two limits. The width is read off the
-  // content under the strip.
+  // Active tab keeps >=140pt and inactive tabs >=72pt; past the available width, the strip scrolls.
   const widths = signal<ReadonlyMap<string, number>>(new Map());
   const hovered = signal<string | null>(null);
-  const tabWidth = (panelId: string) => {
+  const availableStripWidth = (panelId: string) => {
     const group = groupOf(panelId);
     const shown = group?.panels[group.activeIndex ?? 0];
     const width = shown ? widths().get(shown) : undefined;
-    if (!group || !width) return TAB_MAX_WIDTH;
+    if (!group || !width) return null;
     const chrome = titleBar();
     const reserve =
       STRIP_RESERVE +
       (rightmost(panelId) ? chrome.right : 0) +
       (leftmost(panelId) && props.sidebarToggle ? chrome.left + 36 : 0);
-    const share = Math.floor((width - reserve) / group.panels.length);
-    return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, share));
+    return { group, room: Math.max(ACTIVE_TAB_MIN_WIDTH, width - reserve) };
+  };
+  const tabWidth = (panelId: string, active: boolean) => {
+    const info = availableStripWidth(panelId);
+    if (!info) return active ? TAB_MAX_WIDTH : Math.min(TAB_MAX_WIDTH, ACTIVE_TAB_MIN_WIDTH);
+    return computeTabWidth(info.group.panels.length, info.room, active);
+  };
+  const stripOverflows = (panelId: string) => {
+    const info = availableStripWidth(panelId);
+    if (!info || info.group.panels.length <= 1) return false;
+    const minTotal = ACTIVE_TAB_MIN_WIDTH + (info.group.panels.length - 1) * TAB_MIN_WIDTH;
+    return minTotal > info.room;
   };
   const divided = (panelId: string) => {
     const group = groupOf(panelId);
@@ -370,7 +424,7 @@ function DockWorkspace(props: {
       // The strip: a shade darker than the content, with the shown tab joined to what is under it.
       tabBarClass="h-10 items-end gap-0 border-b-0 bg-ait-hover"
       tabBarStyle={{ borderBottomWidth: 0 }}
-      tabClass="ml-0 first:ml-1.5"
+      tabClass="shrink-0 ml-0 first:ml-1.5"
       groupClass="bg-background"
       renderPanel={(panel) => (
         <View
@@ -386,6 +440,10 @@ function DockWorkspace(props: {
           <PanelHost panel={byId(panel.id)} />
         </View>
       )}
+      renderDragPreview={(tab) => {
+        const entry = byId(tab.panel);
+        return <DockDragPreview title={entry ? panelTitle(shell, entry) : ""} />;
+      }}
       renderTab={(tab) => (
         <If when={byId(tab.panel)}>
           {(entry) => (
@@ -399,7 +457,7 @@ function DockWorkspace(props: {
                 <ChromeTab
                   panel={entry()}
                   active={tab.active}
-                  width={tabWidth(tab.panel)}
+                  width={tabWidth(tab.panel, tab.active)}
                   divided={divided(tab.panel)}
                   onHover={(over) => {
                     if (over) hovered.set(tab.panel);
@@ -425,14 +483,49 @@ function DockWorkspace(props: {
         </If>
       )}
       renderTabBarPrefix={(tab) => (
-        <If when={leftmost(tab.panel) && props.sidebarToggle}>
-          <TitleBar class="h-10 items-center pr-1 pl-2">{props.sidebarToggle?.()}</TitleBar>
-        </If>
+        <View class="relative h-10 flex-row items-center">
+          <If when={leftmost(tab.panel) && props.sidebarToggle}>
+            <TitleBar class="h-10 items-center pr-1 pl-2">{props.sidebarToggle?.()}</TitleBar>
+          </If>
+          <If when={stripOverflows(tab.panel)}>
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                right: -18,
+                width: 18,
+                zIndex: 10,
+                pointerEvents: "none",
+                backgroundImage: `linear-gradient(to right, ${String(token("ait-hover"))} 0%, ${transparentOf(String(token("ait-hover")))} 100%)`,
+              }}
+            />
+          </If>
+        </View>
       )}
       renderToolbar={(tab) => {
+        const filePathOf = (panel: OpenWorkspacePanel | undefined) =>
+          panel?.target.kind === "file" ? panel.target.path : undefined;
         const center = () => byId(tab.panel)?.zone === "center";
+        const edgeFade = () => (
+          <If when={stripOverflows(tab.panel)}>
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                left: -20,
+                width: 20,
+                zIndex: 10,
+                pointerEvents: "none",
+                backgroundImage: `linear-gradient(to left, ${String(token("ait-hover"))} 0%, ${transparentOf(String(token("ait-hover")))} 100%)`,
+              }}
+            />
+          </If>
+        );
         const buttons = () => (
           <>
+            {edgeFade()}
             <If when={center()}>
               <NewTabMenu anchorPanelId={tab.panel} />
             </If>
@@ -441,6 +534,7 @@ function DockWorkspace(props: {
               <TabBarOverflowMenu panel={byId(tab.panel)} />
             </If>
             <If when={rightmost(tab.panel)}>
+              <OpenInEditorButton filePath={filePathOf(byId(tab.panel))} />
               <IconButton
                 size="md"
                 icon={IconPanelRight}
@@ -456,9 +550,9 @@ function DockWorkspace(props: {
         return (
           <If
             when={inTopRow(tab.panel)}
-            else={<View class="h-10 flex-row items-center gap-1 pr-2 pl-1">{buttons()}</View>}
+            else={<View class="relative h-10 flex-row items-center gap-1 pr-2 pl-1">{buttons()}</View>}
           >
-            <TitleBar class="h-10 items-center gap-1 pr-2 pl-1">{buttons()}</TitleBar>
+            <TitleBar class="relative h-10 items-center gap-1 pr-2 pl-1">{buttons()}</TitleBar>
           </If>
         );
       }}

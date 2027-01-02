@@ -1,5 +1,6 @@
 import { computed, Scroll, signal, Text, token, View } from "nsh";
 
+import { desktopLine } from "@/theme";
 import {
   AitStoreContext,
   DaemonClientContext,
@@ -120,7 +121,7 @@ export function BtwSidePanel(props: BtwSidePanelProps) {
           style={{ width: 380, maxWidth: "92%" }}
         >
           {/* Panel header */}
-          <View class="flex-row items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+          <View class={`flex-row items-center justify-between gap-2 ${desktopLine("border-b border-border")} px-3.5 py-2.5`}>
             <View class="flex-row items-center gap-2">
               <Text class="text-xs font-semibold text-foreground">/btw</Text>
               <Text class="text-xs text-muted-foreground">Side question</Text>

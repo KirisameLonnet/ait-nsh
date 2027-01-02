@@ -12,7 +12,7 @@
     "title": "Ait",
     "defaultSize": { "width": 1360, "height": 860 },
     "minSize": { "width": 380, "height": 560 },
-    "titleBar": { "style": "hidden" }
+    "titleBar": { "style": "hidden", "height": 44 }
   },
   "application": {
     "quitMode": "platform"
@@ -55,7 +55,6 @@
   },
   "macos": {
     "activationPolicy": "regular",
-    "assets": ["resources/bin/aitd"],
     "infoPlist": {
       "NSAccentColorName": "AccentColor"
     }
@@ -65,9 +64,7 @@
       "NSAccentColorName": "AccentColor"
     }
   },
-  "linux": {
-    "assets": ["resources/bin/aitd"]
-  },
+  "linux": {},
   "android": {
     "minSdk": 26,
     "targetSdk": 36

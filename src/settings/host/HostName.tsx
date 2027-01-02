@@ -2,18 +2,18 @@
 
 import { computed, signal, Text, View } from "nsh";
 
-import { AitStoreContext } from "@/contracts";
+import { AitStoreContext, type HostProfile } from "@/contracts";
 import { Button, Input } from "@/ui";
 
 export function HostName(props: { readonly serverId: string }) {
   const store = AitStoreContext();
   const host = computed(() => store.hosts().find((one) => one.id === props.serverId));
-  const draft = signal<string | null>(null);
+  const draft = signal<{ readonly host: HostProfile; readonly value: string } | null>(null);
   const submit = () => {
-    const current = host();
-    const name = draft()?.trim();
+    const current = draft();
+    const name = current?.value.trim();
     draft.set(null);
-    if (current && name && name !== current.name) store.upsertHost({ ...current, name });
+    if (current && name && name !== current.host.name) store.upsertHost({ ...current.host, name });
   };
   return (
     <View class="gap-2">
@@ -25,7 +25,10 @@ export function HostName(props: { readonly serverId: string }) {
               size="sm"
               variant="outline"
               accessibilityLabel="Edit label"
-              onPress={() => draft.set(host()?.name ?? "")}
+              onPress={() => {
+                const current = host();
+                if (current) draft.set({ host: current, value: current.name });
+              }}
             >
               Rename
             </Button>
@@ -37,14 +40,14 @@ export function HostName(props: { readonly serverId: string }) {
           size="sm"
           accessibilityLabel="Host label"
           placeholder="My Host"
-          value={draft() ?? ""}
-          onValueChange={(next) => draft.set(next)}
+          value={draft()?.value ?? ""}
+          onValueChange={(next) => draft.update((cur) => (cur ? { ...cur, value: next } : null))}
         />
         <View class="flex-row justify-end gap-2">
           <Button size="sm" variant="ghost" onPress={() => draft.set(null)}>
             Cancel
           </Button>
-          <Button size="sm" disabled={!draft()?.trim()} onPress={submit}>
+          <Button size="sm" disabled={!draft()?.value.trim()} onPress={submit}>
             Save name
           </Button>
         </View>

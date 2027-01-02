@@ -41,6 +41,25 @@ describe("account screens", () => {
     await app.waitUntil(() => shows("logout") && shows("Sign in to see your account's devices."));
   });
 
+  test("Sign out sits by the account name and Delete account alone at the bottom", async () => {
+    for (const width of [390, 900]) {
+      const app = await open("account.fixture.tsx", { width, height: 1600, platform: "linux" });
+      await app.press("Sign in / Register");
+      await app.press("browser returns");
+      await app.waitFor("Delete account");
+      const at = (text: string) => app.layout(`text:${text}`)!;
+      expect(Math.abs(at("Sign out").y - at("Ada").y) < 20).toBe(true);
+      expect(at("Delete account").y - at("Sign out").y > 100).toBe(true);
+      expect(at("Delete account").y > at("Login portal").y).toBe(true);
+      // Nothing happens without the second step.
+      app.onDialog(() => "Cancel");
+      await app.press("Delete account");
+      await app.waitUntil(() => app.dialogs().length === 1);
+      expect(app.openedUrls()).not.toContain("http://127.0.0.1:1/api/v1/auth/delete/authorize");
+      app.dispose();
+    }
+  });
+
   test("the microphone test shows the level and releases; a refusal opens nothing", async () => {
     const app = await fixture();
     const shows = (text: string) => app.texts().join("\n").includes(text);

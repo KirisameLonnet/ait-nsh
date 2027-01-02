@@ -24,6 +24,7 @@ import {
   timeAgo,
   unlisted,
 } from "./storage-model";
+import { isNarrow } from "../settings-ui";
 
 /** While the Host measures, its progress is read this often. */
 const SCAN_POLL_MS = 1_000;
@@ -55,6 +56,7 @@ function doctorText(outcomes: readonly DoctorOutcome[]): string {
 }
 
 interface Question {
+  readonly serverId: string;
   readonly title: string;
   readonly message: string;
   readonly targets: readonly StorageRow[];
@@ -130,7 +132,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
     });
 
   /** One at a time, once: a lost answer stops the run, and what is left is not sent. */
-  const archive = async (targets: readonly StorageRow[], bulk: boolean) => {
+  const archive = async (serverId: string, targets: readonly StorageRow[], bulk: boolean) => {
     refusal.set(null);
     const failed: StorageRow[] = [];
     await archiver.run("Could not archive", async () => {
@@ -141,7 +143,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
           failed.push(row);
         } else {
           try {
-            await port.archiveWorkspace(props.serverId, row.workspace.id);
+            await port.archiveWorkspace(serverId, row.workspace.id);
           } catch (error) {
             const code = (error as { code?: unknown }).code;
             if (code === "core_connection_lost" || code === "core_timeout") throw error;
@@ -162,6 +164,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
 
   const askRow = (row: StorageRow) =>
     question.set({
+      serverId: props.serverId,
       title: `Archive ${row.workspace.name}?`,
       message: rowQuestion(row, archiveEffect(rows(), new Set([row.workspace.id]), others())),
       targets: [row],
@@ -171,6 +174,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
     const targets = rows().filter((row) => selected().has(row.workspace.id));
     if (targets.length === 0) return;
     question.set({
+      serverId: props.serverId,
       title: "Archive the selected workspaces?",
       message: bulkQuestion(targets.length, effectOfSelection()),
       targets,
@@ -319,7 +323,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
             </View>
             <Each of={rows()} key={(row) => row.workspace.id}>
               {(row) => (
-                <View class="flex-row items-center gap-3 border-t border-border py-3">
+                <View class={`flex-row items-center gap-3 py-3 ${isNarrow() ? "border-t border-border" : ""}`}>
                   <Checkbox
                     accessibilityLabel={`Select ${row().workspace.name}`}
                     checked={selected().has(row().workspace.id)}
@@ -356,7 +360,7 @@ export function HostStorageSettingsPage(props: { readonly serverId: string }) {
         onConfirm={() => {
           const asked = question();
           question.set(null);
-          if (asked) void archive(asked.targets, asked.bulk);
+          if (asked) void archive(asked.serverId, asked.targets, asked.bulk);
         }}
         onClose={() => question.set(null)}
       />

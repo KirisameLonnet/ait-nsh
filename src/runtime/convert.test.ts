@@ -263,6 +263,7 @@ describe("patches", () => {
       removedProjects: [],
       removedWorkspaces: [],
       removedAgents: ["s1/a1"],
+      listed: [],
     };
     const next = applyTree(sampleTree, patch)!;
     expect(next.projects === sampleTree.projects).toBe(true);

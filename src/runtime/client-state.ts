@@ -1,7 +1,7 @@
 // What only this device knows: panels, sheets, drafts, preferences. Ids are keys, so they are
 // unique across Hosts and need no second scope.
 
-import { batch, signal } from "nsh";
+import { batch, horizontalSizeClass, signal } from "nsh";
 
 import type { AttachmentInput } from "ait-client-core";
 import type {
@@ -12,7 +12,7 @@ import type {
   SidebarDisplayPrefs,
 } from "../contracts/models";
 import { isAppTarget, type OpenWorkspacePanel, type SheetStackEntry, workspaceTabTargetKey } from "../contracts/panels";
-import { type AitStorePort, APP_SCOPE } from "../contracts/stores";
+import { type AitStorePort, APP_SCOPE, type SettingsRoute } from "../contracts/stores";
 
 export interface StoragePort {
   getItem(key: string): Promise<string | null>;
@@ -79,6 +79,8 @@ function lists<T>() {
   const all = signal<Readonly<Record<string, readonly T[]>>>({});
   return {
     get: (id: string): readonly T[] => all()[id] ?? [],
+    all: () => all(),
+    set: (next: Readonly<Record<string, readonly T[]>>) => all.set(next),
     update(id: string, change: (list: readonly T[]) => readonly T[]) {
       all.update((map) => ({ ...map, [id]: change(map[id] ?? []) }));
     },
@@ -92,6 +94,48 @@ export interface SavedDraft {
 }
 
 const DRAFTS_ITEM = "ait.drafts";
+const LAYOUT_ITEM = "ait.workspaceLayout";
+const REVIEWS_ITEM = "ait.reviewDrafts";
+
+/** A terminal tab that asks for a new shell (a timestamp for an id), not for a running one. */
+const NEW_TERMINAL = /^(?:.+-)?1\d{12}$/;
+
+interface SavedLayout {
+  readonly panels?: Readonly<Record<string, readonly OpenWorkspacePanel[]>>;
+  readonly active?: Readonly<Record<string, string | null>>;
+  readonly draftConfigs?: Readonly<Record<string, DraftAgentConfig>>;
+}
+
+const panelIdOf = (target: OpenWorkspacePanel["target"]) => `panel-${workspaceTabTargetKey(target)}`;
+
+/** A wide window shows settings as a page; a phone keeps them as a tab. */
+const settingsArePage = () => horizontalSizeClass() !== "compact";
+
+/**
+ * What of the tabs outlives the app: no commit diff (its sha moves on), no second shell, and on a
+ * wide window no settings tab (an earlier version saved one).
+ */
+function persistable(panels: Readonly<Record<string, readonly OpenWorkspacePanel[]>>, active: Readonly<Record<string, string | null>>) {
+  const kept: Record<string, OpenWorkspacePanel[]> = {};
+  const chosen: Record<string, string | null> = { ...active };
+  for (const [workspaceId, list] of Object.entries(panels)) {
+    const out = new Map<string, OpenWorkspacePanel>();
+    for (const panel of list) {
+      let next = panel;
+      if (panel.target.kind === "commit_diff") continue;
+      if (panel.target.kind === "settings" && settingsArePage()) continue;
+      if (panel.target.kind === "terminal" && NEW_TERMINAL.test(panel.target.terminalId)) {
+        const target = { kind: "terminal", terminalId: "main" } as const;
+        next = { ...panel, panelId: panelIdOf(target), target };
+        if (chosen[workspaceId] === panel.panelId) chosen[workspaceId] = next.panelId;
+      }
+      if (!out.has(next.panelId)) out.set(next.panelId, next);
+    }
+    if (out.size) kept[workspaceId] = [...out.values()];
+    if (chosen[workspaceId] && !out.has(chosen[workspaceId]!)) chosen[workspaceId] = [...out.keys()].at(-1) ?? null;
+  }
+  return { panels: kept, active: chosen };
+}
 
 /** The unsent drafts of every composer, one stored item, kept across restarts. */
 export function createDraftStorage(storage: StoragePort) {
@@ -148,6 +192,8 @@ type ClientMembers = Pick<
   | "pushCompactSheet"
   | "popCompactSheet"
   | "openSettings"
+  | "settingsRoute"
+  | "closeSettings"
   | "reviewCommentDrafts"
   | "addReviewCommentDraft"
   | "removeReviewCommentDraft"
@@ -168,6 +214,7 @@ export function createClientState(
   const active = signal<Readonly<Record<string, string | null>>>({});
   const sheets = signal<readonly SheetStackEntry[]>([]);
   const reviews = lists<ReviewCommentDraft>();
+  const settingsRoute = signal<SettingsRoute | null>(null);
   let sheetSeq = 0;
 
   const save = (name: string, value: unknown) => {
@@ -181,6 +228,66 @@ export function createClientState(
       console.warn(`Cannot restore ${name}: ${String(error)}`);
     }
   };
+
+  // Nothing is written until what was saved is read, or the first change would drop it.
+  let restored = false;
+  const saveLayout = () => {
+    if (restored) save(LAYOUT_ITEM, { ...persistable(panels.all(), active()), draftConfigs: drafts() });
+  };
+  const saveReviews = () => {
+    if (restored) save(REVIEWS_ITEM, reviews.all());
+  };
+
+  /** What was opened before the store answered stays, after what was saved. */
+  const merge = <T>(into: ReturnType<typeof lists<T>>, saved: Readonly<Record<string, readonly T[]>>, id: (one: T) => string) => {
+    const next: Record<string, readonly T[]> = { ...saved };
+    for (const [scope, list] of Object.entries(into.all())) {
+      const ids = new Set(list.map(id));
+      next[scope] = [...(saved[scope] ?? []).filter((one) => !ids.has(id(one))), ...list];
+    }
+    into.set(next);
+  };
+
+  async function restoreWork(): Promise<void> {
+    try {
+      const layout = JSON.parse((await storage.getItem(LAYOUT_ITEM)) ?? "{}") as SavedLayout;
+      const comments = JSON.parse((await storage.getItem(REVIEWS_ITEM)) ?? "{}") as Readonly<
+        Record<string, readonly ReviewCommentDraft[]>
+      >;
+      // Saved tabs are read through the same rules they are written with.
+      const kept = persistable(layout.panels ?? {}, layout.active ?? {});
+      batch(() => {
+        merge(panels, kept.panels, (one) => one.panelId);
+        active.update((map) => ({ ...kept.active, ...map }));
+        drafts.update((map) => ({ ...layout.draftConfigs, ...map }));
+        merge(reviews, comments, (one) => one.id);
+      });
+      restored = true;
+    } catch (error) {
+      console.warn(`Cannot restore the tabs: ${String(error)}`);
+      restored = true;
+    }
+  }
+
+  /** Closes the tabs of workspaces and agents that no longer exist. */
+  function dropPanels(workspaceGone: (id: string) => boolean, agentGone: (id: string) => boolean): void {
+    const gone = (panel: OpenWorkspacePanel) => {
+      const target = panel.target;
+      if (target.kind === "agent" || target.kind === "turn_file_diff") return agentGone(target.agentId);
+      return target.kind === "provider_subagent" && agentGone(target.parentAgentId);
+    };
+    batch(() => {
+      for (const [workspaceId, list] of Object.entries(panels.all())) {
+        const left = workspaceGone(workspaceId) ? [] : list.filter((panel) => !gone(panel));
+        if (left.length === list.length) continue;
+        panels.update(workspaceId, () => left);
+        if (!left.some((one) => one.panelId === active()[workspaceId])) {
+          active.update((map) => ({ ...map, [workspaceId]: left.at(-1)?.panelId ?? null }));
+        }
+      }
+    });
+    saveLayout();
+  }
 
   const members: ClientMembers = {
     sidebarPrefs: () => sidebar(),
@@ -196,6 +303,7 @@ export function createClientState(
     draftConfig: (draftId) => drafts()[draftId] ?? {},
     updateDraftConfig(draftId, patch) {
       drafts.update((map) => ({ ...map, [draftId]: { ...map[draftId], ...patch } }));
+      saveLayout();
     },
     clearDraftConfig(draftId) {
       drafts.update((map) => {
@@ -204,6 +312,7 @@ export function createClientState(
         delete next[draftId];
         return next;
       });
+      saveLayout();
     },
     composerAttachments: (id) => attachments.get(id),
     addComposerAttachment(id, attachment) {
@@ -227,6 +336,11 @@ export function createClientState(
     activePanelId: (workspaceId) => active()[workspaceId] ?? null,
     sheetStack: () => sheets(),
     openWorkspaceTarget(target, zone = "center", at) {
+      if (target.kind === "settings" && settingsArePage()) {
+        settingsRoute.set({ section: target.section, serverId: target.serverId });
+        return;
+      }
+      if (!at?.background) settingsRoute.set(null);
       let scope = at ? { serverId: at.serverId, workspaceId: at.workspaceId } : selected();
       // App pages need no workspace; settings is where a lost password is typed again.
       if (!scope && isAppTarget(target)) scope = { serverId: "", workspaceId: APP_SCOPE };
@@ -241,15 +355,19 @@ export function createClientState(
         });
         if (!at?.background) active.update((map) => ({ ...map, [scope.workspaceId]: panelId }));
       });
+      saveLayout();
     },
     replaceWorkspacePanel(workspaceId, panelId, target) {
       const next = `panel-${workspaceTabTargetKey(target)}`;
       batch(() => {
         panels.update(workspaceId, (list) =>
-          list.map((one) => (one.panelId === panelId ? { ...one, panelId: next, target } : one)),
+          list
+            .filter((one) => one.panelId === panelId || one.panelId !== next)
+            .map((one) => (one.panelId === panelId ? { ...one, panelId: next, target } : one)),
         );
         if (active()[workspaceId] === panelId) active.update((map) => ({ ...map, [workspaceId]: next }));
       });
+      saveLayout();
     },
     closeWorkspacePanel(workspaceId, panelId) {
       batch(() => {
@@ -258,9 +376,12 @@ export function createClientState(
           active.update((map) => ({ ...map, [workspaceId]: panels.get(workspaceId).at(-1)?.panelId ?? null }));
         }
       });
+      saveLayout();
     },
     selectWorkspacePanel(workspaceId, panelId) {
+      settingsRoute.set(null);
       active.update((map) => ({ ...map, [workspaceId]: panelId }));
+      saveLayout();
     },
     pushCompactSheet(entry) {
       sheetSeq += 1;
@@ -269,24 +390,32 @@ export function createClientState(
     popCompactSheet() {
       sheets.update((stack) => stack.slice(0, -1));
     },
+    settingsRoute: () => settingsRoute(),
+    closeSettings() {
+      settingsRoute.set(null);
+    },
     openSettings(section, serverId) {
       members.openWorkspaceTarget({ kind: "settings", section, serverId }, "center");
     },
     reviewCommentDrafts: (workspaceId) => reviews.get(workspaceId),
     addReviewCommentDraft(workspaceId, draft, serverId) {
       reviews.update(workspaceId, (list) => [...list, { ...draft, serverId: draft.serverId ?? serverId }]);
+      saveReviews();
     },
     removeReviewCommentDraft(workspaceId, draftId) {
       reviews.update(workspaceId, (list) => list.filter((one) => one.id !== draftId));
+      saveReviews();
     },
     clearReviewCommentDrafts(workspaceId) {
       reviews.update(workspaceId, () => []);
+      saveReviews();
     },
   };
 
   return {
     members,
     save,
-    restore: () => Promise.all([load("ait.sidebarPrefs", sidebar), load("ait.settings", settings)]),
+    dropPanels,
+    restore: () => Promise.all([load("ait.sidebarPrefs", sidebar), load("ait.settings", settings), restoreWork()]),
   };
 }

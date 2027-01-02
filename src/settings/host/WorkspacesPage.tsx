@@ -2,11 +2,11 @@
 
 import { computed, Text, View } from "nsh";
 
-import { Separator } from "@/ui";
 
 import { ConfigGate, HostCard, HostRow, SwitchRow } from "./common";
 import { ChoiceSelect } from "./select";
 import { useDaemonConfig } from "./state";
+import { SettingsDivider } from "../settings-ui";
 
 const WORKTREE_COMMANDS = [
   { value: "worktree", label: "Git (default)" },
@@ -37,7 +37,7 @@ export function HostWorkspacesSettingsPage(props: { readonly serverId: string })
             onChange={(next) => void host.patch("Unable to update workspaces", { autoArchiveAfterMerge: next })}
           />
           <If when={subcommand() !== undefined}>
-            <Separator />
+            <SettingsDivider />
             <HostRow
               title="Git worktrees"
               description="How worktrees are created and managed"

@@ -16,8 +16,8 @@ test(
       await app.waitFor("Local space", slow);
       await app.press("Local space");
       await app.press("label:Settings");
-      await app.waitFor("Host", slow);
-      await app.press("Host");
+      await app.waitFor("Overview", slow);
+      await app.press("Overview");
       await see("Attached to an existing daemon");
       ask(`daemon-pid ${shown().match(/PID (\d+)/)?.[1]}`);
       app.onDialog(() => "Stop daemon");

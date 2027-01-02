@@ -15,7 +15,7 @@ export function RestartDaemonCard(props: { readonly serverId: string }) {
   const name = computed(() => store.hosts().find((one) => one.id === props.serverId)?.name ?? "");
   const online = computed(() => port.host(props.serverId).online);
   const writer = createWriter();
-  const asking = signal(false);
+  const asking = signal<{ readonly serverId: string; readonly name: string } | null>(null);
   // Sent, then seen to go away: the restart is over when the Host is back.
   const phase = signal<"idle" | "sent" | "away">("idle");
   effect(() => {
@@ -25,9 +25,9 @@ export function RestartDaemonCard(props: { readonly serverId: string }) {
     if (current === "away" && up) phase.set("idle");
   });
   const restarting = () => writer.busy() || phase() !== "idle";
-  const restart = () =>
+  const restart = (serverId: string) =>
     void writer.run("Error", async () => {
-      await port.restartDaemon(props.serverId);
+      await port.restartDaemon(serverId);
       phase.set("sent");
     });
 
@@ -48,7 +48,7 @@ export function RestartDaemonCard(props: { readonly serverId: string }) {
               variant="outline"
               accessibilityLabel="Restart daemon"
               disabled={restarting() || !online()}
-              onPress={() => asking.set(true)}
+              onPress={() => asking.set({ serverId: props.serverId, name: name() })}
             >
               {restarting() ? "Restarting..." : "Restart"}
             </Button>
@@ -57,15 +57,16 @@ export function RestartDaemonCard(props: { readonly serverId: string }) {
         <WriteProblem problem={writer.problem()} onReload={() => writer.clear()} />
       </HostCard>
       <ConfirmDialog
-        open={asking()}
-        title={`Restart ${name()}`}
+        open={asking() !== null}
+        title={`Restart ${asking()?.name ?? ""}`}
         message="This will restart the daemon. Agents running on it will keep going; the app will reconnect automatically."
         confirm="Restart"
         onConfirm={() => {
-          asking.set(false);
-          restart();
+          const target = asking();
+          asking.set(null);
+          if (target) restart(target.serverId);
         }}
-        onClose={() => asking.set(false)}
+        onClose={() => asking.set(null)}
       />
     </If>
   );

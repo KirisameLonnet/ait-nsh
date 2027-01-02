@@ -1,5 +1,6 @@
 import type { ViewProps } from "nsh";
-import { computed, horizontalSizeClass, signal, split, Text, View } from "nsh";
+import { computed, horizontalSizeClass, signal, split, Text, token, View } from "nsh";
+import { control } from "shadcn-nsh/theme";
 
 import {
   AitStoreContext,
@@ -19,6 +20,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Icon,
   Select,
   SelectContent,
   SelectGroup,
@@ -35,6 +37,7 @@ import {
   SpringPress,
   toast,
 } from "@/ui";
+import { PlusIcon, SettingsIcon } from "@/ui/icons";
 
 import { changeDaemonSettings, useLocalDaemon } from "./local-daemon";
 
@@ -228,9 +231,9 @@ export interface HostPickerProps extends ViewProps {
   readonly onValueChange?: (serverId: string) => void;
   /** Includes an `"All hosts"` option at the top. */
   readonly allowAll?: boolean;
-  /** Includes `"+ Add host"` action row inside the picker. */
+  /** Includes `"Add host"` action row inside the picker. */
   readonly allowAdd?: boolean;
-  /** Invoked when user chooses `"+ Add host"`. */
+  /** Invoked when user chooses `"Add host"`. */
   readonly onAddHost?: () => void;
   /** Shows a trailing gear button jumping directly to Host Settings. */
   readonly showSettingsButton?: boolean;
@@ -264,7 +267,7 @@ export function HostPicker(props: HostPickerProps) {
   const searchable = computed(() => orderedHosts().length > 10);
 
   const daemon = useLocalDaemon();
-  const offerDaemon = () => own.allowAdd === true && daemon.settings()?.enabled === false;
+  const offerDaemon = () => own.allowAdd === true && daemon.available() && daemon.settings()?.enabled === false;
 
   const selectedValue = computed<string | null>(() => {
     const v = own.value !== undefined ? own.value : store.activeServerId();
@@ -288,6 +291,17 @@ export function HostPicker(props: HostPickerProps) {
     return host ? activeConnectionLabel(host, store.hostSnapshot(host.id)) : undefined;
   };
 
+  /** The mark ahead of a row's title, one width for all so titles line up. */
+  const PickerRowMark = (mark: { readonly value: string }) => (
+    <View class="w-4 items-center justify-center">
+      {mark.value === ADD_HOST_VALUE ? (
+        <Icon icon={PlusIcon} size={16} tint={token("foreground")} />
+      ) : orderedHosts().some((host) => host.id === mark.value) ? (
+        <HostStatusDot status={store.hostSnapshot(mark.value)?.status} />
+      ) : null}
+    </View>
+  );
+
   const handleSelect = (nextValue: string | null) => {
     if (!nextValue) return;
     if (nextValue === ADD_HOST_VALUE) {
@@ -304,81 +318,97 @@ export function HostPicker(props: HostPickerProps) {
       own.onValueChange?.("all");
       return;
     }
-    if (own.onValueChange) {
-      own.onValueChange(nextValue);
-    } else {
-      store.selectHost(nextValue);
-    }
+    own.onValueChange?.(nextValue);
   };
 
   return (
     <View {...rest} class={`flex-row items-center gap-1.5 ${own.class ?? ""}`.trim()}>
       <View class="min-w-0 flex-1">
-        <Select
-          value={selectedValue()}
-          disabled={own.disabled}
-          placeholder={own.placeholder ?? (own.allowAll ? "All hosts" : "Select host")}
-          onValueChange={handleSelect}
-        >
-          <SelectTrigger
-            size={own.size ?? "sm"}
-            class="w-full"
-            leading={
-              <If when={selectedHost()}>
-                <HostStatusDot status={selectedSnapshot()?.status} />
-              </If>
-            }
-          >
-            <SelectValue
+        {/* A Select lists rows in the order they were first registered, so a Host added later would
+            follow "Add host". A new set of Hosts builds it afresh, in order. */}
+        <Each of={[orderedHosts().map((h) => h.id).join(" ")]} key={(ids) => ids}>
+          {() => (
+            <Select
+              value={selectedValue()}
+              disabled={own.disabled}
               placeholder={own.placeholder ?? (own.allowAll ? "All hosts" : "Select host")}
-            />
-          </SelectTrigger>
+              onValueChange={handleSelect}
+            >
+              <SelectTrigger
+                size={own.size ?? "sm"}
+                class="w-full"
+                leading={
+                  <If when={selectedHost()}>
+                    <HostStatusDot status={selectedSnapshot()?.status} />
+                  </If>
+                }
+              >
+                <SelectValue
+                  placeholder={own.placeholder ?? (own.allowAll ? "All hosts" : "Select host")}
+                />
+              </SelectTrigger>
 
-          <SelectContent
-            searchable={searchable()}
-            minWidth={240}
-            renderItem={(item) => <SelectOption item={item} description={connectionOf(item.value)} />}
-          >
-            <If when={own.allowAll}>
-              <SelectGroup>
-                <SelectItem value={ALL_HOSTS_VALUE} keywords={["all", "every", "hosts"]}>
-                  All hosts
-                </SelectItem>
-              </SelectGroup>
-            </If>
-
-            <SelectGroup>
-              <SelectGroupLabel>Hosts</SelectGroupLabel>
-              <Each of={orderedHosts()} key={(h) => h.id}>
-                {(host) => {
-                  const snap = computed(() => store.hostSnapshot(host().id));
-                  const sub = computed(() => hostConnectionSubtitle(host(), snap()));
-                  return (
-                    <SelectItem
-                      value={host().id}
-                      keywords={[host().name, sub(), host().preferredKind]}
-                    >
-                      {host().name}
+              <SelectContent
+                searchable={searchable()}
+                minWidth={240}
+                renderItem={(item) => (
+                  // One row height for every entry, with or without a second line.
+                  <View
+                    class="justify-center"
+                    style={{
+                      minHeight: control("list").rowHeight[own.showActiveConnection ? "detail" : "title"],
+                    }}
+                  >
+                    <SelectOption
+                      item={item}
+                      description={connectionOf(item.value)}
+                      leading={<PickerRowMark value={item.value} />}
+                    />
+                  </View>
+                )}
+              >
+                <If when={own.allowAll}>
+                  <SelectGroup>
+                    <SelectItem value={ALL_HOSTS_VALUE} keywords={["all", "every", "hosts"]}>
+                      All hosts
                     </SelectItem>
-                  );
-                }}
-              </Each>
-            </SelectGroup>
-
-            <If when={own.allowAdd}>
-              <SelectGroup>
-                <SelectItem value={ADD_HOST_VALUE} keywords={["add", "new", "connect", "host"]}>
-                  + Add host
-                </SelectItem>
-                <If when={offerDaemon()}>
-                  <SelectItem value={ENABLE_DAEMON_VALUE} keywords={["daemon", "local", "built-in"]}>
-                    Enable built-in daemon
-                  </SelectItem>
+                  </SelectGroup>
                 </If>
-              </SelectGroup>
-            </If>
-          </SelectContent>
-        </Select>
+
+                <SelectGroup>
+                  <SelectGroupLabel>Hosts</SelectGroupLabel>
+                  <Each of={orderedHosts()} key={(h) => h.id}>
+                    {(host) => {
+                      const snap = computed(() => store.hostSnapshot(host().id));
+                      const sub = computed(() => hostConnectionSubtitle(host(), snap()));
+                      return (
+                        <SelectItem
+                          value={host().id}
+                          keywords={[host().name, sub(), host().preferredKind]}
+                        >
+                          {host().name}
+                        </SelectItem>
+                      );
+                    }}
+                  </Each>
+                </SelectGroup>
+
+                <If when={own.allowAdd}>
+                  <SelectGroup>
+                    <SelectItem value={ADD_HOST_VALUE} keywords={["add", "new", "connect", "host"]}>
+                      Add host
+                    </SelectItem>
+                    <If when={offerDaemon()}>
+                      <SelectItem value={ENABLE_DAEMON_VALUE} keywords={["daemon", "local", "built-in"]}>
+                        Enable built-in daemon
+                      </SelectItem>
+                    </If>
+                  </SelectGroup>
+                </If>
+              </SelectContent>
+            </Select>
+          )}
+        </Each>
       </View>
 
       <If when={own.showSettingsButton && selectedHost() != null}>
@@ -396,7 +426,7 @@ export function HostPicker(props: HostPickerProps) {
             }
           }}
         >
-          <Text class="text-xs font-medium text-muted-foreground">⚙</Text>
+          <Icon icon={SettingsIcon} size={16} tint={token("muted-foreground")} />
         </SpringPress>
       </If>
     </View>
@@ -498,7 +528,7 @@ export function HostChooserModal(props: HostChooserModalProps) {
     if (props.onRequestAddHost) {
       hostItems.push({
         id: ADD_HOST_VALUE,
-        label: "+ Add host",
+        label: "Add host",
         group: "Actions",
         keywords: ["add", "connect", "tcp", "ssh", "relay"],
       });
@@ -527,8 +557,11 @@ export function HostChooserModal(props: HostChooserModalProps) {
         renderItem={(entry) => {
           if (entry.id === ADD_HOST_VALUE) {
             return (
-              <View class="flex-row items-center justify-between py-1">
-                <Text class="text-sm font-medium text-primary">+ Add host</Text>
+              <View class="min-h-11 flex-row items-center justify-between gap-2">
+                <View class="flex-row items-center gap-2.5">
+                  <Icon icon={PlusIcon} size={16} tint={token("foreground")} />
+                  <Text class="text-sm font-medium text-foreground">Add host</Text>
+                </View>
                 <Text class="text-xs text-muted-foreground">TCP / Relay / SSH</Text>
               </View>
             );
@@ -536,7 +569,7 @@ export function HostChooserModal(props: HostChooserModalProps) {
           const host = orderedHosts().find((h) => h.id === entry.id);
           const snap = host ? store.hostSnapshot(host.id) : undefined;
           return (
-            <View class="flex-row items-center justify-between gap-2 py-1">
+            <View class="min-h-11 flex-row items-center justify-between gap-2">
               <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
                 <HostStatusDot status={snap?.status} />
                 <View class="min-w-0 flex-1">

@@ -4,6 +4,7 @@ import { linkedSignal, View } from "nsh";
 
 import type { OpenWorkspacePanel } from "@/contracts";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
+import { isMobileLayout } from "@/theme";
 import { getAgentStreamController } from "@/stream";
 import {
   AlertDialog,
@@ -14,17 +15,36 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  BranchIcon,
+  BotIcon,
   Button,
+  CopyIcon,
   Dialog,
+  DownloadIcon,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  ExpandIcon,
+  FileDiffIcon,
+  FilesIcon,
+  GlobeIcon,
   Input,
+  ListTodoIcon,
+  MessageQuestionIcon,
+  OutlineIcon,
+  SearchIcon,
+  SettingsIcon,
+  SlidersHorizontalIcon,
+  SquarePenIcon,
+  SquareTerminalIcon,
+  StickyNoteIcon,
+  WrenchIcon,
   Menu,
   MenuContent,
   MenuItem,
   MenuSeparator,
+  MenuToggleItem,
   MenuTrigger,
   toast,
 } from "@/ui";
@@ -53,29 +73,43 @@ export function StreamOverflowItems(props: {
     <If when={props.agentId != null}>
       <>
         <MenuItem
+          icon={SearchIcon}
           disabled={!controller()}
-          shortcut="mod+f"
+          shortcut={isMobileLayout() ? undefined : "mod+f"}
           onSelect={() => controller()?.openFind()}
         >
           Find in conversation
         </MenuItem>
-        <MenuItem
-          shortcut={detailed() ? "✓" : undefined}
+        <MenuToggleItem
+          icon={SlidersHorizontalIcon}
+          checked={detailed()}
           onSelect={() =>
             store.updateSettings({ toolDetailDensity: detailed() ? "overview" : "detailed" })
           }
         >
           Detailed tool output
-        </MenuItem>
-        <MenuItem disabled={!controller()} onSelect={() => controller()?.toggleBtw()}>
+        </MenuToggleItem>
+        <MenuItem
+          icon={MessageQuestionIcon}
+          disabled={!controller()}
+          onSelect={() => controller()?.toggleBtw()}
+        >
           Side question (/btw)
         </MenuItem>
         <If when={props.includeOutline}>
-          <MenuItem disabled={!controller()} onSelect={() => controller()?.toggleOutline()}>
+          <MenuItem
+            icon={OutlineIcon}
+            disabled={!controller()}
+            onSelect={() => controller()?.toggleOutline()}
+          >
             Turn outline
           </MenuItem>
         </If>
-        <MenuItem disabled={!controller()} onSelect={() => controller()?.openExport()}>
+        <MenuItem
+          icon={DownloadIcon}
+          disabled={!controller()}
+          onSelect={() => controller()?.openExport()}
+        >
           Export session…
         </MenuItem>
       </>
@@ -94,7 +128,7 @@ export function TabBarOverflowMenu(props: { readonly panel: OpenWorkspacePanel |
   return (
     <Menu>
       <MenuTrigger variant="ghost" size="md" icon={IconEllipsis} accessibilityLabel="More" />
-      <MenuContent align="end">
+      <MenuContent align="end" minWidth={232}>
         <If when={agentId()}>
           {(id) => (
             <>
@@ -103,19 +137,25 @@ export function TabBarOverflowMenu(props: { readonly panel: OpenWorkspacePanel |
             </>
           )}
         </If>
-        <MenuItem onSelect={() => shell.open({ kind: "taskboard" }, "center")}>Task Board</MenuItem>
-        <MenuItem onSelect={shell.toggleFocusMode}>
+        <MenuItem icon={ListTodoIcon} onSelect={() => shell.open({ kind: "taskboard" }, "center")}>
+          Task Board
+        </MenuItem>
+        <MenuItem icon={ExpandIcon} onSelect={shell.toggleFocusMode}>
           {store.settings().focusMode ? "Exit focus mode" : "Focus mode"}
         </MenuItem>
-        <MenuItem onSelect={() => store.openSettings()}>Settings</MenuItem>
+        <MenuItem icon={SettingsIcon} onSelect={() => store.openSettings()}>
+          Settings
+        </MenuItem>
         <If when={workspace()}>
           {(ws) => (
             <>
               <MenuSeparator />
-              <MenuItem onSelect={() => copyText(ws().path, "path")}>Copy path</MenuItem>
+              <MenuItem icon={CopyIcon} onSelect={() => copyText(ws().path, "path")}>
+                Copy path
+              </MenuItem>
               <If when={ws().branch}>
                 {(branch) => (
-                  <MenuItem onSelect={() => copyText(branch(), "branch name")}>
+                  <MenuItem icon={BranchIcon} onSelect={() => copyText(branch(), "branch name")}>
                     Copy branch name
                   </MenuItem>
                 )}
@@ -222,17 +262,18 @@ export function NewTabMenu(props: { anchorPanelId?: string }) {
     >
       <MenuTrigger variant="ghost" size="md" icon={IconPlus} accessibilityLabel="New tab" />
       <MenuContent align="end">
-        <MenuItem onSelect={() => shell.newDraft(props.anchorPanelId)}>New agent</MenuItem>
-        <MenuItem onSelect={() => shell.open({ kind: "terminal", terminalId: `${Date.now()}` })}>
+        <MenuItem icon={SquarePenIcon} onSelect={() => shell.newDraft(props.anchorPanelId)}>New agent</MenuItem>
+        <MenuItem icon={SquareTerminalIcon} onSelect={() => shell.open({ kind: "terminal", terminalId: `${Date.now()}` })}>
           New terminal
         </MenuItem>
-        <MenuItem onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}>
+        <MenuItem icon={GlobeIcon} onSelect={() => shell.open({ kind: "browser", browserId: `${Date.now()}` })}>
           Browser
         </MenuItem>
         <MenuSeparator />
-        <MenuItem onSelect={() => shell.open({ kind: "files" })}>Files</MenuItem>
-        <MenuItem onSelect={() => shell.open({ kind: "changes_tree" })}>Changes</MenuItem>
+        <MenuItem icon={FilesIcon} onSelect={() => shell.open({ kind: "files" })}>Files</MenuItem>
+        <MenuItem icon={FileDiffIcon} onSelect={() => shell.open({ kind: "changes_tree" })}>Changes</MenuItem>
         <MenuItem
+          icon={BotIcon}
           onSelect={() => {
             const workspaceId = shell.store.activeWorkspaceId();
             const serverId = shell.store.activeServerId() ?? undefined;
@@ -241,13 +282,14 @@ export function NewTabMenu(props: { anchorPanelId?: string }) {
         >
           Bot
         </MenuItem>
-        <MenuItem onSelect={() => shell.open({ kind: "taskboard" }, "center")}>
+        <MenuItem icon={ListTodoIcon} onSelect={() => shell.open({ kind: "taskboard" }, "center")}>
           Task Board
         </MenuItem>
         <If when={notepadAvailable(shell.store)}>
-          <MenuItem onSelect={() => shell.open({ kind: "notebook" })}>Notepad</MenuItem>
+          <MenuItem icon={StickyNoteIcon} onSelect={() => shell.open({ kind: "notebook" })}>Notepad</MenuItem>
         </If>
         <MenuItem
+          icon={WrenchIcon}
           onSelect={() => {
             const workspaceId = shell.store.activeWorkspaceId();
             if (workspaceId) shell.open({ kind: "setup", workspaceId }, "center");

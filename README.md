@@ -17,7 +17,7 @@ Ait NSH 用 [nsh](https://github.com/longbridge/nsh) 0.12 重写了 [Ait](https:
 
 ## 核心能力
 
-- **多主机**：按地址或 SSH 连接主机，桌面端可运行本机的 `aitd`；也可登录 Ait 账号，经 Hub 接入远程主机。
+- **多主机**：按地址或 SSH 连接已有的 Ait 桌面版或服务器；也可登录 Ait 账号，经 Hub 接入远程主机。
 - **对话与审批**：查看 Agent 时间线，发送、排队或打断消息，处理权限、计划和提问，管理子 Agent，回退与导出会话。
 - **工作台**：项目与 Git worktree、终端、Diff 审查、Git 操作与 Pull Request、代码编辑器、文件树、记事本、内置浏览器（可经隧道打开远端 `localhost`）。
 - **自动化与管理**：任务看板、定时任务、Workspace Bot、用量统计，以及 Provider、Skills 和主机设置。
@@ -68,34 +68,22 @@ cd ait-nsh
 **手动安装**：
 
 - Git 和 Node.js 24 以上
-- Rust，版本见 `vendor/ait/rust-toolchain.toml`（构建 `aitd` 需要 rustup 或同版本工具链）
+- Rust，版本见 `vendor/ait/rust-toolchain.toml`
 - [nsh](https://github.com/longbridge/nsh/releases) 0.12
 - [Zig](https://ziglang.org/download/) 0.15.2（终端引擎用，见[各平台要求](docs/operations/development.md#终端引擎与-zig)）
 - Linux 另需 ALSA 开发包（如 `libasound2-dev`）；内置浏览器需要 WebKitGTK
 
 仓库脚本只用 Node 内置模块，运行应用不需要 `npm install`。
 
-### 3. 构建 `aitd`
+### 3. 运行客户端
 
-```bash
-npm run build:aitd -- --release   # 输出到 resources/bin/aitd
-```
-
-### 4. 运行客户端
+本版本是客户端，连接已有的 Ait 桌面版或服务器。
 
 ```bash
 nsh run                           # 当前系统的桌面端
 ```
 
-`nsh run --target ios`、`android` 或 `web` 可运行其他目标（未验证，见上表）。
-
-要连接单独运行的 daemon，可另开一个终端：
-
-```bash
-./resources/bin/aitd run --data-dir ~/.ait-nsh-dev --listen 127.0.0.1:7317
-```
-
-然后在客户端选择 **Add host**，填写端口 `7317`，密码是 `~/.ait-nsh-dev/local-api.token` 的内容。独立的数据目录和端口可避免影响正在使用的 Ait。
+`nsh run --target ios`、`android` 或 `web` 可运行其他目标（未验证，见上表）。启动后在欢迎页选择 **Direct connection**、**Online Service** 或 **Remote SSH**。
 
 ### 打包
 

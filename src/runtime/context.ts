@@ -35,6 +35,7 @@ export function createContext(deps: Deps, scope?: string) {
   };
   return {
     deps,
+    scope,
     server,
     target,
     workspace,

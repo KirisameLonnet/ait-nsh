@@ -30,6 +30,7 @@ let status: DaemonStatus = {
 
 const port: DaemonPort = {
   isSupported: () => true,
+  locateBinary: async () => null,
   status: () => status,
   onStatus: () => () => {},
   settings: () => settings,

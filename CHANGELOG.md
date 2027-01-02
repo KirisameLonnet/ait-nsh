@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- A turn that ends at once no longer stays shown as running, reopening the app with a workspace selected
+  no longer lands on an error screen, and on Linux clicking a workspace's or tab's title works again.
+- macOS scroll-edge blur now uses a continuous two-pass shader in the edge band, keeping the center pixels untouched.
+- The app no longer ships `aitd`. Without one it starts no daemon as it opens, reports no error, and
+  takes over one that Ait Desktop or another program already runs.
+- Opening a workspace opens tabs for its agents and its terminals instead of showing "No open tabs."
+- On desktop and tablet, Settings is a full page as in the original client: its directory takes the sidebar's
+  place, Back or Escape returns to the same tab, and saved settings tabs are dropped. Phones are unchanged.
+- Icons are lucide's own drawings, the ones the original Ait client shows in the same places: Settings is a
+  gear, and each tab shows the icon of its panel.
+- The desktop sidebar is one sheet of material from the window's top to its bottom, with no divider lines;
+  the list scrolls under the title bar and the footer and blurs into the window's edges. The footer shows
+  Settings or the signed-in account (with Sign out), hosts and Add project. macOS has "Ait → Settings…".
+- Unchanged workspaces no longer show "+0 −0", and long titles fade out on macOS instead of being cut.
+- Online Service: Sign out sits beside the account name; Delete account stands alone at the bottom of the
+  page and still asks twice.
+- The built-in daemon card and switch show only where there is an `aitd` to run: this client release ships none.
+- The switch knob is white on and off in light and dark.
+- Dialogs, forms and menus use solid reading surfaces over scrolling content, new-tab actions show their icons,
+  and the default dark theme gives the white on-switch knob at least 3:1 track contrast.
+- The system accent colors primary buttons, on switches, focus rings and marks only, with white on it from 3:1
+  contrast. Menu, list and picker rows highlight with a translucent wash, dark fields are no longer black
+  boxes, and the Host picker's Add host row has an icon and the same height as the others.
+- The first screen is the original's welcome: the Ait mark, Direct connection, Online Service, Remote SSH on
+  desktops, Settings and the version.
+- The Host in use follows the open workspace: a rebuilt or late Host list no longer sends new agents and
+  terminals to another Host, and adding a Host leaves the open workspace where it is.
 - Task Board, History, Schedules and Bots open without a selected workspace; Bots lists the Bots of every
   workspace on every Host.
 - The context ring in the composer opens the context window details. Models of a started CodexCloud agent are

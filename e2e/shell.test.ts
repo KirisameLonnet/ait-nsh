@@ -30,7 +30,8 @@ describe("the shell against a real daemon", () => {
       await app.press(selector);
     };
     const addProject = async (path: string, name: string) => {
-      await press("label:Add project");
+      // The one over the workspaces; the sidebar's bottom row has another.
+      await press("label:Add project >> nth=0");
       await app.waitFor("label:Project directory path", slow);
       await app.type("label:Project directory path", path);
       await app.submit("label:Project directory path");
@@ -40,7 +41,7 @@ describe("the shell against a real daemon", () => {
 
     await step("add the host", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);

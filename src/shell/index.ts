@@ -17,7 +17,6 @@ export {
   getDockLayout,
   getRememberedActivePanel,
   rememberActivePanel,
-  restoreActivePanel,
   restoreDockLayout,
   restoreShellState,
   restoreSidebarWidth,

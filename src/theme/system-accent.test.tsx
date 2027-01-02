@@ -1,4 +1,6 @@
+import { setColorScheme } from "nsh";
 import { describe, expect, test } from "nsh/test";
+import { control } from "shadcn-nsh/theme";
 
 import {
   moveSidebarNavItem,
@@ -36,6 +38,7 @@ import {
   rgbToHsl,
   SYSTEM_THEME_ID,
 } from "./system-accent";
+import { needsDarkDefaultSwitchTrackContrast } from "./design-tokens";
 import {
   activeThemeId,
   applyThemeById,
@@ -152,7 +155,7 @@ describe("system-accent pure helpers", () => {
     ).not.toBe(base);
   });
 
-  test("guarantees >= 4.5:1 contrast, hue preservation, black/white fg, and untouched status/hover tokens", () => {
+  test("guarantees >= 4.5:1 ink, hue preservation, white fg from 3:1, and untouched status/hover tokens", () => {
     const accents = [
       "#ffff00", // bright yellow
       "#000080", // deep blue
@@ -168,10 +171,7 @@ describe("system-accent pure helpers", () => {
 
     for (const accent of accents) {
       const json = buildSystemThemeJson(BASE_JSON, accent);
-      const expectedFg =
-        hexContrastRatio("#000000", accent) >= hexContrastRatio("#ffffff", accent)
-          ? "#000000"
-          : "#ffffff";
+      const expectedFg = hexContrastRatio("#ffffff", accent) >= 3 ? "#ffffff" : "#000000";
       expect(pickPrimaryForeground(accent)).toBe(expectedFg);
 
       const baseHsl = rgbToHsl(hexToRgb(accent)!);
@@ -220,6 +220,58 @@ describe("system-accent pure helpers", () => {
     // Already-readable accent must remain unchanged.
     expect(ensureReadableAccentText("#111111", ["#ffffff"])).toBe("#111111");
     expect(ensureReadableAccentText("#ffff00", ["#111113"])).toBe("#ffff00");
+  });
+});
+
+describe("accent use", () => {
+  test("keeps white on system blue and black on light accents", () => {
+    expect(pickPrimaryForeground("#3478f6")).toBe("#ffffff");
+    expect(pickPrimaryForeground("#007aff")).toBe("#ffffff");
+    expect(pickPrimaryForeground("#ffcc00")).toBe("#000000");
+    expect(pickPrimaryForeground("#999999")).toBe("#000000");
+  });
+
+  test("menu, list and picker rows take a translucent wash in light and dark", () => {
+    initThemeBus(BUILTIN_THEME_PRESETS);
+    expect(applyThemeById(SYSTEM_THEME_ID)).toBe(true);
+    const json = buildSystemThemeJson(BASE_JSON, "#007aff");
+    const accentOf = (mode: "light" | "dark") => json.cssVars[mode].primary as string;
+    for (const mode of ["light", "dark"] as const) {
+      setColorScheme(mode);
+      const list = control("list");
+      for (const fill of [list.option.highlight, list.hover, list.selected]) {
+        // The mode's foreground at a low alpha, never the accent.
+        expect(fill).toMatch(/^color-mix\(in srgb, #[0-9a-f]{8} (6|12)%, transparent\)$/);
+        expect(fill).not.toContain(accentOf(mode));
+      }
+      // No ink of its own: rows keep their text color under the wash.
+      expect(list.option.contentInk).toBeNull();
+    }
+    setColorScheme("light");
+  });
+});
+
+describe("switch thumb", () => {
+  test("is white on and off, light and dark", () => {
+    initThemeBus(BUILTIN_THEME_PRESETS);
+    for (const id of [SYSTEM_THEME_ID, AIT_DEFAULT_PRESET.id]) {
+      expect(applyThemeById(id)).toBe(true);
+      for (const mode of ["light", "dark"] as const) {
+        setColorScheme(mode);
+        for (const on of [false, true]) {
+          expect(control("switch").thumbStyle(on).backgroundColor).toBe("#ffffff");
+        }
+      }
+    }
+    setColorScheme("light");
+  });
+
+  test("dark default on-track contrasts with the white thumb while system accent and light stay unchanged", () => {
+    const darkTrack = AIT_DEFAULT_PRESET.json.cssVars.dark["muted-foreground"] as string;
+    expect(needsDarkDefaultSwitchTrackContrast(true, true)).toBe(true);
+    expect(hexContrastRatio("#ffffff", darkTrack)).toBeGreaterThanOrEqual(3);
+    expect(needsDarkDefaultSwitchTrackContrast(false, true)).toBe(false);
+    expect(needsDarkDefaultSwitchTrackContrast(true, false)).toBe(false);
   });
 });
 

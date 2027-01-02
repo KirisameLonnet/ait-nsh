@@ -50,7 +50,7 @@ export interface HostSettingsSectionMeta {
 }
 
 export const HOST_SETTINGS_SECTIONS: readonly HostSettingsSectionMeta[] = [
-  { id: "host", label: "Host", description: "Daemon identity, status, lifecycle & logs" },
+  { id: "host", label: "Overview", description: "Daemon identity, status, lifecycle & logs" },
   { id: "projects", label: "Projects", description: "Tracked repositories, scripts & services" },
   { id: "connections", label: "Connections", description: "Endpoints, latency probes & sharing" },
   { id: "access-rules", label: "Access Rules", description: "Path, command & network boundaries" },
@@ -72,52 +72,44 @@ export function HostSettingsPageRouter(props: {
   readonly section: HostSettingsSectionId;
 }) {
   return (
-    <View class="flex-1">
-      <If when={props.section === "host"}>
-        <HostOverviewSettingsPage serverId={props.serverId} />
-      </If>
-      <If when={props.section === "projects"}>
-        <ProjectSettingsSection serverId={props.serverId} />
-      </If>
-      <If when={props.section === "connections"}>
-        <HostConnectionsSettingsPage serverId={props.serverId} />
-      </If>
-      <If when={props.section === "access-rules"}>
-        <Each of={[props.serverId]}>
-          {(id) => <HostAccessRulesSettingsPage serverId={id()} />}
-        </Each>
-      </If>
-      <If when={props.section === "agents"}>
-        <Each of={[props.serverId]}>
-          {(id) => <HostAgentsSettingsPage serverId={id()} />}
-        </Each>
-      </If>
-      <If when={props.section === "metadata"}>
-        <Each of={[props.serverId]}>
-          {(id) => <HostMetadataSettingsPage serverId={id()} />}
-        </Each>
-      </If>
-      <If when={props.section === "workspaces"}>
-        <Each of={[props.serverId]}>
-          {(id) => <HostWorkspacesSettingsPage serverId={id()} />}
-        </Each>
-      </If>
-      <If when={props.section === "storage"}>
-        <Each of={[props.serverId]}>
-          {(id) => <HostStorageSettingsPage serverId={id()} />}
-        </Each>
-      </If>
-      <If when={props.section === "providers"}>
-        <ProvidersPage serverId={props.serverId} />
-      </If>
-      <If when={props.section === "usage"}>
-        <UsageSettingsPage serverId={props.serverId} />
-      </If>
-      <If when={props.section === "terminals"}>
-        <Each of={[props.serverId]}>
-          {(id) => <HostTerminalsSettingsPage serverId={id()} />}
-        </Each>
-      </If>
-    </View>
+    <Each of={[props.serverId]}>
+      {(id) => (
+        <View class="flex-1">
+          <If when={props.section === "host"}>
+            <HostOverviewSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "projects"}>
+            <ProjectSettingsSection serverId={id()} />
+          </If>
+          <If when={props.section === "connections"}>
+            <HostConnectionsSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "access-rules"}>
+            <HostAccessRulesSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "agents"}>
+            <HostAgentsSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "metadata"}>
+            <HostMetadataSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "workspaces"}>
+            <HostWorkspacesSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "storage"}>
+            <HostStorageSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "providers"}>
+            <ProvidersPage serverId={id()} />
+          </If>
+          <If when={props.section === "usage"}>
+            <UsageSettingsPage serverId={id()} />
+          </If>
+          <If when={props.section === "terminals"}>
+            <HostTerminalsSettingsPage serverId={id()} />
+          </If>
+        </View>
+      )}
+    </Each>
   );
 }

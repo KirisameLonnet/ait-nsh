@@ -163,7 +163,7 @@ function normalizePalette(
     ...(str("ring") ? { ring: str("ring")! } : {}),
     info: str("info") ?? (mode === "dark" ? "#60a5fa" : "#1d4ed8"),
     success: str("success") ?? (mode === "dark" ? "#4ade80" : "#15803d"),
-    warning: str("warning") ?? (mode === "dark" ? "#fbbf24" : "#b45309"),
+    warning: str("warning") ?? (mode === "dark" ? "#facc15" : "#947000"),
     ...(str("destructive") ? { destructive: str("destructive")! } : {}),
     ...(str("card-foreground") ? { "card-foreground": str("card-foreground")! } : {}),
     ...(str("popover-foreground") ? { "popover-foreground": str("popover-foreground")! } : {}),

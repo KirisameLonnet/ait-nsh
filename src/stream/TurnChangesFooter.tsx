@@ -21,35 +21,17 @@ import {
   MenuTrigger,
   Spinner,
   tooltipBubble,
-  type IconNode,
+  CopyIcon,
+  CheckIcon,
+  SplitIcon,
+  FileDiffIcon,
+  ChevronRightIcon,
+  ChevronDownIcon,
 } from "@/ui";
 
 import { formatDurationMs } from "./ThinkingTrace";
 
-const ICON_COPY: IconNode = [
-  ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }],
-  ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
-];
 
-const ICON_CHECK: IconNode = [["path", { d: "M20 6 9 17l-5-5" }]];
-
-const ICON_FORK: IconNode = [
-  ["circle", { cx: "12", cy: "18", r: "3" }],
-  ["circle", { cx: "6", cy: "6", r: "3" }],
-  ["circle", { cx: "18", cy: "6", r: "3" }],
-  ["path", { d: "M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9" }],
-  ["path", { d: "M12 12v3" }],
-];
-
-const ICON_FILE_DIFF: IconNode = [
-  ["path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }],
-  ["path", { d: "M9 10h6" }],
-  ["path", { d: "M12 7v6" }],
-  ["path", { d: "M9 17h6" }],
-];
-
-const ICON_CHEVRON_RIGHT: IconNode = [["path", { d: "m9 18 6-6-6-6" }]];
-const ICON_CHEVRON_DOWN: IconNode = [["path", { d: "m6 9 6 6 6-6" }]];
 
 export function formatClockTime(timestampMs?: number): string {
   if (timestampMs == null || !Number.isFinite(timestampMs)) return "";
@@ -135,7 +117,7 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
         >
           <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
             <Icon
-              icon={ICON_FILE_DIFF}
+              icon={FileDiffIcon}
               size={13}
               tint={token("muted-foreground")}
             />
@@ -150,7 +132,7 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
             </Text>
           </View>
           <Icon
-            icon={expandedSig() ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT}
+            icon={expandedSig() ? ChevronDownIcon : ChevronRightIcon}
             size={13}
             tint={token("muted-foreground")}
           />
@@ -339,7 +321,7 @@ export function TurnFooter(props: TurnFooterProps) {
     <Menu>
       <MenuTrigger>
         <IconAction
-          icon={ICON_FORK}
+          icon={SplitIcon}
           label={label}
           classList={{ "opacity-50": forkingSig() }}
         />
@@ -373,7 +355,7 @@ export function TurnFooter(props: TurnFooterProps) {
       else={
         <View class={`flex-row items-center ${iconActionGap()}`}>
           <IconAction
-            icon={copiedSig() ? ICON_CHECK : ICON_COPY}
+            icon={copiedSig() ? CheckIcon : CopyIcon}
             label={copiedSig() ? "Copied" : "Copy message"}
             onPress={handleCopy}
           />

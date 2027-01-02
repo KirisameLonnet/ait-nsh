@@ -5,7 +5,7 @@
 // - Motion: self-defined iOS-standard spring physics; honors `reduceMotion()`.
 // Mobile and desktop specs are completely decoupled: changing one never alters the other.
 
-import { horizontalSizeClass } from "nsh";
+import { horizontalSizeClass, safeArea } from "nsh";
 import type { ThemePatch } from "shadcn-nsh/theme";
 
 export type FormFactor = "mobile" | "desktop";
@@ -243,9 +243,36 @@ export const AIT_THEME_CONTROLS: ThemePatch["controls"] = {
   },
   switch: {
     size: { pointer: [36, 20] },
-    thumb: { size: { pointer: 16 } },
+    // The knob is white (the `thumb` token's value; the switch recipe takes no such color name) on
+    // and off. The Apple base paints it with `primary-foreground`,
+    // which is black on a dark palette's light primary.
+    thumb: { size: { pointer: 16 }, face: "#ffffff", checked: { face: "#ffffff" } },
   },
+  // The system accent colors primary actions, on switches, focus rings and marks only. Rows in
+  // menus, lists and pickers take a translucent wash (white in dark, black in light) and keep
+  // their own text color.
+  list: {
+    item: {
+      highlight: { color: "foreground", alpha: 0.06 },
+      hover: { color: "foreground", alpha: 0.06 },
+      selected: { color: "foreground", alpha: 0.12 },
+      selectedHover: { color: "foreground", alpha: 0.16 },
+      // AppKit's selection material is tinted with the accent; `null` keeps the wash.
+      selectedMaterial: null as unknown as undefined,
+    },
+    option: {
+      highlight: { color: "foreground", alpha: 0.06 },
+      selected: { color: "foreground", alpha: 0.12 },
+    },
+  },
+  // A dark field (and a picker's trigger) is a faint lift of what is under it, not a black box.
+  field: { face: { dark: { color: "foreground", alpha: 0.06 } } },
 };
+
+/** Only the default dark palette needs a darker checked switch track beneath its white thumb. */
+export function needsDarkDefaultSwitchTrackContrast(isDefaultTheme: boolean, dark: boolean): boolean {
+  return isDefaultTheme && dark;
+}
 
 /** Interactive press feedback injected via `defineTheme()` across all platforms. */
 export const AIT_THEME_FEEDBACK: ThemePatch["feedback"] = {
@@ -292,3 +319,27 @@ export const AIT_THEME_MOTION: ThemePatch["motion"] = {
     press: { spring: "snappy" },
   },
 };
+
+/** Phone top bubble row: each bubble is 44pt, 16pt from the edge, 8pt apart, 8pt below the safe area. */
+export const COMPACT_BUBBLE = Object.freeze({
+  size: 44,
+  edge: 16,
+  gap: 8,
+  top: 8,
+});
+
+/**
+ * Height the phone's floating bubble row covers from the screen top (safe area + 8 + 44 + 8).
+ * Scrolling content reserves it as top padding so its first row starts below the bubbles.
+ */
+export function compactHeaderInset(): number {
+  return safeArea().top + COMPACT_BUBBLE.top + COMPACT_BUBBLE.size + 8;
+}
+
+/**
+ * A hairline class that only exists on desktop: the phone keeps single columns free of 1px lines
+ * and separates by spacing and tone (`docs/policy/ui-design-spec.md`, chapter 6).
+ */
+export function desktopLine(classes: string): string {
+  return isMobileLayout() ? "" : classes;
+}

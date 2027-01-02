@@ -28,11 +28,19 @@ import type {
 } from "./models";
 import type { OpenWorkspacePanel, PanelHostZone, SheetStackEntry, WorkspaceTabTarget } from "./panels";
 
+/** Where the settings page of a wide window stands; the workspace behind it is untouched. */
+export interface SettingsRoute {
+  readonly section?: string;
+  readonly serverId?: string;
+}
+
 export interface AgentStreamState {
   readonly tail: readonly StreamItem[];
   readonly head: readonly StreamItem[];
   readonly hasOlder: boolean;
   readonly loadingOlder?: boolean;
+  /** The newest rows are not loaded (after a jump to an old message). */
+  readonly hasNewer?: boolean;
   /** Absent in mocks: ready. Tells "not loaded yet" and "failed" from an empty conversation. */
   readonly phase?: "loading" | "ready" | "catchingUp" | "failed";
   readonly error?: string;
@@ -65,7 +73,6 @@ export interface AitStorePort {
   readonly hosts: () => readonly HostProfile[];
   readonly hostSnapshot: (serverId: string) => HostRuntimeSnapshot | undefined;
   readonly activeServerId: () => string | null;
-  selectHost(serverId: string): void;
   upsertHost(host: HostProfile, snapshot?: HostRuntimeSnapshot): void;
   removeHost(serverId: string): void;
   /** Connects to a new Host and resolves its `serverId`, which `upsertHost` cannot report. */
@@ -168,7 +175,11 @@ export interface AitStorePort {
   selectWorkspacePanel(workspaceId: string, panelId: string, serverId?: string): void;
   pushCompactSheet(entry: Omit<SheetStackEntry, "id">): void;
   popCompactSheet(): void;
+  /** On a wide window settings is a page of its own (`settingsRoute`); on a phone, a tab. */
   openSettings(section?: string, serverId?: string): void;
+  /** The open settings page, or null while the workspace shows. */
+  readonly settingsRoute: () => SettingsRoute | null;
+  closeSettings(): void;
 
   // Review Comments, Scripts & Terminal Profiles
   readonly reviewCommentDrafts: (workspaceId: string, serverId?: string) => readonly ReviewCommentDraft[];

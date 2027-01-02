@@ -5,7 +5,7 @@
 import { computed, signal, Text, View } from "nsh";
 
 import type { AccessRule, HostShares, RecentDenial } from "@/contracts/host-settings";
-import { Badge, Button, Input, Separator } from "@/ui";
+import { Badge, Button, Input } from "@/ui";
 
 import {
   ALL_SHARES,
@@ -30,6 +30,7 @@ import {
 import { HostCard, HostRow, HostSectionHeader, LoadError, Notice, WriteProblem } from "./common";
 import { ChoiceSelect } from "./select";
 import { createHostData, createWriter, useHostSettingsPort } from "./state";
+import { SettingsDivider } from "../settings-ui";
 
 interface Loaded {
   readonly rules: readonly AccessRule[];
@@ -237,7 +238,7 @@ export function HostAccessRulesSettingsPage(props: { readonly serverId: string }
                 </If>
               </View>
             </If>
-            <Separator />
+            <SettingsDivider />
             <View class="flex-row items-center justify-between gap-3">
               <View class="min-w-0 flex-1">
                 <Text class="text-xs text-muted-foreground">

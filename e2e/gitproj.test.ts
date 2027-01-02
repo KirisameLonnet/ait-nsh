@@ -38,7 +38,7 @@ describe("git and project flows against a real daemon", () => {
 
     await step("connect host and open Changes tab", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);
@@ -82,7 +82,8 @@ describe("git and project flows against a real daemon", () => {
     });
 
     await step("create directory project", async () => {
-      await press("label:Add project");
+      // The one over the workspaces; the sidebar's bottom row has another.
+      await press("label:Add project >> nth=0");
       await press("text:New folder");
       await app.waitFor("label:Parent directory", slow);
       await app.type("label:Parent directory", projectsParent);

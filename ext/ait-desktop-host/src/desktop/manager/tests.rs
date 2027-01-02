@@ -717,6 +717,47 @@ async fn adopts_foreign_ait_desktop_daemon_without_stopping_or_overwriting_it() 
 
 #[cfg(unix)]
 #[tokio::test]
+async fn boot_without_a_program_starts_nothing_and_adopts_a_running_daemon() {
+    let mut sb = TestSandbox::new("adopt-only");
+    // `aitd` on `PATH` is not this app's own, so booting must not start it.
+    let on_path = sb.root.join("aitd");
+    copy_script(&sb.fake_aitd, &on_path);
+    let path = format!("{}:/usr/local/bin:/usr/bin:/bin", sb.root.display());
+    let client = sb.manager(
+        DaemonSettings::default(),
+        &[("PATH", &path)],
+        vec![sb.root.join("missing/aitd")],
+        TestSandbox::fast_config(),
+    );
+
+    client.boot().await;
+    client.maintenance_tick().await;
+    assert_eq!(client.status().phase, DaemonPhase::Stopped);
+    assert_eq!(client.status().failure, None);
+    assert!(Record::read(&sb.data_dir).is_none());
+
+    let owner = sb.manager(
+        DaemonSettings {
+            keep_running_after_quit: true,
+            binary_path: Some(sb.fake_aitd.to_string_lossy().into_owned()),
+            ..DaemonSettings::default()
+        },
+        &[],
+        Vec::new(),
+        TestSandbox::fast_config(),
+    );
+    let pid = owner.start().await.expect("start").pid.expect("pid");
+    sb.track_pid(Some(pid));
+    owner.prepare_quit().await;
+
+    client.maintenance_tick().await;
+    assert_eq!(client.status().phase, DaemonPhase::Running);
+    assert_eq!(client.status().pid, Some(pid));
+    assert!(client.active_daemon().is_some());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn defers_upgrade_until_adopted_daemon_is_idle() {
     let mut sb = TestSandbox::new("upgrade");
     let busy_file = sb.root.join("agent-busy");

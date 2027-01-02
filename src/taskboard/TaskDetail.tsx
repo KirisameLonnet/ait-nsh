@@ -1,6 +1,15 @@
 import { cleanup, computed, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Icon, IconButton, Spinner, SpringPress } from "@/ui";
+import { desktopLine } from "@/theme";
+import {
+  Button,
+  createScrollEdgeBounds,
+  Icon,
+  IconButton,
+  ScrollEdgeFade,
+  Spinner,
+  SpringPress,
+} from "@/ui";
 
 import type { TaskOperations } from "./actions";
 import { IconArchive, IconCheck, IconClose, IconOpen, IconStop, IconSubtasks } from "./icons";
@@ -99,6 +108,7 @@ export interface TaskDetailProps {
 
 /** Everything about the selected task: state, approvals, subtasks, latest reply, actions. */
 export function TaskDetail(props: TaskDetailProps) {
+  const bounds = createScrollEdgeBounds();
   const descendants = computed(() => taskDescendants(props.task));
   const allowed = computed(() => taskActions(props.task, props.online));
   const busy = () => props.operations.pending(props.task.key) != null;
@@ -117,7 +127,7 @@ export function TaskDetail(props: TaskDetailProps) {
   return (
     <View class="min-h-0 flex-1">
       <If when={props.showHeader}>
-        <View class="flex-row items-center justify-between border-b border-border px-4 py-2.5">
+        <View class={`flex-row items-center justify-between ${desktopLine("border-b border-border")} px-4 py-2.5`}>
           <Text class="text-sm font-semibold text-foreground">Task details</Text>
           <IconButton
             size="sm"
@@ -128,7 +138,12 @@ export function TaskDetail(props: TaskDetailProps) {
           />
         </View>
       </If>
-      <Scroll class="min-h-0 flex-1">
+      <View class="relative min-h-0 flex-1 overflow-hidden">
+        <Scroll
+          class="min-h-0 flex-1"
+          onScroll={bounds.onScroll}
+          onLayout={bounds.onLayout}
+        >
         <View class="gap-6 p-4">
           <If when={props.parent}>
             {(parent) => (
@@ -211,6 +226,9 @@ export function TaskDetail(props: TaskDetailProps) {
           <LatestReply port={props.port} task={props.task} online={props.online} />
         </View>
       </Scroll>
+        <ScrollEdgeFade edge="top" floating active={!bounds.atTop()} />
+        <ScrollEdgeFade edge="bottom" floating active={!bounds.atBottom()} />
+      </View>
 
       <View class="gap-2.5 border-t border-border p-4">
         <If when={props.operations.error(props.task.key)}>

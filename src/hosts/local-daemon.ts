@@ -8,7 +8,7 @@ export type { DaemonSettings, DaemonStatus };
 /** The part of the desktop host the views use; a test passes its own. */
 export type DaemonPort = Pick<
   typeof DesktopHost,
-  "isSupported" | "status" | "onStatus" | "settings" | "setSettings" | "start" | "stop" | "restart" | "readLog"
+  "isSupported" | "locateBinary" | "status" | "onStatus" | "settings" | "setSettings" | "start" | "stop" | "restart" | "readLog"
 >;
 
 let port: DaemonPort = DesktopHost;
@@ -34,7 +34,12 @@ export function useLocalDaemon() {
     settings.set(used.settings());
   };
   if (supported) cleanup(used.onStatus(take));
-  return { port: used, supported, status, settings, take };
+  // A client-only build ships no `aitd`: the built-in daemon is offered only where there is a
+  // program to run, or one already running.
+  const located = signal(false);
+  if (supported) void used.locateBinary().then((found) => located.set(found !== null), () => {});
+  const available = () => supported && (located() || status()?.pid != null);
+  return { port: used, supported, available, status, settings, take };
 }
 
 /** Saves one change on top of the saved settings. */

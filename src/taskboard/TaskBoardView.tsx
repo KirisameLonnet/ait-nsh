@@ -14,10 +14,11 @@ import {
 import { AitStoreContext } from "@/contracts";
 import { HostFilter } from "@/hosts";
 import { setNewWorkspaceOpen } from "@/sidebar";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, desktopLine } from "@/theme";
 import {
   ActionCluster,
   Button,
+  createScrollEdgeBounds,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -26,6 +27,7 @@ import {
   IconButton,
   Input,
   ReadingCanvas,
+  ScrollEdgeFade,
   Select,
   SelectContent,
   SelectItem,
@@ -328,30 +330,19 @@ export function TaskBoardView(props: TaskBoardViewProps) {
   );
 
   const laneList = (lane: () => TaskLane) => (
-    <Scroll class="min-h-0 flex-1" contentClass="gap-2.5 p-2">
-      <Each
-        of={
-          lane() === "done" && !doneExpanded()
-            ? lanes().done.slice(0, DONE_LANE_PREVIEW_COUNT)
-            : lanes()[lane()]
-        }
-        key={(task) => task.key}
-      >
-        {card}
-      </Each>
-      <If when={lanes()[lane()].length === 0}>
-        <View class="items-center p-6">
-          <Text class="text-xs text-muted-foreground">
-            {visible().length > 0 ? "No tasks here" : "No matching tasks"}
-          </Text>
-        </View>
-      </If>
-      <If when={lane() === "done" && lanes().done.length > DONE_LANE_PREVIEW_COUNT}>
-        <Button size="sm" variant="ghost" onPress={() => doneExpanded.update((open) => !open)}>
-          {doneExpanded() ? "Show fewer" : `Show all ${lanes().done.length}`}
-        </Button>
-      </If>
-    </Scroll>
+    <LaneScrollList
+      lane={lane()}
+      tasks={
+        lane() === "done" && !doneExpanded()
+          ? lanes().done.slice(0, DONE_LANE_PREVIEW_COUNT)
+          : lanes()[lane()]
+      }
+      totalInLane={lanes()[lane()].length}
+      hasAnyVisible={visible().length > 0}
+      doneExpanded={doneExpanded()}
+      onToggleDone={() => doneExpanded.update((open) => !open)}
+      renderCard={card}
+    />
   );
 
   const detail = (task: () => BoardTask, showHeader: boolean) => (
@@ -469,7 +460,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
           </If>
 
           <If when={model().roots.length > 0}>
-            <View class="min-h-0 flex-1 overflow-hidden border-t border-border">
+            <View class={`min-h-0 flex-1 overflow-hidden ${desktopLine("border-t border-border")}`}>
               <If
                 when={compact()}
                 else={
@@ -607,5 +598,45 @@ export function TaskBoardView(props: TaskBoardViewProps) {
         </SheetContent>
       </Sheet>
     </ReadingCanvas>
+  );
+}
+
+function LaneScrollList(props: {
+  readonly lane: TaskLane;
+  readonly tasks: readonly BoardTask[];
+  readonly totalInLane: number;
+  readonly hasAnyVisible: boolean;
+  readonly doneExpanded: boolean;
+  readonly onToggleDone: () => void;
+  readonly renderCard: (task: () => BoardTask) => unknown;
+}) {
+  const bounds = createScrollEdgeBounds();
+  return (
+    <View class="relative min-h-0 flex-1 overflow-hidden">
+      <Scroll
+        class="min-h-0 flex-1"
+        contentClass="gap-2.5 p-2"
+        onScroll={bounds.onScroll}
+        onLayout={bounds.onLayout}
+      >
+        <Each of={props.tasks} key={(task) => task.key}>
+          {(task) => props.renderCard(task) as ReturnType<typeof TaskCard>}
+        </Each>
+        <If when={props.totalInLane === 0}>
+          <View class="items-center p-6">
+            <Text class="text-xs text-muted-foreground">
+              {props.hasAnyVisible ? "No tasks here" : "No matching tasks"}
+            </Text>
+          </View>
+        </If>
+        <If when={props.lane === "done" && props.totalInLane > DONE_LANE_PREVIEW_COUNT}>
+          <Button size="sm" variant="ghost" onPress={props.onToggleDone}>
+            {props.doneExpanded ? "Show fewer" : `Show all ${props.totalInLane}`}
+          </Button>
+        </If>
+      </Scroll>
+      <ScrollEdgeFade edge="top" floating active={!bounds.atTop()} />
+      <ScrollEdgeFade edge="bottom" floating active={!bounds.atBottom()} />
+    </View>
   );
 }

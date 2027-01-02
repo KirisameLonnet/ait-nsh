@@ -514,6 +514,8 @@ impl HostRuntime {
         if let Some(conn) = active {
             conn.close("The connection was removed.");
             self.wake.notify();
+        } else if empty {
+            self.wake.notify();
         }
         self.publish();
         (removed, empty)
@@ -931,8 +933,7 @@ impl HostRuntime {
             .get("agent")
             .and_then(|agent| parse_agent_view(&self.server_id, agent));
         if let Some(agent) = agent {
-            self.put_agent(agent.clone());
-            return Ok(agent);
+            return Ok(self.put_created(agent));
         }
         let message = answer
             .get("error")
@@ -974,8 +975,7 @@ impl HostRuntime {
                         .get("agent")
                         .and_then(|agent| parse_agent_view(&self.server_id, agent))
                     {
-                        self.put_agent(agent.clone());
-                        return Ok(agent);
+                        return Ok(self.put_created(agent));
                     }
                     let phase = snapshot.get("phase").and_then(Value::as_str);
                     if phase == Some("failed") {
@@ -1016,6 +1016,19 @@ impl HostRuntime {
     // -----------------------------------------------------------------------
     // The tree
     // -----------------------------------------------------------------------
+
+    /// Adds the agent a creation answered with. Updates can overtake that answer (a first turn
+    /// may already have ended), so a copy that is in the tree already is newer and stays.
+    fn put_created(&self, agent: AgentView) -> AgentView {
+        let known = self
+            .core
+            .upgrade()
+            .and_then(|core| core.tree_agent(&self.server_id, &agent.agent_id));
+        known.unwrap_or_else(|| {
+            self.put_agent(agent.clone());
+            agent
+        })
+    }
 
     fn put_agent(&self, agent: AgentView) {
         let runtime = self.sessions.borrow().agents.get(&agent.agent_id).cloned();
@@ -1161,9 +1174,47 @@ impl HostRuntime {
                 for change in changes {
                     self.apply(directory, change);
                 }
+                let listed = [Directory::Workspaces, Directory::Agents]
+                    .into_iter()
+                    .all(|one| self.directories.borrow()[directory_index(one)].loaded());
+                if listed && let Some(core) = self.core.upgrade() {
+                    core.edit_tree(|tree| tree.set_listed(&self.server_id));
+                }
             }
-            Err(_) => self.directories.borrow_mut()[index].abandon(),
+            Err(_) => self.directories.borrow_mut()[index].fail(),
         }
+    }
+
+    /// Reads again the directories whose list failed. As in the original there is no timer:
+    /// a new demand (what the user looks at, the app coming back, `retry`) asks again, and a
+    /// new connection lists everything anyway.
+    pub(crate) fn reload_failed(self: &Rc<Self>) {
+        let Some(epoch) = self
+            .state
+            .borrow()
+            .active
+            .as_ref()
+            .map(|active| active.epoch)
+        else {
+            return;
+        };
+        let lists: Vec<(Directory, Value)> = Directory::ALL
+            .into_iter()
+            .filter(|directory| self.directories.borrow()[directory_index(*directory)].failed())
+            .map(|directory| (directory, self.begin_list(directory)))
+            .collect();
+        if lists.is_empty() {
+            return;
+        }
+        let host = self.clone();
+        time::spawn_local(async move {
+            for (directory, params) in lists {
+                host.list(epoch, directory, params).await;
+                if !host.is_current(epoch) {
+                    return;
+                }
+            }
+        });
     }
 
     // -----------------------------------------------------------------------
@@ -1404,6 +1455,16 @@ impl HostRuntime {
         self.publish();
     }
 
+    fn unreachable(&self) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.status = HostStatus::Offline;
+            state.error = Some(CoreError::offline("The host is offline."));
+            state.next_retry_at_ms = None;
+        }
+        self.publish();
+    }
+
     fn failed(&self, error: CoreError, delay: Option<Duration>) {
         {
             let mut state = self.state.borrow_mut();
@@ -1523,6 +1584,15 @@ async fn supervise(weak: Weak<HostRuntime>, wake: Rc<Changes>) {
         if host.stopped() {
             return;
         }
+        // No way to it: offline until one is added, which asks for a retry.
+        if next.is_none() && host.state.borrow().ways.is_empty() {
+            host.unreachable();
+            drop(host);
+            if wait(&weak, &wake, None).await {
+                backoff.reset();
+            }
+            continue;
+        }
         let connected = match next.take() {
             Some(switched) => Ok(switched),
             None => host.connect_any().await,
@@ -1548,7 +1618,7 @@ async fn supervise(weak: Weak<HostRuntime>, wake: Rc<Changes>) {
                         continue;
                     }
                     Ended::Lost(error) => {
-                        if since.elapsed() >= STABLE_AFTER {
+                        if since.elapsed() >= STABLE_AFTER || host.state.borrow().ways.is_empty() {
                             backoff.reset();
                             host.disconnected(error);
                             continue;
@@ -1588,6 +1658,9 @@ async fn wait(weak: &Weak<HostRuntime>, wake: &Changes, delay: Option<Duration>)
             }
             if std::mem::take(&mut state.retry) {
                 return true;
+            }
+            if delay.is_some() && state.ways.is_empty() {
+                return false;
             }
         }
         match delay {

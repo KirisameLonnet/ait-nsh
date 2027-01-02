@@ -354,6 +354,46 @@ async function adoptSuite(listen) {
   };
 }
 
+/** A conversation longer than one page of history, and a change to review. */
+async function scrollSuite() {
+  const turns = 30;
+  const send = async (session, agentId, text) => {
+    await session.request("agent.message.send.request", { agentId, text, messageId: `e2e-${text}` });
+    await session.request("agent.finish.wait.request", { agentId, timeoutMs: 20_000 });
+  };
+  const agentId = await direct(async (session) => {
+    const created = await session.request("agent.create.request", {
+      idempotencyKey: "e2e-scroll",
+      workspaceId,
+      config: { provider: "claude", cwd: project, title: "hello agent" },
+    });
+    if (!created.agent) throw new Error(`agent.create: ${created.error}`);
+    for (let turn = 1; turn <= turns; turn += 1) await send(session, created.agent.id, `turn ${turn}`);
+    return created.agent.id;
+  });
+  appendFileSync(path.join(project, "hello.txt"), "a second line\n");
+  let proxy;
+  const turn = (text) => direct((session) => send(session, agentId, text));
+  return {
+    values: { turns },
+    useProxy: (next) => (proxy = next),
+    close() {},
+    requests: {
+      "@@more": async () => {
+        await turn("one more");
+        await rename(() => true, "More sent");
+      },
+      // A turn the app cannot see happening.
+      "@@missed": async () => {
+        proxy.offline();
+        await turn("while away");
+        proxy.online();
+      },
+      "@@later": async () => turn("after reconnect"),
+    },
+  };
+}
+
 async function browserSuite() {
   const webPort = await freePort();
   const web = await pageServer(webPort);
@@ -550,6 +590,32 @@ const SUITES = {
       },
     }),
   },
+  deskint: {
+    file: "e2e/deskint.test.ts",
+    setup: async () => {
+      const downloadsDir = path.join(root, "downloads");
+      mkdirSync(downloadsDir, { recursive: true });
+      return {
+        env: { XDG_DOWNLOAD_DIR: downloadsDir },
+        values: { downloadDir: downloadsDir },
+        verify: async () => {
+          const { readdirSync } = await import("node:fs");
+          const files = readdirSync(downloadsDir);
+          console.log(`deskint downloadDir contents: ${JSON.stringify(files)}`);
+          if (!files.some((name) => name.startsWith("hello"))) {
+            throw new Error(`expected downloaded hello.txt in ${downloadsDir}, got ${JSON.stringify(files)}`);
+          }
+          const downloaded = files.find((name) => name.startsWith("hello"));
+          const content = readFileSync(path.join(downloadsDir, downloaded), "utf8");
+          if (!content.includes("hello from the real daemon")) {
+            throw new Error(`downloaded content mismatch: ${content}`);
+          }
+          console.log(`verified downloaded file ${downloaded} (${content.length} bytes)`);
+        },
+      };
+    },
+    requests: () => ({}),
+  },
   msg: {
     file: "e2e/msg.test.ts",
     fakeProvider: true,
@@ -711,6 +777,13 @@ const SUITES = {
       }
     },
   },
+  scroll: {
+    file: "e2e/scroll.test.ts",
+    fakeProvider: true,
+    plan: [],
+    setup: scrollSuite,
+    requests: () => ({}),
+  },
   chat: {
     file: "e2e/chat.test.ts",
     fakeProvider: true,
@@ -808,6 +881,7 @@ async function run(name) {
       proxy = createProxy({ target: () => port, plan: suite.plan, log: (line) => console.log(`proxy: ${line}`) });
       appPort = await freePort();
       await proxy.listen(appPort);
+      own?.useProxy?.(proxy);
     }
     const env = {
       ...toolchainEnv({ env: inherited }),

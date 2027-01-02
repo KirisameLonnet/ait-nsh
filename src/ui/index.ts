@@ -10,6 +10,7 @@ export {
   type ActionBarProps,
   ActionCluster,
   type ActionClusterProps,
+  Attachment,
   Button,
   type ButtonProps,
   DialogContent,
@@ -18,9 +19,17 @@ export {
   Input,
   ListRow,
   type ListRowProps,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuSubTrigger,
+  MenuToggleItem,
   MenuTrigger,
   type MenuTriggerProps,
   PasswordInput,
+  PopoverContent,
+  type PopoverContentProps,
   PopoverTrigger,
   type PopoverTriggerProps,
   RoundButton,
@@ -30,6 +39,8 @@ export {
   SelectTrigger,
   Separator,
   SheetContent,
+  Switch,
+  type SwitchProps,
 } from "./controls";
 
 // Selective exports from `tyray-nsh-ui` (strictly excluding its `applyTheme` / theme state).
@@ -59,3 +70,7 @@ export * from "./lib/press-stretch";
 export * from "./provider-icon";
 export * from "./capsule";
 export * from "./icon-action";
+export * from "./scroll-edge-fade";
+export * from "./scroll-bounds";
+export * from "./lib/move-item";
+export * from "./overflow-text";

@@ -410,7 +410,7 @@ impl AccountRuntime {
             link.stop();
         }
         if let Some(core) = self.core.upgrade() {
-            core.apply_relays(Vec::new());
+            core.apply_relays(Vec::new(), Vec::new());
         }
         self.wake.notify();
         self.link_changed.notify();

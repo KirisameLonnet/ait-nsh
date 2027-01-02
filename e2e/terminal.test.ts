@@ -45,7 +45,7 @@ describe("terminals against a real daemon", () => {
 
     await step("open the workspace's terminal", async () => {
       await app.waitFor("Welcome to Ait", slow);
-      await app.press("Add host");
+      await app.press("Direct connection");
       await app.clear("id:add-host-port");
       await app.type("id:add-host-port", String(port));
       await app.type("id:add-host-password", token);
@@ -62,13 +62,14 @@ describe("terminals against a real daemon", () => {
     });
     await step("b. the shell sees a new size", async () => {
       const before = await size();
-      // Shorter, not narrower: the dock keeps its width.
-      await app.setViewport(OPEN.width, 640);
+      // A terminal opens in the side pane, whose width a window resize keeps: its height follows.
+      await app.setViewport(OPEN.width, 600);
       // The size reaches the shell after the view laid out again: ask until it did.
       let after = await size();
       for (let i = 0; i < 20 && after.rows === before.rows; i += 1) after = await size();
       console.log(`stty size: ${before.rows}x${before.cols} -> ${after.rows}x${after.cols}`);
       expect(after.rows).toBeLessThan(before.rows);
+      expect(after.cols).toBe(before.cols);
       await app.setViewport(OPEN.width, OPEN.height);
     });
     await step("c. shell keys stay in the terminal", async () => {

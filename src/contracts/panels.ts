@@ -56,6 +56,8 @@ export interface AgentComposerSlotProps {
   readonly draftSeed: () => string | null;
   readonly clearDraftSeed: () => void;
   readonly openBtw: () => void;
+  /** A message was sent from this composer. */
+  readonly onSent?: () => void;
   /** Draft tabs only: the first send created this agent; the draft tab hands over to it. */
   readonly onAgentCreated?: (agentId: string) => void;
   /** Opens a panel in the slot's workspace (browser element picking, diff jumps). */

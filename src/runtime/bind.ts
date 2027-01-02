@@ -44,5 +44,6 @@ export function applyTree(state: TreeSnapshot, patch: TreePatch): TreeSnapshot |
     projects: merge(state.projects, patch.projects, patch.removedProjects),
     workspaces: merge(state.workspaces, patch.workspaces, patch.removedWorkspaces),
     agents: merge(state.agents, patch.agents, patch.removedAgents),
+    listed: patch.listed,
   };
 }
