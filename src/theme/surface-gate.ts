@@ -85,12 +85,15 @@ const MACOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, MacOsBackdrop> = {
   "dock-pill": { material: "hudWindow", blending: "withinWindow", state: "active" },
   "header-bubble": { material: "hudWindow", blending: "withinWindow", state: "active" },
   // A card inside the window blurs the window's own content, not what is behind the window.
-  popover: { material: "popover", blending: "withinWindow", state: "active" },
+  popover: { material: "hudWindow", blending: "withinWindow", state: "active" },
   sheet: { material: "sheet", blending: "withinWindow", state: "active" },
 };
 
-/** A menu is a window of its own over ours, so what it blurs is this app. */
-const MACOS_MENU_MATERIAL: MacOsBackdrop = { material: "menu", blending: "behindWindow", state: "active" };
+/**
+ * A menu is a window of its own over ours, so what it blurs is this app. The system's `menu`
+ * material is close to solid; the HUD one lets the conversation under a card show.
+ */
+const MACOS_MENU_MATERIAL: MacOsBackdrop = { material: "hudWindow", blending: "behindWindow", state: "active" };
 
 const IOS_MATERIAL_BY_ROLE: Record<FloatingChromeRole, BackdropMaterial> = {
   "window-backdrop": "regular",
@@ -111,8 +114,8 @@ export const BACKDROP_TINT_ALPHA = {
 
 /** Over a menu's or card's material: thin, or its blur would not show over this app's own panes. */
 export const OVERLAY_TINT_ALPHA = {
-  dark: 0.4,
-  light: 0.5,
+  dark: 0.18,
+  light: 0.26,
 } as const;
 
 /** Laid over a pane's material: near black in the dark, white in the light. */
@@ -269,8 +272,10 @@ export function computeFloatingChromeSurface(
             : dark
               ? "rgba(24, 24, 27, 0.08)"
               : "rgba(255, 255, 255, 0.08)",
-        borderWidth: 0.5,
-        borderColor: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)",
+        // Liquid Glass draws its own rim.
+        ...(role === "dock-pill" || role === "popover"
+          ? { borderWidth: 0 }
+          : { borderWidth: 0.5, borderColor: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)" }),
       },
       platformProps:
         ctx.os === "ios"
@@ -296,8 +301,9 @@ export function computeFloatingChromeSurface(
       ...(role === "popover"
         ? { backgroundColor: computeOverlayTint(dark, sidebarBase, false) }
         : {}),
-      borderWidth: 0.5,
-      borderColor: dark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.08)",
+      ...(role === "dock-pill"
+        ? { borderWidth: 0 }
+        : { borderWidth: 0.5, borderColor: dark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.08)" }),
     },
     platformProps:
       ctx.os === "macos"
