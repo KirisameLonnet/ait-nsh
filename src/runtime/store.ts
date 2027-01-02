@@ -69,6 +69,91 @@ function memo<In extends object, Out>(convert: (value: In) => Out): (value: In) 
 
 const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((one, at) => one === b[at]);
 
+function sameSharedGrant(a: HostProfile["share"], b: HostProfile["share"]): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.resourceKind === b.resourceKind &&
+    a.resourceKey === b.resourceKey &&
+    a.displayName === b.displayName &&
+    a.role === b.role &&
+    a.canSendMessage === b.canSendMessage &&
+    same(a.allows, b.allows)
+  );
+}
+
+function sameHostProfile(a: HostProfile, b: HostProfile): boolean {
+  if (a === b) return true;
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.isLocal === b.isLocal &&
+    a.preferredKind === b.preferredKind &&
+    a.sharePermission === b.sharePermission &&
+    a.daemonVersion === b.daemonVersion &&
+    a.platformOs === b.platformOs &&
+    sameSharedGrant(a.share, b.share) &&
+    a.endpoints.length === b.endpoints.length &&
+    a.endpoints.every((ep, at) => {
+      const other = b.endpoints[at];
+      return (
+        other !== undefined &&
+        ep.id === other.id &&
+        ep.kind === other.kind &&
+        ep.label === other.label &&
+        ep.uri === other.uri &&
+        ep.host === other.host &&
+        ep.port === other.port &&
+        ep.tls === other.tls &&
+        ep.latencyMs === other.latencyMs &&
+        ep.active === other.active &&
+        ep.token === other.token
+      );
+    })
+  );
+}
+
+const sameHosts = (a: readonly HostProfile[], b: readonly HostProfile[]) =>
+  a.length === b.length && a.every((one, at) => sameHostProfile(one, b[at]!));
+
+function sameLoadState(a: LoadState | undefined, b: LoadState): boolean {
+  if (!a || a.status !== b.status) return false;
+  return a.status !== "error" || b.status !== "error" || a.error === b.error;
+}
+
+function sameMetrics(a: HostSystemMetrics | undefined, b: HostSystemMetrics): boolean {
+  if (a === b) return true;
+  if (!a) return false;
+  const aDisks = a.disks ?? [];
+  const bDisks = b.disks ?? [];
+  return (
+    a.cpuPercent === b.cpuPercent &&
+    a.cpuPercentRaw === b.cpuPercentRaw &&
+    a.memoryUsedBytes === b.memoryUsedBytes &&
+    a.memoryTotalBytes === b.memoryTotalBytes &&
+    a.memoryPressurePercent === b.memoryPressurePercent &&
+    a.diskUsedBytes === b.diskUsedBytes &&
+    a.diskTotalBytes === b.diskTotalBytes &&
+    a.diskAvailableBytes === b.diskAvailableBytes &&
+    a.netRxBytesPerSec === b.netRxBytesPerSec &&
+    a.netTxBytesPerSec === b.netTxBytesPerSec &&
+    a.platform === b.platform &&
+    a.cpuCount === b.cpuCount &&
+    a.uptimeSeconds === b.uptimeSeconds &&
+    a.sampledAt === b.sampledAt &&
+    aDisks.length === bDisks.length &&
+    aDisks.every((disk, at) => {
+      const other = bDisks[at];
+      return (
+        other !== undefined &&
+        disk.mount === other.mount &&
+        disk.totalBytes === other.totalBytes &&
+        disk.availableBytes === other.availableBytes
+      );
+    })
+  );
+}
+
 /** `tcp://[password@]host:port` carries the password typed into the add-Host dialog. */
 export function toHostInput(host: HostProfile): HostInput {
   const endpoint = host.endpoints.find((one) => one.active) ?? host.endpoints[0];
@@ -184,16 +269,21 @@ export function createAitStore(deps: StoreDeps) {
       if (host.status === "online") {
         void refreshMetrics(host.serverId);
       } else {
-        hostStatsStates.update((map) => ({ ...map, [host.serverId]: { status: "offline" } }));
+        setHostStatsState(host.serverId, { status: "offline" });
       }
     }
+  }
+
+  function setHostStatsState(serverId: string, next: LoadState): void {
+    if (sameLoadState(untracked(hostStatsStates)[serverId], next)) return;
+    hostStatsStates.update((map) => ({ ...map, [serverId]: next }));
   }
 
   const metricsInFlight = new Set<string>();
   async function refreshMetrics(serverId: string, manual = false): Promise<void> {
     const view = untracked(() => hostView(serverId));
     if (!view || view.status !== "online") {
-      hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "offline" } }));
+      setHostStatsState(serverId, { status: "offline" });
       return;
     }
     if (!view.features.includes("hostStats")) {
@@ -203,17 +293,23 @@ export function createAitStore(deps: StoreDeps) {
     metricsInFlight.add(serverId);
     const prev = untracked(hostStatsStates)[serverId];
     if (!prev || manual || prev.status === "offline") {
-      hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "loading" } }));
+      setHostStatsState(serverId, { status: "loading" });
     }
     try {
       const value = toMetrics(await send(serverId, "daemon.host_stats.request", {}));
       if (value) {
-        metrics.update((map) => ({ ...map, [serverId]: value }));
-        hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "ready" } }));
+        const metricsChanged = !sameMetrics(untracked(metrics)[serverId], value);
+        const stateChanged = !sameLoadState(untracked(hostStatsStates)[serverId], { status: "ready" });
+        if (metricsChanged || stateChanged) {
+          batch(() => {
+            if (metricsChanged) metrics.update((map) => ({ ...map, [serverId]: value }));
+            if (stateChanged) hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "ready" } }));
+          });
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      hostStatsStates.update((map) => ({ ...map, [serverId]: { status: "error", error: message } }));
+      setHostStatsState(serverId, { status: "error", error: message });
     } finally {
       metricsInFlight.delete(serverId);
     }
@@ -268,7 +364,9 @@ export function createAitStore(deps: StoreDeps) {
   }
 
   const hostOf = memo(toHostProfile);
-  const hosts = computed(() => hostViews().map(hostOf));
+  const hosts = computed(() => hostViews().map(hostOf), {
+    equals: sameHosts,
+  });
   const workspaceOf = memo(toWorkspace);
   const workspaces = computed(() => tree().workspaces.map(workspaceOf), {
     equals: same<WorkspaceDescriptor>,

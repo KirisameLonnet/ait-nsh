@@ -966,10 +966,11 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           )}
         </List>
 
-        {/* Top & bottom pane-edge transition (shared across mobile and desktop, disabled at ends). */}
+        {/* Top & bottom pane-edge transition: desktop chat top edge fades only (no blur). */}
         <ScrollEdgeFade
           edge="top"
           floating
+          blur={isCompact()}
           inset={isCompact() ? compactHeaderInset() : 0}
           active={!atTopSig()}
         />
