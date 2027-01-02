@@ -19,6 +19,7 @@ import {
   Trace,
 } from "@/ui";
 
+import { StreamRowEnter } from "./stream-enter-motion";
 import { createToolSheetState, ToolDetailSheet } from "./ToolDetailViews";
 import { ToolCallRow, TraceQuietRow } from "./tools";
 import {
@@ -279,7 +280,8 @@ export function WorkGroup(props: WorkGroupProps) {
         detail={preview()}
         running={thought().streaming}
         expandable
-        open={isOpen()}
+        modeKey={level()}
+        open={Boolean(isOpen())}
         onOpenChange={(open) => openSig().set(open)}
       >
         <TextView
@@ -318,7 +320,8 @@ export function WorkGroup(props: WorkGroupProps) {
         tool={tool()}
         agentId={props.agentId}
         dense={dense()}
-        open={isOpen()}
+        open={Boolean(isOpen())}
+        modeKey={level()}
         onOpenChange={setOpen}
         compact={isCompact()}
         cwd={workspaceCwd()}
@@ -331,107 +334,126 @@ export function WorkGroup(props: WorkGroupProps) {
 
   function renderItemRow(item: () => ProcessStreamItem) {
     return (
-      <If
-        when={item().kind === "thought"}
-        else={renderToolRow(() => item() as ToolCallStreamItem)}
-      >
-        {renderThoughtRow(
-          () => item() as ThoughtStreamItem,
-          () => projection().thoughtDisplay,
-        )}
-      </If>
+      <StreamRowEnter rowId={item().id}>
+        <If
+          when={item().kind === "thought"}
+          else={renderToolRow(() => item() as ToolCallStreamItem)}
+        >
+          {renderThoughtRow(
+            () => item() as ThoughtStreamItem,
+            () => projection().thoughtDisplay,
+          )}
+        </If>
+      </StreamRowEnter>
     );
   }
+
+  const isFlat = computed(() => projection().presentation === "flat");
+  const useScrollableGroupBody = computed(
+    () => !isCompact() && level() !== "detailed" && level() !== "verbose",
+  );
 
   return (
     <If when={visibleItems().length > 0}>
       <View class="gap-1">
         <If
-          when={projection().presentation === "flat"}
+          when={projection().isThoughtOnly}
           else={
             <If
-              when={projection().isThoughtOnly}
+              when={projection().isSingleTool && singleTool() != null}
               else={
-                <If
-                  when={projection().isSingleTool && singleTool() != null}
-                  else={
-                    <View class="gap-0.5">
-                      <Trace>
-                        {/* A springing list would be drawn over the rows that take its place. */}
-                        <TraceQuietRow
-                          testID={`work-group-summary-${props.groupId}`}
-                          alwaysChevron
-                          title={combinedHeaderText()}
-                          meta={projection().durationLabel || null}
-                          running={projection().status === "running"}
-                          expandable
-                          reveal={
-                            !projection().surfacesOnCollapse &&
-                            projection().headerReasoningPreview == null
-                          }
-                          open={projection().groupExpanded}
-                          onOpenChange={(open) => groupOpenSig().set(open)}
-                        >
-                          <View class="gap-0.5">
-                            <If
-                              when={isCompact()}
-                              else={
-                                <Scroll style={{ maxHeight: 400 }}>
-                                  <Trace>
-                                    <Each of={visibleItems()} key={(item) => item.id}>
-                                      {(item) => renderItemRow(item)}
-                                    </Each>
-                                  </Trace>
-                                </Scroll>
-                              }
-                            >
-                              <Trace>
-                                <Each of={visibleItems()} key={(item) => item.id}>
-                                  {(item) => renderItemRow(item)}
-                                </Each>
-                              </Trace>
-                            </If>
-                          </View>
-                        </TraceQuietRow>
-                      </Trace>
-
-                      <If
-                        when={
-                          !projection().groupExpanded &&
-                          projection().headerReasoningPreview != null
-                        }
-                      >
-                        <Text class="truncate pl-6 text-xs text-muted-foreground/80">
-                          {projection().headerReasoningPreview ?? ""}
-                        </Text>
-                      </If>
-
-                      {/* Errors, waiting approvals, and questions stay visible even when collapsed. */}
-                      <If when={projection().surfacedItems.length > 0}>
-                        <View class="pl-6">
-                          <Trace>
-                            <Each of={projection().surfacedItems} key={(t) => t.id}>
-                              {(tool) =>
-                                renderToolRow(tool, {
-                                  dense: () => true,
-                                })
-                              }
-                            </Each>
-                          </Trace>
-                        </View>
-                      </If>
-                    </View>
-                  }
-                >
+                <View class="gap-0.5">
                   <Trace>
-                    {renderToolRow(() => singleTool()!, {
-                      controlledOpen: () => projection().groupExpanded,
-                      onOpenChange: (open) => groupOpenSig().set(open),
-                    })}
+                    {/* Unified collapsible for multi-item groups: Detailed active -> completed
+                        transitions in place so steps fade out then collapse on the exit spring
+                        and keyboard focus inside any step protects against auto-collapse. */}
+                    <TraceQuietRow
+                      testID={`work-group-summary-${props.groupId}`}
+                      alwaysChevron
+                      hideTrigger={isFlat()}
+                      contentClass={isFlat() ? "gap-0.5" : "pl-6 pt-1.5 pb-1"}
+                      title={combinedHeaderText()}
+                      meta={projection().durationLabel || null}
+                      running={projection().status === "running"}
+                      expandable
+                      reveal={
+                        !projection().surfacesOnCollapse &&
+                        projection().headerReasoningPreview == null
+                      }
+                      modeKey={level()}
+                      open={isFlat() ? true : projection().groupExpanded}
+                      onOpenChange={(open) => groupOpenSig().set(open)}
+                    >
+                      <View class="gap-0.5">
+                        <If
+                          when={useScrollableGroupBody()}
+                          else={
+                            <Trace>
+                              <Each of={visibleItems()} key={(item) => item.id}>
+                                {(item) => renderItemRow(item)}
+                              </Each>
+                            </Trace>
+                          }
+                        >
+                          <Scroll style={{ maxHeight: 400 }}>
+                            <Trace>
+                              <Each of={visibleItems()} key={(item) => item.id}>
+                                {(item) => renderItemRow(item)}
+                              </Each>
+                            </Trace>
+                          </Scroll>
+                        </If>
+                      </View>
+                    </TraceQuietRow>
                   </Trace>
-                </If>
+
+                  <If
+                    when={
+                      !isFlat() &&
+                      !projection().groupExpanded &&
+                      projection().headerReasoningPreview != null
+                    }
+                  >
+                    <Text class="truncate pl-6 text-xs text-muted-foreground/80">
+                      {projection().headerReasoningPreview ?? ""}
+                    </Text>
+                  </If>
+
+                  {/* Errors, waiting approvals, and questions stay visible even when collapsed. */}
+                  <If when={projection().surfacedItems.length > 0}>
+                    <View class="pl-6">
+                      <Trace>
+                        <Each of={projection().surfacedItems} key={(t) => t.id}>
+                          {(tool) =>
+                            renderToolRow(tool, {
+                              dense: () => true,
+                            })
+                          }
+                        </Each>
+                      </Trace>
+                    </View>
+                  </If>
+                </View>
               }
             >
+              <Trace>
+                {renderToolRow(() => singleTool()!, {
+                  controlledOpen: () =>
+                    isFlat()
+                      ? (itemOpenSig(singleTool()!.id)() ?? false)
+                      : projection().groupExpanded,
+                  onOpenChange: (open) => {
+                    if (isFlat()) itemOpenSig(singleTool()!.id).set(open);
+                    else groupOpenSig().set(open);
+                  },
+                })}
+              </Trace>
+            </If>
+          }
+        >
+          <If
+            when={isFlat()}
+            else={
               <Trace>
                 <TraceQuietRow
                   testID={`thought-group-${props.groupId}`}
@@ -441,6 +463,7 @@ export function WorkGroup(props: WorkGroupProps) {
                   meta={thoughtCount() > 1 ? `${thoughtCount()}` : null}
                   running={isAnyThoughtStreaming()}
                   expandable
+                  modeKey={level()}
                   open={projection().groupExpanded}
                   onOpenChange={(open) => groupOpenSig().set(open)}
                 >
@@ -456,14 +479,14 @@ export function WorkGroup(props: WorkGroupProps) {
                   />
                 </TraceQuietRow>
               </Trace>
-            </If>
-          }
-        >
-          <Trace>
-            <Each of={visibleItems()} key={(item) => item.id}>
-              {(item) => renderItemRow(item)}
-            </Each>
-          </Trace>
+            }
+          >
+            <Trace>
+              <Each of={visibleItems()} key={(item) => item.id}>
+                {(item) => renderItemRow(item)}
+              </Each>
+            </Trace>
+          </If>
         </If>
 
         <ToolDetailSheet
@@ -541,6 +564,7 @@ export function ThinkingGroup(props: ThinkingGroupProps) {
             meta={props.thoughts.length > 1 ? `${props.thoughts.length}` : null}
             running={isStreaming()}
             expandable
+            modeKey={level()}
             open={isOpen()}
             onOpenChange={(open) => expandSig.set(open)}
           >

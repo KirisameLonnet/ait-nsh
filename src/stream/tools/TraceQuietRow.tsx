@@ -8,6 +8,10 @@ import { Collapsible as BaseCollapsible } from "nsh/base";
 
 import { ChevronRightIcon, Icon, type IconNode, OverflowText, TriangleAlertIcon } from "@/ui";
 
+import {
+  createDisclosureMotion,
+  type DisclosureMotionState,
+} from "../stream-disclosure-motion";
 import { ToolShimmerText } from "./ToolShimmerText";
 
 export interface TraceQuietRowProps {
@@ -30,6 +34,16 @@ export interface TraceQuietRowProps {
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly reveal?: boolean;
+  /** Optional display-mode key: changes snap without collapse delay. */
+  readonly modeKey?: string | number;
+  /** Hold open if keyboard focus is inside when an automatic collapse occurs (default `true`). */
+  readonly protectFocus?: boolean;
+  /** Hide trigger row while keeping collapsible content mounted in place (e.g. Detailed flat -> collapsed). */
+  readonly hideTrigger?: boolean;
+  /** Optional content wrapper class (defaults to `"pl-6 pt-1.5 pb-1"`). */
+  readonly contentClass?: string;
+  /** Optional test probe exposing the live two-phase disclosure motion state. */
+  readonly onMotionProbe?: (state: DisclosureMotionState) => void;
   readonly testID?: string;
   readonly children?: JSX.Element;
 }
@@ -37,8 +51,17 @@ export interface TraceQuietRowProps {
 export function TraceQuietRow(props: TraceQuietRowProps) {
   const hovered = signal(false);
 
+  const motion = createDisclosureMotion({
+    open: () => Boolean(props.open),
+    reveal: () => props.reveal !== false,
+    modeKey: props.modeKey !== undefined ? () => props.modeKey : undefined,
+    protectFocus: () => props.protectFocus !== false,
+    onOpenChange: (next) => props.onOpenChange?.(next),
+  });
+  props.onMotionProbe?.(motion);
+
   const isExpandable = computed(() => Boolean(props.expandable && props.onOpenChange));
-  const isOpen = computed(() => Boolean(props.open));
+  const isOpen = computed(() => motion.effectiveOpen());
   const isRunning = computed(() => Boolean(props.running));
   const isError = computed(() => Boolean(props.error));
   const showChevron = computed(
@@ -200,7 +223,7 @@ export function TraceQuietRow(props: TraceQuietRowProps) {
         width: "100%",
         ...(pressable ? { cursor: "pointer" as const } : {}),
       }}
-      onPress={pressable ? () => props.onOpenChange?.(!isOpen()) : undefined}
+      onPress={pressable ? () => motion.handleTriggerChange() : undefined}
       onMouseEnter={pressable ? () => hovered.set(true) : undefined}
       onMouseLeave={pressable ? () => hovered.set(false) : undefined}
     >
@@ -220,12 +243,24 @@ export function TraceQuietRow(props: TraceQuietRowProps) {
   return (
     <If when={isExpandable()} else={renderRowLine(false)}>
       <BaseCollapsible
-        open={isOpen()}
-        reveal={props.reveal !== false && !reduceMotion()}
+        open={motion.boxOpen()}
+        reveal={motion.revealEnabled()}
+        revealSpring={motion.revealSpring()}
         style={{ alignItems: "stretch", minWidth: 0, width: "100%" }}
-        content={<View class="pl-6 pt-1.5 pb-1">{props.children}</View>}
+        content={
+          <View
+            class={props.contentClass ?? "pl-6 pt-1.5 pb-1"}
+            onFocusIn={motion.handleFocusIn}
+            onFocusOut={motion.handleFocusOut}
+            style={{ opacity: motion.contentOpacity }}
+          >
+            {props.children}
+          </View>
+        }
       >
-        {renderRowLine(true)}
+        <If when={!props.hideTrigger} else={<View />}>
+          {renderRowLine(true)}
+        </If>
       </BaseCollapsible>
     </If>
   );

@@ -60,12 +60,6 @@ import {
   ReadingCanvas,
   Spinner,
   TextView,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceLine,
-  TraceTitle,
   toast,
   CopyIcon,
   CheckIcon,
@@ -75,6 +69,8 @@ import {
   MessageSquareIcon,
   Undo2Icon,
 } from "@/ui";
+
+import { StreamingTextReveal } from "./stream-enter-motion";
 
 import {
   formatDurationMs,
@@ -989,75 +985,77 @@ function AssistantMessageView(props: {
   return (
     <ReadingCanvas variant="canvas" class="gap-2">
       <View>
-        <TextView
-          ref={textRef}
-          markdown={props.item.markdown}
-          selectable
-          links="report"
-          options={{ streaming: props.item.streaming }}
-          styles={assistantTextStyles()}
-          searchMatches={searchMatches()}
-          currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
-          contextMenu={[
-            { id: "openLink" },
-            { id: "copyLink" },
-            { id: "quote", label: "Quote" },
-            { id: "copy", label: "Copy" },
-            { id: "copyMessage", label: "Copy message" },
-            { id: "forkTab", label: "Fork in a new tab" },
-            { id: "forkWorkspace", label: "Fork in a new workspace" },
-          ]}
-          onSelectionChange={(event) => {
-            selectedSig.set(event.text);
-            selectionBox.set(event.dragging || !event.text ? null : (event.bounds ?? null));
-          }}
-          onContextMenuSelect={(event) => {
-            if (event.id === "quote") {
-              handleQuoteSelection();
-            } else if (event.id === "copyMessage") {
-              void Clipboard.write({ text: props.item.markdown }).catch(() =>
-                Clipboard.writeText(props.item.markdown),
-              );
-            } else if (event.id === "forkTab" || event.id === "forkWorkspace") {
-              const newWorkspace = event.id === "forkWorkspace";
-              void daemon
-                .forkAgent(props.agentId, { turnId: props.item.turnId, newWorkspace })
-                .then((forked) => {
-                  if (!newWorkspace) {
-                    props.onOpenTarget?.({ kind: "agent", agentId: forked.id }, "center");
-                  }
-                })
-                .catch((err) => {
-                  toast.error("Failed to fork turn", {
-                    description: err instanceof Error ? err.message : String(err),
+        <StreamingTextReveal streaming={props.item.streaming} markdown={props.item.markdown}>
+          <TextView
+            ref={textRef}
+            markdown={props.item.markdown}
+            selectable
+            links="report"
+            options={{ streaming: props.item.streaming }}
+            styles={assistantTextStyles()}
+            searchMatches={searchMatches()}
+            currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
+            contextMenu={[
+              { id: "openLink" },
+              { id: "copyLink" },
+              { id: "quote", label: "Quote" },
+              { id: "copy", label: "Copy" },
+              { id: "copyMessage", label: "Copy message" },
+              { id: "forkTab", label: "Fork in a new tab" },
+              { id: "forkWorkspace", label: "Fork in a new workspace" },
+            ]}
+            onSelectionChange={(event) => {
+              selectedSig.set(event.text);
+              selectionBox.set(event.dragging || !event.text ? null : (event.bounds ?? null));
+            }}
+            onContextMenuSelect={(event) => {
+              if (event.id === "quote") {
+                handleQuoteSelection();
+              } else if (event.id === "copyMessage") {
+                void Clipboard.write({ text: props.item.markdown }).catch(() =>
+                  Clipboard.writeText(props.item.markdown),
+                );
+              } else if (event.id === "forkTab" || event.id === "forkWorkspace") {
+                const newWorkspace = event.id === "forkWorkspace";
+                void daemon
+                  .forkAgent(props.agentId, { turnId: props.item.turnId, newWorkspace })
+                  .then((forked) => {
+                    if (!newWorkspace) {
+                      props.onOpenTarget?.({ kind: "agent", agentId: forked.id }, "center");
+                    }
+                  })
+                  .catch((err) => {
+                    toast.error("Failed to fork turn", {
+                      description: err instanceof Error ? err.message : String(err),
+                    });
                   });
-                });
-            }
-          }}
-          onLinkPress={handleLinkPress}
-          renderImage={(image, ctx) => (
-            <AssistantReplyImage
-              src={image.src}
-              alt={image.alt ?? undefined}
-              title={image.title ?? undefined}
-              serverId={agentInfo()?.serverId}
-              workspaceRoot={workspaceRoot()}
-              width={typeof image.width === "number" ? image.width : undefined}
-              height={typeof image.height === "number" ? image.height : undefined}
-              inLink={ctx.link != null}
-            />
-          )}
-          renderCodeBlock={(block) => (
-            <StreamCodeBlock
-              block={block}
-              streaming={props.item.streaming}
-              renderMermaidSvg={props.renderMermaidSvg}
-              onQuoteCode={(code, language) =>
-                quotePassage(fenceCode(code, language), code)
               }
-            />
-          )}
-        />
+            }}
+            onLinkPress={handleLinkPress}
+            renderImage={(image, ctx) => (
+              <AssistantReplyImage
+                src={image.src}
+                alt={image.alt ?? undefined}
+                title={image.title ?? undefined}
+                serverId={agentInfo()?.serverId}
+                workspaceRoot={workspaceRoot()}
+                width={typeof image.width === "number" ? image.width : undefined}
+                height={typeof image.height === "number" ? image.height : undefined}
+                inLink={ctx.link != null}
+              />
+            )}
+            renderCodeBlock={(block) => (
+              <StreamCodeBlock
+                block={block}
+                streaming={props.item.streaming}
+                renderMermaidSvg={props.renderMermaidSvg}
+                onQuoteCode={(code, language) =>
+                  quotePassage(fenceCode(code, language), code)
+                }
+              />
+            )}
+          />
+        </StreamingTextReveal>
         <If when={selectionBox()}>
           {(box) => (
             <SelectionActionBar

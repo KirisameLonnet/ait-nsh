@@ -41,6 +41,10 @@ import {
   type TraceStatus,
 } from "@/ui";
 
+import {
+  createDisclosureMotion,
+  type DisclosureMotionState,
+} from "../stream-disclosure-motion";
 import { basenameOf, formatDurationMs, formatToolTitle, type ToolCallStreamItem } from "../work-details";
 import { AitBrandMark } from "./AitBrandMark";
 import { describeToolCallRow, type ToolRowIconKind } from "./registry";
@@ -104,11 +108,24 @@ export interface ToolCallRowProps {
   readonly resolveAgentTitle?: (agentId: string) => string | undefined;
   readonly onOpenTarget?: (target: WorkspaceTabTarget, zone?: PanelHostZone) => void;
   readonly onInspectCompact?: (title: string, detail: ToolCallDetail, subtitle?: string) => void;
+  /** Optional display-mode key: changes snap without collapse delay. */
+  readonly modeKey?: string | number;
+  /** Optional test probe exposing the live two-phase disclosure motion state. */
+  readonly onMotionProbe?: (state: DisclosureMotionState) => void;
   readonly testID?: string;
 }
 
 export function ToolCallRow(props: ToolCallRowProps) {
   const hovered = signal(false);
+  const motion = createDisclosureMotion({
+    open: () => props.open,
+    reveal: () => true,
+    modeKey: props.modeKey !== undefined ? () => props.modeKey : undefined,
+    protectFocus: () => true,
+    onOpenChange: (next) => props.onOpenChange(next),
+  });
+  props.onMotionProbe?.(motion);
+  const isOpen = computed(() => motion.effectiveOpen());
   const nowSig = signal(Date.now());
   let runningStartMs: number | null =
     props.tool.status === "running"
@@ -188,7 +205,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
     () => `Inspect ${formatToolTitle(props.tool, false)}${isRunning() ? ", running" : ""}`,
   );
 
-  const showSwapChevron = computed(() => !props.compact && (hovered() || props.open));
+  const showSwapChevron = computed(() => !props.compact && (hovered() || isOpen()));
 
   const rowId = () => props.testID ?? `tool-row-${props.tool.id}`;
 
@@ -243,7 +260,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
             height: 16,
             alignItems: "center",
             justifyContent: "center",
-            transform: [{ rotate: props.open ? "90deg" : "0deg" }],
+            transform: [{ rotate: isOpen() ? "90deg" : "0deg" }],
             transitionProperty: reduceMotion() ? "none" : "transform",
             transitionDuration: reduceMotion() ? 0 : 120,
           }}
@@ -263,11 +280,17 @@ export function ToolCallRow(props: ToolCallRowProps) {
       when={Boolean(props.compact)}
       else={
         <BaseCollapsible
-          open={props.open}
-          reveal={!reduceMotion()}
+          open={motion.boxOpen()}
+          reveal={motion.revealEnabled()}
+          revealSpring={motion.revealSpring()}
           style={{ alignItems: "stretch", minWidth: 0, width: "100%" }}
           content={
-            <View class="pt-1.5 pb-1">
+            <View
+              class="pt-1.5 pb-1"
+              onFocusIn={motion.handleFocusIn}
+              onFocusOut={motion.handleFocusOut}
+              style={{ opacity: motion.contentOpacity }}
+            >
               <ToolExpandedCard
                 testID={`${rowId()}-card`}
                 tool={props.tool}
@@ -285,7 +308,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
               role="button"
               accessibilityLabel={`${model().displayName}${visibleSummary() ? ` ${visibleSummary()}` : ""}${isRunning() ? ", running" : ""}`}
               accessibilityState={{
-                expanded: props.open,
+                expanded: isOpen(),
                 ...(isRunning() ? { busy: true } : {}),
                 ...(isError() ? { invalid: true } : {}),
               }}
@@ -296,7 +319,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
                 columnGap: 8,
                 cursor: "pointer",
               }}
-              onPress={() => props.onOpenChange(!props.open)}
+              onPress={() => motion.handleTriggerChange()}
               onMouseEnter={() => hovered.set(true)}
               onMouseLeave={() => hovered.set(false)}
             >
@@ -307,7 +330,7 @@ export function ToolCallRow(props: ToolCallRowProps) {
                 summary={visibleSummary()}
                 running={isRunning()}
                 hovered={hovered()}
-                expanded={props.open}
+                expanded={isOpen()}
               />
               <If when={metaLabel().length > 0}>
                 <Text

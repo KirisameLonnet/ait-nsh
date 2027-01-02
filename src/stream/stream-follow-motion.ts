@@ -114,6 +114,12 @@ export interface StreamFollowMotion {
   readonly shiftY: AnimatedNode;
   /** Smoothly follow tail growth of `delta` points to `nextEnd` while `following` is active. */
   followGrowth(delta: number, nextEnd: number, viewportHeight: number, list: ListRef | undefined): void;
+  /**
+   * Synchronize tail shrink (e.g. a disclosure collapsing above the reading row) on the
+   * exact `MOTION.layout.spring.exit` clock used by `BaseCollapsible`, so the reading row
+   * below the collapsing box stays stationary while rows above glide smoothly down.
+   */
+  followShrink(delta: number, nextEnd: number, viewportHeight: number, list: ListRef | undefined): void;
   /** Smoothly glide into the bottom on "Scroll to bottom", capping long fly-scrolls. */
   jumpToBottom(fromOffset: number, toEnd: number, viewportHeight: number, list: ListRef | undefined): void;
   /** Land directly with zero visual shift (initial entry, resize, shrink, reduce-motion). */
@@ -139,7 +145,8 @@ export interface StreamFollowMotion {
 }
 
 export function createStreamFollowMotion(): StreamFollowMotion {
-  const springSpec = MOTION.layout.spring.enter;
+  const enterSpring = MOTION.layout.spring.enter;
+  const exitSpring = MOTION.layout.spring.exit;
   // Relative coordinates (`targetVal` accumulates applied deltas, `currentVal` springs
   // toward `targetVal`) so `shiftY = targetVal - currentVal` is invariant to virtualized
   // `<List>` estimated-vs-measured content height shifts and resets to 0 at rest.
@@ -148,6 +155,7 @@ export function createStreamFollowMotion(): StreamFollowMotion {
   const shiftY = Animated.subtract(targetVal, currentVal);
 
   let activeAnim: CompositeAnimation | null = null;
+  let activeSpec: SpringSpec = enterSpring;
   let generation = 0;
   let animating = false;
   let target = 0;
@@ -160,13 +168,13 @@ export function createStreamFollowMotion(): StreamFollowMotion {
 
   function sampleCurrent(): SpringState {
     if (!animating) return { pos: target - frozenShift, vel: 0 };
-    return evaluateSpringState(startPos, target, startVel, springSpec, nowMs() - startTime);
+    return evaluateSpringState(startPos, target, startVel, activeSpec, nowMs() - startTime);
   }
 
   function currentShift(): number {
     if (!animating) return frozenShift;
     const { pos } = sampleCurrent();
-    return Math.max(0, target - pos);
+    return target - pos;
   }
 
   function resetToZero(): void {
@@ -178,9 +186,16 @@ export function createStreamFollowMotion(): StreamFollowMotion {
     currentVal.set(0);
   }
 
-  function launchSpring(toValue: number, fromPos: number, fromVel: number, explicitVelocity?: number): void {
+  function launchSpring(
+    toValue: number,
+    fromPos: number,
+    fromVel: number,
+    spec: SpringSpec = enterSpring,
+    explicitVelocity?: number,
+  ): void {
     const gen = ++generation;
     animating = true;
+    activeSpec = spec;
     target = toValue;
     startPos = fromPos;
     startVel = fromVel;
@@ -188,7 +203,7 @@ export function createStreamFollowMotion(): StreamFollowMotion {
     frozenShift = 0;
 
     const anim = Animated.spring(currentVal, {
-      ...springSpec,
+      ...spec,
       toValue,
       ...(explicitVelocity === undefined ? {} : { velocity: explicitVelocity }),
     });
@@ -274,27 +289,52 @@ export function createStreamFollowMotion(): StreamFollowMotion {
     if (!animating && lag > maxLag) {
       const clampedStart = nextTarget - maxLag;
       currentVal.set(clampedStart);
-      launchSpring(nextTarget, clampedStart, 0, 0);
+      launchSpring(nextTarget, clampedStart, 0, enterSpring, 0);
       return;
     }
 
     if (animating && lag > maxLag) {
       const clampedStart = nextTarget - maxLag;
       currentVal.set(clampedStart);
-      launchSpring(nextTarget, clampedStart, prev.vel, prev.vel);
+      launchSpring(nextTarget, clampedStart, prev.vel, enterSpring, prev.vel);
       return;
     }
 
     if (!animating && frozenShift > EPSILON) {
       const fromPos = target - frozenShift;
       currentVal.set(fromPos);
-      launchSpring(nextTarget, fromPos, 0, 0);
+      launchSpring(nextTarget, fromPos, 0, enterSpring, 0);
       return;
     }
 
     // Retargeting without passing `velocity` lets NSH's native animation graph keep
     // exact UI-thread position, velocity, and `last_step` timestamp continuously.
-    launchSpring(nextTarget, prev.pos, prev.vel);
+    launchSpring(nextTarget, prev.pos, prev.vel, enterSpring);
+  }
+
+  function followShrink(delta: number, nextEnd: number, viewportHeight: number, list: ListRef | undefined): void {
+    const end = Math.max(0, nextEnd);
+    noteProgrammatic(end);
+    list?.scrollToOffset({ offset: end, animated: false });
+
+    if (reduceMotion() || delta <= EPSILON) {
+      snap();
+      return;
+    }
+
+    // Bound negative visual shift strictly under `MIN_OVERSCAN` so bottom rows stay mounted.
+    const maxLag = maxFollowLagForViewport(viewportHeight);
+    const bounded = Math.min(delta, maxLag);
+    const prev = sampleCurrent();
+    const nextTarget = target - bounded;
+
+    targetVal.set(nextTarget);
+    if (!animating) {
+      currentVal.set(target);
+      launchSpring(nextTarget, target, 0, exitSpring, 0);
+      return;
+    }
+    launchSpring(nextTarget, prev.pos, prev.vel, exitSpring);
   }
 
   function jumpToBottom(
@@ -322,14 +362,14 @@ export function createStreamFollowMotion(): StreamFollowMotion {
     settlingJumpToEnd = true;
     targetVal.set(glide);
     currentVal.set(0);
-    launchSpring(glide, 0, 0, 0);
+    launchSpring(glide, 0, 0, enterSpring, 0);
   }
 
   function onUserScroll(upDelta: number): void {
     pendingProgrammatic = null;
     settlingJumpToEnd = false;
     const rem = currentShift();
-    if (!animating && rem <= EPSILON) {
+    if (!animating && Math.abs(rem) <= EPSILON) {
       return;
     }
 
@@ -342,7 +382,7 @@ export function createStreamFollowMotion(): StreamFollowMotion {
 
     // Absorb any remaining downward visual lag into the user's upward scroll so the
     // visible rows never lurch backwards and user wheel/drag momentum is never interrupted.
-    const remNext = upDelta > 0 ? Math.max(0, rem - upDelta) : 0;
+    const remNext = upDelta > 0 && rem > 0 ? Math.max(0, rem - upDelta) : 0;
     if (remNext <= EPSILON) {
       resetToZero();
       return;
@@ -359,13 +399,17 @@ export function createStreamFollowMotion(): StreamFollowMotion {
     pendingProgrammatic = null;
     settlingJumpToEnd = false;
     const rem = currentShift();
-    if (!animating && rem <= EPSILON) return;
+    if (!animating && Math.abs(rem) <= EPSILON) return;
     generation += 1;
     if (activeAnim) {
       activeAnim.stop();
       activeAnim = null;
     }
     animating = false;
+    if (rem <= EPSILON) {
+      resetToZero();
+      return;
+    }
     target = rem;
     startPos = 0;
     startVel = 0;
@@ -375,7 +419,7 @@ export function createStreamFollowMotion(): StreamFollowMotion {
   }
 
   function onScrollEnd(): void {
-    if (!animating && frozenShift > EPSILON) {
+    if (!animating && Math.abs(frozenShift) > EPSILON) {
       snap();
     }
   }
@@ -383,7 +427,7 @@ export function createStreamFollowMotion(): StreamFollowMotion {
   function onDetach(): void {
     pendingProgrammatic = null;
     settlingJumpToEnd = false;
-    if (animating || frozenShift > EPSILON) {
+    if (animating || Math.abs(frozenShift) > EPSILON) {
       snap();
     }
   }
@@ -407,6 +451,7 @@ export function createStreamFollowMotion(): StreamFollowMotion {
   return {
     shiftY,
     followGrowth,
+    followShrink,
     jumpToBottom,
     snap,
     noteProgrammatic,
