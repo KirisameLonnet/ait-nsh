@@ -1,7 +1,9 @@
 import { mount, signal, Text, View } from "nsh";
 
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
-import { ImageViewer, type ImageViewerImage } from "@/ui";
+
+import { ImageViewer, type ImageViewerImage } from "./image-viewer";
+import { bytesToBase64 } from "./image-viewer-model";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 
@@ -72,32 +74,14 @@ function zlibStore(raw: Uint8Array): Uint8Array {
   return out;
 }
 
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function encodeBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!;
-    const b = i + 1 < bytes.length ? bytes[i + 1]! : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2]! : 0;
-    const t = (a << 16) | (b << 8) | c;
-    out += B64[(t >> 18) & 0x3f];
-    out += B64[(t >> 12) & 0x3f];
-    out += i + 1 < bytes.length ? B64[(t >> 6) & 0x3f] : "=";
-    out += i + 2 < bytes.length ? B64[t & 0x3f] : "=";
-  }
-  return out;
-}
-
 type Rgb = readonly [number, number, number];
 
-/** Generates a valid indexed PNG `data:` URI with exact pixel dimensions for tests and shots. */
-function makeIndexedPng(
+function encodeIndexedPng(
   width: number,
   height: number,
   palette: readonly Rgb[],
   bitDepth: 1 | 4,
-  pixelAt: (x: number, y: number) => number,
+  raw: Uint8Array,
 ): string {
   const ihdr = new Uint8Array(13);
   const ihdrView = new DataView(ihdr.buffer);
@@ -116,6 +100,27 @@ function makeIndexedPng(
     plte[i * 3 + 2] = palette[i]![2];
   }
 
+  const idat = zlibStore(raw);
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const chunks = [sig, pngChunk("IHDR", ihdr), pngChunk("PLTE", plte), pngChunk("IDAT", idat), pngChunk("IEND", new Uint8Array(0))];
+  const total = chunks.reduce((sum, c) => sum + c.length, 0);
+  const png = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    png.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return `data:image/png;base64,${bytesToBase64(png)}`;
+}
+
+/** Generates a valid indexed PNG `data:` URI with exact pixel dimensions for tests and shots. */
+function makeIndexedPng(
+  width: number,
+  height: number,
+  palette: readonly Rgb[],
+  bitDepth: 1 | 4,
+  pixelAt: (x: number, y: number) => number,
+): string {
   const rowBytes = bitDepth === 1 ? Math.ceil(width / 8) : Math.ceil(width / 2);
   const raw = new Uint8Array((rowBytes + 1) * height);
   for (let y = 0; y < height; y += 1) {
@@ -140,18 +145,33 @@ function makeIndexedPng(
       }
     }
   }
+  return encodeIndexedPng(width, height, palette, bitDepth, raw);
+}
 
-  const idat = zlibStore(raw);
-  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  const chunks = [sig, pngChunk("IHDR", ihdr), pngChunk("PLTE", plte), pngChunk("IDAT", idat), pngChunk("IEND", new Uint8Array(0))];
-  const total = chunks.reduce((sum, c) => sum + c.length, 0);
-  const png = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    png.set(chunk, offset);
-    offset += chunk.length;
+/** Fast row-replicated 1-bit checkerboard PNG so large 2400x1600 fixtures never stall test runs. */
+function makeCheckerboardPng(width: number, height: number, palette: readonly [Rgb, Rgb], tileShift: number): string {
+  const rowBytes = Math.ceil(width / 8);
+  const stride = rowBytes + 1;
+  const evenRow = new Uint8Array(stride);
+  const oddRow = new Uint8Array(stride);
+  for (let b = 0; b < rowBytes; b += 1) {
+    let evenByte = 0;
+    let oddByte = 0;
+    for (let bit = 0; bit < 8; bit += 1) {
+      const x = b * 8 + bit;
+      if (x < width) {
+        if ((x >> tileShift) & 1) evenByte |= 1 << (7 - bit);
+        else oddByte |= 1 << (7 - bit);
+      }
+    }
+    evenRow[1 + b] = evenByte;
+    oddRow[1 + b] = oddByte;
   }
-  return `data:image/png;base64,${encodeBase64(png)}`;
+  const raw = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    raw.set((y >> tileShift) & 1 ? oddRow : evenRow, y * stride);
+  }
+  return encodeIndexedPng(width, height, palette, 1, raw);
 }
 
 const WIDE_PALETTE: readonly Rgb[] = [
@@ -177,56 +197,77 @@ const TALL_PALETTE: readonly Rgb[] = [
   [130, 102, 214],
 ];
 
-const WIDE_URI = makeIndexedPng(1200, 360, WIDE_PALETTE, 4, (x, y) => {
-  if (y < 44) return 0;
-  if (y > 316) return 1;
-  const band = Math.floor((y - 44) / 46);
-  if (x > 90 && x < 1110 && y > 88 && y < 272) {
-    const col = Math.floor((x - 90) / 170);
-    if ((x - 90) % 170 < 140) {
-      return y > 130 + ((col * 29) % 80) ? 7 + (col % 2) : 6;
-    }
+type FixtureImageKey = "wide" | "tall" | "tiny" | "huge";
+
+const uriCache: Partial<Record<FixtureImageKey, string>> = {};
+
+function getImageUri(key: FixtureImageKey): string {
+  const cached = uriCache[key];
+  if (cached) return cached;
+  let uri: string;
+  if (key === "wide") {
+    uri = makeIndexedPng(1200, 360, WIDE_PALETTE, 4, (x, y) => {
+      if (y < 44) return 0;
+      if (y > 316) return 1;
+      const band = Math.floor((y - 44) / 46);
+      if (x > 90 && x < 1110 && y > 88 && y < 272) {
+        const col = Math.floor((x - 90) / 170);
+        if ((x - 90) % 170 < 140) {
+          return y > 130 + ((col * 29) % 80) ? 7 + (col % 2) : 6;
+        }
+      }
+      return Math.min(5, Math.max(1, band + 1));
+    });
+  } else if (key === "tall") {
+    uri = makeIndexedPng(360, 1200, TALL_PALETTE, 4, (x, y) => {
+      if (x < 24 || x >= 336 || y < 24 || y >= 1176) return 1;
+      if (y < 96) return 3;
+      const card = Math.floor((y - 120) / 180);
+      const localY = (y - 120) % 180;
+      if (y >= 120 && localY < 148 && x >= 44 && x < 316) {
+        if (localY < 28) return 5 + (card % 3);
+        if (localY > 44 && localY < 60 && x < 240) return 4;
+        if (localY > 72 && localY < 86 && x < 280) return 2;
+        return 0;
+      }
+      return 1;
+    });
+  } else if (key === "tiny") {
+    uri = makeIndexedPng(48, 32, [[30, 41, 59], [56, 189, 248], [241, 245, 249]], 4, (x, y) => {
+      if (x < 4 || x >= 44 || y < 4 || y >= 28) return 0;
+      return (x + y) % 8 < 4 ? 1 : 2;
+    });
+  } else {
+    uri = makeCheckerboardPng(2400, 1600, [[28, 38, 56], [108, 164, 212]], 6);
   }
-  return Math.min(5, Math.max(1, band + 1));
-});
-
-const TALL_URI = makeIndexedPng(360, 1200, TALL_PALETTE, 4, (x, y) => {
-  if (x < 24 || x >= 336 || y < 24 || y >= 1176) return 1;
-  if (y < 96) return 3;
-  const card = Math.floor((y - 120) / 180);
-  const localY = (y - 120) % 180;
-  if (y >= 120 && localY < 148 && x >= 44 && x < 316) {
-    if (localY < 28) return 5 + (card % 3);
-    if (localY > 44 && localY < 60 && x < 240) return 4;
-    if (localY > 72 && localY < 86 && x < 280) return 2;
-    return 0;
-  }
-  return 1;
-});
-
-const TINY_URI = makeIndexedPng(48, 32, [[30, 41, 59], [56, 189, 248], [241, 245, 249]], 4, (x, y) => {
-  if (x < 4 || x >= 44 || y < 4 || y >= 28) return 0;
-  return (x + y) % 8 < 4 ? 1 : 2;
-});
-
-const HUGE_URI = makeIndexedPng(2400, 1600, [[28, 38, 56], [108, 164, 212]], 1, (x, y) =>
-  ((x >> 6) + (y >> 6)) % 2,
-);
+  uriCache[key] = uri;
+  return uri;
+}
 
 const HASH_NAME = "12b5a033b18bfd3b54ad2c97c9bd5a473874eb3f94157680a4a1d6b673431170.png";
 
-const SCENARIOS: Record<string, readonly ImageViewerImage[]> = {
-  wide: [{ src: WIDE_URI, alt: "Release telemetry banner.png" }],
-  tall: [{ src: TALL_URI, alt: "Vertical architecture flow.png" }],
-  tiny: [{ src: TINY_URI, alt: "Badge sprite.png" }],
-  huge: [{ src: HUGE_URI, alt: "High resolution capture.png" }],
-  hash: [{ src: WIDE_URI, alt: HASH_NAME }],
-  gallery: [
-    { src: WIDE_URI, alt: "Release telemetry banner.png" },
-    { src: TINY_URI, alt: HASH_NAME },
-    { src: TALL_URI, alt: "Vertical architecture flow.png" },
-  ],
-};
+const scenarioCache: Record<string, readonly ImageViewerImage[]> = {};
+
+/** Builds scenario PNGs lazily on open so the fixture's initial frame mounts immediately. */
+function getScenario(key: string): readonly ImageViewerImage[] {
+  const cached = scenarioCache[key];
+  if (cached) return cached;
+  let list: readonly ImageViewerImage[] = [];
+  if (key === "wide") list = [{ src: getImageUri("wide"), alt: "Release telemetry banner.png" }];
+  else if (key === "tall") list = [{ src: getImageUri("tall"), alt: "Vertical architecture flow.png" }];
+  else if (key === "tiny") list = [{ src: getImageUri("tiny"), alt: "Badge sprite.png" }];
+  else if (key === "huge") list = [{ src: getImageUri("huge"), alt: "High resolution capture.png" }];
+  else if (key === "hash") list = [{ src: getImageUri("wide"), alt: HASH_NAME }];
+  else if (key === "gallery") {
+    list = [
+      { src: getImageUri("wide"), alt: "Release telemetry banner.png" },
+      { src: getImageUri("tiny"), alt: HASH_NAME },
+      { src: getImageUri("tall"), alt: "Vertical architecture flow.png" },
+    ];
+  }
+  scenarioCache[key] = list;
+  return list;
+}
 
 function ImageViewerFixture() {
   const activeKey = signal<string | null>(null);
@@ -235,7 +276,7 @@ function ImageViewerFixture() {
 
   const activeImages = () => {
     const key = activeKey();
-    return key ? (SCENARIOS[key] ?? []) : [];
+    return key ? getScenario(key) : [];
   };
 
   const openScenario = (key: string, idx = 0) => {
@@ -294,12 +335,6 @@ function ImageViewerFixture() {
         onClose={() => {
           log.update((prev) => [...prev, "close"]);
           activeKey.set(null);
-        }}
-        onCopy={(img) => {
-          log.update((prev) => [...prev, `copy:${img.alt ?? ""}`]);
-        }}
-        onSave={(img) => {
-          log.update((prev) => [...prev, `save:${img.alt ?? ""}`]);
         }}
       />
     </View>
