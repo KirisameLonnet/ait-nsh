@@ -281,6 +281,24 @@ describe("projectWorkGroup across 4 levels × running / completed / error / wait
     ),
   ];
 
+  test("detailed steps stay flat between two commands and past a steered message, until the turn ends", () => {
+    const done = [mkTool("a", "t1", { kind: "shell", command: "ls", exitCode: 0 }, { status: "done" })];
+    const later = [mkTool("b", "t2", { kind: "shell", command: "pwd", exitCode: 0 }, { status: "done" })];
+    const shownAs = (agentStatus: "running" | "idle", runningTurnIds: readonly string[]) => {
+      const states = computeTurnStates([...done, ...later], { agentStatus, runningTurnIds });
+      return projectWorkGroup({
+        items: done,
+        level: "detailed",
+        turnState: turnStateFor(states, "t1"),
+        closedByFollowingItem: true,
+        autoExpandReasoning: false,
+        manualGroupOpen: null,
+      }).presentation;
+    };
+    expect(shownAs("running", ["t1", "t2"])).toBe("flat");
+    expect(shownAs("idle", [])).toBe("collapsible");
+  });
+
   test("running turn across all 4 levels", () => {
     const turnState = turnStateFor(
       computeTurnStates(runningItems, { agentStatus: "running" }),

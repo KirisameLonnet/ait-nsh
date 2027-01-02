@@ -56,6 +56,7 @@ import {
 } from "./drafts";
 import { createField } from "./field";
 import { ArrowUpIcon, MicIcon, StopIcon, WaveIcon } from "./icons";
+import { hideComposerFailure, isNewSendFailure, showComposerFailure, sideQuestionFailure } from "./failure";
 import { isAgentBusy, resolveComposerToolbarLayout, SEND_BEHAVIOR_LABEL } from "./logic";
 import { readLocalFiles } from "./local-files";
 import { CapsuleDock, type TodoItem } from "./CapsuleDock";
@@ -170,7 +171,18 @@ export function ComposerBar(props: ComposerBarProps) {
   // Local state resets on an agent/draft switch only, not whenever the caller's expression re-runs.
   const composerKey = computed(() => own.agentId ?? own.draftId ?? "");
   const isDraft = () => !own.agentId && !!own.draftId;
-  const error = linkedSignal(() => (composerKey() ? "" : ""));
+  const fail = (title: string, cause?: unknown) =>
+    showComposerFailure(composerKey(), title, cause, {
+      serverId: serverId() || undefined,
+      workspaceId: workspaceId() || undefined,
+      agentId: own.agentId,
+    });
+  /** From the controls, which say what failed and why in one line. */
+  const failLine = (message: string) => {
+    const at = message.indexOf(": ");
+    if (at < 0) fail(message);
+    else fail(message.slice(0, at), message.slice(at + 2));
+  };
   const dictating = () =>
     (store.dictationState().active || !!store.dictationState().error) &&
     (dictationOwner() ?? composerKey()) === composerKey();
@@ -273,13 +285,20 @@ export function ComposerBar(props: ComposerBarProps) {
     const behavior = primary();
     return running() && behavior ? SEND_BEHAVIOR_LABEL[behavior] : "Send";
   };
-  const sendError = () => {
+  const sendError = computed(() => {
     const failure = field.view()?.error;
     if (!failure) return "";
     return UNCONFIRMED.has(failure.code)
-      ? "Not confirmed by the Host: it may have been sent. Check the conversation before sending again."
+      ? "Not confirmed by the Host: It may have been sent. Check the conversation before sending again."
       : `Not sent: ${failure.message}`;
-  };
+  });
+  effect(() => {
+    const failure = sendError();
+    const key = composerKey();
+    untracked(() => {
+      if (isNewSendFailure(key, failure)) queueMicrotask(() => failLine(failure));
+    });
+  });
 
   const known = new Map<string, string>();
   /** The argument of the command just completed, until it is typed. */
@@ -355,7 +374,7 @@ export function ComposerBar(props: ComposerBarProps) {
       rememberSource(target.attach(input), attachment);
       forgetAttachmentFile(attachment.id);
     } catch (cause) {
-      error.set(`Could not attach: ${String(cause)}`);
+      fail("Could not attach", cause);
     } finally {
       preparing.update((n) => n - 1);
     }
@@ -385,7 +404,7 @@ export function ComposerBar(props: ComposerBarProps) {
     const { files, failed } = await readLocalFiles(urls, types);
     for (const file of files) store.addComposerAttachment(key, fileAttachment(file), host);
     preparing.update((n) => n - 1);
-    if (failed.length) error.set(`Could not attach: ${failed.join(", ")}`);
+    if (failed.length) fail("Could not attach", failed.join(", "));
   };
 
   const removeAttachment = (id: string) => {
@@ -410,7 +429,7 @@ export function ComposerBar(props: ComposerBarProps) {
       const attachmentFiles = collectAttachmentFiles(attachments);
       const text = field.text();
       if (!own.allowEmptySubmit && !text.trim() && attachments.length === 0) return;
-      error.set("");
+      hideComposerFailure(composerKey());
       fullscreen.set(false);
       const clear = () => {
         if (current) {
@@ -432,7 +451,7 @@ export function ComposerBar(props: ComposerBarProps) {
           clear,
         }),
       ).catch((cause: unknown) => {
-        error.set(cause instanceof Error ? cause.message : String(cause));
+        fail("Not sent", cause);
       });
       return;
     }
@@ -444,7 +463,7 @@ export function ComposerBar(props: ComposerBarProps) {
     const sent = () => {
       if (hasReview) store.clearReviewCommentDrafts(workspaceKey, host);
     };
-    error.set("");
+    hideComposerFailure(composerKey());
     fullscreen.set(false);
     // What became of a message that failed shows in the composer's view.
     const failed = () => {};
@@ -456,7 +475,7 @@ export function ComposerBar(props: ComposerBarProps) {
 
     const chosen = store.draftConfig(draftId);
     const provider = draftProvider();
-    if (!provider) return error.set("No agent provider is available on this Host.");
+    if (!provider) return fail("No agent provider on this Host");
     const created = own.onAgentCreated;
     void interaction
       ?.createFromDraft(serverId(), draftId, workspaceKey, {
@@ -483,10 +502,14 @@ export function ComposerBar(props: ComposerBarProps) {
     if (!id) return;
     const host = serverId() || undefined;
     const workspaceKey = workspaceId();
-    error.set("");
+    hideComposerFailure(composerKey());
     try {
       if (name === "btw") {
-        await clientForHost().startBtw(id, args);
+        if ((current?.view().attachments.length ?? 0) > 0) {
+          current?.setText(args ? `/btw ${args}` : "/btw");
+          return fail("Side questions support text only", "Remove the attachments to send this question.");
+        }
+        if (args) await clientForHost().startBtw(id, args);
         return own.openBtw?.();
       }
       if (name === "exit" && own.onExit) return own.onExit();
@@ -502,7 +525,7 @@ export function ComposerBar(props: ComposerBarProps) {
     } catch (cause) {
       // The command stays in the field to try again.
       current?.setText(args ? `/${name} ${args}` : `/${name}`);
-      error.set(`/${name} failed: ${String(cause)}`);
+      fail(`/${name} failed`, name === "btw" ? sideQuestionFailure(cause) : cause);
     }
   };
 
@@ -515,7 +538,7 @@ export function ComposerBar(props: ComposerBarProps) {
           void interaction
             .session(own.agentId)
             .steerQueued()
-            .catch((cause: unknown) => error.set(`Not sent now: ${String(cause)}`));
+            .catch((cause: unknown) => fail("Not sent now", cause));
         }
         return;
       case "clientCommand":
@@ -548,7 +571,7 @@ export function ComposerBar(props: ComposerBarProps) {
     try {
       await clientForHost().cancelAgent(id, { keepQueue: true });
     } catch (cause) {
-      error.set(`Could not stop: ${String(cause)}`);
+      fail("Could not stop", cause);
     }
   };
 
@@ -570,7 +593,7 @@ export function ComposerBar(props: ComposerBarProps) {
     try {
       await action();
     } catch (cause) {
-      error.set(`Voice failed: ${String(cause)}`);
+      fail("Voice failed", cause);
     }
   };
 
@@ -640,7 +663,7 @@ export function ComposerBar(props: ComposerBarProps) {
             oversized.push(dropped.name);
           }
         }
-        if (oversized.length) error.set(`Over 256 MiB, not attached: ${oversized.join(", ")}`);
+        if (oversized.length) fail("Over 256 MiB, not attached", oversized.join(", "));
       }}
     >
       <CapsuleDock agentId={own.agentId ?? ""} todos={latestTodos()} />
@@ -661,11 +684,6 @@ export function ComposerBar(props: ComposerBarProps) {
       </If>
       <If when={isDraft() && sending()}>
         <Text class="px-4 text-xs text-muted-foreground">Starting agent…</Text>
-      </If>
-      <If when={error() || sendError()}>
-        <Text class="px-4 text-xs text-destructive" accessibilityLiveRegion="polite">
-          {error() || sendError()}
-        </Text>
       </If>
 
       <FloatingChrome
@@ -701,7 +719,7 @@ export function ComposerBar(props: ComposerBarProps) {
                 }
                 style={{ placeholderColor: token("ait-placeholder") }}
                 onChange={({ value }) => {
-                  error.set("");
+                  hideComposerFailure(composerKey());
                   field.type(value);
                 }}
                 onSelectionChange={field.select}
@@ -721,7 +739,7 @@ export function ComposerBar(props: ComposerBarProps) {
                   }
                   // Files copied in a file manager come as URLs only.
                   if (event.files.length === 0 && event.uris.length > 0) void attachLocal(event.uris);
-                  if (event.tooLarge.length) error.set("Pasted file is over 256 MiB");
+                  if (event.tooLarge.length) fail("Pasted file is over 256 MiB");
                 }}
               />
               <If when={promptSuggestion()}>
@@ -767,7 +785,7 @@ export function ComposerBar(props: ComposerBarProps) {
                       onTakePhoto={own.onTakePhoto}
                       onPickBrowserElement={platform.desktop ? own.onPickBrowserElement : undefined}
                       onExpandEditor={readOnly() ? undefined : () => fullscreen.set(true)}
-                      onError={(message) => error.set(message)}
+                      onError={failLine}
                     />
                     <If
                       when={isMobileLayout()}
@@ -782,7 +800,7 @@ export function ComposerBar(props: ComposerBarProps) {
                             serverId={serverId() || undefined}
                             workspaceId={workspaceId()}
                             onFastModeChange={own.onFastModeChange}
-                            onError={(message) => error.set(message)}
+                            onError={failLine}
                           />
                         </If>
                       }
@@ -794,7 +812,7 @@ export function ComposerBar(props: ComposerBarProps) {
                         serverId={serverId() || undefined}
                         workspaceId={workspaceId()}
                         onFastModeChange={own.onFastModeChange}
-                        onError={(message) => error.set(message)}
+                        onError={failLine}
                       />
                     </If>
                   </If>
@@ -818,7 +836,7 @@ export function ComposerBar(props: ComposerBarProps) {
                       serverId={serverId() || undefined}
                       workspaceId={workspaceId()}
                       onFastModeChange={own.onFastModeChange}
-                      onError={(message) => error.set(message)}
+                      onError={failLine}
                     />
                   </If>
                   <If when={!own.hideAgentControls && own.agentId && (isMobileLayout() || toolbar().showContextRing)}>

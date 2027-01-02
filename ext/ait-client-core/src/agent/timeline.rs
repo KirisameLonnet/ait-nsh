@@ -1031,6 +1031,11 @@ impl AgentRuntime {
         let preferences = self.host.preferences();
         let (patch, listeners) = {
             let mut inner = self.inner.borrow_mut();
+            // An app opened in the middle of a turn saw no event begin it; the agent names its time.
+            let active_since = inner
+                .agent
+                .as_ref()
+                .and_then(|agent| agent.turn_started_at_ms);
             let timeline = &mut inner.timeline;
             timeline.flush_scheduled = false;
             let rows = project(
@@ -1040,7 +1045,7 @@ impl AgentRuntime {
                     preferences: &preferences,
                     expanded: &timeline.expanded,
                     running: timeline.turn_running,
-                    started_at_ms: timeline.turn_started_ms,
+                    started_at_ms: timeline.turn_started_ms.or(active_since),
                     outcomes: &timeline.outcomes,
                 },
             );

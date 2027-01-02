@@ -319,6 +319,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     computeTurnStates(allItems(), {
       agentStatus: agent()?.status,
       hasPendingPermission: pendingPerms().length > 0,
+      runningTurnIds: stream().runningTurnIds,
     }),
   );
 

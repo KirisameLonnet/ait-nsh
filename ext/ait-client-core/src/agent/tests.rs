@@ -8,7 +8,10 @@ use crate::composer::Outgoing;
 use crate::core::runtime::CoreRuntime;
 use crate::testkit::harness::{World, input, local, online, until, wire_agent};
 use crate::testkit::{FakeDaemon, FakeDaemonConfig, ScriptedAction};
-use crate::{DeliveryState, SendBehavior, TimelineBody, TimelinePhase, TimelineRow, TurnOutcome};
+use crate::{
+    CompactionStatus, DeliveryState, SendBehavior, TimelineBody, TimelinePhase, TimelineRow,
+    TurnOutcome,
+};
 
 const GET: &str = "agent.timeline.get.request";
 const WATCH: &str = "agent.timeline.set_subscription.request";
@@ -1067,6 +1070,88 @@ async fn turn_footers_run_and_survive_reading_the_tail_again() {
         );
         rig.agent.load_latest().await.expect("latest");
         assert_eq!(footers(&rig.agent), [first]);
+    })
+    .await;
+}
+
+/// A message steered into the turn closes the response before it, not the turn.
+#[tokio::test(start_paused = true)]
+async fn a_steered_message_does_not_end_the_steps_before_it() {
+    local(async {
+        let rig = rig(&[]).await;
+        follow(&rig, page("e1", &[user(1, "one", "a")], false, false)).await;
+        rig.agent.update_agent_view(snapshot(&json!({
+            "status": "running", "activeTurn": { "startedAt": "2026-01-01T00:00:00Z" }
+        })));
+        let items = [
+            json!({ "type": "user_message", "text": "two", "messageId": "b" }),
+            chunk("working"),
+            json!({ "type": "user_message", "text": "also", "messageId": "c" }),
+        ];
+        for (seq, item) in (2..).zip(&items) {
+            rig.daemon
+                .push_event("agent.stream", stream("e1", seq, item));
+        }
+        until("the steered message shows", || {
+            rows(&rig.agent).contains(&"also".to_owned())
+        })
+        .await;
+        let steered = |agent: &AgentRuntime| {
+            footers(agent)
+                .into_iter()
+                .filter(|(id, ..)| id != "turn:msg:a")
+                .map(|(_, running, outcome)| (running, outcome))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(steered(&rig.agent), [(true, None), (true, None)]);
+
+        rig.agent
+            .update_agent_view(snapshot(&json!({ "status": "idle" })));
+        assert!(steered(&rig.agent).iter().all(|(running, _)| !running));
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_compaction_without_an_id_is_one_row_from_start_to_end() {
+    local(async {
+        let rig = rig(&[]).await;
+        follow(&rig, page("e1", &[user(1, "one", "a")], false, false)).await;
+        let statuses = |agent: &AgentRuntime| {
+            agent.flush_timeline_now();
+            agent
+                .timeline()
+                .rows
+                .iter()
+                .filter_map(|row| match &row.body {
+                    TimelineBody::Compaction { status, .. } => Some(*status),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let steps = [
+            ("loading", vec![CompactionStatus::Loading]),
+            ("completed", vec![CompactionStatus::Completed]),
+            (
+                "loading",
+                vec![CompactionStatus::Completed, CompactionStatus::Loading],
+            ),
+            (
+                "failed",
+                vec![CompactionStatus::Completed, CompactionStatus::Failed],
+            ),
+        ];
+        for (seq, (status, shown)) in (2..).zip(steps) {
+            rig.daemon.push_event(
+                "agent.stream",
+                stream(
+                    "e1",
+                    seq,
+                    &json!({ "type": "compaction", "status": status }),
+                ),
+            );
+            until("the row follows", || statuses(&rig.agent) == shown).await;
+        }
     })
     .await;
 }

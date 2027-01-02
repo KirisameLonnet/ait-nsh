@@ -59,7 +59,7 @@ function buildToastAction(
     };
   }
   const source = getNotificationSource(record.source);
-  if (source?.onOpen) {
+  if (source?.onOpen && source.opensFromCard !== false) {
     return {
       label: record.level === "attention" ? "Review" : "Open",
       onPress: open,

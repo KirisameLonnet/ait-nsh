@@ -368,9 +368,16 @@ fn same_identity(item: &Item, next: &Item) -> bool {
                 || (item.client_message_id.is_some()
                     && item.client_message_id == next.client_message_id)
         }
-        (TimelineBody::Plugin { .. }, TimelineBody::Plugin { .. })
-        | (TimelineBody::Compaction { .. }, TimelineBody::Compaction { .. }) => {
+        (TimelineBody::Plugin { .. }, TimelineBody::Plugin { .. }) => {
             item.key.is_some() && item.key == next.key
+        }
+        // Some providers name neither end of a compaction: its end then answers the one that runs.
+        (TimelineBody::Compaction { status: old, .. }, TimelineBody::Compaction { status, .. }) => {
+            if next.key.is_some() {
+                item.key == next.key
+            } else {
+                *old == CompactionStatus::Loading && *status != CompactionStatus::Loading
+            }
         }
         _ => false,
     }
@@ -495,6 +502,22 @@ pub(super) type TurnOutcomes = HashMap<String, (TurnOutcome, Option<f64>)>;
 fn starts_response(previous: &Item, next: &Item) -> bool {
     matches!(next.body, TimelineBody::UserMessage { .. })
         && (next.turn_id.is_none() || next.turn_id != previous.turn_id)
+}
+
+/// Whether a response another message of the user closed still belongs to the turn that runs: a
+/// message sent while the agent works steers that turn, it does not end it.
+fn steered(response: &[&Item], projection: &Projection<'_>) -> bool {
+    let Some(started_at_ms) = projection.started_at_ms.filter(|_| projection.running) else {
+        return false;
+    };
+    let ended = response
+        .iter()
+        .find_map(|item| item.turn_id.as_ref())
+        .is_some_and(|turn| projection.outcomes.contains_key(turn));
+    !ended
+        && response.iter().any(|item| {
+            !matches!(item.body, TimelineBody::UserMessage { .. }) && item.at_ms >= started_at_ms
+        })
 }
 
 /// The footer under one response: its times, and how it ended once it has. Derived from the
@@ -690,7 +713,11 @@ pub(super) fn project(
                 rows.extend(group_row(&group, calls, false, projection));
                 group.clear();
             }
-            rows.extend(footer(&response, false, projection));
+            rows.extend(footer(
+                &response,
+                steered(&response, projection),
+                projection,
+            ));
             response.clear();
         }
         response.push(item);

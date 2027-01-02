@@ -13,6 +13,7 @@ import {
   type QueuedMessageItem,
   type SubagentSummary,
 } from "@/contracts";
+import { NotificationToaster } from "@/notifications";
 import { initThemeBus } from "@/theme/theme-bus";
 import { BUILTIN_THEME_PRESETS } from "@/theme/presets";
 
@@ -97,6 +98,7 @@ const daemon = {
     record(`cancel:${id}`);
   },
   async startBtw(_id: string, prompt: string) {
+    if (prompt === "while busy") throw new Error("busy");
     record(`btw:${prompt}`);
     return "btw-1";
   },
@@ -135,6 +137,7 @@ mount(() => (
     <DaemonClientContext.Provider value={daemon}>
       <InteractionContext.Provider value={interaction}>
         <View class="flex-1 justify-end bg-background p-3">
+          <NotificationToaster />
           <Text testID="log" class="text-xs text-muted-foreground">{log().join("|")}</Text>
           <View class="flex-1" />
           {control("Switch agent", () => {

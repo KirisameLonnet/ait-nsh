@@ -46,6 +46,8 @@ export interface AgentStreamState {
   /** Absent in mocks: ready. Tells "not loaded yet" and "failed" from an empty conversation. */
   readonly phase?: "loading" | "ready" | "catchingUp" | "failed";
   readonly error?: string;
+  /** Turns that still run, also those a message of the user steered since. */
+  readonly runningTurnIds?: readonly string[];
 }
 
 /** How far data that is loaded from a Host is; an empty list is `ready`. */

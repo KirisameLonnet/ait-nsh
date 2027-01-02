@@ -26,6 +26,7 @@ import {
   tooltipBubble,
 } from "@/ui";
 
+import { hideComposerFailure, showComposerFailure } from "./failure";
 import { PencilIcon, SteerIcon, UndoIcon } from "./icons";
 
 /** Which of the capsules above the composer has its panel open; one at a time. */
@@ -54,20 +55,19 @@ export function createQueueDock(props: QueueDockProps): {
   const many = computed(() => items().length > 1);
   const editing = linkedSignal<{ id: string; text: string } | null>(() => (agentKey() ? null : null));
   const pendingId = signal<string | null>(null);
-  const error = linkedSignal(() => (agentKey() ? "" : ""));
   // A second message arriving must not collapse an editor that is open.
   const shown = () =>
     props.open() === "queue" || editing() !== null || (!many() && props.open() === null);
   const running = () => store.agentById(agentKey())?.status === "running";
 
-  const run = async (id: string, action: () => Promise<void>) => {
+  const run = async (id: string, failed: string, action: () => Promise<void>) => {
     if (pendingId() !== null) return;
     pendingId.set(id);
-    error.set("");
+    hideComposerFailure(agentKey());
     try {
       await action();
     } catch (cause) {
-      error.set(String(cause));
+      showComposerFailure(agentKey(), failed, cause, { agentId: agentKey() });
     } finally {
       pendingId.set(null);
     }
@@ -76,7 +76,7 @@ export function createQueueDock(props: QueueDockProps): {
   const save = () => {
     const edit = editing();
     if (!edit || !edit.text.trim()) return;
-    void run(edit.id, async () => {
+    void run(edit.id, "Message not changed", async () => {
       await daemon.editQueuedMessage(agentKey(), edit.id, edit.text.trim());
       if (editing()?.id === edit.id) editing.set(null);
     });
@@ -84,9 +84,9 @@ export function createQueueDock(props: QueueDockProps): {
 
   // The core puts the withdrawn text and attachments back into the composer.
   const withdraw = (item: QueuedMessageItem) =>
-    void run(item.id, () => daemon.removeQueuedMessage(agentKey(), item.id));
+    void run(item.id, "Message not withdrawn", () => daemon.removeQueuedMessage(agentKey(), item.id));
   const steer = (item: QueuedMessageItem) =>
-    void run(item.id, () => daemon.steerQueuedMessage(agentKey(), item.id));
+    void run(item.id, "Not sent now, still queued", () => daemon.steerQueuedMessage(agentKey(), item.id));
   const swipeGroup = createSwipeGroup();
 
   const capsule = () => (
@@ -246,9 +246,6 @@ export function createQueueDock(props: QueueDockProps): {
             </Each>
           </SpringReveal>
           </SwipeGroupProvider>
-        </If>
-        <If when={error()}>
-          <Text class="text-xs text-destructive">{error()}</Text>
         </If>
       </View>
     </If>

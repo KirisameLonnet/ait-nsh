@@ -3,7 +3,8 @@
 // Four display levels:
 // - Compact:  category summary only ("Edited 2 files, ran 3 commands"), collapsed, no reasoning preview.
 // - Standard: category summary + live step detail while running; first-line reasoning preview.
-// - Detailed: flat steps while the turn is active; completed turns collapse to a group header.
+// - Detailed: flat steps while the turn is active, also between two steps and after a message that
+//   steers it; they collapse to a group header once, when the turn ends.
 // - Verbose:  always flat, never collapsed, reasoning expanded in full.
 //
 // Invariants across every level:
@@ -397,6 +398,8 @@ export interface TurnActivityState {
 export interface ComputeTurnStatesOptions {
   readonly agentStatus?: AgentStatus;
   readonly hasPendingPermission?: boolean;
+  /** Turns the core says still run, also ones a message of the user steered since. */
+  readonly runningTurnIds?: readonly string[];
 }
 
 const DEFAULT_COMPLETED_TURN: TurnActivityState = {
@@ -479,7 +482,8 @@ export function computeTurnStates(
       acc.hasStreaming ||
       acc.hasRunningTool ||
       acc.hasPendingTool ||
-      (isLastTurn && agentWorking && !acc.hasCompletedFooter);
+      (agentWorking &&
+        (options.runningTurnIds?.includes(turnId) || (isLastTurn && !acc.hasCompletedFooter)));
     const waitingApproval =
       acc.hasPendingTool ||
       acc.hasQuestionWaiting ||

@@ -214,7 +214,7 @@ function convert(row: TimelineRow): StreamItem | null {
     case "error":
       return { ...base, kind: "notification", level: "error", title: body.message };
     case "compaction":
-      return { ...base, kind: "compaction", tokensBefore: body.preTokens ?? undefined };
+      return { ...base, kind: "compaction", status: body.status, tokensBefore: body.preTokens ?? undefined };
     case "voice": {
       const wire = obj(body.wire);
       return {
@@ -298,8 +298,10 @@ export function toStreamState(snapshot: {
   const tail: StreamItem[] = [];
   const head: StreamItem[] = [];
   let last: { list: StreamItem[]; index: number; turnId: string } | undefined;
+  const runningTurnIds: string[] = [];
   for (const row of snapshot.rows) {
     if (row.body.kind === "turn_footer") {
+      if (row.body.running && row.turnId) runningTurnIds.push(row.turnId);
       if (last && last.turnId === (row.turnId ?? "")) {
         last.list[last.index] = withFooter(last.list[last.index]!, row);
       }
@@ -326,6 +328,7 @@ export function toStreamState(snapshot: {
     hasNewer: snapshot.hasNewer,
     phase: snapshot.phase,
     error: snapshot.error?.message,
+    runningTurnIds,
   };
 }
 

@@ -178,6 +178,22 @@ async fn commands_are_listed_ranked_and_shortcuts_yield_to_the_provider() {
                 arguments: "why".to_owned()
             }
         );
+        for (text, arguments) in [("/btw", ""), ("/btw: why", "why")] {
+            typed(&composer, text);
+            composer.key(key(ComposerKeyName::Escape, false));
+            assert_eq!(
+                composer.key(key(ComposerKeyName::Enter, false)),
+                ComposerAction::ClientCommand {
+                    name: "btw".to_owned(),
+                    arguments: arguments.to_owned()
+                }
+            );
+        }
+        typed(&composer, "/btw/file");
+        assert!(matches!(
+            composer.key(key(ComposerKeyName::Enter, false)),
+            ComposerAction::Submit { .. }
+        ));
         typed(&composer, "/clear");
         assert_eq!(
             composer.key(key(ComposerKeyName::Escape, false)),

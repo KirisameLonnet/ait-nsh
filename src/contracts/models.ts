@@ -659,6 +659,7 @@ export type StreamItem =
     })
   | (StreamItemBase & {
       readonly kind: "compaction";
+      readonly status: "loading" | "completed" | "failed";
       readonly tokensBefore?: number;
       readonly tokensAfter?: number;
       readonly summary?: string;

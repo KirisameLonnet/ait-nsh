@@ -21,8 +21,8 @@ pub(super) struct Command {
     description: String,
     argument_hint: String,
     skill: bool,
-    /// The host's own menu entry, which a shortcut of the same name may replace.
-    builtin: bool,
+    /// Where it comes from; a shortcut of the same name may replace a `builtin` one.
+    source: String,
 }
 
 #[derive(Default)]
@@ -125,7 +125,7 @@ pub(super) fn parse_commands(answer: &Value) -> Vec<Command> {
                         description: text(command, "description"),
                         argument_hint: text(command, "argumentHint"),
                         skill: text(command, "kind") == "skill",
-                        builtin: text(command, "source") == "builtin",
+                        source: text(command, "source"),
                         name,
                     })
                 })
@@ -164,15 +164,38 @@ pub(super) fn file_suggestions(files: &[Suggestion]) -> Vec<Suggestion> {
     files.to_vec()
 }
 
+impl Command {
+    fn answers_to(&self, name: &str) -> bool {
+        self.name.eq_ignore_ascii_case(name)
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(name))
+    }
+}
+
 /// Whether the provider has its own command of that name: its command wins.
 fn claimed(commands: &[Command], name: &str) -> bool {
+    commands
+        .iter()
+        .any(|command| command.source != "builtin" && command.answers_to(name))
+}
+
+/// Whether the user's own extension of the provider answers `/btw`. An entry that does not say
+/// where it comes from is the provider's interactive one, which a prompt cannot reach.
+fn side_question_claimed(commands: &[Command]) -> bool {
+    const OWN: [&str; 7] = [
+        "extension",
+        "skill",
+        "custom",
+        "file",
+        "project",
+        "template",
+        "prompt",
+    ];
     commands.iter().any(|command| {
-        !command.builtin
-            && (command.name.eq_ignore_ascii_case(name)
-                || command
-                    .aliases
-                    .iter()
-                    .any(|alias| alias.eq_ignore_ascii_case(name)))
+        command.answers_to(SIDE_QUESTION)
+            && (command.skill || OWN.contains(&command.source.as_str()))
     })
 }
 
@@ -210,7 +233,7 @@ pub(super) fn command_suggestions(
                 all.push((names.collect(), entry));
             }
         }
-        if !claimed(commands, SIDE_QUESTION) {
+        if !side_question_claimed(commands) {
             let entry = suggestion(
                 SIDE_QUESTION,
                 "Ask a quick side question",
@@ -220,7 +243,13 @@ pub(super) fn command_suggestions(
             all.push((vec![SIDE_QUESTION], entry));
         }
     }
-    for command in commands.iter().filter(|command| start || command.skill) {
+    // The entry above stands for a provider's own `/btw` that a prompt cannot reach.
+    let hidden =
+        |command: &Command| command.answers_to(SIDE_QUESTION) && !side_question_claimed(commands);
+    for command in commands
+        .iter()
+        .filter(|command| (start || command.skill) && !hidden(command))
+    {
         let names = std::iter::once(command.name.as_str())
             .chain(command.aliases.iter().map(String::as_str));
         let source = if command.skill {
@@ -251,18 +280,26 @@ pub(super) fn command_suggestions(
     ranked.into_iter().map(|(_, _, entry)| entry).collect()
 }
 
-/// The shortcut a whole message is: `/exit`, `/clear`, their aliases, `/btw question`.
+/// The side question a message asks: `/btw question`, `/btw: question`, or `/btw` alone to see
+/// the earlier ones.
+pub(super) fn side_question(text: &str, commands: &[Command]) -> Option<ClientCommand> {
+    let rest = text.strip_prefix('/')?.strip_prefix(SIDE_QUESTION)?;
+    let separator = |character: char| character.is_whitespace() || character == ':';
+    if !(rest.is_empty() || rest.starts_with(separator)) || side_question_claimed(commands) {
+        return None;
+    }
+    Some(ClientCommand {
+        name: SIDE_QUESTION.to_owned(),
+        arguments: rest.trim_start_matches(separator).trim_end().to_owned(),
+    })
+}
+
+/// The shortcut a whole message is: `/exit`, `/clear` and their aliases.
 pub(super) fn client_command(text: &str, commands: &[Command]) -> Option<ClientCommand> {
     let rest = text.strip_prefix('/')?;
     let (word, arguments) = rest
         .split_once(char::is_whitespace)
         .map_or((rest, ""), |(word, more)| (word, more.trim()));
-    if word == SIDE_QUESTION {
-        return (!arguments.is_empty() && !claimed(commands, word)).then(|| ClientCommand {
-            name: word.to_owned(),
-            arguments: arguments.to_owned(),
-        });
-    }
     let (name, ..) = SHORTCUTS
         .iter()
         .find(|(name, aliases, _)| *name == word || aliases.contains(&word))?;
@@ -271,3 +308,6 @@ pub(super) fn client_command(text: &str, commands: &[Command]) -> Option<ClientC
         arguments: String::new(),
     })
 }
+
+#[cfg(test)]
+mod tests;

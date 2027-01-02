@@ -124,6 +124,15 @@ export const BUILTIN_NOTIFICATION_SOURCES: readonly NotificationSourceSpec[] = [
     onOpen: openAgentTarget,
   },
   {
+    // What the composer could not do. It answers the conversation in front of the user.
+    id: "composer",
+    label: "Message",
+    icon: BotIcon,
+    defaultLevel: "error",
+    opensFromCard: false,
+    onOpen: openAgentTarget,
+  },
+  {
     id: "schedule",
     label: "Schedules",
     icon: CalendarClockIcon,

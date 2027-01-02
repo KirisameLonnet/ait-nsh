@@ -78,6 +78,16 @@ describe("composer dock", () => {
     expect(log(app)).not.toContain("send:");
   });
 
+  test("a failure is a notification card, not a line above the field", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.type("label:Message", "/btw while busy");
+    await app.press("label:Queue");
+    await app.waitFor("/btw failed");
+    expect(app.texts()).toContain("A side question is still running. Wait for its answer or stop it first.");
+    expect(app.texts().filter((text) => text.includes("still running")).length).toBe(1);
+    expect(app.texts()).not.toContain("Open");
+  });
+
   test("opens the queue and the subagent list", async () => {
     const app = await open("./composer.fixture.tsx", desktop);
     await app.press("2 queued");
@@ -160,7 +170,7 @@ describe("composer dock", () => {
     const app = await open("./composer.fixture.tsx", desktop);
     await app.press("label:Lose the receipt");
     expect(app.value("label:Message")).toBe("kept words");
-    expect(app.texts().join(" ")).toContain("it may have been sent");
+    expect(app.texts().join(" ")).toContain("It may have been sent");
     expect(log(app)).not.toContain("send:");
   });
 

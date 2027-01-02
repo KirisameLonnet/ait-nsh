@@ -16,7 +16,7 @@ mod complete;
 
 use complete::{
     ClientCommand, Commands, Trigger, client_command, command_suggestions, detect_trigger,
-    file_suggestions, parse_commands, parse_files, utf16_len, utf16_to_byte_offset,
+    file_suggestions, parse_commands, parse_files, side_question, utf16_len, utf16_to_byte_offset,
 };
 
 const FILE_DEBOUNCE: Duration = Duration::from_millis(180);
@@ -828,9 +828,15 @@ impl ComposerRuntime {
         let context = self.context();
         let command = {
             let inner = self.inner.borrow();
-            (!context.draft && inner.attachments.is_empty())
-                .then(|| client_command(inner.text.trim(), &inner.commands.entries))
-                .flatten()
+            let (text, commands) = (inner.text.trim(), &inner.commands.entries);
+            if context.draft {
+                None
+            } else if inner.attachments.is_empty() {
+                side_question(text, commands).or_else(|| client_command(text, commands))
+            } else {
+                // The app says that a side question takes no files; it must not become a prompt.
+                side_question(text, commands)
+            }
         };
         if let Some(ClientCommand { name, arguments }) = command {
             self.set_text(String::new());

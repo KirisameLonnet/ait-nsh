@@ -42,9 +42,14 @@ import {
   MenuSeparator,
   MenuTrigger,
   ReadingCanvas,
-  Separator,
   Spinner,
   TextView,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceLine,
+  TraceTitle,
   toast,
   CopyIcon,
   CheckIcon,
@@ -1035,47 +1040,56 @@ function NotificationItemView(props: {
   );
 }
 
+/**
+ * The context was shortened: one quiet line in the column of the steps, never a rule across the
+ * conversation. What it holds opens below it, if the provider gave it.
+ */
 function CompactionItemView(props: {
   readonly item: Extract<StreamItem, { kind: "compaction" }>;
 }) {
   const expandedSig = signal(false);
-
-  const label = computed(() => {
-    const before = props.item.tokensBefore;
-    const after = props.item.tokensAfter;
-    if (before != null && after != null) {
-      const fmt = (n: number) =>
-        n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
-      return `Context compacted · ${fmt(before)} → ${fmt(after)} tokens`;
-    }
-    return "Context compacted";
+  const tokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
+  const title = () =>
+    props.item.status === "loading"
+      ? "Compacting context"
+      : props.item.status === "failed"
+        ? "Context compaction failed"
+        : "Context compacted";
+  const size = computed(() => {
+    const { tokensBefore: before, tokensAfter: after } = props.item;
+    if (!before) return "";
+    return after ? `${tokens(before)} → ${tokens(after)} tokens` : `${tokens(before)} tokens`;
   });
+  const line = () => (
+    <TraceLine
+      status={props.item.status === "loading" ? "running" : undefined}
+      style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
+    >
+      <TraceTitle class="text-sm text-muted-foreground" style={{ fontSize: 14, lineHeight: 20 }}>
+        {title()}
+      </TraceTitle>
+      <If when={size()}>
+        <TraceDescription
+          class="min-w-0 truncate text-muted-foreground/80"
+          style={{ fontSize: 13, lineHeight: 20 }}
+        >
+          {size()}
+        </TraceDescription>
+      </If>
+    </TraceLine>
+  );
 
   return (
-    <View class="py-2 gap-2">
-      <View
-        role="button"
-        onPress={() => {
-          if (props.item.summary) expandedSig.update((v) => !v);
-        }}
-        class="flex-row items-center gap-3"
-      >
-        <View class="flex-1">
-          <Separator />
-        </View>
-        <Text class="text-xs text-muted-foreground">{label()}</Text>
-        <View class="flex-1">
-          <Separator />
-        </View>
-      </View>
-      <If when={expandedSig() && props.item.summary}>
-        <View class="rounded-md bg-muted/40 px-3 py-2">
-          <Text class="text-xs text-muted-foreground" style={{ userSelect: "text" }}>
-            {props.item.summary ?? ""}
-          </Text>
-        </View>
-      </If>
-    </View>
+    <If when={props.item.summary} else={line()}>
+      <TraceCollapsible open={expandedSig()} onOpenChange={(open) => expandedSig.set(open)}>
+        <TraceCollapsibleTrigger style={{ maxWidth: "100%" }}>{line()}</TraceCollapsibleTrigger>
+        <TraceCollapsibleContent>
+          <View class="pl-3 pt-1.5 pb-1">
+            <TextView markdown={props.item.summary ?? ""} selectable />
+          </View>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </If>
   );
 }
 

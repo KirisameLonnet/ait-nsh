@@ -107,6 +107,8 @@ export interface NotificationSourceSpec {
   readonly icon: IconNode;
   readonly defaultLevel: NotificationLevel;
   readonly onOpen?: (record: NotificationRecord, nav: NotificationNavigateContext) => void;
+  /** `false` leaves "Open" off the floating card; the notification center still opens it. */
+  readonly opensFromCard?: boolean;
 }
 
 /** Returns `true` when the user is already viewing the notification's target in the foreground. */
