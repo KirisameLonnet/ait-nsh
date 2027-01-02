@@ -65,6 +65,7 @@ export function Breadcrumb(props: { path: readonly string[]; maxWidth?: number }
               text={part()}
               align="start"
               shrink
+              bare
               trigger="hover"
               surfaceToken="ait-sidebar"
               fadeWidth={14}

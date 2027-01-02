@@ -60,7 +60,7 @@ describe("keys in the app", () => {
       // Trigger split again via the existing keyboard shortcut -> must restore maximization first.
       await app.keyboard.press("mod+\\");
       await app.waitUntil(() => !app.shows("label:Restore pane"));
-      expect(app.count("label:Maximize pane")).toBeGreaterThanOrEqual(3);
+      expect(app.count("label:New tab")).toBeGreaterThanOrEqual(3);
     } finally {
       app.dispose();
     }
