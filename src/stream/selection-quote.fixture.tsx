@@ -15,6 +15,7 @@ mount(() => (
     <Toaster />
     <SelectionActionBar
       text={selectionSig()}
+      bounds={{ origin: { x: 16, y: 80 }, size: { width: 120, height: 20 } }}
       onQuote={(text) => quotedSig.set(text)}
       onClear={() => selectionSig.set("")}
     />

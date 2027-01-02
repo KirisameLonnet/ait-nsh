@@ -157,9 +157,8 @@ export function LeftSidebar(props: LeftSidebarProps) {
           keyExtractor={(row: SidebarRow) => row.key}
           header={floating ? intro() : undefined}
           onScroll={onScroll}
-          // The system's own thin indicator, kept out from under the floating chrome.
-          scrollbar
-          scrollbarInset={floating ? { top: TITLE_BAR_HEIGHT, bottom: footerHeight() } : undefined}
+          // The faded edges say there is more; a bar would run between the window's two surfaces.
+          scrollbar={false}
           contentStyle={
             floating
               ? { paddingTop: TITLE_BAR_HEIGHT, paddingBottom: footerHeight() + 8 }

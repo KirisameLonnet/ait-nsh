@@ -29,15 +29,20 @@ import {
 
 import { formatDurationMs } from "./ThinkingTrace";
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-
-export function formatClockTime(timestampMs?: number): string {
+export function formatClockTime(timestampMs?: number, nowMs: number = Date.now()): string {
   if (timestampMs == null || !Number.isFinite(timestampMs)) return "";
   const d = new Date(timestampMs);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  const ss = String(d.getSeconds()).padStart(2, "0");
-  return `${hh}:${mm}:${ss}`;
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  // Calendar days, not blocks of 24 hours; rounded, as a day is 23 or 25 hours at a clock change.
+  const now = new Date(nowMs);
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(d)) / 86_400_000);
+  if (days === 0) return time;
+  if (days >= 1 && days <= 6) return `${WEEKDAYS[d.getDay()]} ${time}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${time}`;
 }
 
 function diffStatusGlyph(status: DiffFileSummary["status"]): string {
@@ -246,7 +251,7 @@ export function LiveElapsed(props: LiveElapsedProps) {
   });
 
   return (
-    <Text class="text-xs font-mono text-muted-foreground">{label()}</Text>
+    <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{label()}</Text>
   );
 }
 
@@ -398,7 +403,7 @@ export function TurnFooter(props: TurnFooterProps) {
               onPress={() => showTimestampSig.update((v) => !v)}
               class="active:opacity-75"
             >
-              <Text class="text-xs font-mono text-muted-foreground">{timingText()}</Text>
+              <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{timingText()}</Text>
             </View>
           </If>
         </View>

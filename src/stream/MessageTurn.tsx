@@ -1,4 +1,4 @@
-import type { JSX } from "nsh";
+import type { Bounds, JSX } from "nsh";
 import { cleanup, Clipboard, computed, Image, openUrl, Scroll, signal, Text, token, View } from "nsh";
 import type { TextViewCodeBlock, TextViewLinkPressEvent, TextViewRange, TextViewRef } from "nsh/base";
 
@@ -724,7 +724,7 @@ function UserMessageView(props: {
 
       {/* Quiet icon-driven tail row: short clock, rewind menu icon, copy icon */}
       <View class={`flex-row items-center ${iconActionGap()}`}>
-        <Text class="text-xs font-mono text-muted-foreground">
+        <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {formatClockTime(props.item.createdAt)}
         </Text>
         <If when={rewindScopes().length > 0}>
@@ -778,6 +778,8 @@ function AssistantMessageView(props: {
   const store = AitStoreContext();
   const daemon = DaemonClientContext();
   const selectedSig = signal("");
+  // Where the finished selection is, for its floating bar; none while the drag still extends it.
+  const selectionBox = signal<Bounds | null>(null);
   let textRef: TextViewRef | undefined;
 
   const agentInfo = computed(() => store.agentById(props.agentId));
@@ -858,78 +860,87 @@ function AssistantMessageView(props: {
 
   return (
     <ReadingCanvas variant="canvas" class="gap-2">
-      <TextView
-        ref={textRef}
-        markdown={props.item.markdown}
-        selectable
-        links="report"
-        options={{ streaming: props.item.streaming }}
-        streamingCaret={props.item.streaming ? true : undefined}
-        searchMatches={searchMatches()}
-        currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
-        contextMenu={[
-          { id: "openLink" },
-          { id: "copyLink" },
-          { id: "quote", label: "Quote" },
-          { id: "copy", label: "Copy" },
-          { id: "copyMessage", label: "Copy message" },
-          { id: "forkTab", label: "Fork in a new tab" },
-          { id: "forkWorkspace", label: "Fork in a new workspace" },
-        ]}
-        onSelectionChange={(event) => selectedSig.set(event.text)}
-        onContextMenuSelect={(event) => {
-          if (event.id === "quote") {
-            handleQuoteSelection();
-          } else if (event.id === "copyMessage") {
-            void Clipboard.write({ text: props.item.markdown }).catch(() =>
-              Clipboard.writeText(props.item.markdown),
-            );
-          } else if (event.id === "forkTab" || event.id === "forkWorkspace") {
-            const newWorkspace = event.id === "forkWorkspace";
-            void daemon
-              .forkAgent(props.agentId, { turnId: props.item.turnId, newWorkspace })
-              .then((forked) => {
-                if (!newWorkspace) {
-                  props.onOpenTarget?.({ kind: "agent", agentId: forked.id }, "center");
-                }
-              })
-              .catch((err) => {
-                toast.error("Failed to fork turn", {
-                  description: err instanceof Error ? err.message : String(err),
+      <View>
+        <TextView
+          ref={textRef}
+          markdown={props.item.markdown}
+          selectable
+          links="report"
+          options={{ streaming: props.item.streaming }}
+          streamingCaret={props.item.streaming ? true : undefined}
+          searchMatches={searchMatches()}
+          currentSearchMatch={props.activeSearchMatchIndex ?? undefined}
+          contextMenu={[
+            { id: "openLink" },
+            { id: "copyLink" },
+            { id: "quote", label: "Quote" },
+            { id: "copy", label: "Copy" },
+            { id: "copyMessage", label: "Copy message" },
+            { id: "forkTab", label: "Fork in a new tab" },
+            { id: "forkWorkspace", label: "Fork in a new workspace" },
+          ]}
+          onSelectionChange={(event) => {
+            selectedSig.set(event.text);
+            selectionBox.set(event.dragging || !event.text ? null : (event.bounds ?? null));
+          }}
+          onContextMenuSelect={(event) => {
+            if (event.id === "quote") {
+              handleQuoteSelection();
+            } else if (event.id === "copyMessage") {
+              void Clipboard.write({ text: props.item.markdown }).catch(() =>
+                Clipboard.writeText(props.item.markdown),
+              );
+            } else if (event.id === "forkTab" || event.id === "forkWorkspace") {
+              const newWorkspace = event.id === "forkWorkspace";
+              void daemon
+                .forkAgent(props.agentId, { turnId: props.item.turnId, newWorkspace })
+                .then((forked) => {
+                  if (!newWorkspace) {
+                    props.onOpenTarget?.({ kind: "agent", agentId: forked.id }, "center");
+                  }
+                })
+                .catch((err) => {
+                  toast.error("Failed to fork turn", {
+                    description: err instanceof Error ? err.message : String(err),
+                  });
                 });
-              });
-          }
-        }}
-        onLinkPress={handleLinkPress}
-        renderImage={(image, ctx) => (
-          <AssistantReplyImage
-            src={image.src}
-            alt={image.alt ?? undefined}
-            title={image.title ?? undefined}
-            serverId={agentInfo()?.serverId}
-            workspaceRoot={workspaceRoot()}
-            width={typeof image.width === "number" ? image.width : undefined}
-            height={typeof image.height === "number" ? image.height : undefined}
-            inLink={ctx.link != null}
-          />
-        )}
-        renderCodeBlock={(block) => (
-          <StreamCodeBlock
-            block={block}
-            streaming={props.item.streaming}
-            renderMermaidSvg={props.renderMermaidSvg}
-            onQuoteCode={(code, language) =>
-              quotePassage(fenceCode(code, language), code)
             }
-          />
-        )}
-      />
-
-      <SelectionActionBar
-        text={selectedSig()}
-        onQuote={(text) => handleQuoteSelection(text)}
-        onClear={() => selectedSig.set("")}
-      />
+          }}
+          onLinkPress={handleLinkPress}
+          renderImage={(image, ctx) => (
+            <AssistantReplyImage
+              src={image.src}
+              alt={image.alt ?? undefined}
+              title={image.title ?? undefined}
+              serverId={agentInfo()?.serverId}
+              workspaceRoot={workspaceRoot()}
+              width={typeof image.width === "number" ? image.width : undefined}
+              height={typeof image.height === "number" ? image.height : undefined}
+              inLink={ctx.link != null}
+            />
+          )}
+          renderCodeBlock={(block) => (
+            <StreamCodeBlock
+              block={block}
+              streaming={props.item.streaming}
+              renderMermaidSvg={props.renderMermaidSvg}
+              onQuoteCode={(code, language) =>
+                quotePassage(fenceCode(code, language), code)
+              }
+            />
+          )}
+        />
+        <If when={selectionBox()}>
+          {(box) => (
+            <SelectionActionBar
+              text={selectedSig()}
+              bounds={box()}
+              onQuote={(text) => handleQuoteSelection(text)}
+              onClear={() => selectionBox.set(null)}
+            />
+          )}
+        </If>
+      </View>
 
       <If when={props.item.changes && props.item.changes.files.length > 0}>
         <TurnChangesCard
@@ -973,7 +984,7 @@ function TodoListItemView(props: {
     >
       <View class="flex-row items-center justify-between gap-2">
         <Text class="text-xs font-medium text-foreground">Tasks</Text>
-        <Text class="text-xs font-mono text-muted-foreground">
+        <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {`${completedCount()}/${props.item.items.length}`}
         </Text>
       </View>
@@ -1164,7 +1175,7 @@ function VoiceItemView(props: {
           <Text class="text-xs font-medium text-foreground">
             {isUser() ? "Voice" : "Spoke"}
           </Text>
-          <Text class="text-xs font-mono text-muted-foreground">
+          <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {formatDurationMs(props.item.durationMs)}
           </Text>
           <Badge

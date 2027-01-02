@@ -8,8 +8,21 @@ import {
   quoteText,
   quoteTitle,
 } from "./selection-quote";
+import { formatClockTime } from "./TurnChangesFooter";
 
 const OPEN = { width: 800, height: 600, platform: "linux" } as const;
+
+describe("message clock", () => {
+  test("shows the time today, the weekday this week, the date before that", () => {
+    const at = (month: number, day: number) => new Date(2026, month, day, 9, 5, 7).getTime();
+    const now = new Date(2026, 4, 14, 0, 10).getTime(); // a Thursday
+    expect(formatClockTime(new Date(2026, 4, 14, 0, 5).getTime(), now)).toBe("00:05");
+    expect(formatClockTime(at(4, 13), now)).toBe("Wednesday 09:05");
+    expect(formatClockTime(at(4, 8), now)).toBe("Friday 09:05");
+    expect(formatClockTime(at(4, 7), now)).toBe("7 May 2026, 09:05");
+    expect(formatClockTime(undefined, now)).toBe("");
+  });
+});
 
 describe("selection quote helpers", () => {
   test("wraps quoted text, normalizes line endings, and rejects empty text", () => {
@@ -48,6 +61,17 @@ describe("selection quote helpers", () => {
 });
 
 describe("SelectionActionBar", () => {
+  test("floats: the page below it does not move when it goes", async () => {
+    const app = await open("./selection-quote.fixture.tsx", OPEN);
+    await app.waitFor("label:Copy selected text");
+    const shown = app.layout("text:restore")!.y;
+    await app.press("label:Copy selected text");
+    await app.waitFor("Copied selection");
+    expect(app.texts()).not.toContain("Quote");
+    expect(app.layout("text:restore")!.y).toBe(shown);
+    app.dispose();
+  });
+
   test("quotes selected text and copies to clipboard", async () => {
     const app = await open("./selection-quote.fixture.tsx", OPEN);
     await app.waitFor("Quote");
