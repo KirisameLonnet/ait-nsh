@@ -83,6 +83,7 @@ import {
 } from "./state";
 import { StatusBar } from "./StatusBar";
 import { NewTabMenu, TabBarOverflowMenu, TabMenuItems } from "./TabMenu";
+import { Breadcrumb, pagePath } from "./Breadcrumb";
 import { TitleBarChrome } from "./TitleBarChrome";
 
 interface WorkspaceScope {
@@ -157,6 +158,8 @@ export function DesktopShell() {
     />
   );
 
+  const breadcrumb = () => <Breadcrumb path={pagePath(shell)} />;
+
   // With tabs on screen the strip is the window's top row; other pages keep a titled header.
   const tabbed = () => !newWorkspaceOpen() && !appPanel(store) && workspaceScopes().length > 0;
 
@@ -204,8 +207,12 @@ export function DesktopShell() {
                           column="sidebar"
                           class="border-b-0 bg-transparent"
                           style={{ backgroundColor: "transparent" }}
-                          title="Ait"
-                          leading={sidebarToggle()}
+                          leading={
+                            <>
+                              {sidebarToggle()}
+                              {breadcrumb()}
+                            </>
+                          }
                         />
                       )}
                     />
@@ -217,7 +224,7 @@ export function DesktopShell() {
                           column="sidebar"
                           class="border-b-0 bg-transparent"
                           style={{ backgroundColor: "transparent" }}
-                          title=""
+                          leading={breadcrumb()}
                         />
                       )}
                     />
@@ -244,8 +251,12 @@ export function DesktopShell() {
                           column="content"
                           class="border-b-0 bg-transparent"
                           style={{ backgroundColor: "transparent" }}
-                          title={newWorkspaceOpen() || workspaceScopes().length === 0 ? "" : (store.activeWorkspace()?.title ?? "Ait")}
-                          leading={sidebarShown() ? undefined : sidebarToggle()}
+                          leading={
+                            <If when={!sidebarShown()}>
+                              {sidebarToggle()}
+                              {breadcrumb()}
+                            </If>
+                          }
                         />
                       </If>
                     }
@@ -254,12 +265,6 @@ export function DesktopShell() {
                       column="content"
                       class="border-b-0 bg-transparent"
                       style={{ backgroundColor: "transparent" }}
-                      title={settingsSection(store).label}
-                      leading={
-                        <View class="pl-2 pr-1.5">
-                          <Icon icon={settingsSection(store).icon} size={16} tint={token("muted-foreground")} />
-                        </View>
-                      }
                     />
                   </If>
 
@@ -374,6 +379,8 @@ function topGroups(node: DockNode): Extract<DockNode, { type: "tabs" }>[] {
 
 /** What a tab bar holds besides its tabs: the buttons after them and the room around them. */
 const STRIP_RESERVE = 150;
+/** The most a hidden sidebar's tab bar gives to the path before its tabs. */
+const STRIP_PATH_WIDTH = 208;
 
 /**
  * Width of one tab in a desktop tab bar: active tab is guaranteed at least `ACTIVE_TAB_MIN_WIDTH`
@@ -575,7 +582,7 @@ function DockWorkspace(props: {
     const reserve =
       STRIP_RESERVE +
       (rightmost(panelId) ? chrome.right : 0) +
-      (leftmost(panelId) && props.sidebarToggle ? chrome.left + 36 : 0);
+      (leftmost(panelId) && props.sidebarToggle ? chrome.left + 36 + STRIP_PATH_WIDTH : 0);
     return { group, room: Math.max(ACTIVE_TAB_MIN_WIDTH, width - reserve) };
   };
   const tabWidth = (panelId: string, active: boolean) => {
@@ -699,7 +706,10 @@ function DockWorkspace(props: {
       renderTabBarPrefix={(tab) => (
         <View class="relative h-10 flex-row items-center" style={{ paddingLeft: edgeGap(tab.panel) }}>
           <If when={leftmost(tab.panel) && props.sidebarToggle}>
-            <TitleBar class="h-10 items-center pr-1 pl-2">{props.sidebarToggle?.()}</TitleBar>
+            <TitleBar class="h-10 items-center pr-4 pl-2">
+              {props.sidebarToggle?.()}
+              <Breadcrumb path={pagePath(shell)} maxWidth={STRIP_PATH_WIDTH} />
+            </TitleBar>
           </If>
         </View>
       )}

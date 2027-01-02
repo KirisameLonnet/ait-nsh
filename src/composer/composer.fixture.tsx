@@ -73,11 +73,13 @@ const longNamed: Agent = {
 const shownAgent = signal<string | undefined>(running.id);
 const shownDraft = signal<string | undefined>(undefined);
 const boxWidth = signal<number | undefined>(undefined);
+const gone = signal(false);
 const store = {
   ...base,
   dictationState: () => dictation(),
   realtimeVoiceState: () => realtime(),
-  agentById: (id: string) => [running, other, cloud, longNamed].find((a) => a.id === id) ?? base.agentById(id),
+  agentById: (id: string) =>
+    [gone() ? { ...running, subagents: [] } : running, other, cloud, longNamed].find((a) => a.id === id) ?? base.agentById(id),
   queuedMessages: (id: string) => (id === running.id ? queued : []),
 };
 const daemon = {
@@ -163,6 +165,7 @@ mount(() => (
               ),
             });
           })}
+          {control("Lose or regain the subagents", () => gone.update((value) => !value))}
           {control("Set width 320", () => boxWidth.set(320))}
           {control("Long model at width 400", () => {
             shownAgent.set(longNamed.id);

@@ -174,6 +174,16 @@ describe("composer dock", () => {
     expect(log(app)).toContain("stop:a");
   });
 
+  test("the subagents panel does not come back open once its pill went away", async () => {
+    const app = await open("./composer.fixture.tsx", desktop);
+    await app.press("label:1 needs input, 1 working");
+    expect(app.texts()).toContain("Worker a");
+    await app.press("label:Lose or regain the subagents");
+    await app.press("label:Lose or regain the subagents");
+    expect(app.texts()).toContain("1 needs input");
+    expect(app.texts()).not.toContain("Worker a");
+  });
+
   test("dictation replaces the input and inserts the transcript", async () => {
     const app = await open("./composer.fixture.tsx", desktop);
     await app.press("label:Dictate");

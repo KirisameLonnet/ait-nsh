@@ -68,7 +68,13 @@ function readForegroundContext(store: AitStorePort): ForegroundContext {
  */
 export function placeWindowControls(): void {
   if (!desktopAvailable || platform.os !== "windows") return;
-  Window.get("main")?.set({ titleBar: { style: "hidden", height: 44, controlsOffset: null } });
+  // The window opens after the runtime starts.
+  effect(() => {
+    const window = Window.get("main");
+    untracked(() =>
+      window?.set({ titleBar: { style: "hidden", height: 44, controlsOffset: null } }),
+    );
+  });
 }
 
 function focusMainWindow(): void {

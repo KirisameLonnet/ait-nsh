@@ -42,6 +42,9 @@ export function createGitPort(core: CorePort): GitPort {
         core.onHosts((next) => hosts.set(next));
         hosts.set(core.hosts());
       });
+      // The signal is still empty, and a caller outside a computation asks only once.
+      hosts();
+      return core.hosts();
     }
     return hosts();
   };

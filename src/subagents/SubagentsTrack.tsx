@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { computed, horizontalSizeClass, signal, Text, token, View } from "nsh";
+import { computed, horizontalSizeClass, platform, signal, Text, token, View } from "nsh";
 
 import type { SubagentSummary } from "@/contracts";
 import { AitStoreContext, DaemonClientContext } from "@/contracts";
@@ -88,13 +88,22 @@ export function createSubagentsDock(props: {
         open={props.open()}
         onOpenChange={props.setOpen}
       >
-        <SubagentList rows={rows()} onOpen={openSubagent} />
+        <SubagentList agentId={props.agentId()} rows={rows()} onOpen={openSubagent} />
       </TrackPill>
     </If>
   );
 
   return { capsule };
 }
+
+/** Archiving every finished subagent of an agent. It goes on, and says so, while the panel is shut. */
+interface ArchiveAll {
+  readonly progress: { readonly done: number; readonly total: number } | null;
+  /** What could not be archived; the next press tries only these. */
+  readonly failed: readonly string[];
+}
+const IDLE: ArchiveAll = { progress: null, failed: [] };
+const archives = signal<Readonly<Record<string, ArchiveAll>>>({});
 
 /** The action awaiting input or confirmation; one at a time, inline (no nested overlays). */
 interface Pending {
@@ -103,6 +112,7 @@ interface Pending {
 }
 
 function SubagentList(props: {
+  agentId: string;
   rows: readonly SubagentRow[];
   onOpen: (node: SubagentSummary) => void;
 }) {
@@ -111,15 +121,15 @@ function SubagentList(props: {
   const pending = signal<Pending | null>(null);
   const guidance = signal("");
   const error = signal("");
-  const busy = signal(false);
-  const progress = signal<{ done: number; total: number } | null>(null);
-  const failed = signal<readonly string[]>([]);
+  const acting = signal(false);
+  const archive = () => archives()[props.agentId] ?? IDLE;
+  const busy = () => acting() || archive().progress !== null;
 
   const finished = computed(() => props.rows.filter((row) => !isSubagentActive(row.node)));
 
   const run = async (action: () => Promise<void>) => {
     if (busy()) return;
-    busy.set(true);
+    acting.set(true);
     error.set("");
     try {
       await action();
@@ -127,7 +137,7 @@ function SubagentList(props: {
     } catch (cause) {
       error.set(String(cause));
     } finally {
-      busy.set(false);
+      acting.set(false);
     }
   };
 
@@ -156,31 +166,30 @@ function SubagentList(props: {
 
   const archiveFinished = async () => {
     if (busy()) return;
-    const retry = failed();
-    const targets = finished().filter((row) => !retry.length || retry.includes(row.node.id));
-    busy.set(true);
-    error.set("");
+    const agentId = props.agentId;
+    const report = (state: ArchiveAll) => archives.update((all) => ({ ...all, [agentId]: state }));
+    const retry = archive().failed;
+    const again = finished().filter((row) => retry.includes(row.node.id));
+    const targets = again.length ? again : finished();
+    const total = targets.length;
     const misses: string[] = [];
-    let done = 0;
-    progress.set({ done, total: targets.length });
-    for (const { node } of targets) {
+    error.set("");
+    report({ progress: { done: 0, total }, failed: [] });
+    for (const [index, { node }] of targets.entries()) {
       try {
         await daemon.archiveSubagent(node.parentAgentId, node.id);
       } catch {
         misses.push(node.id);
       }
-      done += 1;
-      progress.set({ done, total: targets.length });
+      report({ progress: { done: index + 1, total }, failed: [] });
     }
-    failed.set(misses);
-    progress.set(null);
-    busy.set(false);
+    report({ progress: null, failed: misses });
   };
 
   const archiveNote = () => {
-    const current = progress();
-    if (current) return `${current.done}/${current.total}`;
-    return failed().length ? `Retry (${failed().length})` : "";
+    const { progress, failed } = archive();
+    if (progress) return `${progress.done}/${progress.total}`;
+    return failed.length ? `Retry (${failed.length})` : "";
   };
 
   const facts = (node: SubagentSummary) => {
@@ -230,7 +239,7 @@ function SubagentList(props: {
   return (
     <View>
       {/* Above the rows, as the pointer comes from the pill below: it acts on all of them. */}
-      <If when={finished().length > 0 || progress()}>
+      <If when={finished().length > 0 || archive().progress}>
         <View
           role="button"
           accessible
@@ -275,9 +284,11 @@ function SubagentList(props: {
                       {rowContent(node)}
                     </View>
                     <View
-                      class={`flex-row items-center group-hover:opacity-100 focus-within:opacity-100 ${
-                        step() ? "opacity-100" : "opacity-0"
-                      }`}
+                      class="flex-row items-center"
+                      classList={{
+                        "opacity-0 group-hover:opacity-100 focus-within:opacity-100":
+                          platform.desktop && !step(),
+                      }}
                     >
                       <Each of={subagentActions(node())} key={(action) => action}>
                         {(action) => (

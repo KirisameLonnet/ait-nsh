@@ -3,8 +3,8 @@
 
 import { computed, linkedSignal, Scroll, Text, token, View } from "nsh";
 
-import type { StreamItem } from "@/contracts";
-import { createSubagentsDock } from "@/subagents";
+import { AitStoreContext, type StreamItem } from "@/contracts";
+import { createSubagentsDock, flattenSubagents } from "@/subagents";
 import { isMobileLayout } from "@/theme";
 import {
   CheckIcon,
@@ -18,8 +18,18 @@ import { createQueueDock, type OpenCapsule } from "./QueueDock";
 export type TodoItem = Extract<StreamItem, { kind: "todo_list" }>["items"][number];
 
 export function CapsuleDock(props: { agentId: string; todos: readonly TodoItem[] }) {
-  // Another agent's panels start closed.
-  const open = linkedSignal<OpenCapsule>(() => (props.agentId ? null : null));
+  const store = AitStoreContext();
+  const hasTodos = computed(() => props.todos.length > 0);
+  const hasSubagents = computed(
+    () => flattenSubagents(store.agentById(props.agentId)?.subagents ?? []).length > 0,
+  );
+  // Another agent's panels start closed, and a panel whose pill went away does not come back open.
+  const open = linkedSignal<OpenCapsule>(() => {
+    void props.agentId;
+    void hasTodos();
+    void hasSubagents();
+    return null;
+  });
   const toggle = (which: OpenCapsule) => open.update((now) => (now === which ? null : which));
   const subagents = createSubagentsDock({
     agentId: () => props.agentId,

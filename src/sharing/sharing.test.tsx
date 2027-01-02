@@ -317,7 +317,7 @@ describe("Item 10 & 11: Share entries in the shell", () => {
     session.dispose();
 
     const rows = await shell();
-    await rows.rightClick("text:NSH UI Foundation");
+    await rows.rightClick("text:NSH UI Foundation >> nth=0");
     expect(offered(rows)).toBe(true);
     rows.dispose();
   });
@@ -338,7 +338,7 @@ describe("Item 10 & 11: Share entries in the shell", () => {
 
     const rows = await shell();
     await rows.press("text:become guest");
-    await rows.rightClick("text:NSH UI Foundation");
+    await rows.rightClick("text:NSH UI Foundation >> nth=0");
     expect(offered(rows)).toBe(false);
     rows.dispose();
   });
@@ -355,7 +355,7 @@ describe("writes a guest is not granted are not in the menus", () => {
       app.dispose();
       return listed;
     };
-    const workspace = (app: Awaited<ReturnType<typeof open>>) => app.rightClick("text:NSH UI Foundation");
+    const workspace = (app: Awaited<ReturnType<typeof open>>) => app.rightClick("text:NSH UI Foundation >> nth=0");
     const project = (app: Awaited<ReturnType<typeof open>>) => app.press("label:Project actions for ait-nsh");
 
     const ownerRow = await menuOf(false, workspace);
@@ -564,7 +564,7 @@ describe("Share entries send the Host's own keys", () => {
 
   test("workspace", async () => {
     const app = await shell();
-    await app.rightClick("text:NSH UI Foundation");
+    await app.rightClick("text:NSH UI Foundation >> nth=0");
     await app.press("text:Share…");
     expect(await sentKey(app)).toContain('"resourceKind":"workspace","resourceKey":"wks-foundation"');
     app.dispose();
