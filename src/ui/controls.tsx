@@ -3,7 +3,7 @@
 // `src/theme/design-tokens.ts` so neither layout leaks dimensions into the other.
 
 import type { InputStyle, JSX, ViewProps, ViewStyle } from "nsh";
-import { batch, cleanup, colorScheme, computed, linkedSignal, signal, split, Text, token, View } from "nsh";
+import { batch, cleanup, colorScheme, computed, linkedSignal, safeArea, Scroll, signal, split, Text, token, View, windowSize } from "nsh";
 import {
   Attachment as BaseAttachment,
   type AttachmentProps,
@@ -41,6 +41,8 @@ import {
   menuItemSize,
   MenuItem as BaseMenuItem,
   type MenuItemProps as BaseMenuItemProps,
+  MenuRadioItem as BaseMenuRadioItem,
+  type MenuRadioItemProps,
   MenuSeparator as BaseMenuSeparator,
   type MenuSeparatorProps,
   MenuSubTrigger as BaseMenuSubTrigger,
@@ -473,17 +475,50 @@ export function DialogContent(props: DialogContentProps) {
   return <BaseDialogContent {...rest} style={[dialogStyle(), own.style ?? null]} />;
 }
 
-export type PopoverContentProps = BasePopoverContentProps;
+// Keep the window as an upper bound even before the anchor has been measured.
+function popupViewport(padding: number) {
+  const win = windowSize();
+  const inset = safeArea();
+  return {
+    maxWidth: Math.max(1, win.width - inset.left - inset.right - 2 * padding),
+    maxHeight: Math.max(1, win.height - inset.top - inset.bottom - 2 * padding),
+  };
+}
+
+export type PopoverContentProps = BasePopoverContentProps & {
+  /** Disable for a panel with its own scrolling list and fixed headers. */
+  readonly scrollable?: boolean;
+};
 
 export function PopoverContent(props: PopoverContentProps) {
-  const [own, rest] = split(props, ["style", "popupMacos"]);
+  const [own, rest] = split(props, [
+    "style", "popupMacos", "collisionPadding", "onPosition", "scrollable", "children",
+  ]);
   const surface = computed(() => overlayBackdropSurface());
+  const padding = () => own.collisionPadding ?? (isMobileLayout() ? 16 : 12);
+  const viewport = computed(() => popupViewport(padding()));
+  const availableHeight = linkedSignal(() => viewport().maxHeight);
   return (
     <BasePopoverContent
       {...rest}
+      collisionPadding={padding()}
       popupMacos={own.popupMacos ?? surface().popupMacos}
-      style={[surface().style, own.style ?? null]}
-    />
+      onPosition={(position) => {
+        if (position.available.height > 0) availableHeight.set(position.available.height);
+        own.onPosition?.(position);
+      }}
+      style={[
+        surface().style,
+        { maxWidth: viewport().maxWidth, maxHeight: Math.min(viewport().maxHeight, availableHeight()) },
+        own.style ?? null,
+      ]}
+    >
+      <If when={own.scrollable !== false} else={own.children}>
+        <Scroll bounces={false} class="min-h-0 min-w-0 shrink">
+          {own.children}
+        </Scroll>
+      </If>
+    </BasePopoverContent>
   );
 }
 
@@ -496,7 +531,7 @@ export function HoverCardContent(props: HoverCardContentProps) {
     <BaseHoverCardContent
       {...rest}
       popupMacos={own.popupMacos ?? surface().popupMacos}
-      style={[surface().style, own.style ?? null]}
+      style={[surface().style, popupViewport(rest.collisionPadding ?? 12), own.style ?? null]}
     />
   );
 }
@@ -825,7 +860,7 @@ export function SelectContent(props: SelectContentProps) {
     <BaseSelectContent
       {...rest}
       popupMacos={own.popupMacos ?? surface().popupMacos}
-      popupStyle={[surface().style, own.popupStyle ?? null]}
+      popupStyle={[surface().style, { maxWidth: popupViewport(rest.collisionPadding ?? 12).maxWidth }, own.popupStyle ?? null]}
     />
   );
 }
@@ -834,6 +869,22 @@ export type MenuItemProps = BaseMenuItemProps & {
   /** Short muted note shown at the trailing edge of the row (e.g. a 7-char ID). */
   readonly hint?: string;
 };
+
+// The default bare string label is non-shrinking and one line. Give long actions
+// the available row width so their distinguishing words can wrap.
+function menuLabel(children: JSX.Element, icon?: MenuItemProps["icon"], description?: string) {
+  if (icon || description != null || typeof children !== "string") return children;
+  return <Text class="min-w-0 grow shrink" style={{ fontSize: menuItemSize.font }}>{children}</Text>;
+}
+
+export function MenuRadioItem(props: MenuRadioItemProps) {
+  const [own, rest] = split(props, ["children"]);
+  return (
+    <BaseMenuRadioItem {...rest}>
+      {menuLabel(own.children, rest.icon, rest.description)}
+    </BaseMenuRadioItem>
+  );
+}
 
 export function MenuItem(props: MenuItemProps) {
   const [own, rest] = split(props, ["style", "hint", "icon", "children"]);
@@ -846,7 +897,7 @@ export function MenuItem(props: MenuItemProps) {
           icon={own.icon}
           style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
         >
-          {own.children}
+          {menuLabel(own.children, own.icon, rest.description)}
         </BaseMenuItem>
       }
     >
@@ -911,12 +962,14 @@ export function Checkbox(props: CheckboxProps) {
 }
 
 export function MenuCheckboxItem(props: MenuCheckboxItemProps) {
-  const [own, rest] = split(props, ["style"]);
+  const [own, rest] = split(props, ["style", "children"]);
   return (
     <BaseMenuCheckboxItem
       {...rest}
       style={[isMobileLayout() ? MOBILE_MENU_ROW : null, own.style ?? null]}
-    />
+    >
+      {menuLabel(own.children, rest.icon, rest.description)}
+    </BaseMenuCheckboxItem>
   );
 }
 

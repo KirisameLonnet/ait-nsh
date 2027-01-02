@@ -464,9 +464,9 @@ function NarrowChoiceRow(props: {
               )}
             </If>
           </View>
-          <View class="shrink-0 flex-row items-center gap-1.5">
-            <Text class="text-sm text-muted-foreground">{currentLabel()}</Text>
-            <Icon icon={ChevronDownIcon} size={14} tint={token("muted-foreground")} />
+          <View class="min-w-0 shrink-0 flex-row items-center gap-1.5" style={{ maxWidth: "55%" }}>
+            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{currentLabel()}</Text>
+            <Icon icon={ChevronDownIcon} size={14} tint={token("muted-foreground")} class="shrink-0" />
           </View>
         </View>
       </MenuTrigger>

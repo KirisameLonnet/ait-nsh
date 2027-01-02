@@ -275,7 +275,7 @@ export function UsageDetailPopoverBody(props: {
           testID="quota-toggle-display"
           accessibilityLabel={props.showRemaining ? "Show used" : "Show left"}
           onPress={props.onToggleDisplayMode}
-          class="-mr-1.5 shrink-0 rounded-md px-1.5 py-0.5 hover:bg-foreground/6 active:bg-foreground/16"
+          class="shrink-0 rounded-md px-1.5 py-0.5 hover:bg-foreground/6 active:bg-foreground/16"
         >
           <Text class="text-xs font-medium text-muted-foreground">
             {props.showRemaining ? "Show used" : "Show left"}

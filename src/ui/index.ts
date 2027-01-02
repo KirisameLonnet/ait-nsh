@@ -36,6 +36,7 @@ export {
   MenuCheckboxItem,
   MenuContent,
   MenuItem,
+  MenuRadioItem,
   MenuSeparator,
   MenuSubTrigger,
   MenuToggleItem,

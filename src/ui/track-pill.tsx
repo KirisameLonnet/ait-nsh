@@ -96,7 +96,7 @@ export function TrackPill(props: {
       else={
         <Popover open={props.open} onOpenChange={(next) => props.onOpenChange(next)}>
           <PopoverTrigger>{pill()}</PopoverTrigger>
-          <PopoverContent
+          <PopoverContent scrollable={false}
             side="top"
             align="start"
             sideOffset={PANEL_OFFSET}

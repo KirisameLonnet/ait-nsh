@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Long popovers scroll within the available window space. Menu actions and compact settings
+  choices wrap at large text sizes.
+
 - New conversations show the selected provider's permission modes and send the chosen mode with the
   first message. Switching providers clears the previous permission choice.
 - The model picker gives model names and versions their own line. Thinking options wrap on smaller

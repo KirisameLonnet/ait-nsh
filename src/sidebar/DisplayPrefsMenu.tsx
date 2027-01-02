@@ -73,7 +73,7 @@ export function DisplayPrefsMenu() {
             variant={variant()}
             accessibilityLabel="Display options"
           />
-          <PopoverContent width={264}>
+          <PopoverContent scrollable={false} width={264}>
             <PrefsPanel store={store} />
           </PopoverContent>
         </Popover>
