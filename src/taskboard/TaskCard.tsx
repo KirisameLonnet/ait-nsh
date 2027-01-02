@@ -1,35 +1,41 @@
 import { computed, signal, Text, token, View } from "nsh";
 
 import { AitStoreContext } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, PANE_ROW } from "@/theme";
 import {
   ArchiveIcon,
+  Button,
   CheckIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  hasProviderIcon,
   Icon,
-  IconButton,
   MessageSquareIcon,
-  OverflowText,
   PanelsTopLeftIcon,
   PowerIcon,
   ProjectIcon,
+  ProviderIcon,
   SpringPress,
 } from "@/ui";
 
 import type { TaskOperations } from "./actions";
 import {
-  IconArchive,
+  IconBot,
+  IconBrain,
+  IconBranch,
   IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconMonitor,
   IconOpen,
   IconStop,
   IconSubtasks,
 } from "./icons";
 import { type BoardTask, taskActions, taskDescendants } from "./model";
-import { STATUS_LABELS, TaskDot, taskPlace, taskRuntime, taskTitle } from "./status";
+import { STATUS_LABELS, TaskDot, taskPlace, taskTitle } from "./status";
 import { TaskApprovals } from "./TaskApprovals";
 import type { TaskBoardPort } from "./taskboard-port";
 import { TaskTime } from "./TaskTime";
@@ -48,9 +54,51 @@ export interface TaskCardProps {
   readonly onOpenWorkspace: (task: BoardTask) => void;
 }
 
+/** Provider/model, optional thinking effort, and optional branch on one wrapping metadata row. */
+export function TaskRuntimeBadges(props: { readonly task: BoardTask }) {
+  const modelLabel = () => props.task.modelId || props.task.providerId;
+  return (
+    <If when={Boolean(modelLabel() || props.task.branch)}>
+      <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
+        <If when={Boolean(modelLabel())}>
+          <View class="max-w-full flex-row items-center gap-1 rounded-full bg-foreground/6 px-2 py-0.5">
+            <If
+              when={hasProviderIcon(props.task.providerId)}
+              else={<Icon icon={IconBot} size={12} tint={token("muted-foreground")} />}
+            >
+              <ProviderIcon
+                providerId={props.task.providerId}
+                size={12}
+                tint={String(token("muted-foreground"))}
+              />
+            </If>
+            <Text class="shrink truncate text-xs text-muted-foreground">{modelLabel()}</Text>
+            <If when={props.task.thinkingOptionId}>
+              {(effort) => (
+                <>
+                  <Icon icon={IconBrain} size={11} tint={token("muted-foreground")} />
+                  <Text class="text-xs text-muted-foreground">{effort()}</Text>
+                </>
+              )}
+            </If>
+          </View>
+        </If>
+        <If when={props.task.branch}>
+          {(branch) => (
+            <View class="max-w-full flex-row items-center gap-1 rounded-full bg-info/10 px-2 py-0.5">
+              <Icon icon={IconBranch} size={11} tint={token("info")} />
+              <Text class="shrink truncate text-xs text-info">{branch()}</Text>
+            </View>
+          )}
+        </If>
+      </View>
+    </If>
+  );
+}
+
 /**
- * One root task: a single-line title with its state dot, where it runs, and what can be done to
- * it in one press. Pending approvals are shown whole, never summarized.
+ * One root task: project/workspace header, status dot and title, provider/branch metadata,
+ * inline approvals and stop/review controls, and expandable subtasks.
  */
 export function TaskCard(props: TaskCardProps) {
   const store = AitStoreContext();
@@ -58,7 +106,6 @@ export function TaskCard(props: TaskCardProps) {
   const descendants = computed(() => taskDescendants(props.task));
   const allowed = computed(() => taskActions(props.task, props.online));
   const busy = () => props.operations.pending(props.task.key) != null;
-  const runtime = () => taskRuntime(props.task);
   const project = computed(() => {
     const ws = store.workspaceById(props.task.workspaceId, props.task.serverId);
     const list = store.projects(props.task.serverId);
@@ -70,46 +117,23 @@ export function TaskCard(props: TaskCardProps) {
     return byName ?? null;
   });
   const hostLine = () =>
-    [
-      props.task.hostLabel,
-      props.online ? undefined : "Offline",
-      props.task.observed ? "Read-only" : undefined,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    [props.task.hostLabel, props.online ? undefined : "Offline"].filter(Boolean).join(" · ");
+  const hasInlineActions = () => allowed().stop || allowed().markRead;
 
   return (
     <View
       class={
         isMobileLayout()
-          ? "gap-3 rounded-[20px] border bg-card p-4"
-          : "gap-3 rounded-lg border p-3.5 hover:bg-muted/80"
+          ? `gap-3 rounded-[20px] p-4 ${props.selected ? PANE_ROW.selected : `bg-card ${PANE_ROW.hover}`}`
+          : `gap-2.5 rounded-xl p-3.5 ${props.selected ? PANE_ROW.selected : `bg-muted/45 ${PANE_ROW.hover}`}`
       }
-      classList={{
-        "border-primary": props.selected,
-        "border-ait-divider": isMobileLayout() && !props.selected,
-        "border-transparent": !isMobileLayout() && !props.selected,
-        "bg-muted/80": !isMobileLayout() && props.selected,
-        "bg-muted/55": !isMobileLayout() && !props.selected,
-      }}
     >
       <ContextMenu>
         <ContextMenuTrigger
           class="gap-1.5"
-          accessibilityLabel={`${taskTitle(props.task)}, ${STATUS_LABELS[props.task.lane]}`}
+          accessibilityLabel={`${taskTitle(props.task)}, ${STATUS_LABELS[props.task.state]}`}
           onPress={() => props.onSelect(props.task.key)}
         >
-          <View class="flex-row items-center gap-2">
-            <TaskDot lane={props.task.lane} />
-            <OverflowText
-              text={taskTitle(props.task)}
-              align="start"
-              trigger="hover"
-              class="text-sm font-medium text-foreground"
-              fadeWidth={16}
-              surfaceToken={isMobileLayout() ? "card" : "ait-card-header"}
-            />
-          </View>
           <View class="min-w-0 flex-row items-center gap-1.5">
             <If when={project()}>
               {(proj) => (
@@ -127,20 +151,40 @@ export function TaskCard(props: TaskCardProps) {
             <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {taskPlace(props.task)}
             </Text>
+            <If when={props.task.observed}>
+              <Text class="shrink-0 text-xs text-muted-foreground">Read-only</Text>
+            </If>
           </View>
-          <If when={runtime()}>
-            <Text class="truncate text-xs text-muted-foreground">{runtime()}</Text>
-          </If>
-          <View class="flex-row items-center gap-2">
-            <TaskTime task={props.task} now={props.now} />
-            <Text
-              class="truncate min-w-0 flex-1 text-xs"
-              classList={{ "text-warning": !props.online, "text-muted-foreground": props.online }}
-            >
-              {hostLine()}
+
+          <View class="flex-row items-start gap-2">
+            <View class="mt-0.5">
+              <TaskDot lane={props.task.state} live />
+            </View>
+            <Text class="min-w-0 flex-1 line-clamp-2 text-sm font-medium text-foreground">
+              {taskTitle(props.task)}
             </Text>
           </View>
+
+          <TaskRuntimeBadges task={props.task} />
+
+          <View class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5">
+            <TaskTime task={props.task} now={props.now} />
+            <View class="min-w-0 flex-row items-center gap-1">
+              <Icon
+                icon={IconMonitor}
+                size={12}
+                tint={token(props.online ? "muted-foreground" : "warning")}
+              />
+              <Text
+                class="min-w-0 truncate text-xs"
+                classList={{ "text-warning": !props.online, "text-muted-foreground": props.online }}
+              >
+                {hostLine()}
+              </Text>
+            </View>
+          </View>
         </ContextMenuTrigger>
+
         <ContextMenuContent>
           <ContextMenuItem icon={MessageSquareIcon} onSelect={() => props.onOpen(props.task)}>
             Open conversation
@@ -194,82 +238,78 @@ export function TaskCard(props: TaskCardProps) {
         />
       </If>
 
+      <If when={hasInlineActions()}>
+        <View class="flex-row flex-wrap items-center gap-1.5">
+          <If when={allowed().stop}>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={IconStop}
+              accessibilityLabel="Stop"
+              disabled={busy()}
+              onPress={() => void props.operations.run(props.task, "stop")}
+            >
+              Stop
+            </Button>
+          </If>
+          <If when={allowed().markRead}>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={IconCheck}
+              accessibilityLabel="Mark as reviewed"
+              disabled={busy()}
+              onPress={() => void props.operations.run(props.task, "markRead")}
+            >
+              Mark as reviewed
+            </Button>
+          </If>
+        </View>
+      </If>
+
       <If when={props.operations.error(props.task.key)}>
         {(message) => <Text class="text-xs text-destructive">{message()}</Text>}
       </If>
-      <If when={props.task.ownLane === "failed" && props.task.detail.lastError}>
+      <If when={props.task.ownState === "failed" && props.task.detail.lastError}>
         <Text class="line-clamp-3 text-xs text-destructive">{props.task.detail.lastError}</Text>
       </If>
 
-      <View class={isMobileLayout() ? "flex-row items-center gap-2" : "flex-row items-center gap-1"}>
-        <If when={props.showSubtasks && descendants().length > 0}>
+      <If when={props.showSubtasks && descendants().length > 0}>
+        <View class="gap-1 pt-0.5">
           <SpringPress
             compact
-            class="flex-row items-center gap-1.5 rounded-md px-1.5 py-1"
+            class={`flex-row items-center gap-1.5 self-start rounded-md px-1.5 py-1 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
             accessibilityLabel={`${descendants().length} subtasks`}
             onPress={() => expanded.update((value) => !value)}
           >
+            <Icon
+              icon={expanded() ? IconChevronDown : IconChevronRight}
+              size={12}
+              tint={token("muted-foreground")}
+            />
             <Icon icon={IconSubtasks} size={12} tint={token("muted-foreground")} />
-            <Text class="text-xs text-muted-foreground">{`${descendants().length}`}</Text>
+            <Text class="text-xs text-muted-foreground">{`${descendants().length} subtasks`}</Text>
           </SpringPress>
-        </If>
-        <View class="flex-1" />
-        <If when={allowed().stop}>
-          <IconButton
-            size="sm"
-            variant="ghost"
-            icon={IconStop}
-            accessibilityLabel="Stop"
-            disabled={busy()}
-            onPress={() => void props.operations.run(props.task, "stop")}
-          />
-        </If>
-        <If when={allowed().markRead}>
-          <IconButton
-            size="sm"
-            variant="ghost"
-            icon={IconCheck}
-            accessibilityLabel="Mark as reviewed"
-            disabled={busy()}
-            onPress={() => void props.operations.run(props.task, "markRead")}
-          />
-        </If>
-        <If when={allowed().archive}>
-          <IconButton
-            size="sm"
-            variant="ghost"
-            icon={IconArchive}
-            accessibilityLabel="Archive"
-            disabled={busy()}
-            onPress={() => void props.operations.run(props.task, "archive")}
-          />
-        </If>
-        <IconButton
-          size="sm"
-          variant="ghost"
-          icon={IconOpen}
-          accessibilityLabel="Open conversation"
-          onPress={() => props.onOpen(props.task)}
-        />
-      </View>
-
-      <If when={props.showSubtasks && expanded() && descendants().length > 0}>
-        <View class="gap-1">
-          <Each of={descendants()} key={(child) => child.key}>
-            {(child) => (
-              <SpringPress
-                compact
-                class="flex-row items-center gap-2 rounded-md py-1.5 pl-2"
-                accessibilityLabel={`${taskTitle(child())}, ${STATUS_LABELS[child().ownLane]}`}
-                onPress={() => props.onSelect(child().key)}
-              >
-                <TaskDot lane={child().ownLane} />
-                <Text class="truncate min-w-0 flex-1 text-xs text-foreground">
-                  {taskTitle(child())}
-                </Text>
-              </SpringPress>
-            )}
-          </Each>
+          <If when={expanded()}>
+            <View class="gap-0.5 pl-1">
+              <Each of={descendants()} key={(child) => child.key}>
+                {(child) => (
+                  <SpringPress
+                    compact
+                    class={`flex-row items-center gap-2 rounded-md px-1.5 py-1.5 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                    accessibilityLabel={`${taskTitle(child())}, ${STATUS_LABELS[child().ownState]}`}
+                    onPress={() => props.onSelect(child().key)}
+                  >
+                    <TaskDot lane={child().ownState} live />
+                    <Text class="min-w-0 flex-1 line-clamp-2 text-xs text-foreground">
+                      {taskTitle(child())}
+                    </Text>
+                    <Icon icon={IconOpen} size={12} tint={token("muted-foreground")} />
+                  </SpringPress>
+                )}
+              </Each>
+            </View>
+          </If>
         </View>
       </If>
     </View>

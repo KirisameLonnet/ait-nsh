@@ -14,7 +14,7 @@ import {
 import { AitStoreContext } from "@/contracts";
 import { HostFilter } from "@/hosts";
 import { setNewWorkspaceOpen } from "@/sidebar";
-import { isMobileLayout } from "@/theme";
+import { isMobileLayout, PANE_ROW } from "@/theme";
 import {
   ActionCluster,
   Button,
@@ -65,8 +65,8 @@ import { TaskCard } from "./TaskCard";
 import { TaskDetail } from "./TaskDetail";
 import { useTaskBoardPort } from "./taskboard-port";
 
-const COMPACT_WIDTH = 700;
-const MIN_LANE_WIDTH = 240;
+const COMPACT_WIDTH = 820;
+const MIN_LANE_WIDTH = 216;
 const COLLAPSED_LANE_WIDTH = 40;
 const DETAIL_WIDTH = 348;
 const LANE_GAP = 16;
@@ -165,7 +165,6 @@ export function TaskBoardView(props: TaskBoardViewProps) {
     const result: Record<TaskLane, BoardTask[]> = {
       needs_input: [],
       running: [],
-      failed: [],
       review: [],
       done: [],
     };
@@ -200,6 +199,10 @@ export function TaskBoardView(props: TaskBoardViewProps) {
     `Unavailable hosts: ${offlineHosts()
       .map((host) => host.label)
       .join(", ")}. Showing last known state.`;
+  const allOffline = () =>
+    offlineHosts().length > 0 && offlineHosts().length === port.hosts().length;
+  const showOfflineBanner = () =>
+    offlineHosts().length > 0 && !(model().roots.length === 0 && allOffline());
   const loading = () =>
     model().roots.length === 0 && port.hosts().some((host) => port.connecting(host.serverId));
 
@@ -332,6 +335,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
   const laneList = (lane: () => TaskLane) => (
     <LaneScrollList
       lane={lane()}
+      compact={compact()}
       tasks={
         lane() === "done" && !doneExpanded()
           ? lanes().done.slice(0, DONE_LANE_PREVIEW_COUNT)
@@ -372,7 +376,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
             <View class="flex-row items-center gap-2">
               <SpringPress
                 compact
-                class="min-w-0 flex-row items-center gap-1.5 rounded-md py-1.5"
+                class={`min-w-0 max-w-[220px] flex-row items-center gap-1.5 rounded-md px-2 py-1.5 -ml-2 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
                 accessibilityLabel={`${scopeTitle()}, Filters`}
                 onPress={() => filtersOpen.set(true)}
               >
@@ -386,7 +390,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
               <View class="min-w-0 flex-1 flex-row">
                 <If when={!compact()}>{searchField()}</If>
               </View>
-              <ActionCluster>
+              <ActionCluster class="shrink-0">
                 <IconButton
                   size={compact() ? "sm" : "md"}
                   variant={showSubtasks() ? "secondary" : "ghost"}
@@ -418,8 +422,8 @@ export function TaskBoardView(props: TaskBoardViewProps) {
             </If>
           </View>
 
-          <If when={offlineHosts().length > 0 && model().roots.length > 0}>
-            <View class="flex-row items-center gap-2 px-4 pb-2">
+          <If when={showOfflineBanner()}>
+            <View class="flex-row items-center gap-2 px-5 pb-2">
               <Text class="min-w-0 flex-1 text-xs text-warning">{offlineNotice()}</Text>
               <Button size="sm" variant="ghost" onPress={() => port.refresh()}>
                 Retry
@@ -434,9 +438,9 @@ export function TaskBoardView(props: TaskBoardViewProps) {
             </View>
           </If>
           <If when={!loading() && model().roots.length === 0}>
-            <View class="flex-1 items-center justify-center gap-4 p-6">
+            <View class="flex-1 items-center justify-center gap-3 p-6">
               <If
-                when={offlineHosts().length > 0 && offlineHosts().length === port.hosts().length}
+                when={allOffline()}
                 else={
                   <>
                     <Text class="text-base font-semibold text-foreground">
@@ -445,14 +449,14 @@ export function TaskBoardView(props: TaskBoardViewProps) {
                     <Text class="text-center text-sm text-muted-foreground">
                       Create a task to track progress and respond when an agent needs you.
                     </Text>
-                    <Button variant="outline" icon={IconPlus} onPress={newTask}>
+                    <Button variant="secondary" icon={IconPlus} onPress={newTask}>
                       New task
                     </Button>
                   </>
                 }
               >
                 <Text class="text-center text-sm text-warning">{offlineNotice()}</Text>
-                <Button variant="outline" onPress={() => port.refresh()}>
+                <Button variant="secondary" onPress={() => port.refresh()}>
                   Retry
                 </Button>
               </If>
@@ -468,7 +472,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
                     <Each of={TASK_LANES} key={(lane) => lane}>
                       {(lane) => (
                         <View
-                          class={isCollapsed(lane()) ? "h-full rounded-lg hover:bg-muted/40" : "h-full"}
+                          class="h-full"
                           style={{
                             width: isCollapsed(lane()) ? COLLAPSED_LANE_WIDTH : laneWidth(),
                           }}
@@ -476,19 +480,32 @@ export function TaskBoardView(props: TaskBoardViewProps) {
                           <If
                             when={!isCollapsed(lane())}
                             else={
-                              <View class="items-center gap-2 pt-3">
+                              <SpringPress
+                                compact
+                                class={`relative h-full w-full items-center gap-2 rounded-xl bg-muted/30 pt-3 ${PANE_ROW.hover} ${PANE_ROW.pressed}`}
+                                accessibilityLabel={`Expand ${LANE_LABELS[lane()]}`}
+                                onPress={() => toggleLane(lane())}
+                              >
                                 <TaskDot lane={lane()} />
-                                <IconButton
-                                  size="sm"
-                                  variant="ghost"
+                                <Icon
                                   icon={IconExpand}
-                                  accessibilityLabel={`Expand ${LANE_LABELS[lane()]}`}
-                                  onPress={() => toggleLane(lane())}
+                                  size={14}
+                                  tint={token("muted-foreground")}
                                 />
-                                <Text class="text-xs text-muted-foreground">
-                                  {`${lanes()[lane()].length}`}
+                                <Text
+                                  class="text-xs font-medium text-muted-foreground"
+                                  style={{
+                                    position: "absolute",
+                                    top: 112,
+                                    left: -50,
+                                    width: 140,
+                                    textAlign: "center",
+                                    rotate: "90deg",
+                                  }}
+                                >
+                                  {`${LANE_LABELS[lane()]} ${lanes()[lane()].length}`}
                                 </Text>
-                              </View>
+                              </SpringPress>
                             }
                           >
                             <View class="flex-row items-center gap-2 px-0.5 pt-1 pb-2.5">
@@ -496,7 +513,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
                               <Text class="text-sm font-semibold text-foreground">
                                 {LANE_LABELS[lane()]}
                               </Text>
-                              <Text class="flex-1 text-xs text-muted-foreground">
+                              <Text class="flex-1 text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                                 {`${lanes()[lane()].length}`}
                               </Text>
                               <IconButton
@@ -521,8 +538,8 @@ export function TaskBoardView(props: TaskBoardViewProps) {
                     scrollbar={false}
                     contentClass={
                       isMobileLayout()
-                        ? "flex-row gap-2 px-4 py-2.5"
-                        : "flex-row gap-1 px-3 py-2"
+                        ? "flex-row gap-2 px-4 py-2"
+                        : "flex-row gap-1.5 px-5 pt-0.5 pb-2"
                     }
                   >
                     <Each of={TASK_LANES} key={(lane) => lane}>
@@ -532,10 +549,9 @@ export function TaskBoardView(props: TaskBoardViewProps) {
                           hitSlop={isMobileLayout() ? 2 : undefined}
                           class={
                             isMobileLayout()
-                              ? "min-h-[40px] flex-row items-center gap-2 rounded-full px-3.5 py-2"
-                              : "flex-row items-center gap-1.5 rounded-md px-3 py-2"
+                              ? `min-h-[40px] flex-row items-center gap-2 rounded-full px-3.5 py-2 ${mobileLane() === lane() ? PANE_ROW.selected : PANE_ROW.hover}`
+                              : `flex-row items-center gap-1.5 rounded-md px-3 py-2 ${mobileLane() === lane() ? PANE_ROW.selected : PANE_ROW.hover}`
                           }
-                          classList={{ "bg-muted": mobileLane() === lane() }}
                           accessibilityLabel={`${LANE_LABELS[lane()]} ${lanes()[lane()].length}`}
                           onPress={() => mobileLane.set(lane())}
                         >
@@ -603,6 +619,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
 
 function LaneScrollList(props: {
   readonly lane: TaskLane;
+  readonly compact: boolean;
   readonly tasks: readonly BoardTask[];
   readonly totalInLane: number;
   readonly hasAnyVisible: boolean;
@@ -615,7 +632,13 @@ function LaneScrollList(props: {
     <View class="relative min-h-0 flex-1 overflow-hidden">
       <Scroll
         class="min-h-0 flex-1"
-        contentClass={isMobileLayout() ? "gap-2.5 p-2" : "gap-2.5 py-1"}
+        contentClass={
+          isMobileLayout()
+            ? "gap-2.5 px-4 pt-1 pb-4"
+            : props.compact
+              ? "gap-2.5 px-5 pt-1 pb-4"
+              : "gap-2.5 py-1"
+        }
         onScroll={bounds.onScroll}
         onLayout={bounds.onLayout}
       >

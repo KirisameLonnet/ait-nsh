@@ -25,12 +25,13 @@ initThemeBus(BUILTIN_THEME_PRESETS);
 const log = signal<readonly string[]>([]);
 const record = (line: string) => log.update((lines) => [...lines, line]);
 
-const workspace = (serverId: string, id: string): WorkspaceDescriptor => ({
+const workspace = (serverId: string, id: string, branch?: string): WorkspaceDescriptor => ({
   id,
   serverId,
   projectId: id,
   projectName: id,
   title: id,
+  branch,
   path: `/work/${id}`,
   isolation: "local",
   status: "done",
@@ -39,6 +40,9 @@ const workspace = (serverId: string, id: string): WorkspaceDescriptor => ({
   updatedAt: 0,
   labelIds: [],
 });
+
+const NOW = Date.now();
+const MIN = 60_000;
 
 const agent = (serverId: string, id: string, title: string, over: Partial<Agent> = {}): Agent => ({
   id,
@@ -51,18 +55,43 @@ const agent = (serverId: string, id: string, title: string, over: Partial<Agent>
   modeId: "default",
   unread: false,
   subagents: [],
-  createdAt: 1,
-  updatedAt: 1,
+  createdAt: NOW - 45 * MIN,
+  updatedAt: NOW - 12 * MIN,
   ...over,
 });
 
 const agents = signal<readonly Agent[]>([
-  agent("mac", "asking", "Ship the release"),
-  agent("mac", "running", "Rewrite the parser", { status: "running", updatedAt: 3 }),
-  agent("mac", "helper", "Write parser tests", { parentAgentId: "running", status: "running" }),
-  agent("mac", "review", "Tidy the docs", { unread: true }),
-  ...[1, 2, 3, 4, 5, 6].map((n) => agent("mac", `done-${n}`, `Finished job ${n}`)),
-  agent("box", "failed", "Migrate the database", { status: "error" }),
+  agent("mac", "asking", "Ship the release", { updatedAt: NOW - 2 * MIN }),
+  agent("mac", "running", "Rewrite the parser", {
+    status: "running",
+    thinkingOptionId: "high",
+    updatedAt: NOW - MIN,
+    subagents: [
+      {
+        id: "native-check",
+        parentAgentId: "running",
+        kind: "provider_native",
+        title: "Verify AST edge cases",
+        status: "running",
+        updatedAt: NOW - 30_000,
+      },
+    ],
+  }),
+  agent("mac", "helper", "Write parser tests", {
+    parentAgentId: "running",
+    status: "running",
+    updatedAt: NOW - 45_000,
+  }),
+  agent("mac", "review", "Tidy the docs", { unread: true, updatedAt: NOW - 18 * MIN }),
+  ...[1, 2, 3, 4, 5, 6].map((n) =>
+    agent("mac", `done-${n}`, `Finished job ${n}`, { updatedAt: NOW - (n + 1) * 60 * MIN }),
+  ),
+  agent("box", "failed", "Migrate the database", {
+    status: "error",
+    providerId: "codex",
+    modelId: "gpt-5",
+    updatedAt: NOW - 8 * MIN,
+  }),
 ]);
 
 const approval: PermissionRequest = {
@@ -110,7 +139,13 @@ const port: TaskBoardPort = {
       label: serverId === "mac" ? "MacBook" : "Build box",
       shared: false,
       agents: agents().filter((item) => item.serverId === serverId),
-      workspaces: [workspace(serverId, serverId === "mac" ? "nsh" : "daemon")],
+      workspaces: [
+        workspace(
+          serverId,
+          serverId === "mac" ? "nsh" : "daemon",
+          serverId === "mac" ? "feat/parser" : "main",
+        ),
+      ],
       detail,
       permissions: (agentId) => permissions().filter((item) => item.agentId === agentId),
     })),
@@ -147,14 +182,22 @@ mount(() => (
     <DaemonClientContext.Provider value={createMockDaemonClient()}>
       <TaskBoardPortContext.Provider value={port}>
         <View class="flex-1 bg-background">
-          <Text testID="log" class="text-xs text-muted-foreground">{log().join("|")}</Text>
-          <View
-            role="button"
-            accessibilityLabel="Drop build box"
-            onPress={() => boxOnline.set(false)}
-            class="h-4 w-4"
-          />
           <TaskBoardView />
+          <View class="flex-row items-center gap-1 px-2" style={{ height: 4, opacity: 0.01 }}>
+            <Text testID="log" class="text-xs text-muted-foreground">{log().join("|")}</Text>
+            <View
+              role="button"
+              accessibilityLabel="Drop build box"
+              onPress={() => boxOnline.set(false)}
+              class="h-1 w-4"
+            />
+            <View
+              role="button"
+              accessibilityLabel="Clear tasks"
+              onPress={() => agents.set([])}
+              class="h-1 w-4"
+            />
+          </View>
         </View>
       </TaskBoardPortContext.Provider>
     </DaemonClientContext.Provider>

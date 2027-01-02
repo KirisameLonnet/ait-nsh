@@ -978,6 +978,8 @@ export interface AgentHistoryEntry {
   readonly cwd: string;
   readonly projectName?: string;
   readonly workspaceName?: string;
+  readonly branch?: string;
+  readonly pendingPermissionCount?: number;
   readonly archivedAt?: number;
   readonly createdAt: number;
   readonly updatedAt: number;

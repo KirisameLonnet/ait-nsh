@@ -7,11 +7,14 @@ import {
   formatElapsed,
   formatTaskAge,
   ownLane,
+  ownState,
+  TASK_LANES,
   type TaskAgentDetail,
   taskActions,
   type TaskBoardHost,
   type TaskFilters,
   taskKey,
+  taskLane,
   tasksNeedingYou,
 } from "./model";
 
@@ -97,25 +100,35 @@ const find = (model: ReturnType<typeof buildTaskBoard>, id: string, server = "on
   model.byKey.get(taskKey(server, id))!;
 
 describe("task lanes", () => {
+  test("use four lanes and route failures to To review while preserving failed state", () => {
+    expect(TASK_LANES).toEqual(["needs_input", "running", "review", "done"]);
+    expect(taskLane("failed")).toBe("review");
+    expect(taskLane("review")).toBe("review");
+  });
+
   test("put a pending request before every other state", () => {
-    expect(ownLane("running", true, 1, {})).toBe("needs_input");
-    expect(ownLane("error", false, 0, { attentionReason: "permission" })).toBe("needs_input");
+    expect(ownState("running", true, 1, {})).toBe("needs_input");
+    expect(ownState("error", false, 0, { attentionReason: "permission" })).toBe("needs_input");
+    expect(ownState("waiting_permission", false, 0, {})).toBe("needs_input");
     expect(ownLane("waiting_permission", false, 0, {})).toBe("needs_input");
   });
 
   test("separate failures, running turns, unread results and finished work", () => {
-    expect(ownLane("error", true, 0, {})).toBe("failed");
-    expect(ownLane("running", true, 0, {})).toBe("running");
-    expect(ownLane("idle", false, 0, { turnStartedAt: 5 })).toBe("running");
-    expect(ownLane("idle", true, 0, {})).toBe("review");
-    expect(ownLane("idle", true, 0, { requiresAttention: false })).toBe("done");
-    expect(ownLane("idle", false, 0, {})).toBe("done");
+    expect(ownState("error", true, 0, {})).toBe("failed");
+    expect(ownLane("error", true, 0, {})).toBe("review");
+    expect(ownState("running", true, 0, {})).toBe("running");
+    expect(ownState("idle", false, 0, { turnStartedAt: 5 })).toBe("running");
+    expect(ownState("idle", true, 0, {})).toBe("review");
+    expect(ownState("idle", true, 0, { requiresAttention: false })).toBe("done");
+    expect(ownState("idle", false, 0, {})).toBe("done");
   });
 
   test("trust an observed child's last known state over the agent status", () => {
-    expect(ownLane("idle", false, 0, { observation: "running" })).toBe("running");
-    expect(ownLane("running", false, 0, { observation: "completed" })).toBe("done");
-    expect(ownLane("idle", false, 0, { observation: "unknown" })).toBe("review");
+    expect(ownState("idle", false, 0, { observation: "running" })).toBe("running");
+    expect(ownState("idle", false, 0, { observation: "failed" })).toBe("failed");
+    expect(ownLane("idle", false, 0, { observation: "failed" })).toBe("review");
+    expect(ownState("running", false, 0, { observation: "completed" })).toBe("done");
+    expect(ownState("idle", false, 0, { observation: "unknown" })).toBe("review");
   });
 });
 
@@ -132,9 +145,24 @@ describe("task grouping", () => {
       ),
     ]);
     expect(model.roots.length).toBe(1);
+    expect(find(model, "root").ownState).toBe("review");
     expect(find(model, "root").ownLane).toBe("review");
+    expect(find(model, "root").state).toBe("running");
     expect(find(model, "root").lane).toBe("running");
     expect(find(model, "root").activityAt).toBe(9);
+  });
+
+  test("keeps failed state on a parent whose child failed and places it in To review", () => {
+    const model = buildTaskBoard([
+      host("one", [
+        agent("root", { status: "idle" }),
+        agent("child", { parentAgentId: "root", status: "error", updatedAt: 12 }),
+      ]),
+    ]);
+    expect(find(model, "root").state).toBe("failed");
+    expect(find(model, "root").lane).toBe("review");
+    expect(tasksNeedingYou(model.roots)).toBe(1);
+    expect(taskActions(find(model, "child"), true).markRead).toBe(false);
   });
 
   test("groups a child on another of the account's hosts, but never across a share", () => {
