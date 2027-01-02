@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 import { DEFAULT_UI_FONT_SIZE, MAX_UI_FONT_SIZE } from "@/contracts";
 
 const maxScale = MAX_UI_FONT_SIZE / DEFAULT_UI_FONT_SIZE;
-for (const [width, height, fontScale] of [[900, 600, 1.1], [900, 600, maxScale], [1280, 800, maxScale], [380, 720, maxScale]] as const) {
+for (const [width, height, fontScale] of [[900, 600, 1.1], [900, 600, maxScale], [1280, 800, maxScale], [380, 560, maxScale]] as const) {
   test(`long popups stay accessible at ${width}x${height} and scale ${fontScale}`, async () => {
     const app = await open("./popup-overflow.fixture.tsx", { width, height, fontScale, platform: "linux" });
     function visible(selector: string) {
@@ -17,6 +17,9 @@ for (const [width, height, fontScale] of [[900, 600, 1.1], [900, 600, maxScale],
       await app.press("text:Quota");
       visible("id:quota-panel");
       visible("id:quota-toggle-display");
+      visible("id:quota-group-claude >> text:Resets in 2h");
+      visible("id:quota-group-claude >> text:Resets in 4h");
+      visible("id:quota-group-claude >> text:Runs out in 30m");
       await app.scroll("id:quota-panel", 3000);
       visible("text:Open Usage Settings");
       await app.press("text:Open Usage Settings");
@@ -29,13 +32,16 @@ for (const [width, height, fontScale] of [[900, 600, 1.1], [900, 600, maxScale],
       visible(lastAction);
       await app.press(lastAction);
       expect(app.shows("text:action-24")).toBe(true);
+      visible("text:Interface font");
+      visible("text:Demo Sans Variable Extended Typography Family 1");
       await app.press("text:Demo Sans Variable Extended Typography Family 1");
       const option = (n: number) => `text:Demo Sans Variable Extended Typography Family ${n}`;
-      visible(option(2));
       await app.scroll(option(2), 4000);
       visible(option(28));
       await app.press(option(28));
       expect(app.shows("text:font-28")).toBe(true);
+      visible(option(28));
+      visible("text:Interface font");
       await app.press("text:Notify");
       visible("id:notification-toast-demo-3");
     } finally {

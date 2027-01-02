@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quota reset times and the selected font name wrap fully in narrow windows and at larger text sizes.
+
 - Long popovers scroll within the available window space. Menu actions and compact settings
   choices wrap at large text sizes.
 

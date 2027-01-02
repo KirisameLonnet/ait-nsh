@@ -363,11 +363,11 @@ export function UsageDetailPopoverBody(props: {
                         />
 
                         <If when={win().resetsAt != null || win().runsOutAt != null}>
-                          <View class="min-w-0 flex-row items-center justify-between gap-2">
+                          <View class="min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1">
                             <If when={win().resetsAt}>
                               {(resetsAt) => (
                                 <Text
-                                  class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+                                  class="min-w-0 max-w-full shrink text-xs text-muted-foreground"
                                   style={TABULAR_NUMS}
                                 >
                                   Resets in {formatDurationCountdown(resetsAt(), now())}
@@ -377,7 +377,7 @@ export function UsageDetailPopoverBody(props: {
                             <If when={win().runsOutAt}>
                               {(runsOutAt) => (
                                 <Text
-                                  class="shrink-0 text-xs text-warning"
+                                  class="min-w-0 max-w-full shrink text-xs text-warning"
                                   style={TABULAR_NUMS}
                                 >
                                   Runs out in {formatDurationCountdown(runsOutAt(), now())}
