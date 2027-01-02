@@ -1,8 +1,9 @@
-// "An agent is working", in the original Ait's two marks. Neither is a loading spinner: a spinner
-// says "wait for this", while a working agent asks for nothing. `Spinner` stays for loading.
+// "An agent is working": the original Ait's ring in lists and on tabs, a breathing ball inside a
+// conversation. Neither is a loading spinner: a spinner says "wait for this", while a working agent
+// asks for nothing. `Spinner` stays for loading.
 
 import type { JSX } from "nsh";
-import { reduceMotion, token, View, type ViewStyle } from "nsh";
+import { createMotion, effect, reduceMotion, token, View, type ViewStyle } from "nsh";
 
 import type { AgentStatus } from "@/contracts";
 
@@ -131,15 +132,28 @@ export function AgentStatusIcon(props: {
   );
 }
 
-const LOADER_PERIOD_MS = 950;
-/** Where each dot of the 2 × 3 grid comes in the chase, which runs clockwise. */
-const CHASE = [0, 1, 5, 2, 4, 3] as const;
+/** One breath: in, and out again. Near the pace of someone at rest, so it does not hurry the eye. */
+const BREATH_MS = 2400;
 
-/** The 2 × 3 grid under a turn that is still running: light runs clockwise through its dots. */
-export function WorkingDots(props: { size?: number }) {
+/**
+ * A ball in the accent color that breathes: the agent is thinking, writing or running a tool. It
+ * stands wherever a turn shows that it is still going.
+ */
+export function WorkingDot(props: { size?: number }) {
   const size = () => props.size ?? 14;
-  const gap = () => Math.max(1, Math.round(size() * 0.12));
-  const dot = () => Math.max(2, (size() - gap() * 2) / 3);
+  const ball = () => Math.round(size() * 0.6);
+  const breath = createMotion();
+  effect(() => {
+    if (still()) return;
+    breath.play({
+      keyframes: { scale: [0.72, 1], opacity: [0.45, 1] },
+      duration: BREATH_MS / 2,
+      easing: "easeInOut",
+      direction: "alternate",
+      iterations: "infinite",
+      frameRate: FRAME_RATE,
+    });
+  });
   return (
     <View
       role="status"
@@ -147,29 +161,16 @@ export function WorkingDots(props: { size?: number }) {
       class="shrink-0 items-center justify-center"
       style={{ width: size(), height: size() }}
     >
-      <View class="flex-row flex-wrap" style={{ width: dot() * 2 + gap(), gap: gap() }}>
-        <Each of={CHASE} key={(place) => place}>
-          {(place) => (
-            <View
-              style={{
-                width: dot(),
-                height: dot(),
-                borderRadius: dot() / 2,
-                backgroundColor: token("foreground"),
-                ...(still()
-                  ? {}
-                  : {
-                      animationName: "pulse",
-                      animationDuration: LOADER_PERIOD_MS,
-                      animationDelay: (place() * LOADER_PERIOD_MS) / CHASE.length,
-                      animationIterationCount: "infinite",
-                      animationFrameRate: FRAME_RATE,
-                    }),
-              }}
-            />
-          )}
-        </Each>
-      </View>
+      <View
+        style={{
+          width: ball(),
+          height: ball(),
+          borderRadius: ball() / 2,
+          backgroundColor: token("primary"),
+          opacity: breath.opacity,
+          transform: breath.transform,
+        }}
+      />
     </View>
   );
 }

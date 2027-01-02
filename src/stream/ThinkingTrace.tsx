@@ -23,6 +23,7 @@ import {
   TraceLine,
   TraceTitle,
   TriangleAlertIcon,
+  WorkingDot,
   type TraceStatus,
 } from "@/ui";
 
@@ -263,7 +264,7 @@ export function WorkGroup(props: WorkGroupProps) {
             style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
           >
             <If when={thought().streaming}>
-              <TraceIcon />
+              <WorkingDot />
             </If>
             <TraceTitle
               class="text-sm text-muted-foreground"
@@ -330,7 +331,7 @@ export function WorkGroup(props: WorkGroupProps) {
                     style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
                   >
                     <If when={tool().status === "running"}>
-                      <TraceIcon />
+                      <WorkingDot />
                     </If>
                     <If when={tool().status === "error"}>
                       <TraceIcon icon={TriangleAlertIcon} />
@@ -394,7 +395,7 @@ export function WorkGroup(props: WorkGroupProps) {
           onPress={() => sheet.open(title(), tool().detail, meta() || undefined)}
         >
           <If when={tool().status === "running"}>
-            <TraceIcon />
+            <WorkingDot />
           </If>
           <If when={tool().status === "error"}>
             <TraceIcon icon={TriangleAlertIcon} />
@@ -465,7 +466,7 @@ export function WorkGroup(props: WorkGroupProps) {
                               style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
                             >
                               <If when={projection().status === "running"}>
-                                <TraceIcon />
+                                <WorkingDot />
                               </If>
                               <OverflowText
                                 text={combinedHeaderText()}
@@ -561,7 +562,7 @@ export function WorkGroup(props: WorkGroupProps) {
                       style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
                     >
                       <If when={isAnyThoughtStreaming()}>
-                        <TraceIcon />
+                        <WorkingDot />
                       </If>
                       <TraceTitle
                         class="text-sm text-muted-foreground"
@@ -684,7 +685,7 @@ export function ThinkingGroup(props: ThinkingGroupProps) {
                 style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
               >
                 <If when={isStreaming()}>
-                  <TraceIcon />
+                  <WorkingDot />
                 </If>
                 <TraceTitle
                   class="text-sm text-muted-foreground"
