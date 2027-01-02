@@ -1,7 +1,7 @@
 // The account panel of Settings and of "Add Host": sign in with the browser, choose the center,
 // and what a signed-in account can do. Behaviour of the original `account-host-panel.tsx`.
 
-import { computed, effect, linkedSignal, openUrl, signal, Text, token, View } from "nsh";
+import { cleanup, computed, effect, linkedSignal, openUrl, signal, Text, token, View } from "nsh";
 
 import {
   AlertDialog,
@@ -120,27 +120,36 @@ export function AccountPanel(props: AccountPanelProps) {
     }
   });
 
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
+
   const info = signal<AccountInfo | null>(null);
   const infoFailed = signal(false);
-  const identity = computed(() => (props.details ? view().userName ?? null : null));
-  const online = computed(() => view().phase === "online");
-  const link = steadyLink(online, () => view().userName ?? null);
+  const identity = computed(() => (props.details ? view()?.userName ?? null : null));
+  const online = computed(() => view()?.phase === "online");
+  const link = steadyLink(online, () => view()?.userName ?? null);
   const loadInfo = async () => {
     const owner = identity();
     try {
       const next = await accountInfo(port);
-      if (identity() !== owner) return;
+      if (disposed || identity() !== owner) return;
       info.set(next);
       infoFailed.set(false);
     } catch {
       // What was read before still holds; only a page with nothing to show says so.
-      if (identity() === owner && info() == null) infoFailed.set(true);
+      if (!disposed && identity() === owner && info() == null) infoFailed.set(true);
     }
   };
   effect(() => {
     online();
     const owner = identity();
-    queueMicrotask(() => (owner == null ? info.set(null) : void loadInfo()));
+    queueMicrotask(() => {
+      if (disposed) return;
+      if (owner == null) info.set(null);
+      else void loadInfo();
+    });
   });
 
   const proStatus = (expiresAt: string | null) => {
@@ -199,14 +208,11 @@ export function AccountPanel(props: AccountPanelProps) {
               onValueChange={(next) => url.set(next)}
             />
           </View>
-          <Button
-            size="sm"
-            variant={isNarrow() ? "ghost" : "outline"}
+          <SettingsAction
+            label="Save"
             disabled={busy() || !url().trim() || url().trim() === savedUrl()}
             onPress={() => void run(saveCustom)}
-          >
-            Save
-          </Button>
+          />
         </View>
       </View>
     </View>
@@ -361,14 +367,11 @@ export function AccountPanel(props: AccountPanelProps) {
                   </Badge>
                 }
                 trailing={
-                  <Button
-                    size="sm"
-                    variant={isNarrow() ? "ghost" : "outline"}
+                  <SettingsAction
+                    label="Sign out"
                     disabled={busy()}
                     onPress={() => void run(() => port.logout())}
-                  >
-                    Sign out
-                  </Button>
+                  />
                 }
               />
             </SettingsGroup>
@@ -432,15 +435,12 @@ export function AccountPanel(props: AccountPanelProps) {
                 description="Open the unified login page in your system's default browser."
                 wrapDescription
                 trailing={
-                  <Button
-                    size="sm"
-                    variant={isNarrow() ? "ghost" : "outline"}
-                    icon={ExternalLinkIcon}
+                  <SettingsAction
+                    label="Open in browser"
                     accessibilityLabel="Open unified login portal in browser"
+                    icon={ExternalLinkIcon}
                     onPress={() => void run(() => openUrl(LOGIN_PORTAL))}
-                  >
-                    Open in browser
-                  </Button>
+                  />
                 }
               />
               <If when={infoFailed()}>

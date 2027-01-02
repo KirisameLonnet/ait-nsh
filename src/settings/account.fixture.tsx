@@ -34,10 +34,22 @@ function take(patch: Partial<AccountView>) {
   for (const listener of listeners) listener(current);
 }
 
-let nodes: AccountNode[] = [
+let nodes: unknown = [
   { nodeId: "12345678-abcd-ef00-1111-222233334444", name: "This computer", platform: "linux", online: true, current: true },
   { nodeId: "b", name: "Old phone", platform: "ios", online: false, current: false },
 ];
+const modeSig = signal<"normal" | "partial" | "no-remove">("normal");
+
+const partialPort = {
+  view: () => ({ userName: "Partial" }),
+  onChange: () => () => {},
+} as unknown as AccountPort;
+
+const noRemovePort = {
+  view: () => ({ phase: "online", userName: "Ada", center: { kind: "auto" }, centerUrl: null, deviceVerified: true, credentialPersistenceUnavailable: false, error: null }),
+  onChange: () => () => {},
+  nodes: async () => [{ nodeId: "other-1", name: "Spare tablet", platform: "android", online: false, current: false }],
+} as unknown as AccountPort;
 
 const port: AccountPort = {
   view: () => current,
@@ -66,10 +78,12 @@ const port: AccountPort = {
     asked("logout");
     take(signedOut);
   },
-  nodes: async () => nodes,
+  nodes: async () => nodes as AccountNode[],
   removeNode: async (nodeId) => {
     asked(`remove ${nodeId}`);
-    nodes = nodes.filter((node) => node.nodeId !== nodeId);
+    if (Array.isArray(nodes)) {
+      nodes = nodes.filter((node) => (node as Partial<AccountNode>)?.nodeId !== nodeId);
+    }
   },
   request: async (method, path) => {
     asked(`${method} ${path}`);
@@ -94,26 +108,52 @@ const microphone: MicrophonePort = {
 mount(() => (
   <Window id="main">
     {() => (
-      <AccountContext.Provider value={port}>
-        <MicrophoneContext.Provider value={microphone}>
-          <View class="flex-1 gap-3 bg-background p-4">
-            <AccountPanel details />
-            <AccountDevices />
-            <MicrophonePermissionRow />
-            <MicrophoneTestCard />
-            <View class="flex-row gap-2">
-              <Text onPress={() => take({ phase: "online", userName: "Ada", centerUrl: "http://127.0.0.1:1/api" })}>
-                browser returns
-              </Text>
-              <Text onPress={() => take({ phase: "signedOut", error: { code: "authing_unavailable", message: "The sign-in service is temporarily unavailable.", retryable: false } })}>
-                browser refuses
-              </Text>
-              <Text onPress={() => (permission = "denied")}>deny microphone</Text>
+      <If
+        when={modeSig() === "normal"}
+        else={
+          <AccountContext.Provider value={modeSig() === "partial" ? partialPort : noRemovePort}>
+            <View class="flex-1 gap-3 bg-background p-4">
+              <AccountDevices />
+              <Text onPress={() => modeSig.set("no-remove")}>no-remove account</Text>
             </View>
-            <Text>calls: {calls().join(" | ")}</Text>
-          </View>
-        </MicrophoneContext.Provider>
-      </AccountContext.Provider>
+          </AccountContext.Provider>
+        }
+      >
+        <AccountContext.Provider value={port}>
+          <MicrophoneContext.Provider value={microphone}>
+            <View class="flex-1 gap-3 bg-background p-4">
+              <AccountPanel details />
+              <AccountDevices />
+              <MicrophonePermissionRow />
+              <MicrophoneTestCard />
+              <View class="flex-row flex-wrap gap-2">
+                <Text onPress={() => take({ phase: "online", userName: "Ada", centerUrl: "http://127.0.0.1:1/api" })}>
+                  browser returns
+                </Text>
+                <Text onPress={() => take({ phase: "signedOut", error: { code: "authing_unavailable", message: "The sign-in service is temporarily unavailable.", retryable: false } })}>
+                  browser refuses
+                </Text>
+                <Text onPress={() => (permission = "denied")}>deny microphone</Text>
+                <Text
+                  onPress={() => {
+                    nodes = [
+                      null,
+                      { current: true },
+                      { current: false, name: "Mystery" },
+                      { current: false, nodeId: "c", name: "No platform", platform: undefined },
+                    ];
+                  }}
+                >
+                  malformed devices
+                </Text>
+                <Text onPress={() => modeSig.set("partial")}>partial account</Text>
+                <Text onPress={() => modeSig.set("no-remove")}>no-remove account</Text>
+              </View>
+              <Text>calls: {calls().join(" | ")}</Text>
+            </View>
+          </MicrophoneContext.Provider>
+        </AccountContext.Provider>
+      </If>
     )}
   </Window>
 ));

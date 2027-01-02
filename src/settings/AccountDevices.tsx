@@ -20,7 +20,7 @@ import {
 
 import { AccountContext, errorText, signedIn, useAccount } from "./account";
 import {
-  isNarrow,
+  SettingsAction,
   SettingsEmpty,
   SettingsGroup,
   SettingsPageBody,
@@ -60,7 +60,7 @@ function deviceFamily(platformName: string | null | undefined): {
   return { label: "Desktop", icon: MonitorIcon };
 }
 
-function normalizeDeviceRows(rows: unknown): AccountNodeWithFingerprint[] {
+export function normalizeDeviceRows(rows: unknown): AccountNodeWithFingerprint[] {
   if (!Array.isArray(rows)) return [];
   const valid: AccountNodeWithFingerprint[] = [];
   for (const row of rows) {
@@ -87,11 +87,13 @@ export function AccountDevices() {
   const failure = signal<string | null>(null);
   const confirming = signal<string | null>(null);
   const copied = signal<string | null>(null);
-  const owner = computed(() => (signedIn(view()) ? view().userName : null));
-  const online = computed(() => view().phase === "online");
+  const owner = computed(() => (signedIn(view()) ? view()?.userName ?? null : null));
+  const online = computed(() => view()?.phase === "online");
 
+  let disposed = false;
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
   cleanup(() => {
+    disposed = true;
     if (copyTimer) clearTimeout(copyTimer);
   });
 
@@ -101,17 +103,18 @@ export function AccountDevices() {
     failure.set(null);
     try {
       const rows = typeof port.nodes === "function" ? await port.nodes() : [];
-      if (owner() === account) devices.set(normalizeDeviceRows(rows));
+      if (!disposed && owner() === account) devices.set(normalizeDeviceRows(rows));
     } catch (error) {
-      if (owner() === account) failure.set(errorText(error));
+      if (!disposed && owner() === account) failure.set(errorText(error));
     } finally {
-      busy.set(false);
+      if (!disposed) busy.set(false);
     }
   };
   effect(() => {
     online();
     const account = owner();
     queueMicrotask(() => {
+      if (disposed) return;
       devices.set([]);
       confirming.set(null);
       copied.set(null);
@@ -120,31 +123,45 @@ export function AccountDevices() {
   });
 
   const remove = async (nodeId: string) => {
+    if (!nodeId) return;
     if (confirming() !== nodeId) {
       confirming.set(nodeId);
+      return;
+    }
+    if (typeof port.removeNode !== "function") {
+      failure.set("Revoking devices is unavailable.");
+      confirming.set(null);
       return;
     }
     busy.set(true);
     try {
       await port.removeNode(nodeId);
+      if (disposed) return;
       confirming.set(null);
       await load();
     } catch (error) {
+      if (disposed) return;
       failure.set(errorText(error));
       busy.set(false);
     }
   };
 
   const handleCopy = async (nodeId: string) => {
+    if (!nodeId) return;
     try {
-      await Clipboard.writeText(nodeId);
+      const result = await Clipboard.writeText(nodeId);
+      if (disposed) return;
+      if (result === "failed") {
+        failure.set("Could not copy device ID.");
+        return;
+      }
       copied.set(nodeId);
       if (copyTimer) clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {
-        if (copied() === nodeId) copied.set(null);
+        if (!disposed && copied() === nodeId) copied.set(null);
       }, 2000);
     } catch (error) {
-      failure.set(errorText(error));
+      if (!disposed) failure.set(errorText(error));
     }
   };
 
@@ -165,12 +182,13 @@ export function AccountDevices() {
   );
 
   const renderDeviceRow = (device: () => AccountNodeWithFingerprint) => {
-    const family = () => deviceFamily(device().platform);
-    const fingerprint = () => formatDeviceFingerprint(device());
-    const displayName = () => device().name || "Unnamed device";
-    const nodeId = () => device().nodeId ?? "";
-    const isCopied = () => copied() === nodeId();
-    const isConfirming = () => confirming() === nodeId();
+    const row = () => device();
+    const family = () => deviceFamily(row()?.platform);
+    const fingerprint = () => formatDeviceFingerprint(row());
+    const displayName = () => row()?.name || "Unnamed device";
+    const nodeId = () => row()?.nodeId ?? "";
+    const isCopied = () => nodeId().length > 0 && copied() === nodeId();
+    const isConfirming = () => nodeId().length > 0 && confirming() === nodeId();
 
     return (
       <View class="min-h-[52px] flex-row items-center justify-between gap-4 py-2.5">
@@ -180,9 +198,9 @@ export function AccountDevices() {
           </View>
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="truncate text-sm font-medium text-foreground">{displayName()}</Text>
-            <View class="flex-row flex-wrap items-center gap-1.5">
-              <Text class="text-xs text-muted-foreground">
-                {`${family().label} · ${device().platform || "unknown"} · ${
+            <View class="flex-row items-center gap-1.5">
+              <Text class="min-w-0 shrink text-xs text-muted-foreground">
+                {`${family().label} · ${row()?.platform || "unknown"} · ${
                   fingerprint() ? `Fingerprint ${fingerprint()}` : "Unverified"
                 }`}
               </Text>
@@ -209,7 +227,7 @@ export function AccountDevices() {
         </View>
         <View class="shrink-0 flex-row items-center justify-end gap-2">
           <If
-            when={device().current}
+            when={Boolean(row()?.current)}
             else={
               <View class="flex-row items-center gap-1.5">
                 <If when={isConfirming()}>
@@ -222,20 +240,18 @@ export function AccountDevices() {
                     Cancel
                   </Button>
                 </If>
-                <Button
-                  size="sm"
-                  variant={isConfirming() ? "destructive" : isNarrow() ? "ghost" : "outline"}
-                  disabled={busy()}
+                <SettingsAction
+                  label={isConfirming() ? "Confirm revocation" : "Revoke"}
                   accessibilityLabel={`${isConfirming() ? "Confirm revoking" : "Revoke"} ${displayName()}`}
+                  destructive={isConfirming()}
+                  disabled={busy() || nodeId().length === 0}
                   onPress={() => void remove(nodeId())}
-                >
-                  {isConfirming() ? "Confirm revocation" : "Revoke"}
-                </Button>
+                />
               </View>
             }
           >
-            <Badge size="sm" class={device().online ? "text-success" : undefined}>
-              {device().online ? "Online" : "Offline"}
+            <Badge size="sm" class={row()?.online ? "text-success" : undefined}>
+              {row()?.online ? "Online" : "Offline"}
             </Badge>
           </If>
         </View>
@@ -259,7 +275,7 @@ export function AccountDevices() {
             tooltip={DEVICES_TIP}
             action={renderRefreshButton()}
           >
-            <Each of={currentDevices()} key={(device) => device.nodeId}>
+            <Each of={currentDevices()} key={(device, index) => device.nodeId || `current-${index}`}>
               {(device) => renderDeviceRow(device)}
             </Each>
           </SettingsGroup>
@@ -272,7 +288,7 @@ export function AccountDevices() {
             tooltip={REVOKE_TIP}
             action={currentDevices().length === 0 ? renderRefreshButton() : undefined}
           >
-            <Each of={otherDevices()} key={(device) => device.nodeId}>
+            <Each of={otherDevices()} key={(device, index) => device.nodeId || `other-${index}`}>
               {(device) => renderDeviceRow(device)}
             </Each>
           </SettingsGroup>

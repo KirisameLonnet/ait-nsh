@@ -1333,14 +1333,11 @@ export function DiagnosticsSettingsPage() {
           description="Collect connection, daemon, provider, desktop, and log details."
           wrapDescription
           trailing={
-            <Button
-              size="sm"
-              variant={isNarrow() ? "ghost" : "outline"}
+            <SettingsAction
+              label="Run"
               accessibilityLabel="Run app diagnostic"
               onPress={openDiagnostic}
-            >
-              Run
-            </Button>
+            />
           }
         />
       </SettingsGroup>
@@ -1352,17 +1349,14 @@ export function DiagnosticsSettingsPage() {
           descriptionTone={audioResultSig() && !audioResultSig()!.ok ? "destructive" : "muted"}
           wrapDescription
           trailing={
-            <Button
-              size="sm"
-              variant={isNarrow() ? "ghost" : "outline"}
-              disabled={playingSig()}
+            <SettingsAction
+              label={playingSig() ? "Playing..." : "Play test"}
               accessibilityLabel="Play test audio"
+              disabled={playingSig()}
               onPress={() => {
                 void handlePlayAudio();
               }}
-            >
-              {playingSig() ? "Playing..." : "Play test"}
-            </Button>
+            />
           }
         />
         <MicrophoneTestCard bare />
@@ -1552,16 +1546,13 @@ export function AboutSettingsPage(props?: AboutSettingsPageProps) {
               <If
                 when={availableUpdateSig()}
                 else={
-                  <Button
-                    size="sm"
-                    variant={isNarrow() ? "ghost" : "outline"}
+                  <SettingsAction
+                    label={checkingUpdateSig() ? "Checking..." : "Check"}
                     disabled={checkingUpdateSig() || installingUpdateSig()}
                     onPress={() => {
                       void handleCheckUpdate();
                     }}
-                  >
-                    {checkingUpdateSig() ? "Checking..." : "Check"}
-                  </Button>
+                  />
                 }
               >
                 {(update) => (

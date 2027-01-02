@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 
 import type { AccountPort } from "./account";
-import { formatDeviceFingerprint } from "./AccountDevices";
+import { formatDeviceFingerprint, normalizeDeviceRows } from "./AccountDevices";
 import { startSync, stopSync, syncBuiltIn } from "./host-sync";
 
 const fixture = () => open("account.fixture.tsx", { width: 900, height: 1600, platform: "linux" });
@@ -88,11 +88,49 @@ describe("account screens", () => {
     expect(app.texts().join("\n").split("microphone open").length).toBe(2);
   });
 
-  test("devices tolerates missing fingerprint, nodeId, platform, and non-function nodes port", () => {
+  test("devices tolerates missing fingerprint, nodeId, platform, and non-function nodes port", async () => {
     expect(formatDeviceFingerprint({ nodeId: "12345678-abcd-ef00-1111" })).toBe("1234·5678·abcd");
     expect(formatDeviceFingerprint({ nodeId: "", fingerprint: "  abcd1234  " })).toBe("abcd·1234");
     expect(formatDeviceFingerprint({ nodeId: undefined as unknown as string })).toBe(null);
     expect(formatDeviceFingerprint(null)).toBe(null);
+
+    expect(normalizeDeviceRows(null)).toEqual([]);
+    expect(normalizeDeviceRows([null, { current: true }])).toEqual([
+      { nodeId: "", name: "", platform: "", online: false, current: true, fingerprint: null },
+    ]);
+
+    const app = await fixture();
+    try {
+      const shows = (text: string) => app.texts().join("\n").includes(text);
+      await app.press("malformed devices");
+      await app.press("Sign in / Register");
+      await app.press("browser returns");
+      await app.waitFor("Unnamed device");
+      await app.waitFor("Mystery");
+      await app.waitFor("No platform");
+      expect(shows("Desktop · unknown · Unverified")).toBe(true);
+      expect(app.enabled("label:Revoke Mystery")).toBe(false);
+      expect(shows("TypeError")).toBe(false);
+
+      await app.press("partial account");
+      await app.waitFor("No devices.");
+      expect(shows("TypeError")).toBe(false);
+    } finally {
+      app.dispose();
+    }
+
+    const noRemoveApp = await fixture();
+    try {
+      const shows = (text: string) => noRemoveApp.texts().join("\n").includes(text);
+      await noRemoveApp.press("no-remove account");
+      await noRemoveApp.waitFor("Spare tablet");
+      await noRemoveApp.press("label:Revoke Spare tablet");
+      await noRemoveApp.press("label:Confirm revoking Spare tablet");
+      await noRemoveApp.waitFor("Revoking devices is unavailable.");
+      expect(shows("TypeError")).toBe(false);
+    } finally {
+      noRemoveApp.dispose();
+    }
   });
 });
 

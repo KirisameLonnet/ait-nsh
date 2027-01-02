@@ -7,7 +7,7 @@ import { Badge, Button, Progress } from "@/ui";
 import { MicrophoneContext } from "@/voice/microphone";
 
 import { errorText } from "./account";
-import { isNarrow, SettingsCard, SettingsRow, settingsCardPadX } from "./settings-ui";
+import { SettingsAction, SettingsCard, SettingsRow, settingsCardPadX } from "./settings-ui";
 
 const POLL_MS = 100;
 /** The smoothed RMS of ordinary speech fills about half of the bar. */
@@ -195,13 +195,11 @@ export function MicrophoneTestCard(props?: MicrophoneTestCardProps) {
         descriptionTone={failure() ? "destructive" : "muted"}
         wrapDescription
         trailing={
-          <Button
-            size="sm"
-            variant={active() ? "destructive" : isNarrow() ? "ghost" : "outline"}
+          <SettingsAction
+            label={active() ? "Stop" : "Test"}
+            destructive={active()}
             onPress={() => (active() ? stop() : void start().catch((error) => failure.set(errorText(error))))}
-          >
-            {active() ? "Stop" : "Test"}
-          </Button>
+          />
         }
       />
       <View class="pb-3">
