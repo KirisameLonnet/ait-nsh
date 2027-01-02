@@ -35,6 +35,7 @@ describe("action port", () => {
     expect(of("checkout.discard_changes.request")).toEqual([{ cwd: "/repo", paths: ["a.txt"] }]);
     expect(of("fs.file.write.request")[0]).toMatchObject({ expectedModifiedAt: "2026-01-01T00:00:00.000Z" });
     expect(of("fs.entry.rename.request")).toEqual([{ cwd: "/repo", path: "dir/new.txt", name: "other.txt" }]);
+    expect(of("agent.timeline.list_prompts.request")).toEqual([{ agentId: "a1" }]);
     expect(of("agent.timeline.export.request")).toEqual([
       { agentId: "a1", format: "markdown", scope: "conversation" },
     ]);
@@ -44,6 +45,7 @@ describe("action port", () => {
     expect(of("agent.history.get.request")).toEqual([
       { search: "hi", sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 20 } },
     ]);
+    expect(calls).toContain("revealPrompt:epoch-1:1");
     expect(calls).toContain("rewind:msg1:both");
     expect(calls).toContain("answerPermission:perm:yes");
     expect(calls).toContain("dismissQuestion:perm");

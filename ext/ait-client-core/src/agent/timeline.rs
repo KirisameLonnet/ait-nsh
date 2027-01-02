@@ -53,6 +53,7 @@ impl SyncState {
 /// What is not a row: the flags a patch carries beside its operations.
 #[derive(Debug, Clone, PartialEq)]
 struct Meta {
+    epoch: Option<String>,
     phase: TimelinePhase,
     has_older: bool,
     loading_older: bool,
@@ -103,6 +104,7 @@ pub(super) struct Timeline {
 impl Timeline {
     fn meta(&self) -> Meta {
         Meta {
+            epoch: self.epoch.clone(),
             phase: self.state.phase(),
             has_older: self.has_older,
             loading_older: self.loading_older,
@@ -115,6 +117,7 @@ impl Timeline {
         let meta = self.meta.clone().unwrap_or_else(|| self.meta());
         TimelineSnapshot {
             revision: seq_number(self.revision),
+            epoch: meta.epoch,
             phase: meta.phase,
             rows: self.published.clone(),
             has_older: meta.has_older,
@@ -200,6 +203,61 @@ impl Timeline {
         if live {
             self.open = streams;
         }
+    }
+    /// Applies a fetched prompt-jump window, merging when contiguous with the current window
+    /// or replacing and detaching otherwise.
+    fn apply_prompt_window(&mut self, epoch: &str, answer: &Value, entries: Vec<Item>) {
+        let flag = |key: &str| answer.get(key).and_then(Value::as_bool) == Some(true);
+        let cursor = |key: &str| answer.get(key).and_then(|c| number(c, "seq"));
+        let win_start = cursor("startCursor").or_else(|| entries.first().map(|item| item.start));
+        let win_end = cursor("endCursor")
+            .into_iter()
+            .chain(entries.iter().map(|item| item.end))
+            .max();
+        let contiguous = self.epoch.as_deref() == Some(epoch)
+            && self
+                .start
+                .zip(self.end)
+                .zip(win_start.zip(win_end))
+                .is_some_and(|((prev_start, prev_end), (ws, we))| {
+                    we.saturating_add(1) >= prev_start && prev_end.saturating_add(1) >= ws
+                });
+        if contiguous && let Some((ws, we)) = win_start.zip(win_end) {
+            let prev_start = self.start.unwrap_or(ws);
+            let prev_end = self.end.unwrap_or(we);
+            let mut merged: Vec<Item> = std::mem::take(&mut self.items)
+                .into_iter()
+                .filter(|item| item.end < ws || item.start > we)
+                .collect();
+            merged.extend(entries);
+            merged.sort_by_key(|item| (item.start, item.end));
+            self.items = merged;
+            self.start = Some(prev_start.min(ws));
+            self.end = Some(prev_end.max(we));
+            if ws <= prev_start {
+                self.has_older = flag("hasOlder");
+            }
+            if we > prev_end || !flag("hasNewer") {
+                self.has_newer = flag("hasNewer");
+            }
+        } else {
+            self.clear();
+            self.epoch = text(answer, "epoch")
+                .map(str::to_owned)
+                .or_else(|| Some(epoch.to_owned()));
+            self.start = win_start;
+            self.end = win_end;
+            self.has_older = flag("hasOlder");
+            self.has_newer = flag("hasNewer");
+            for item in entries {
+                self.add(item, false);
+            }
+        }
+        self.state = if self.has_newer {
+            SyncState::Revealed
+        } else {
+            SyncState::Live
+        };
     }
 }
 
@@ -756,6 +814,79 @@ impl AgentRuntime {
         Ok(id)
     }
 
+    /// Fetches the projected window centered on a prompt sequence (matching upstream
+    /// `planTimelinePromptJump`), merging when contiguous with the current window or detaching
+    /// into `SyncState::Revealed` otherwise, and returns the target row's id.
+    pub(crate) async fn reveal_prompt(
+        self: &Rc<Self>,
+        epoch: String,
+        seq: f64,
+    ) -> Result<String, CoreError> {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "timeline sequences are non-negative integers"
+        )]
+        let target = seq.max(0.0) as u64;
+        let missing = || CoreError::invalid_input(format!("Sequence {target} is not there."));
+        let generation = {
+            let mut inner = self.inner.borrow_mut();
+            let timeline = &mut inner.timeline;
+            let same_epoch = timeline.epoch.as_deref() == Some(epoch.as_str());
+            if same_epoch
+                && let Some(item) = timeline
+                    .items
+                    .iter()
+                    .find(|item| item.start <= target && target <= item.end)
+            {
+                return Ok(item.id.clone());
+            }
+            timeline.generation += 1;
+            timeline.fetching = false;
+            timeline.buffer.clear();
+            timeline.generation
+        };
+        let newer_rows = u64::from(TAIL_LIMIT / 2);
+        let cursor_seq = target.saturating_add(newer_rows).saturating_add(1);
+        let params = json!({
+            "agentId": self.agent_id,
+            "direction": "before",
+            "cursor": { "epoch": epoch, "seq": cursor_seq },
+            "limit": TAIL_LIMIT,
+            "projection": "projected",
+            "mergeWindow": true
+        });
+        let answer = self
+            .host
+            .request("agent.timeline.get.request", params, None)
+            .await?;
+        if let Some(error) = text(&answer, "error") {
+            return Err(CoreError::new("timeline_unavailable", error, true));
+        }
+        if !self.current(generation) {
+            return Err(missing());
+        }
+        if let Some(answer_epoch) = text(&answer, "epoch")
+            && answer_epoch != epoch
+        {
+            return Err(missing());
+        }
+        let entries = self.entries(&answer);
+        let id = {
+            let mut inner = self.inner.borrow_mut();
+            let id = entries
+                .iter()
+                .find(|item| item.start <= target && target <= item.end)
+                .or_else(|| entries.iter().find(|item| item.end >= target))
+                .map(|item| item.id.clone())
+                .ok_or_else(missing)?;
+            inner.timeline.apply_prompt_window(&epoch, &answer, entries);
+            id
+        };
+        self.flush_timeline_now();
+        Ok(id)
+    }
+
     pub(crate) async fn search(
         &self,
         query: String,
@@ -925,6 +1056,7 @@ impl AgentRuntime {
             let patch = TimelinePatch {
                 base_revision: seq_number(base),
                 revision: seq_number(timeline.revision),
+                epoch: meta.epoch,
                 ops,
                 phase: meta.phase,
                 has_older: meta.has_older,

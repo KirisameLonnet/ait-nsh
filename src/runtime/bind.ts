@@ -24,8 +24,8 @@ export function applyTimeline(state: TimelineSnapshot, patch: TimelinePatch): Ti
       }
     }
   }
-  const { revision, phase, hasOlder, loadingOlder, hasNewer, error } = patch;
-  return { revision, rows, phase, hasOlder, loadingOlder, hasNewer, error };
+  const { revision, epoch, phase, hasOlder, loadingOlder, hasNewer, error } = patch;
+  return { revision, epoch, rows, phase, hasOlder, loadingOlder, hasNewer, error };
 }
 
 function merge<T extends { key: string }>(all: T[], changed: T[], removed: string[]): T[] {

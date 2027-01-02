@@ -716,6 +716,18 @@ impl AgentSession {
         rt.reveal(seq).await.map_err(CoreError::into_js_error)
     }
 
+    /// Loads the projected window centered on a prompt sequence; resolves with the row's id.
+    pub async fn reveal_prompt(
+        this: Instance<AgentSession>,
+        epoch: String,
+        seq: f64,
+    ) -> Result<String, JsError> {
+        let rt = this.with(|s| s.runtime.clone());
+        rt.reveal_prompt(epoch, seq)
+            .await
+            .map_err(CoreError::into_js_error)
+    }
+
     /// Searches the whole history at the host.
     pub async fn search(
         this: Instance<AgentSession>,

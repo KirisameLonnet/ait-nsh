@@ -10,8 +10,9 @@ import { agentView, sampleTree } from "./testing";
 
 const row = (id: string, body: unknown, lane = "tail") =>
   ({ id, lane, turnId: "t1", seq: 1, atMs: 1, body }) as never;
-const snapshot = (rows: never[]) => ({
+const snapshot = (rows: never[], epoch: string | null = "e1") => ({
   revision: 1,
+  epoch,
   rows,
   phase: "ready" as const,
   hasOlder: false,
@@ -199,8 +200,14 @@ describe("conversions", () => {
   });
 
   test("host stats convert availableBytes disks and feature flags", () => {
-    expect(toFeatureFlags(["hostStats"]).hostStats).toBe(true);
-    expect(toFeatureFlags([]).hostStats).toBe(false);
+    expect(toFeatureFlags(["hostStats", "agentTimelinePromptIndex"])).toMatchObject({
+      hostStats: true,
+      agentTimelinePromptIndex: true,
+    });
+    expect(toFeatureFlags([])).toMatchObject({
+      hostStats: false,
+      agentTimelinePromptIndex: false,
+    });
     const metrics = toMetrics({
       platform: "linux",
       cpuCount: 8,
@@ -288,6 +295,7 @@ describe("patches", () => {
     const patch = {
       baseRevision: 1,
       revision: 2,
+      epoch: "e2",
       ops: [{ op: "append", index: 1, id: "r1", text: "b" }],
       phase: "ready",
       hasOlder: false,
@@ -296,6 +304,7 @@ describe("patches", () => {
       error: null,
     } as never;
     const next = applyTimeline(state as never, patch)!;
+    expect(next.epoch).toBe("e2");
     expect(next.rows[0] === state.rows[0]).toBe(true);
     expect(next.rows[1]).toMatchObject({ body: { text: "ab" } });
     expect(applyTimeline(next, patch)).toBeNull();
