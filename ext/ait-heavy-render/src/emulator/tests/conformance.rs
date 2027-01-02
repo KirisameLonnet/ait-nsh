@@ -239,6 +239,16 @@ fn huge_parameters_neither_crash_nor_grow() {
 }
 
 #[test]
+fn the_screen_reads_as_it_is_drawn() {
+    let palette = ResolvedTerminalPalette::default();
+    for mut emulator in engines(COLS, ROWS) {
+        emulator.feed("a中b  \r\n\x1b[8mpw\x1b[28m!\r\n".as_bytes());
+        let text = emulator.snapshot(&palette, 1).screen_text();
+        assert_eq!(text, "a中b\n  !\n\n\n\n");
+    }
+}
+
+#[test]
 fn modes_and_tabs() {
     agreed(b"a\tb\t\tc\r\n\x1b[?25l\x1b7\x1b[5;5Hx\x1b8y\x1b[?25h");
     agreed(b"\x1b[5Gab\x1b[3d c\x1b[2E d\x1b[1F e");

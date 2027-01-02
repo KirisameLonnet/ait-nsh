@@ -289,6 +289,31 @@ impl GridSnapshot {
         }
     }
 
+    /// The viewport's text, one line per row, without trailing blanks or concealed characters.
+    #[must_use]
+    pub(crate) fn screen_text(&self) -> String {
+        let mut out = String::with_capacity(self.cells.len());
+        for (index, row) in self.cells.chunks(usize::from(self.cols.max(1))).enumerate() {
+            if index > 0 {
+                out.push('\n');
+            }
+            let start = out.len();
+            out.extend(
+                row.iter()
+                    .filter(|cell| !cell.flags.contains(CellFlags::WIDE_TAIL))
+                    .map(|cell| {
+                        if cell.flags.contains(CellFlags::HIDDEN) {
+                            ' '
+                        } else {
+                            cell.ch
+                        }
+                    }),
+            );
+            out.truncate(start + out[start..].trim_end().len());
+        }
+        out
+    }
+
     /// Reads cell `(col, row)` in viewport coordinates.
     #[must_use]
     #[cfg_attr(not(test), expect(dead_code, reason = "read by the tests"))]

@@ -14,7 +14,7 @@ use nsh_base::{
 };
 use nsh_core::{
     JsonValue,
-    element::{Os, WheelDelta, input, try_os},
+    element::{Os, WheelDelta, input, set_clipboard_text, try_os},
     prelude::*,
 };
 
@@ -359,6 +359,22 @@ pub(crate) fn build_terminal_view(
                 return;
             }
             let apple = try_os().is_some_and(|os| matches!(os, Os::MacOs | Os::Ios));
+            // The grid is pixels, so the platform has no selection of its own to copy.
+            let copy_handle = handle.clone();
+            on_key_with(
+                if apple { "cmd+c" } else { "ctrl+shift+c" },
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    let selected = copy_handle.selection();
+                    if !selected.is_empty() {
+                        drop(set_clipboard_text(selected));
+                    }
+                },
+            );
             for key_name in interactive_key_bindings(apple) {
                 let h = handle.clone();
                 let key_owned = key_name.clone();
@@ -408,6 +424,7 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
 
     let metrics_press = Rc::clone(&cell_metrics);
     let handle_for_press = handle.clone();
+    let handle_for_focus = handle.clone();
 
     let metrics_move = Rc::clone(&cell_metrics);
     let handle_for_move = handle.clone();
@@ -427,6 +444,8 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
     let focused = handle.focused;
     let sink_ref = handle.sink_ref;
 
+    let screen_handle = handle.clone();
+
     let mut container = view()
         .relative()
         .flex_1()
@@ -438,8 +457,9 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             let (cw, ch) = metrics_layout.get();
             resize_from_bounds(&handle_for_layout, *bounds, cw, ch);
         })
-        .on_press(move |e: &PressEvent| {
-            handle_for_press.focus();
+        .on_press(move |_: &PressEvent| handle_for_focus.focus())
+        // On the way down, so that the drag that follows has where it starts.
+        .on_press_down(move |e: &PressEvent| {
             let (cw, ch) = metrics_press.get();
             let (col, row) = point_to_cell(e.position, cw, ch);
             let link_mod = if try_os().is_some_and(|os| matches!(os, Os::MacOs | Os::Ios)) {
@@ -447,11 +467,12 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             } else {
                 e.modifiers.ctrl
             };
-            match handle_for_press
+            // Bound first: the arms read the session again.
+            let outcome = handle_for_press
                 .session
                 .borrow_mut()
-                .pointer_down(col, row, link_mod)
-            {
+                .pointer_down(col, row, link_mod);
+            match outcome {
                 PointerDownOutcome::Link(url) => {
                     handle_for_press
                         .cx
@@ -472,7 +493,8 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
             }
             let (cw, ch) = metrics_move.get();
             let (col, row) = point_to_cell(e.position, cw, ch);
-            if let Some(sel) = handle_for_move.session.borrow_mut().pointer_move(col, row) {
+            let selected = handle_for_move.session.borrow_mut().pointer_move(col, row);
+            if let Some(sel) = selected {
                 handle_for_move.bump_rev();
                 handle_for_move
                     .cx
@@ -492,6 +514,17 @@ fn build_gpu_view(handle: TerminalHandle, props: AitTerminalProps) -> impl IntoE
                 handle_for_wheel.bump_rev();
             }
         })
+        // The grid is pixels. Behind it, unseen, is the text it shows, for screen readers.
+        .child(
+            text(move || {
+                screen_handle.rev.get();
+                SharedString::from(screen_handle.session.borrow().screen_text())
+            })
+            .absolute()
+            .left(px(0.0))
+            .top(px(0.0))
+            .opacity(0.0),
+        )
         .child(
             gpu_view()
                 .renderer_named("ait/terminal")

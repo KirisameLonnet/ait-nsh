@@ -413,6 +413,12 @@ impl GlyphAtlas {
     all(target_pointer_width = "64", not(target_os = "ios")),
     feature = "ghostty"
 ))]
+mod fallback;
+
+#[cfg(all(
+    all(target_pointer_width = "64", not(target_os = "ios")),
+    feature = "ghostty"
+))]
 struct SwashFontState {
     font_data: Option<Vec<u8>>,
     scale_cx: swash::scale::ScaleContext,
@@ -472,10 +478,13 @@ impl SwashFontState {
 
     fn rasterize(&mut self, key: GlyphKey, font_size_px: f32) -> Option<RasterizedGlyph> {
         let bytes = self.font_data.as_deref()?;
-        let font = swash::FontRef::from_index(bytes, 0)?;
-        let glyph_id = font.charmap().map(key.ch);
+        let mut font = swash::FontRef::from_index(bytes, 0)?;
+        let mut glyph_id = font.charmap().map(key.ch);
+        let borrowed;
         if glyph_id == 0 && key.ch != ' ' {
-            return None;
+            borrowed = fallback::face_for(key.ch)?;
+            font = borrowed.font()?;
+            glyph_id = font.charmap().map(key.ch);
         }
         let size = font_size_px.clamp(6.0, 256.0);
         let mut scaler = self.scale_cx.builder(font).size(size).hint(true).build();
