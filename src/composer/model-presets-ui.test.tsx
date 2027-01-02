@@ -81,7 +81,17 @@ describe("Model presets selection, lifecycle, and picker UI", () => {
       expect(app.accessibility("id:model-row-claude-claude-opus-4-6")?.selected).toBe(false);
       // Model roles are filtered out of regular composer features
       expect(app.texts()).not.toContain("Subagent");
+      expect(app.texts()).not.toContain("Web Search");
+
+      // Workflow and permissions have their own entry and leave the model preset selected.
+      await app.keyboard.press("escape");
+      await app.press("id:agent-options-trigger");
+      await app.press("id:agent-provider-options");
       expect(app.texts()).toContain("Web Search");
+      await app.press("label:Back from provider options");
+      await app.press("id:agent-mode-option-plan");
+      expect(app.shows("label:Work (Opus 4.6 · Max)")).toBe(true);
+      await app.press("label:Work (Opus 4.6 · Max)");
 
       // Switch to project Work (same name, different source)
       await app.press("id:provider-model-preset-claude-project-Work");
@@ -234,7 +244,7 @@ describe("Model presets selection, lifecycle, and picker UI", () => {
       await mobile.press("label:Reset draft default thinking");
       await mobile.waitFor("label:Sonnet 4.6 Medium");
       await mobile.press("label:Sonnet 4.6 Medium");
-      await mobile.waitFor("Agent settings");
+      await mobile.waitFor("Model settings");
       expect(mobile.accessibility("id:mobile-thinking-option-medium")?.pressed).toBe("true");
       expect(mobile.accessibility("id:mobile-thinking-option-low")?.pressed).toBe("false");
     } finally {

@@ -298,7 +298,8 @@ export function ModelSelector(props: ModelSelectorProps) {
       <PopoverContent
         side={props.side ?? "bottom"}
         align={props.align ?? "start"}
-        width={Math.min(props.width ?? 400, Math.max(1, windowSize().width - 24))}
+        testID="model-selector-panel"
+        width={props.width ?? 400}
       >
         <If
           when={!props.showOverride}

@@ -782,7 +782,7 @@ export function NewWorkspacePage() {
           <Icon icon={ChevronDownIcon} size={13} tint={token("muted-foreground")} />
         </View>
       </PopoverTrigger>
-      <PopoverContent align="start" width={280} class="gap-2 p-2">
+      <PopoverContent scrollable={false} align="start" width={280} class="gap-2 p-2">
         <SearchInput
           size="sm"
           placeholder="Search projects"
@@ -938,7 +938,7 @@ export function NewWorkspacePage() {
             <Icon icon={ChevronDownIcon} size={13} tint={token("muted-foreground")} />
           </View>
         </PopoverTrigger>
-        <PopoverContent align="start" width={300} class="gap-2 p-2">
+        <PopoverContent scrollable={false} align="start" width={300} class="gap-2 p-2">
           <SearchInput
             size="sm"
             placeholder="Search branches and PRs"

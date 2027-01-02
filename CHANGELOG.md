@@ -8,6 +8,14 @@
 - Chained draft and terminal replacements keep their tab position. Copies in other split panes stay
   open, and duplicate tabs within one pane keep the existing target's position.
 
+- Planning and permissions have their own composer menu. Model choices show complete versions,
+  and the narrow composer keeps the readable model name and Thinking visible.
+
+- Quota reset times and the selected font name wrap fully in narrow windows and at larger text sizes.
+
+- Long popovers scroll within the available window space. Menu actions and compact settings
+  choices wrap at large text sizes.
+
 - Session import can filter by provider and preview reasoning and task lists. Task cards keep approval
   actions together at smaller widths.
 

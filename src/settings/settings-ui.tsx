@@ -424,8 +424,8 @@ export function ChoiceSelect(props: {
 }
 
 /**
- * A single-line frameless picker row for narrow screens: title on the left, muted current value +
- * small chevron on the right, entire row clickable (>=52pt), no box and no shadow.
+ * A frameless picker row for narrow screens. The title and current value share the row, growing
+ * vertically to keep long choices readable. The entire row is clickable (>=52pt).
  */
 function NarrowChoiceRow(props: {
   readonly title: string;
@@ -450,7 +450,7 @@ function NarrowChoiceRow(props: {
           accessible
           focusable
           accessibilityLabel={`${props.title}: ${currentLabel()}`}
-          class="min-h-[52px] flex-row items-center justify-between gap-3 py-3 active:opacity-70"
+          class="min-h-[52px] w-full min-w-0 flex-row items-center justify-between gap-3 py-3 active:opacity-70"
         >
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="text-sm font-medium text-foreground">{props.title}</Text>
@@ -464,9 +464,9 @@ function NarrowChoiceRow(props: {
               )}
             </If>
           </View>
-          <View class="shrink-0 flex-row items-center gap-1.5">
-            <Text class="text-sm text-muted-foreground">{currentLabel()}</Text>
-            <Icon icon={ChevronDownIcon} size={14} tint={token("muted-foreground")} />
+          <View class="min-w-0 shrink-0 flex-row items-center gap-1.5" style={{ maxWidth: "55%" }}>
+            <Text class="min-w-0 shrink text-right text-sm text-muted-foreground">{currentLabel()}</Text>
+            <Icon icon={ChevronDownIcon} size={14} tint={token("muted-foreground")} class="shrink-0" />
           </View>
         </View>
       </MenuTrigger>

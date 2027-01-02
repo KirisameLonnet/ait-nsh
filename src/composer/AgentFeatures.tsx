@@ -1,9 +1,18 @@
-import { Scroll, Text, token, View } from "nsh";
+import { Scroll, Text, token, View, windowSize } from "nsh";
 
 import type { AgentFeature, AgentSelectOption } from "@/contracts";
 import { isMobileLayout } from "@/theme";
 import { PANE_ROW } from "@/theme/surface-gate";
-import { ChevronLeftIcon, ChevronRightIcon, createScrollEdgeBounds, Icon, menuEdgeMask, OverflowText, ScrollEdgeFade, Switch } from "@/ui";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  createScrollEdgeBounds,
+  Icon,
+  menuEdgeMask,
+  ScrollEdgeFade,
+  Switch,
+  tooltipBubble,
+} from "@/ui";
 
 import { CheckIcon } from "./icons";
 
@@ -19,6 +28,8 @@ export interface AgentFeaturesProps {
   /** The open page: a feature's id, `ALL_FEATURES`, or `null` for the models. */
   readonly page: string | null;
   readonly onPage: (page: string | null) => void;
+  /** Show every feature in a dedicated options panel. */
+  readonly showAll?: boolean;
 }
 
 const rowClass = () =>
@@ -38,19 +49,11 @@ function LinkRow(props: { label: string; value?: string; onPress: () => void }) 
       onPress={() => props.onPress()}
       class={rowClass()}
     >
-      <Text class="shrink-0 text-sm text-foreground">{props.label}</Text>
-      <View class="min-w-0 shrink flex-row items-center gap-1">
-        <OverflowText
-          text={props.value ?? ""}
-          align="start"
-          shrink
-          trigger="hover"
-          class="text-sm text-muted-foreground"
-          fadeWidth={14}
-          surfaceToken="popover"
-        />
-        <Icon icon={ChevronRightIcon} size={12} tint={token("muted-foreground")} />
+      <View class="min-w-0 flex-1 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+        <Text class="min-w-0 shrink text-sm text-foreground">{props.label}</Text>
+        <Text class="min-w-0 shrink text-right text-sm text-muted-foreground">{props.value ?? ""}</Text>
       </View>
+      <Icon icon={ChevronRightIcon} size={12} tint={token("muted-foreground")} />
     </View>
   );
 }
@@ -63,10 +66,15 @@ function FeatureRow(props: AgentFeaturesProps & { feature: AgentFeature }) {
         <View class={isMobileLayout() ? "px-3 py-2.5" : "px-2 py-1.5"}>
           <Switch
             size="sm"
+            testID={`agent-feature-${props.feature.id}`}
+            accessibilityLabel={props.feature.label}
+            tooltip={props.feature.description ? tooltipBubble(props.feature.description) : undefined}
             checked={props.valueOf(props.feature) === true}
             onCheckedChange={(checked) => props.onPick(props.feature.id, checked)}
           >
-            {props.feature.label}
+            <View class="min-w-0 flex-1 gap-1">
+              <Text class="text-sm text-foreground">{props.feature.label}</Text>
+            </View>
           </Switch>
         </View>
       }
@@ -86,7 +94,7 @@ function FeatureRow(props: AgentFeaturesProps & { feature: AgentFeature }) {
 export function AgentFeatureRows(props: AgentFeaturesProps) {
   return (
     <If
-      when={props.features.length <= INLINE_FEATURES}
+      when={props.showAll || props.features.length <= INLINE_FEATURES}
       else={
         <LinkRow
           label="Provider features"
@@ -109,7 +117,7 @@ export function AgentFeaturePage(props: AgentFeaturesProps) {
     const found = props.features.find((one) => one.id === props.page);
     return found?.type === "select" ? found : null;
   };
-  const many = () => props.features.length > INLINE_FEATURES;
+  const many = () => !props.showAll && props.features.length > INLINE_FEATURES;
   const back = () => props.onPage(select() && many() ? ALL_FEATURES : null);
   const title = () => select()?.label ?? "Provider features";
 
@@ -122,10 +130,10 @@ export function AgentFeaturePage(props: AgentFeaturesProps) {
         class={`flex-row items-center gap-1.5 rounded-md px-1.5 ${isMobileLayout() ? "min-h-[44px]" : "py-1.5"} ${PANE_ROW.hover}`}
       >
         <Icon icon={ChevronLeftIcon} size={14} tint={token("muted-foreground")} />
-        <Text class="text-sm font-medium text-foreground">{title()}</Text>
+        <Text class="min-w-0 shrink text-sm font-medium text-foreground">{title()}</Text>
       </View>
       <View class="relative">
-        <Scroll style={{ ...menuEdgeMask(bounds), maxHeight: 360 }} onScroll={bounds.onScroll} onLayout={bounds.onLayout}>
+        <Scroll testID="agent-feature-options-scroll" style={{ ...menuEdgeMask(bounds), maxHeight: Math.min(360, windowSize().height * 0.6) }} onScroll={bounds.onScroll} onLayout={bounds.onLayout}>
           <View onLayout={bounds.onContentLayout}>
             <If
               when={select()}
@@ -150,7 +158,7 @@ export function AgentFeaturePage(props: AgentFeaturesProps) {
                         }}
                         class={rowClass()}
                       >
-                        <Text class="min-w-0 shrink truncate text-sm text-foreground">
+                        <Text class="min-w-0 flex-1 text-sm text-foreground">
                           {option().label}
                         </Text>
                         <If when={chosen()}>

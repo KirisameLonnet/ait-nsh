@@ -14,7 +14,7 @@ function findNode(nodes: LayoutTreeNode[], id: string): LayoutTreeNode | undefin
 }
 
 describe("ModelBrowser & ModelSelector UI behavior checklist", () => {
-  for (const [width, height, fontScale] of [[900, 600, 1.1], [390, 820, 1.4]]) {
+  for (const [width, height, fontScale] of [[900, 600, 21 / 13], [380, 560, 21 / 13]]) {
     test(`model versions and all thinking choices stay inside the picker at ${width}pt`, async () => {
       const app = await open("./model-browser.fixture.tsx", {
         ...desktop, width, height, fontScale, storage: { "shots.scene": "selector-dense" },
@@ -27,9 +27,10 @@ describe("ModelBrowser & ModelSelector UI behavior checklist", () => {
         await app.waitUntil(() => !app.shows("id:model-row-codex-gpt-5.6-lite"));
         const tree = app.layoutTree();
         const row = findNode(tree, "model-row-codex-gpt-6.3-astra")!;
-        const [name, description] = row.children[1]!.children;
+        const [name] = row.children[1]!.children;
         expect(name!.frame.width).toBeGreaterThan(180);
-        expect(description!.frame.y).toBeGreaterThanOrEqual(name!.frame.y + name!.frame.height - 1);
+        expect(row.children[1]!.children.length).toBe(1);
+        expect(app.texts()).not.toContain("A model for coding and long-running tasks across large projects and repositories.");
         const bounds = findNode(tree, "agent-thinking-selector")!.frame;
         for (const id of ["low", "medium", "high", "xhigh", "max", "ultra", "persist"]) {
           const item = findNode(tree, `agent-thinking-option-${id}`)!;
@@ -37,7 +38,10 @@ describe("ModelBrowser & ModelSelector UI behavior checklist", () => {
           expect(item.frame.x + item.frame.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
           expect(item.frame.y + item.frame.height).toBeLessThanOrEqual(bounds.y + bounds.height + 1);
         }
-        await app.press("id:agent-thinking-option-persist");
+        for (const id of ["low", "medium", "high", "xhigh", "max", "ultra", "persist"]) {
+          await app.press(`id:agent-thinking-option-${id}`);
+          expect(app.shows(`label:Model: GPT-6.3-Astra · ${id}`)).toBe(true);
+        }
         expect(app.shows("label:Model: GPT-6.3-Astra · persist")).toBe(true);
       } finally {
         app.dispose();
@@ -323,7 +327,7 @@ describe("ModelBrowser & ModelSelector UI behavior checklist", () => {
     try {
       await mobile.press("label:Scene draft");
       await mobile.press("label:Sonnet 4.6 High");
-      await mobile.waitFor("Agent settings");
+      await mobile.waitFor("Model settings");
       expect(mobile.shows("id:agent-controls-model")).toBe(true);
 
       // Tap Model row -> opens model browser sub-page with providers

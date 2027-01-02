@@ -64,7 +64,7 @@ export function TabOverflowPicker(props: {
         accessibilityLabel="All tabs"
         tooltip={tooltipBubble("All tabs")}
       />
-      <PopoverContent align="end" width={280} style={{ padding: 0 }}>
+      <PopoverContent align="end" width={280} scrollable={false} style={{ padding: 0 }}>
         <Command
           items={items()}
           searchable={searchable()}

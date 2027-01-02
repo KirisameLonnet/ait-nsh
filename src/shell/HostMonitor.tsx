@@ -146,7 +146,7 @@ export function HostMonitor(props: HostMonitorProps) {
         </View>
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="start" width={POPOVER_WIDTH}>
+      <PopoverContent testID="host-monitor-panel" side="top" align="start" width={POPOVER_WIDTH}>
         <HostMonitorBody
           pickedServerId={pickedServerId()}
           onSelectServer={(next) => pickedServerId.set(next)}

@@ -14,6 +14,7 @@ import {
   resolveInitialModelBrowserView,
   resolveModelBrowserAllView,
   resolveModelSheetOpening,
+  resolveModelRowLabel,
   resolveProviderPresetRows,
   resolveSelectedModelLabel,
   type BrowserProvider,
@@ -54,6 +55,24 @@ function modelRow(
     ...extra,
   };
 }
+
+describe("readable model row labels", () => {
+  test("keeps provider labels and adds a matching public ID's complete version suffix once", () => {
+    expect(resolveModelRowLabel(modelRow("codex", "Codex", "gpt-6.3-astra", "GPT-6.3-Astra"))).toBe("GPT-6.3-Astra");
+    expect(resolveModelRowLabel(modelRow("codex", "Codex", "gpt-6.3-astra-extended-coding-2027-01-01-preview-0127", "GPT-6.3-Astra Extended Coding"))).toBe("GPT-6.3-Astra Extended Coding · 2027-01-01-preview-0127");
+    expect(resolveModelRowLabel(modelRow("claude", "Claude Code", "claude-sonnet-4-6-20270101", "Sonnet 4.6"))).toBe("Sonnet 4.6 · 20270101");
+    expect(resolveModelRowLabel(modelRow("claude", "Claude Code", "claude-sonnet-4-6-20270101", "Claude Sonnet 4.6"))).toBe("Claude Sonnet 4.6 · 20270101");
+  });
+
+  test("keeps friendly names for tuple routes, qualified routes, opaque IDs, and connections", () => {
+    expect(resolveModelRowLabel(modelRow("omp", "Oh My Pi", '["anthropic","sonnet"]', "Sonnet 4.6"))).toBe("Sonnet 4.6");
+    expect(resolveModelRowLabel(modelRow("omp", "Oh My Pi", "anthropic/sonnet", "Sonnet 4.6"))).toBe("Sonnet 4.6");
+    expect(resolveModelRowLabel(modelRow("custom", "Custom", "5b4a439e-1192-43ee-9f27-183f755d0167", "Team Model"))).toBe("Team Model");
+    expect(resolveModelRowLabel(modelRow("ait-agent", "AIT Agent", "conn-2-shared", "Lab Sandbox · shared-model", {
+      connection: { id: "c2", name: "Lab Sandbox", remoteModelId: "shared-model" },
+    }))).toBe("Lab Sandbox · shared-model");
+  });
+});
 
 describe("buildBrowserProviders", () => {
   const catalog: ProviderDescriptor[] = [

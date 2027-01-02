@@ -1,7 +1,7 @@
 // Notification card host backed by shadcn-nsh `Toaster` (`side="start"`, top-right on desktop,
 // top-center + swipe-up on phone, countdown progress bar paused on hover, max 3 cards).
 
-import { cleanup, computed, type ViewStyle } from "nsh";
+import { cleanup, computed, type ViewStyle, windowSize } from "nsh";
 import { isAvailable as desktopAvailable, titleBar } from "nsh/desktop";
 
 import { isMobileLayout } from "@/theme";
@@ -223,8 +223,9 @@ export function NotificationToaster(props: NotificationToasterProps) {
     // When it is 0 (e.g. Linux / standard title bar), clear our own 40pt tab bar & toolbar buttons.
     const nativeInset = desktopAvailable ? titleBar().height : 0;
     const topClearance = nativeInset > 0 ? 0 : DESKTOP_TAB_BAR_CLEARANCE;
+    const clampedWidth = Math.min(DESKTOP_TOAST_WIDTH, Math.max(220, windowSize().width - 32));
     return {
-      width: DESKTOP_TOAST_WIDTH,
+      width: clampedWidth,
       maxWidth: "100%",
       marginTop: topClearance,
     };
