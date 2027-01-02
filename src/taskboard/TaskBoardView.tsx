@@ -14,7 +14,7 @@ import {
 import { AitStoreContext } from "@/contracts";
 import { HostFilter } from "@/hosts";
 import { setNewWorkspaceOpen } from "@/sidebar";
-import { isMobileLayout, desktopLine } from "@/theme";
+import { isMobileLayout } from "@/theme";
 import {
   ActionCluster,
   Button,
@@ -69,7 +69,7 @@ const COMPACT_WIDTH = 700;
 const MIN_LANE_WIDTH = 240;
 const COLLAPSED_LANE_WIDTH = 40;
 const DETAIL_WIDTH = 348;
-const LANE_GAP = 8;
+const LANE_GAP = 16;
 const DONE_LANE_PREVIEW_COUNT = 5;
 const CLOCK_MS = 30_000;
 const ALL = "all";
@@ -367,7 +367,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
         onLayout={({ bounds }) => width.set(bounds.size.width)}
       >
         <View class="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <View class="gap-3 px-4 py-3">
+          <View class={isMobileLayout() ? "gap-3 px-4 py-3" : "gap-3 px-5 pt-4 pb-3"}>
             <Text class="text-lg font-semibold text-foreground">Task overview</Text>
             <View class="flex-row items-center gap-2">
               <SpringPress
@@ -460,15 +460,15 @@ export function TaskBoardView(props: TaskBoardViewProps) {
           </If>
 
           <If when={model().roots.length > 0}>
-            <View class={`min-h-0 flex-1 overflow-hidden ${desktopLine("border-t border-border")}`}>
+            <View class="min-h-0 flex-1 overflow-hidden">
               <If
                 when={compact()}
                 else={
-                  <Scroll horizontal class="min-h-0 flex-1" contentClass="h-full flex-row gap-2 p-2">
+                  <Scroll horizontal class="min-h-0 flex-1" contentClass="h-full flex-row gap-4 px-5 pt-2 pb-4">
                     <Each of={TASK_LANES} key={(lane) => lane}>
                       {(lane) => (
                         <View
-                          class="h-full rounded-lg bg-muted/40"
+                          class={isCollapsed(lane()) ? "h-full rounded-lg hover:bg-muted/40" : "h-full"}
                           style={{
                             width: isCollapsed(lane()) ? COLLAPSED_LANE_WIDTH : laneWidth(),
                           }}
@@ -491,7 +491,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
                               </View>
                             }
                           >
-                            <View class="flex-row items-center gap-2 px-3 pt-2 pb-1">
+                            <View class="flex-row items-center gap-2 px-0.5 pt-1 pb-2.5">
                               <TaskDot lane={lane()} />
                               <Text class="text-sm font-semibold text-foreground">
                                 {LANE_LABELS[lane()]}
@@ -555,7 +555,7 @@ export function TaskBoardView(props: TaskBoardViewProps) {
         </View>
 
         <If when={inlineDetail() && selected()}>
-          <View class="relative z-10 border-l border-border bg-background" style={{ width: DETAIL_WIDTH }}>
+          <View class="relative z-10 bg-muted/35" style={{ width: DETAIL_WIDTH }}>
             <If when={selected()}>{(task) => detail(task, true)}</If>
           </View>
         </If>
@@ -615,7 +615,7 @@ function LaneScrollList(props: {
     <View class="relative min-h-0 flex-1 overflow-hidden">
       <Scroll
         class="min-h-0 flex-1"
-        contentClass="gap-2.5 p-2"
+        contentClass={isMobileLayout() ? "gap-2.5 p-2" : "gap-2.5 py-1"}
         onScroll={bounds.onScroll}
         onLayout={bounds.onLayout}
       >

@@ -65,9 +65,15 @@ export function TaskCard(props: TaskCardProps) {
       class={
         isMobileLayout()
           ? "gap-3 rounded-[20px] border bg-card p-4"
-          : "gap-3 rounded-lg border bg-card p-3.5"
+          : "gap-3 rounded-lg border p-3.5 hover:bg-muted/80"
       }
-      classList={{ "border-primary": props.selected, "border-ait-divider": !props.selected }}
+      classList={{
+        "border-primary": props.selected,
+        "border-ait-divider": isMobileLayout() && !props.selected,
+        "border-transparent": !isMobileLayout() && !props.selected,
+        "bg-muted/80": !isMobileLayout() && props.selected,
+        "bg-muted/55": !isMobileLayout() && !props.selected,
+      }}
     >
       <ContextMenu>
         <ContextMenuTrigger
@@ -83,7 +89,7 @@ export function TaskCard(props: TaskCardProps) {
               trigger="hover"
               class="text-sm font-medium text-foreground"
               fadeWidth={16}
-              surfaceToken="card"
+              surfaceToken={isMobileLayout() ? "card" : "ait-card-header"}
             />
           </View>
           <Text class="truncate text-xs text-muted-foreground">{taskPlace(props.task)}</Text>

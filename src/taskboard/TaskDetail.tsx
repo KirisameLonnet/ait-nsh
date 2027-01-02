@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { desktopLine } from "@/theme";
+import { isMobileLayout } from "@/theme";
 import {
   Button,
   createScrollEdgeBounds,
@@ -127,7 +127,7 @@ export function TaskDetail(props: TaskDetailProps) {
   return (
     <View class="min-h-0 flex-1">
       <If when={props.showHeader}>
-        <View class={`flex-row items-center justify-between ${desktopLine("border-b border-border")} px-4 py-2.5`}>
+        <View class="flex-row items-center justify-between px-4 pt-3.5 pb-2">
           <Text class="text-sm font-semibold text-foreground">Task details</Text>
           <IconButton
             size="sm"
@@ -230,7 +230,7 @@ export function TaskDetail(props: TaskDetailProps) {
         <ScrollEdgeFade edge="bottom" floating active={!bounds.atBottom()} />
       </View>
 
-      <View class="gap-2.5 border-t border-border p-4">
+      <View class={isMobileLayout() ? "gap-2.5 border-t border-border p-4" : "gap-2.5 px-4 pt-3 pb-4"}>
         <If when={props.operations.error(props.task.key)}>
           {(message) => <Text class="text-xs text-destructive">{message()}</Text>}
         </If>

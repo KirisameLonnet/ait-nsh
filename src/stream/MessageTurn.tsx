@@ -11,7 +11,7 @@ import {
   type StreamItem,
   type WorkspaceTabTarget,
 } from "@/contracts";
-import { desktopLine, isMobileLayout, SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme";
+import { isMobileLayout, SUPPORTS_MASK_IMAGE, transparentOf } from "@/theme";
 import {
   Attachment,
   AttachmentContent,
@@ -235,8 +235,15 @@ function MermaidCodeBlock(props: {
 
   return (
     <View class="my-2">
-      <CodeBlock size="sm" class={isMobileLayout() ? "border-0 bg-ait-card-header" : undefined}>
-        <CodeBlockHeader class={isMobileLayout() ? "bg-transparent" : undefined}>
+      <CodeBlock
+        size="sm"
+        class={isMobileLayout() ? "border-0 bg-ait-card-header" : "border-0 bg-muted"}
+        style={isMobileLayout() ? undefined : { borderWidth: 0 }}
+      >
+        <CodeBlockHeader
+          class={isMobileLayout() ? "bg-transparent" : "border-b-0 bg-foreground/4 px-3"}
+          style={isMobileLayout() ? undefined : { borderBottomWidth: 0 }}
+        >
           <CodeBlockTitle>mermaid</CodeBlockTitle>
           <CodeBlockActions>
             <Button
@@ -301,8 +308,15 @@ function StreamCodeBlock(props: {
       when={isMermaid()}
       else={
         <View class="my-2">
-          <CodeBlock size="sm" class={isMobileLayout() ? "border-0 bg-ait-card-header" : undefined}>
-            <CodeBlockHeader class={isMobileLayout() ? "bg-transparent px-3" : undefined}>
+          <CodeBlock
+            size="sm"
+            class={isMobileLayout() ? "border-0 bg-ait-card-header" : "border-0 bg-muted"}
+            style={isMobileLayout() ? undefined : { borderWidth: 0 }}
+          >
+            <CodeBlockHeader
+              class={isMobileLayout() ? "bg-transparent px-3" : "border-b-0 bg-foreground/4 px-3"}
+              style={isMobileLayout() ? undefined : { borderBottomWidth: 0 }}
+            >
               <CodeBlockTitle>{props.block.language || "code"}</CodeBlockTitle>
               <CodeBlockActions>
                 <If when={props.onQuoteCode != null}>
@@ -532,7 +546,7 @@ function UserMessageView(props: {
 
         <If when={props.item.transcript}>
           {(tr) => (
-            <View class={`${desktopLine("border-t border-border/60")} pt-1.5`}>
+            <View class="pt-1.5">
               <Text
                 class="text-xs text-muted-foreground"
                 style={{ userSelect: "text" }}
@@ -836,11 +850,11 @@ function TodoListItemView(props: {
 
   return (
     <ReadingCanvas
-      variant="elevated"
+      variant={isMobileLayout() ? "elevated" : "canvas"}
       class={
         isMobileLayout()
           ? "rounded-2xl px-4 py-3.5 gap-2.5"
-          : "rounded-(--radius) px-3.5 py-3 gap-2"
+          : "rounded-(--radius) bg-muted/60 px-4 py-3 gap-2"
       }
     >
       <View class="flex-row items-center justify-between gap-2">
@@ -1008,8 +1022,12 @@ function VoiceItemView(props: {
   return (
     <View class={isUser() ? "items-end" : "items-start"}>
       <ReadingCanvas
-        variant="elevated"
-        class="max-w-[80%] rounded-(--radius) px-3.5 py-2.5 gap-1.5"
+        variant={isMobileLayout() ? "elevated" : "canvas"}
+        class={
+          isMobileLayout()
+            ? "max-w-[80%] rounded-(--radius) px-3.5 py-2.5 gap-1.5"
+            : "max-w-[80%] rounded-(--radius) bg-muted/60 px-3.5 py-2.5 gap-1.5"
+        }
       >
         <View class="flex-row items-center gap-2">
           <If
@@ -1070,7 +1088,14 @@ function PluginItemView(props: {
   });
 
   return (
-    <ReadingCanvas variant="elevated" class="rounded-(--radius) overflow-hidden">
+    <ReadingCanvas
+      variant={isMobileLayout() ? "elevated" : "canvas"}
+      class={
+        isMobileLayout()
+          ? "rounded-(--radius) overflow-hidden"
+          : "rounded-(--radius) bg-muted/60 overflow-hidden"
+      }
+    >
       <View
         role="button"
         onPress={() => expandedSig.update((v) => !v)}
@@ -1106,8 +1131,12 @@ function PluginItemView(props: {
         </View>
       </View>
       <If when={expandedSig()}>
-        <View class="border-t border-border p-2.5">
-          <CodeBlock size="sm">
+        <View class={isMobileLayout() ? "border-t border-border p-2.5" : "px-3 pb-3 pt-1"}>
+          <CodeBlock
+            size="sm"
+            class={isMobileLayout() ? undefined : "border-0 bg-background/70"}
+            style={isMobileLayout() ? undefined : { borderWidth: 0 }}
+          >
             <CodeBlockContent language="json" style={{ maxHeight: 240 }}>
               {payloadJson()}
             </CodeBlockContent>
