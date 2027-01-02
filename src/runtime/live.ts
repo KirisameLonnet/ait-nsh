@@ -1,13 +1,21 @@
 // The agents a view reads: their screen and timeline listeners live as long as a reader does.
 
-import type { AgentScreen, AgentSession, TimelineSnapshot } from "ait-client-core";
+import type { AgentScreen, AgentSession, TimelinePatch, TimelineSnapshot } from "ait-client-core";
 import { cleanup, type Signal, signal, untracked } from "nsh";
 
 import type { AgentStreamState } from "../contracts/stores";
 import { applyTimeline } from "./bind";
-import { toStreamState } from "./convert/stream";
+import { createStreamProjector } from "./convert/stream";
 import type { CorePort } from "./host";
 import { splitKey } from "./keys";
+
+function minPatchIndex(patch: TimelinePatch): number {
+  let min = Number.POSITIVE_INFINITY;
+  for (const op of patch.ops) {
+    if (op.index < min) min = op.index;
+  }
+  return min;
+}
 
 const LOADING: AgentStreamState = { tail: [], head: [], hasOlder: false, phase: "loading" };
 
@@ -48,11 +56,14 @@ export function createLiveAgents(core: CorePort) {
     const session = live.session;
     if (live.wantsStream && !live.stopStream) {
       let snapshot: TimelineSnapshot = session.timeline();
+      const project = createStreamProjector();
       live.stopStream = session.onTimeline((patch) => {
-        snapshot = applyTimeline(snapshot, patch) ?? session.timeline();
-        live.stream.set(toStreamState(snapshot));
+        const next = applyTimeline(snapshot, patch);
+        const changedFrom = next ? minPatchIndex(patch) : 0;
+        snapshot = next ?? session.timeline();
+        live.stream.set(project(snapshot, changedFrom));
       });
-      live.stream.set(toStreamState(snapshot));
+      live.stream.set(project(snapshot));
     }
     if (live.wantsScreen && !live.stopScreen) {
       live.stopScreen = session.onScreen((screen) => live.screen.set(screen));

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Exited terminals close reliably. Canceling a pane close keeps the pane zoomed, and drafts stay
+  separate across hosts. Long conversations reuse cached history while a reply streams.
+- Popup edges follow the menu color. Apple window backgrounds honor Reduce Transparency.
+
 - Select, copy and quote text across messages, including messages outside the visible area.
 - Workspace panels show a brief reconnecting message and keep the first row visible.
 

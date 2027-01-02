@@ -164,8 +164,8 @@ export function AgentFeaturePage(props: AgentFeaturesProps) {
             </If>
           </View>
         </Scroll>
-        <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!bounds.atTop()} />
-        <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!bounds.atBottom()} />
+        <ScrollEdgeFade edge="top" floating surfaceToken="menu" active={!bounds.atTop()} />
+        <ScrollEdgeFade edge="bottom" floating surfaceToken="menu" active={!bounds.atBottom()} />
       </View>
     </View>
   );

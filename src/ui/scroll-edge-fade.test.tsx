@@ -1,6 +1,16 @@
+import { token } from "nsh";
 import { describe, expect, test } from "nsh/test";
 
-import { menuEdgeMask, scrollEdgeInset, scrollEdgeMask, scrollEdgeRun } from "./scroll-edge-fade";
+import { overlayBackdropSurface } from "@/theme/surface-gate";
+import { applyMaterialSeedPreset, applyThemeById, initThemeBus } from "@/theme/theme-bus";
+
+import {
+  menuEdgeMask,
+  resolveScrollEdgeSurface,
+  scrollEdgeInset,
+  scrollEdgeMask,
+  scrollEdgeRun,
+} from "./scroll-edge-fade";
 
 describe("scroll-edge-fade", () => {
   test("the fade past the chrome shrinks with a short view", () => {
@@ -41,5 +51,22 @@ describe("scroll-edge-fade", () => {
     expect(scrollEdgeMask(600, 0, 48)).toBe(
       "linear-gradient(to bottom, black 0px, black 512px, rgba(0, 0, 0, 0.12) 552px, transparent 600px)",
     );
+  });
+
+  test("menu surfaceToken uses overlayBackdropSurface on desktop and popover on mobile, while popover stays solid popover", () => {
+    initThemeBus();
+    try {
+      applyMaterialSeedPreset("material-seed-indigo", false);
+      const desktopMenu = resolveScrollEdgeSurface("menu", false);
+      const desktopPopover = resolveScrollEdgeSurface("popover", false);
+      const mobileMenu = resolveScrollEdgeSurface("menu", true);
+
+      expect(desktopMenu).toBe(String(overlayBackdropSurface().style.backgroundColor));
+      expect(desktopPopover).toBe(String(token("popover")));
+      expect(mobileMenu).toBe(String(token("popover")));
+      expect(desktopMenu).not.toBe(desktopPopover);
+    } finally {
+      applyThemeById("ait-quiet-default");
+    }
   });
 });

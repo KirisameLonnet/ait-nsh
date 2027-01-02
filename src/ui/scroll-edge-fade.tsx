@@ -33,10 +33,11 @@ export interface ScrollEdgeFadeProps {
    */
   readonly viewport?: number;
   /**
-   * Surface token used for the translucent veil. Defaults to `"background"`. With `popover` and
-   * `card`, give the scroll view `menuEdgeMask(bounds)` too.
+   * Surface token used for the translucent veil. Defaults to `"background"`. Use `"menu"` for
+   * translucent menu/picker overlays (tinted via `overlayBackdropSurface()` on desktop, `popover`
+   * on mobile sheets) and `"popover"` for solid popover/sheet surfaces.
    */
-  readonly surfaceToken?: "background" | "card" | "popover" | "ait-sidebar";
+  readonly surfaceToken?: "background" | "card" | "popover" | "menu" | "ait-sidebar";
   /** Hide the fade when the scroll view is already at this edge. Defaults to `true`. */
   readonly active?: boolean;
   /**
@@ -115,6 +116,19 @@ export function scrollEdgeInset(tray: number, box: number, cards: boolean): numb
   return box > 0 && !cards ? Math.min(tray, box) : tray;
 }
 
+/** Resolves the veil color for a `ScrollEdgeFade` surface token. */
+export function resolveScrollEdgeSurface(
+  surfaceToken: ScrollEdgeFadeProps["surfaceToken"],
+  mobile: boolean,
+): string {
+  if (surfaceToken === "menu") {
+    return mobile
+      ? String(token("popover"))
+      : String(overlayBackdropSurface().style.backgroundColor);
+  }
+  return String(token(surfaceToken ?? "background"));
+}
+
 export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   const mobile = computed(() => isMobileLayout());
   const overlaid = () => mobile() || props.floating === true;
@@ -127,16 +141,14 @@ export function ScrollEdgeFade(props: ScrollEdgeFadeProps) {
   );
   // The list in it carries `menuEdgeMask`.
   const masked = () =>
-    SUPPORTS_MASK_IMAGE && (props.surfaceToken === "popover" || props.surfaceToken === "card");
+    SUPPORTS_MASK_IMAGE &&
+    (props.surfaceToken === "menu" ||
+      props.surfaceToken === "popover" ||
+      props.surfaceToken === "card");
   const active = () => props.active !== false && !masked();
   const band = () => inset() + scrollEdgeRun(spec().extension, props.viewport);
   const placement = () => (props.edge === "top" ? { top: 0 } : { bottom: 0 });
-  // A menu has its own tint; the `popover` color over it would show as a lighter block. Phone sheets
-  // are painted with `popover` itself.
-  const surface = () =>
-    props.surfaceToken === "popover" && !mobile()
-      ? String(overlayBackdropSurface().style.backgroundColor)
-      : String(token(props.surfaceToken ?? "background"));
+  const surface = () => resolveScrollEdgeSurface(props.surfaceToken, mobile());
 
   const veilOptions = () => {
     if (!overlaid()) return { peakAlpha: 0.72, midAlpha: 0.25, midStop: 45 };

@@ -16,6 +16,7 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
     return core.host(serverId).agent(agentId);
   };
   const kept = new Set<string>();
+  const stops = new Map<string, () => void>();
   const liveDrafts = new Map<string, ComposerModel>();
   const restoredDrafts = new Set<string>();
 
@@ -25,10 +26,12 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
     kept.add(name);
     let restored = false;
     const save = () => drafts.put(name, { text: model.view().text, attachments: model.savedAttachments() });
-    model.onChange(() => {
+    const stop = model.onChange(() => {
       if (restored) save();
     });
+    stops.set(name, stop);
     void drafts.loaded.then(() => {
+      if (!kept.has(name)) return;
       const saved = drafts.get(name);
       const view = model.view();
       restored = true;
@@ -42,6 +45,16 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
     return model;
   }
 
+  const forgetDraft = (serverId: string, draftId: string) => {
+    const name = `draft:${serverId}/${draftId}`;
+    stops.get(name)?.();
+    stops.delete(name);
+    kept.delete(name);
+    liveDrafts.delete(name);
+    restoredDrafts.delete(name);
+    drafts.put(name, { text: "", attachments: [] });
+  };
+
   const draft = (serverId: string, draftId: string, config: Parameters<InteractionPort["draft"]>[2]) => {
     const name = `draft:${serverId}/${draftId}`;
     const model = keep(name, core.host(serverId).draft(draftId, config));
@@ -52,6 +65,7 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
   return {
     composer: (id) => keep(`agent:${id}`, agent(id).composer()),
     draft,
+    forgetDraft,
     hasDraftContent(serverId, draftId) {
       const name = `draft:${serverId}/${draftId}`;
       const live = liveDrafts.get(name);
@@ -81,6 +95,7 @@ export function createInteraction(core: CorePort, drafts: DraftStorage): Interac
         }),
       ) as unknown;
       const view = await composer.create(params);
+      forgetDraft(serverId, draftId);
       return key(view.serverId, view.agentId);
     },
     attachment: toComposerAttachment,

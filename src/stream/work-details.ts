@@ -394,6 +394,106 @@ export function groupStreamItemsToRows(items: readonly StreamItem[]): readonly T
   return rows;
 }
 
+const tailRowsCache = new WeakMap<readonly StreamItem[], readonly TimelineRow[]>();
+
+/**
+ * Incremental variant of `groupStreamItemsToRows` for `(tail, head)` streams: caches grouped
+ * `tail` rows by array reference and only folds the small `head` suffix on streaming updates.
+ */
+export function groupStreamItemsToRowsSplit(
+  tail: readonly StreamItem[],
+  head: readonly StreamItem[],
+): readonly TimelineRow[] {
+  if (tail.length === 0) return groupStreamItemsToRows(head);
+  let tailRows = tailRowsCache.get(tail);
+  if (!tailRows) {
+    tailRows = groupStreamItemsToRows(tail);
+    tailRowsCache.set(tail, tailRows);
+  }
+  if (head.length === 0) return tailRows;
+
+  const rows: TimelineRow[] = tailRows.slice();
+  const lastTailRow = rows[rows.length - 1];
+  let activeGroup: {
+    id: string;
+    turnId: string;
+    kind: "work_group";
+    items: ProcessStreamItem[];
+    closedByFollowingItem: boolean;
+  } | null = null;
+
+  // Clone the trailing open work group on demand so the cached tail row stays immutable.
+  if (lastTailRow && lastTailRow.kind === "work_group" && !lastTailRow.closedByFollowingItem) {
+    activeGroup = {
+      id: lastTailRow.id,
+      turnId: lastTailRow.turnId,
+      kind: "work_group",
+      items: lastTailRow.items.slice(),
+      closedByFollowingItem: false,
+    };
+    rows[rows.length - 1] = activeGroup;
+  }
+
+  for (const item of head) {
+    if (item.kind === "thought" || item.kind === "tool_call") {
+      if (activeGroup && activeGroup.turnId === item.turnId) {
+        activeGroup.items.push(item);
+      } else {
+        if (activeGroup) activeGroup.closedByFollowingItem = true;
+        activeGroup = {
+          id: `work-group-${item.turnId}-${item.id}`,
+          turnId: item.turnId,
+          kind: "work_group",
+          items: [item],
+          closedByFollowingItem: false,
+        };
+        rows.push(activeGroup);
+      }
+      continue;
+    }
+
+    if (activeGroup) {
+      activeGroup.closedByFollowingItem = true;
+      activeGroup = null;
+    }
+    rows.push({
+      id: item.id,
+      turnId: item.turnId,
+      kind: "item",
+      item,
+    });
+  }
+
+  return rows;
+}
+
+const tailTurnStartedAtCache = new WeakMap<readonly StreamItem[], number | null>();
+
+/** Finds the latest `user_message` timestamp across `(tail, head)` in O(1) when `tail` is cached. */
+export function latestTurnStartedAtSplit(
+  tail: readonly StreamItem[],
+  head: readonly StreamItem[],
+): number | undefined {
+  for (let i = head.length - 1; i >= 0; i--) {
+    if (head[i]!.kind === "user_message") return head[i]!.createdAt;
+  }
+  if (tail.length > 0) {
+    let cached = tailTurnStartedAtCache.get(tail);
+    if (cached === undefined) {
+      cached = null;
+      for (let i = tail.length - 1; i >= 0; i--) {
+        if (tail[i]!.kind === "user_message") {
+          cached = tail[i]!.createdAt;
+          break;
+        }
+      }
+      tailTurnStartedAtCache.set(tail, cached);
+    }
+    if (cached !== null) return cached;
+  }
+  return tail[0]?.createdAt ?? head[0]?.createdAt;
+}
+
 export interface TurnActivityState {
   readonly turnId: string;
   readonly isActive: boolean;
@@ -406,7 +506,7 @@ export interface ComputeTurnStatesOptions {
   readonly agentStatus?: AgentStatus;
   readonly hasPendingPermission?: boolean;
   /** Turns the core says still run, also ones a message of the user steered since. */
-  readonly runningTurnIds?: readonly string[];
+  readonly runningTurnIds?: readonly string[] | ReadonlySet<string>;
 }
 
 const DEFAULT_COMPLETED_TURN: TurnActivityState = {
@@ -417,20 +517,206 @@ const DEFAULT_COMPLETED_TURN: TurnActivityState = {
   waitingApproval: false,
 };
 
+interface MutableTurnAcc {
+  hasStreaming: boolean;
+  hasRunningTool: boolean;
+  hasPendingTool: boolean;
+  hasError: boolean;
+  hasCompletedFooter: boolean;
+  hasQuestionWaiting: boolean;
+}
+
+function emptyTurnAcc(): MutableTurnAcc {
+  return {
+    hasStreaming: false,
+    hasRunningTool: false,
+    hasPendingTool: false,
+    hasError: false,
+    hasCompletedFooter: false,
+    hasQuestionWaiting: false,
+  };
+}
+
+function applyItemToTurnAcc(acc: MutableTurnAcc, item: StreamItem): void {
+  switch (item.kind) {
+    case "thought":
+      if (item.streaming) acc.hasStreaming = true;
+      break;
+    case "assistant_message":
+      if (item.streaming) acc.hasStreaming = true;
+      if (!item.streaming && (item.completedAt != null || item.outcome != null)) {
+        acc.hasCompletedFooter = true;
+      }
+      if (item.outcome === "failed") acc.hasError = true;
+      break;
+    case "tool_call":
+      if (item.status === "running") acc.hasRunningTool = true;
+      if (item.status === "pending") acc.hasPendingTool = true;
+      if (item.status === "error") acc.hasError = true;
+      if (isQuestionTool(item) && item.status !== "done") acc.hasQuestionWaiting = true;
+      break;
+    case "notification":
+      if (item.level === "error") acc.hasError = true;
+      break;
+    default:
+      break;
+  }
+}
+
+function toRunningTurnSet(
+  ids: readonly string[] | ReadonlySet<string> | undefined,
+): ReadonlySet<string> | undefined {
+  if (!ids) return undefined;
+  if ("size" in ids) return ids.size > 0 ? ids : undefined;
+  return ids.length > 0 ? new Set(ids) : undefined;
+}
+
+function resolveTurnState(
+  turnId: string,
+  acc: MutableTurnAcc,
+  lastTurnId: string,
+  agentWorking: boolean,
+  agentWaitingApproval: boolean,
+  runningSet: ReadonlySet<string> | undefined,
+): TurnActivityState {
+  const isLastTurn = turnId === lastTurnId;
+  const isActive =
+    acc.hasStreaming ||
+    acc.hasRunningTool ||
+    acc.hasPendingTool ||
+    (agentWorking &&
+      (Boolean(runningSet?.has(turnId)) || (isLastTurn && !acc.hasCompletedFooter)));
+  const waitingApproval =
+    acc.hasPendingTool || acc.hasQuestionWaiting || (isLastTurn && agentWaitingApproval);
+  return {
+    turnId,
+    isActive,
+    isCompleted: !isActive,
+    hasError: acc.hasError,
+    waitingApproval,
+  };
+}
+
+interface TailTurnAccCache {
+  readonly accByTurn: ReadonlyMap<string, MutableTurnAcc>;
+  readonly lastTurnId: string;
+}
+
+const tailTurnAccCache = new WeakMap<readonly StreamItem[], TailTurnAccCache>();
+
+function getTailTurnAcc(tail: readonly StreamItem[]): TailTurnAccCache {
+  let cached = tailTurnAccCache.get(tail);
+  if (cached) return cached;
+  const accByTurn = new Map<string, MutableTurnAcc>();
+  let lastTurnId = "";
+  for (const item of tail) {
+    const turnId = item.turnId;
+    lastTurnId = turnId;
+    let acc = accByTurn.get(turnId);
+    if (!acc) {
+      acc = emptyTurnAcc();
+      accByTurn.set(turnId, acc);
+    }
+    applyItemToTurnAcc(acc, item);
+  }
+  cached = { accByTurn, lastTurnId };
+  tailTurnAccCache.set(tail, cached);
+  return cached;
+}
+
+/**
+ * Incremental variant of `computeTurnStates` for `(tail, head)` streams: caches `tail`
+ * accumulators by array reference and resolves per-turn state lazily in O(1) on streaming updates.
+ */
+export function computeTurnStatesSplit(
+  tail: readonly StreamItem[],
+  head: readonly StreamItem[],
+  options: ComputeTurnStatesOptions = {},
+): ReadonlyMap<string, TurnActivityState> {
+  if (tail.length === 0) return computeTurnStates(head, options);
+  const tailCache = getTailTurnAcc(tail);
+  const headAcc = new Map<string, MutableTurnAcc>();
+  let lastTurnId = tailCache.lastTurnId;
+
+  for (const item of head) {
+    const turnId = item.turnId;
+    lastTurnId = turnId;
+    let acc = headAcc.get(turnId);
+    if (!acc) {
+      const base = tailCache.accByTurn.get(turnId);
+      acc = base ? { ...base } : emptyTurnAcc();
+      headAcc.set(turnId, acc);
+    }
+    applyItemToTurnAcc(acc, item);
+  }
+
+  const agentWorking =
+    options.agentStatus === "running" ||
+    options.agentStatus === "waiting_permission" ||
+    Boolean(options.hasPendingPermission);
+  const agentWaitingApproval =
+    options.agentStatus === "waiting_permission" || Boolean(options.hasPendingPermission);
+  const runningSet = toRunningTurnSet(options.runningTurnIds);
+  const resolved = new Map<string, TurnActivityState>();
+
+  let extraKeys = 0;
+  for (const key of headAcc.keys()) {
+    if (!tailCache.accByTurn.has(key)) extraKeys += 1;
+  }
+  const size = tailCache.accByTurn.size + extraKeys;
+
+  const get = (turnId: string): TurnActivityState | undefined => {
+    const hit = resolved.get(turnId);
+    if (hit) return hit;
+    const acc = headAcc.get(turnId) ?? tailCache.accByTurn.get(turnId);
+    if (!acc) return undefined;
+    const state = resolveTurnState(
+      turnId,
+      acc,
+      lastTurnId,
+      agentWorking,
+      agentWaitingApproval,
+      runningSet,
+    );
+    resolved.set(turnId, state);
+    return state;
+  };
+
+  function* keys(): MapIterator<string> {
+    for (const key of tailCache.accByTurn.keys()) yield key;
+    for (const key of headAcc.keys()) {
+      if (!tailCache.accByTurn.has(key)) yield key;
+    }
+  }
+
+  function* entries(): MapIterator<[string, TurnActivityState]> {
+    for (const key of keys()) yield [key, get(key)!];
+  }
+
+  function* values(): MapIterator<TurnActivityState> {
+    for (const key of keys()) yield get(key)!;
+  }
+
+  const map: ReadonlyMap<string, TurnActivityState> = {
+    size,
+    get,
+    has: (turnId) => headAcc.has(turnId) || tailCache.accByTurn.has(turnId),
+    keys,
+    values,
+    entries,
+    [Symbol.iterator]: entries,
+    forEach(callbackfn, thisArg) {
+      for (const [k, v] of entries()) callbackfn.call(thisArg, v, k, map);
+    },
+  };
+  return map;
+}
+
 /** Computes per-turn activity, error, and approval state in a single O(N) pass. */
 export function computeTurnStates(
   items: readonly StreamItem[],
   options: ComputeTurnStatesOptions = {},
 ): ReadonlyMap<string, TurnActivityState> {
-  interface MutableTurnAcc {
-    hasStreaming: boolean;
-    hasRunningTool: boolean;
-    hasPendingTool: boolean;
-    hasError: boolean;
-    hasCompletedFooter: boolean;
-    hasQuestionWaiting: boolean;
-  }
-
   const accByTurn = new Map<string, MutableTurnAcc>();
   let lastTurnId = "";
 
@@ -439,40 +725,10 @@ export function computeTurnStates(
     lastTurnId = turnId;
     let acc = accByTurn.get(turnId);
     if (!acc) {
-      acc = {
-        hasStreaming: false,
-        hasRunningTool: false,
-        hasPendingTool: false,
-        hasError: false,
-        hasCompletedFooter: false,
-        hasQuestionWaiting: false,
-      };
+      acc = emptyTurnAcc();
       accByTurn.set(turnId, acc);
     }
-
-    switch (item.kind) {
-      case "thought":
-        if (item.streaming) acc.hasStreaming = true;
-        break;
-      case "assistant_message":
-        if (item.streaming) acc.hasStreaming = true;
-        if (!item.streaming && (item.completedAt != null || item.outcome != null)) {
-          acc.hasCompletedFooter = true;
-        }
-        if (item.outcome === "failed") acc.hasError = true;
-        break;
-      case "tool_call":
-        if (item.status === "running") acc.hasRunningTool = true;
-        if (item.status === "pending") acc.hasPendingTool = true;
-        if (item.status === "error") acc.hasError = true;
-        if (isQuestionTool(item) && item.status !== "done") acc.hasQuestionWaiting = true;
-        break;
-      case "notification":
-        if (item.level === "error") acc.hasError = true;
-        break;
-      default:
-        break;
-    }
+    applyItemToTurnAcc(acc, item);
   }
 
   const result = new Map<string, TurnActivityState>();
@@ -482,26 +738,13 @@ export function computeTurnStates(
     Boolean(options.hasPendingPermission);
   const agentWaitingApproval =
     options.agentStatus === "waiting_permission" || Boolean(options.hasPendingPermission);
+  const runningSet = toRunningTurnSet(options.runningTurnIds);
 
   for (const [turnId, acc] of accByTurn) {
-    const isLastTurn = turnId === lastTurnId;
-    const isActive =
-      acc.hasStreaming ||
-      acc.hasRunningTool ||
-      acc.hasPendingTool ||
-      (agentWorking &&
-        (options.runningTurnIds?.includes(turnId) || (isLastTurn && !acc.hasCompletedFooter)));
-    const waitingApproval =
-      acc.hasPendingTool ||
-      acc.hasQuestionWaiting ||
-      (isLastTurn && agentWaitingApproval);
-    result.set(turnId, {
+    result.set(
       turnId,
-      isActive,
-      isCompleted: !isActive,
-      hasError: acc.hasError,
-      waitingApproval,
-    });
+      resolveTurnState(turnId, acc, lastTurnId, agentWorking, agentWaitingApproval, runningSet),
+    );
   }
 
   return result;

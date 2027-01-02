@@ -80,13 +80,14 @@ import {
 
 import {
   findSearchRanges,
-  groupStreamItemsToRows,
   MessageTurnRow,
   type TimelineRow,
 } from "./MessageTurn";
 import {
-  computeTurnStates,
+  computeTurnStatesSplit,
   createWorkDetailExpansionStore,
+  groupStreamItemsToRowsSplit,
+  latestTurnStartedAtSplit,
   resolveEffectiveWorkDetailLevel,
   turnStateFor,
 } from "./work-details";
@@ -326,23 +327,22 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   /** At work, and not waiting for the person. */
   const working = () => agent()?.status === "running" && pendingPerms().length === 0;
   const turnStartedAt = computed(() => {
-    const items = allItems();
-    for (let i = items.length - 1; i >= 0; i--) {
-      if (items[i]!.kind === "user_message") return items[i]!.createdAt;
-    }
-    return items[0]?.createdAt ?? Date.now();
+    const s = stream();
+    return latestTurnStartedAtSplit(s.tail, s.head) ?? Date.now();
   });
-  const turnStates = computed(() =>
-    computeTurnStates(allItems(), {
+  const turnStates = computed(() => {
+    const s = stream();
+    return computeTurnStatesSplit(s.tail, s.head, {
       agentStatus: agent()?.status,
       hasPendingPermission: pendingPerms().length > 0,
-      runningTurnIds: stream().runningTurnIds,
-    }),
-  );
+      runningTurnIds: s.runningTurnIds,
+    });
+  });
 
-  const rows = computed<readonly TimelineRow[]>(() =>
-    groupStreamItemsToRows(allItems()),
-  );
+  const rows = computed<readonly TimelineRow[]>(() => {
+    const s = stream();
+    return groupStreamItemsToRowsSplit(s.tail, s.head);
+  });
 
   // Mark rows present at initial open as seen before `<List>` mounts its first cells, then
   // track live tail arrivals while suppressing history prepends and tab switches.

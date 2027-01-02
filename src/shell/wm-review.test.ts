@@ -13,7 +13,16 @@ import { createInteraction } from "@/runtime/interaction";
 import type { CorePort } from "@/runtime/host";
 
 import { createShellActions, endingTerminal, isEmptyDraftPanel } from "./actions";
-import { closeConfirm, getDockLayout, resetDockLayoutMemory, setCloseConfirm, setDockLayout } from "./state";
+import {
+  closeConfirm,
+  closeConfirmOptions,
+  getDockLayout,
+  getRightDockMeta,
+  registerPaneZoomRestore,
+  resetDockLayoutMemory,
+  setCloseConfirm,
+  setDockLayout,
+} from "./state";
 import {
   reconcileLayout,
   tabGroups,
@@ -358,5 +367,64 @@ describe("WM review findings", () => {
     setCloseConfirm(null);
     shell.closeNow([panel]);
     expect(killed).toEqual(["term-never-shown-7"]);
+  });
+
+  test("8. closePane with a terminal delays unzoom until confirmed and does not reopen empty right dock", () => {
+    resetDockLayoutMemory();
+    setCloseConfirm(null);
+    const store = createMockAitStore();
+    const baseDaemon = createMockDaemonClient();
+    const killed: string[] = [];
+    const daemon = {
+      ...baseDaemon,
+      forServer() {
+        return daemon;
+      },
+      terminals(workspaceId: string) {
+        const base = baseDaemon.terminals(workspaceId);
+        return {
+          ...base,
+          async kill(terminalId: string) {
+            killed.push(terminalId);
+          },
+        };
+      },
+    };
+    const registry = createPanelRegistry();
+    const ws = store.activeWorkspace()!;
+    let unzoomed = 0;
+    const stopZoom = registerPaneZoomRestore(ws.id, () => { unzoomed += 1; }, ws.serverId);
+    try {
+      store.openWorkspaceTarget({ kind: "terminal", terminalId: "term-right-1" }, "right");
+      setDockLayout(
+        ws.id,
+        {
+          center: { type: "tabs", panels: ["panel-agent-foundation"], activeIndex: 0 },
+          right: {
+            layout: { type: "tabs", panels: ["panel-terminal:term-right-1"], activeIndex: 0 },
+            size: 320,
+            open: true,
+          },
+        },
+        ws.serverId,
+      );
+      const shell = createShellActions(store, daemon, registry, () => "desktop");
+      shell.closePane("panel-terminal:term-right-1");
+      // Confirmation is pending: pane must not have been unzoomed yet (in case the user cancels).
+      expect(closeConfirm()?.map((p) => p.panelId)).toEqual(["panel-terminal:term-right-1"]);
+      expect(closeConfirmOptions()).toEqual({ closingPane: true });
+      expect(unzoomed).toBe(0);
+
+      // Confirming the dialog closes the pane, kills the terminal, unzooms, and keeps empty right dock closed.
+      const pending = closeConfirm()!;
+      const opts = closeConfirmOptions();
+      setCloseConfirm(null);
+      shell.closeNow(pending, opts);
+      expect(killed).toEqual(["term-right-1"]);
+      expect(unzoomed).toBe(1);
+      expect(getRightDockMeta(ws.id, ws.serverId).emptyOpen).toBe(false);
+    } finally {
+      stopZoom();
+    }
   });
 });
