@@ -288,6 +288,15 @@ describe("Item 7: AppearanceCard and shared host badge", () => {
   });
 });
 
+/** Looks a command up the way a pointer does: the sidebar's Search row, then the palette. */
+async function findCommand(app: Awaited<ReturnType<typeof open>>, title: string) {
+  await app.press("text:Search");
+  await app.waitFor("label:Command center");
+  await app.type("Search files and commands", title);
+  // The list has followed the query once a command it does not match is gone.
+  await app.waitUntil(() => app.count("text:Toggle settings") === 0);
+}
+
 describe("Item 10 & 11: Share entries in the shell", () => {
   const shell = () => open("entries.fixture.tsx", { width: 1360, height: 860, platform: "linux" });
   const offered = (app: Awaited<ReturnType<typeof shell>>) =>
@@ -302,10 +311,10 @@ describe("Item 10 & 11: Share entries in the shell", () => {
     await app.waitFor("Share ait-nsh");
     app.dispose();
 
-    const tabs = await shell();
-    await tabs.rightClick("text:UI Foundation Bootstrap >> nth=0");
-    expect(offered(tabs)).toBe(true);
-    tabs.dispose();
+    const session = await shell();
+    await findCommand(session, "Share agent");
+    expect(session.count("text:No results")).toBe(0);
+    session.dispose();
 
     const rows = await shell();
     await rows.rightClick("text:NSH UI Foundation");
@@ -321,11 +330,11 @@ describe("Item 10 & 11: Share entries in the shell", () => {
     expect(offered(app)).toBe(false);
     app.dispose();
 
-    const tabs = await shell();
-    await tabs.press("text:become guest");
-    await tabs.rightClick("text:UI Foundation Bootstrap >> nth=0");
-    expect(offered(tabs)).toBe(false);
-    tabs.dispose();
+    const session = await shell();
+    await session.press("text:become guest");
+    await findCommand(session, "Share agent");
+    await session.waitFor("text:No results");
+    session.dispose();
 
     const rows = await shell();
     await rows.press("text:become guest");
@@ -349,14 +358,17 @@ describe("writes a guest is not granted are not in the menus", () => {
     const workspace = (app: Awaited<ReturnType<typeof open>>) => app.rightClick("text:NSH UI Foundation");
     const project = (app: Awaited<ReturnType<typeof open>>) => app.press("label:Project actions for ait-nsh");
 
-    const owner = (await menuOf(false, workspace)) + (await menuOf(false, project));
-    const guest = (await menuOf(true, workspace)) + (await menuOf(true, project));
+    const ownerRow = await menuOf(false, workspace);
+    const guestRow = await menuOf(true, workspace);
+    const owner = ownerRow + (await menuOf(false, project));
+    const guest = guestRow + (await menuOf(true, project));
     for (const entry of ["Labels", "Mark as", "project plus", "Remove project"]) {
       expect([entry, owner.includes(entry)]).toEqual([entry, true]);
       expect([entry, guest.includes(entry)]).toEqual([entry, false]);
     }
-    expect(/^(Pin|Unpin)$/m.test(owner)).toBe(true);
-    expect(/^(Pin|Unpin)$/m.test(guest)).toBe(false);
+    // Pinning a project is the reader's own view; pinning a workspace writes to the Host.
+    expect(/^(Pin to top|Unpin)$/m.test(ownerRow)).toBe(true);
+    expect(/^(Pin to top|Unpin)$/m.test(guestRow)).toBe(false);
   });
 });
 
@@ -560,8 +572,8 @@ describe("Share entries send the Host's own keys", () => {
 
   test("session", async () => {
     const app = await shell();
-    await app.rightClick("text:UI Foundation Bootstrap >> nth=0");
-    await app.press("text:Share…");
+    await findCommand(app, "Share agent");
+    await app.press("text:Share agent");
     expect(await sentKey(app)).toContain('"resourceKind":"agent","resourceKey":"agent-foundation"');
     app.dispose();
   });
