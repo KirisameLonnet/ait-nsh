@@ -110,7 +110,7 @@ describe("AppSettingsPages real bindings", () => {
   test("Appearance omits Surface debug text and aligns the palette grid flush with other rows", async () => {
     const app = await open("app-prefs.fixture.tsx", {
       width: 900,
-      height: 820,
+      height: 1400,
       platform: "macos",
     });
     try {
@@ -130,6 +130,28 @@ describe("AppSettingsPages real bindings", () => {
 
       // Right edge of the palette grid aligns flush with the Import JSON button.
       expect(Math.abs(grid.x + grid.width - (importBtn.x + importBtn.width))).toBeLessThanOrEqual(2);
+
+      // Work details group: 4-way selector, live preview, Always expand reasoning (forced on in Verbose), Chat outline.
+      await app.waitFor("Work details");
+      await app.waitFor("id:work-details-preview");
+      await app.waitFor("Edited 2 files · Running npm test");
+      await app.waitFor("Always expand reasoning");
+      await app.waitFor("Chat outline");
+
+      await app.press("id:work-details-card >> Compact");
+      await app.waitFor("Edited 2 files, ran 1 command");
+      expect(app.texts().join("\n")).not.toContain("Checking auth flow before updating tests…");
+
+      await app.press("id:work-details-card >> Detailed");
+      await app.waitFor("Edited auth.ts");
+
+      await app.press("id:work-details-card >> Verbose");
+      await app.waitFor("Always on in Verbose mode");
+      expect(app.enabled("label:Always expand reasoning")).toBe(false);
+
+      await app.press("id:work-details-card >> Standard");
+      await app.waitFor("Edited 2 files · Running npm test");
+      expect(app.enabled("label:Always expand reasoning")).toBe(true);
     } finally {
       app.dispose();
     }

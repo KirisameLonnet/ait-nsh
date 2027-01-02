@@ -40,9 +40,14 @@ export const isNarrow = () =>
   horizontalSizeClass() === "compact" || (paneWidth() > 0 && paneWidth() < NARROW_WIDTH);
 
 /** A group of rows: one tint without a frame. */
-export function SettingsCard(props: { readonly class?: string; readonly children: JSX.Element }) {
+export function SettingsCard(props: {
+  readonly testID?: string;
+  readonly class?: string;
+  readonly children: JSX.Element;
+}) {
   return (
     <View
+      testID={props.testID}
       class={`rounded-2xl ${isNarrow() ? "bg-muted" : "bg-ait-card-header"} ${props.class ?? ""}`}
     >
       {props.children}

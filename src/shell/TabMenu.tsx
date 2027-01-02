@@ -2,10 +2,21 @@
 
 import { linkedSignal, View } from "nsh";
 
-import type { OpenWorkspacePanel } from "@/contracts";
+import {
+  AitStoreContext,
+  normalizeWorkDetailLevel,
+  WORK_DETAIL_LEVELS,
+  type OpenWorkspacePanel,
+} from "@/contracts";
 import { isReadOnly } from "@/panels/files";
 import { RenameTerminalDialog, shownTerminal, TerminalRenamePortContext } from "@/panels/terminal";
 import { copyText, IconEllipsis, IconPlus } from "@/sidebar";
+import {
+  resolveEffectiveWorkDetailLevel,
+  sessionWorkDetailOverride,
+  setSessionWorkDetailOverride,
+  WORK_DETAIL_LABELS,
+} from "@/stream";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,16 +42,24 @@ import {
   FileDiffIcon,
   FilesIcon,
   GlobeIcon,
+  Icon,
   Input,
   Menu,
   MenuContent,
   MenuGroupLabel,
   MenuItem,
+  menuItemGlyph,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
   MenuTrigger,
   PencilIcon,
   RotateCwIcon,
   Rows2Icon,
+  SlidersIcon,
   SquarePenIcon,
   SquareTerminalIcon,
   StickyNoteIcon,
@@ -119,8 +138,61 @@ export function resolveTabFilePaths(
   return { absolutePath, relativePath };
 }
 
-/** Desktop tab-bar `⋯` menu: matches upstream `WorkspacePaneToolbarActions` (Split right / Split down). */
+/** Temporary per-conversation Work details submenu for agent tab `⋯` menus. */
+export function WorkDetailsMenuSub(props: { readonly agentId: string }) {
+  const store = AitStoreContext();
+  const globalLevel = () => normalizeWorkDetailLevel(store.settings().toolDetailDensity);
+  const override = () => sessionWorkDetailOverride(props.agentId);
+  const effectiveLevel = () =>
+    resolveEffectiveWorkDetailLevel(props.agentId, store.settings().toolDetailDensity);
+
+  return (
+    <MenuSub>
+      <MenuSubTrigger
+        leading={
+          <Icon
+            icon={SlidersIcon}
+            size={menuItemGlyph().size}
+            tint={menuItemGlyph().tint}
+            class={menuItemGlyph().class}
+          />
+        }
+      >
+        {`Work details · ${WORK_DETAIL_LABELS[effectiveLevel()]}`}
+      </MenuSubTrigger>
+      <MenuSubContent>
+        <MenuRadioGroup
+          value={effectiveLevel()}
+          onValueChange={(next) => {
+            const level = normalizeWorkDetailLevel(next);
+            setSessionWorkDetailOverride(
+              props.agentId,
+              level === globalLevel() ? null : level,
+            );
+          }}
+        >
+          <Each of={WORK_DETAIL_LEVELS} key={(level) => level}>
+            {(level) => (
+              <MenuRadioItem value={level()}>{WORK_DETAIL_LABELS[level()]}</MenuRadioItem>
+            )}
+          </Each>
+        </MenuRadioGroup>
+        <If when={override() != null}>
+          <>
+            <MenuSeparator />
+            <MenuItem onSelect={() => setSessionWorkDetailOverride(props.agentId, null)}>
+              {`Use default (${WORK_DETAIL_LABELS[globalLevel()]})`}
+            </MenuItem>
+          </>
+        </If>
+      </MenuSubContent>
+    </MenuSub>
+  );
+}
+
+/** Desktop tab-bar `⋯` menu: split actions, plus temporary Work details switcher for agent tabs. */
 export function TabBarOverflowMenu(props: {
+  readonly agentId?: string;
   readonly onSplitRight: () => void;
   readonly onSplitDown: () => void;
 }) {
@@ -134,6 +206,14 @@ export function TabBarOverflowMenu(props: {
         tooltip={tooltipBubble("More actions")}
       />
       <MenuContent align="end" minWidth={220}>
+        <If when={props.agentId}>
+          {(id) => (
+            <>
+              <WorkDetailsMenuSub agentId={id()} />
+              <MenuSeparator />
+            </>
+          )}
+        </If>
         <MenuItem
           icon={Columns2Icon}
           onSelect={() => props.onSplitRight()}

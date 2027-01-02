@@ -60,7 +60,7 @@ import {
 
 import { notepadAvailable, useShell } from "./actions";
 import { panelTitle } from "./PanelHost";
-import { TabMenuItems } from "./TabMenu";
+import { TabMenuItems, WorkDetailsMenuSub } from "./TabMenu";
 import { reorderCenterTabs } from "./tab-order";
 import { explorerOpen, setDrawerOpen, setSwitcherOpen, switcherOpen } from "./state";
 
@@ -222,6 +222,10 @@ function OverflowMenu(props: {
 }) {
   const shell = useShell();
   const { store, daemon } = shell;
+  const activeAgentId = () => {
+    const panel = shell.currentPanel();
+    return panel?.target.kind === "agent" ? panel.target.agentId : undefined;
+  };
   const workspace = () => store.activeWorkspace();
   const scripts = () => {
     const ws = workspace();
@@ -244,6 +248,14 @@ function OverflowMenu(props: {
     <Menu open={props.open} onOpenChange={(open) => props.onOpenChange(open)}>
       <MenuAnchor x={props.anchorX} y={BUBBLE} />
       <MenuContent align="end" side="bottom" sideOffset={8} collisionPadding={16} minWidth={220}>
+        <If when={activeAgentId()}>
+          {(id) => (
+            <>
+              <WorkDetailsMenuSub agentId={id()} />
+              <MenuSeparator />
+            </>
+          )}
+        </If>
         <If when={scripts().length > 0}>
           <MenuSub>
             <MenuSubTrigger
@@ -363,6 +375,10 @@ function TabSwitcherSheet() {
   const done = () => setSwitcherOpen(false);
   const swipeGroup = createSwipeGroup();
   const listBounds = createScrollEdgeBounds();
+  const activeAgentId = () => {
+    const panel = shell.currentPanel();
+    return panel?.target.kind === "agent" ? panel.target.agentId : undefined;
+  };
   const workspace = () => store.activeWorkspace();
   const hostName = () => {
     const sid = workspace()?.serverId ?? store.activeServerId();
