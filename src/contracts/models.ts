@@ -265,10 +265,22 @@ export interface ProviderSpeedOption {
   readonly description?: string;
 }
 
+export interface ProviderModelConnection {
+  readonly id: string;
+  readonly name: string;
+  readonly remoteModelId: string;
+}
+
 export interface ProviderModelOption {
   readonly id: string;
   readonly providerId: string;
   readonly label: string;
+  readonly description?: string;
+  readonly aliases?: readonly string[];
+  readonly isDefault?: boolean;
+  readonly isSelectable?: boolean;
+  readonly defaultThinkingOptionId?: string;
+  readonly connection?: ProviderModelConnection;
   readonly contextWindow?: number;
   readonly supportsVision?: boolean;
   readonly supportsSpeedToggle?: boolean;
@@ -363,6 +375,8 @@ export interface ProviderDescriptor {
   /** The Host is still probing it: its models are not known yet. */
   readonly loading?: boolean;
   readonly models: readonly ProviderModelOption[];
+  /** Model ids checked by the user in Settings → Providers; empty/absent shows all models. */
+  readonly shownModels?: readonly string[];
   /** Draft-time features for the default model; live agents report theirs on `Agent.features`. */
   readonly features?: readonly AgentFeature[];
   /** The adapter predicts follow-up prompts after turns. */
@@ -405,6 +419,16 @@ export interface AgentContextUsage {
   readonly costUsd?: number;
 }
 
+export interface AgentOrchestrationModelFact {
+  readonly id: string;
+  readonly label?: string;
+}
+
+export interface AgentOrchestrationConfiguration {
+  readonly planner?: AgentOrchestrationModelFact;
+  readonly executor?: AgentOrchestrationModelFact;
+}
+
 export interface Agent {
   readonly id: string;
   readonly serverId: string;
@@ -416,6 +440,8 @@ export interface Agent {
   readonly modelId: string;
   /** The provider takes a model only when it creates the session, which has happened. */
   readonly modelLocked?: boolean;
+  /** Readonly planner/executor pairing reported by the host; absent means never guess. */
+  readonly orchestrationConfig?: AgentOrchestrationConfiguration;
   readonly thinkingOptionId?: string;
   readonly modeId: AgentModeId;
   readonly fastMode?: boolean;
