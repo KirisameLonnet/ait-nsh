@@ -73,3 +73,4 @@ export { AssistantReplyImage, type AssistantReplyImageProps, clearAssistantImage
 export { UserMessageImages, type UserMessageImagesProps, type UserImageAttachment } from "./UserMessageImages";
 export { QuotaFailureNotice, QuotaResumeCard, type QuotaResumeCardProps } from "./QuotaResumeCard";
 export { SelectionActionBar, type SelectionActionBarProps } from "./SelectionActionBar";
+export * from "./chat-outline";

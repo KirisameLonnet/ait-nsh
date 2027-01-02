@@ -1,0 +1,50 @@
+export {
+  type ActivePromptPublisher,
+  type ActivePromptSource,
+  type ChatOutlinePrompt,
+  type ChatOutlinePromptIndex,
+  computePreviewTop,
+  createActivePromptPublisher,
+  fallbackPromptsFromItems,
+  formatPromptPreview,
+  OUTLINE_MAGNIFY_RADIUS,
+  planTimelinePromptJump,
+  promptTickMagnification,
+  resolveActivePromptSeq,
+  shouldAcceptPromptIndexEpoch,
+  TIMELINE_JUMP_PAGE_SIZE,
+} from "./model";
+export {
+  type ChatOutlineHoverIntent,
+  createChatOutlineHoverIntent,
+  HORIZONTAL_TRANSIT_DISTANCE_PX,
+  INITIAL_ACTIVATION_DELAY_MS,
+  type PointerPoint,
+} from "./hover-intent";
+export {
+  type ChatOutlineController,
+  createChatOutline,
+  type CreateChatOutlineInput,
+} from "./use-chat-outline";
+export {
+  ACTIVE_PILL_WIDTH,
+  ChatOutlineRail,
+  type ChatOutlineRailProps,
+  createRailVisualStore,
+  MAGNIFIED_PILL_HEIGHT,
+  MAGNIFIED_PILL_WIDTH,
+  MIN_PANEL_WIDTH,
+  PILL_TRANSITION_MS,
+  PREVIEW_EDGE_MARGIN,
+  PREVIEW_GAP,
+  PREVIEW_HEIGHT,
+  PREVIEW_WIDTH,
+  RAIL_LEFT,
+  RAIL_WIDTH,
+  type RailVisualStore,
+  RESTING_PILL_HEIGHT,
+  RESTING_PILL_WIDTH,
+  SLOT_HEIGHT,
+  type TickVisualState,
+} from "./rail";
+export { ChatOutlineSheet, type ChatOutlineSheetProps } from "./sheet";

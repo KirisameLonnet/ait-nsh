@@ -41,6 +41,8 @@ export interface AgentStreamState {
   readonly loadingOlder?: boolean;
   /** The newest rows are not loaded (after a jump to an old message). */
   readonly hasNewer?: boolean;
+  /** Authoritative timeline epoch reported by the daemon, when known. */
+  readonly epoch?: string | null;
   /** Absent in mocks: ready. Tells "not loaded yet" and "failed" from an empty conversation. */
   readonly phase?: "loading" | "ready" | "catchingUp" | "failed";
   readonly error?: string;

@@ -151,6 +151,12 @@ const ANSWERS: Record<string, unknown> = {
     entries: 2,
     expiresAt: "2030-01-01T00:00:00.000Z",
   },
+  "agent.timeline.list_prompts.request": {
+    agentId: "a1",
+    epoch: "epoch-1",
+    prompts: [{ seq: 1, timestamp: "2026-01-01T00:00:00.000Z", preview: "hi" }],
+    error: null,
+  },
   "agent.history.get.request": {
     entries: [],
     pageInfo: { hasMore: false, nextCursor: null, prevCursor: null },
@@ -273,6 +279,7 @@ export function recordingCore() {
   const session = {
     timeline: () => ({
       revision: 1,
+      epoch: "epoch-1",
       phase: "ready" as const,
       hasOlder: false,
       loadingOlder: false,
@@ -290,6 +297,10 @@ export function recordingCore() {
       ],
     }),
     onTimeline: () => () => {},
+    revealPrompt: (epoch: string, seq: number) => {
+      calls.push(`revealPrompt:${epoch}:${seq}`);
+      return Promise.resolve("row1");
+    },
     screen: () => ({
       agent: null,
       queue: { owner: "host" as const, items: [], error: null },
@@ -402,6 +413,8 @@ export async function exerciseDaemon(client: DaemonClientPort): Promise<Set<stri
   await port.cancelAgent(a, { keepQueue: true });
   await port.rewindAgent(a, "t1", "both");
   await port.loadOlderStream(a);
+  await port.listAgentTimelinePrompts?.(a);
+  await port.jumpToTimelinePrompt?.(a, { epoch: "epoch-1", seq: 1 });
   await port.exportTimeline(a, { format: "markdown", scope: "conversation" });
   await port.cancelTimelineExport?.(a, "tok-exp", "dl-1");
   await port.listAgentHistory?.({ serverId: "s1", search: "hi", limit: 20 });

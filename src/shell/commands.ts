@@ -350,7 +350,7 @@ export function shellCommands(shell: ShellActions): readonly CommandDescriptor[]
       id: "stream.outline",
       title: "Toggle turn outline",
       category: "agent",
-      when: () => activeController() != null,
+      when: () => shell.mode() === "compact" && activeController() != null,
       run: () => activeController()?.toggleOutline(),
     },
     {

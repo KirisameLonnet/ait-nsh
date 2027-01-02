@@ -106,6 +106,7 @@ export interface HostFeatureFlags {
   readonly projectRemove?: boolean;
   readonly hostStats?: boolean;
   readonly agentTimelineExport?: boolean;
+  readonly agentTimelinePromptIndex?: boolean;
 }
 
 export interface HostRuntimeSnapshot {
@@ -537,10 +538,23 @@ export type MessageAuthor =
       readonly deviceName?: string;
     };
 
+export interface AgentTimelinePrompt {
+  readonly seq: number;
+  readonly timestamp: string;
+  readonly preview: string;
+}
+
+export interface AgentTimelinePromptIndex {
+  readonly epoch: string;
+  readonly prompts: readonly AgentTimelinePrompt[];
+}
+
 export interface StreamItemBase {
   readonly id: string;
   readonly turnId: string;
   readonly createdAt: number;
+  /** The daemon's timeline sequence number when persisted. */
+  readonly seq?: number;
 }
 
 export type StreamItem =

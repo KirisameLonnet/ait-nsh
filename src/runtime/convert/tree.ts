@@ -73,6 +73,7 @@ export function toFeatureFlags(features: readonly string[]): HostFeatureFlags {
     projectRemove: has("projectRemove"),
     hostStats: has("hostStats"),
     agentTimelineExport: has("agentTimelineExport"),
+    agentTimelinePromptIndex: has("agentTimelinePromptIndex"),
   };
 }
 
