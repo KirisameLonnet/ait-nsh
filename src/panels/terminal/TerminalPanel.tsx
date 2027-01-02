@@ -12,6 +12,7 @@ import {
   platform,
   signal,
   Text,
+  token,
   untracked,
   View,
 } from "nsh";
@@ -29,6 +30,7 @@ import {
   CopyIcon,
   errorMessage,
   ExternalLinkIcon,
+  formatPanelError,
   isReadOnly,
   SearchIcon,
 } from "@/panels/files";
@@ -45,6 +47,8 @@ import {
   DialogHeader,
   DialogTitle,
   PencilIcon,
+  Spinner,
+  tooltipBubble,
   Trash2Icon,
 } from "@/ui";
 
@@ -65,6 +69,8 @@ import { TerminalScreen } from "./TerminalScreen";
 const created = new Map<string, string>();
 const creating = signal(0);
 const createdHere = new Set<string>();
+/** Terminals created locally that have not yet appeared in a host `terminals.watch` list push. */
+const pendingListing = new Set<string>();
 
 /** The terminals this client's panels make: they already show where they were asked for. */
 export const ownTerminals = {
@@ -101,13 +107,22 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   const oscTitles = signal<Readonly<Record<string, string>>>({});
   const known = new Set<string>();
   let term: AitTerminalRef | undefined;
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
 
   const create = async (profile?: TerminalProfile) => {
     failure.set("");
     creating.update((count) => count + 1);
     try {
       const id = await terminals.create(profile);
+      if (disposed) {
+        void terminals.kill(id).catch(() => undefined);
+        return undefined;
+      }
       createdHere.add(id);
+      pendingListing.add(id);
       selected.set(id);
       return id;
     } catch (error) {
@@ -140,14 +155,17 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
       if (targetId === "main" || targetId === undefined) selected.set(ids[ids.length - 1]);
       // A tab kept from before its terminal ended never takes over another one; a shell we just
       // created may not have arrived in the list push yet.
-      else if (ids.includes(targetId) || createdHere.has(targetId)) selected.set(targetId);
-      else props.ctx.closeSelf();
+      else if (ids.includes(targetId) || pendingListing.has(targetId)) selected.set(targetId);
+      else {
+        createdHere.delete(targetId);
+        props.ctx.closeSelf();
+      }
       return;
     }
     const slot = `${serverId}|${workspaceId}|${targetId}`;
     const made = created.get(slot);
     if (made !== undefined) {
-      if (ids.includes(made) || createdHere.has(made)) {
+      if (ids.includes(made) || pendingListing.has(made)) {
         selected.set(made);
         store.replaceWorkspacePanel(
           workspaceId,
@@ -156,6 +174,8 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
           serverId,
         );
       } else {
+        created.delete(slot);
+        createdHere.delete(made);
         props.ctx.closeSelf();
       }
       return;
@@ -180,7 +200,10 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   const onList = (next: readonly TerminalSummary[]) => {
     const previous = untracked(() => list())?.map((one) => one.id) ?? [];
     const ids = next.map((one) => one.id);
-    ids.forEach((id) => known.add(id));
+    for (const id of ids) {
+      known.add(id);
+      pendingListing.delete(id);
+    }
     list.set(next);
     // Drop local optimistic overrides once the Host broadcasts the matching title or removes the terminal.
     const overrides = untracked(() => renamedTitles());
@@ -203,6 +226,7 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
       if (targetId === "main" || targetId === undefined) {
         selected.set(selectionAfter(current, previous, ids, known));
       } else if (ended) {
+        createdHere.delete(current);
         props.ctx.closeSelf();
       }
     }
@@ -301,7 +325,26 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
   return (
     <View class="min-h-0 flex-1 flex-col bg-background">
       <If when={failure()}>
-        <Text class="px-3 py-1 text-xs text-destructive">{failure()}</Text>
+        {() => {
+          const err = () => formatPanelError(failure());
+          return (
+            <View
+              tooltip={err().detail ? tooltipBubble(err().detail!) : undefined}
+              class="flex-row items-center gap-1.5 px-3 py-1"
+            >
+              <If when={err().isConnectionIssue}>
+                <Spinner diameter={10} tint={token("muted-foreground")} />
+              </If>
+              <Text
+                class={`min-w-0 flex-1 truncate text-xs ${
+                  err().isConnectionIssue ? "text-muted-foreground" : "text-destructive"
+                }`}
+              >
+                {err().summary}
+              </Text>
+            </View>
+          );
+        }}
       </If>
 
       <View class="relative min-h-0 flex-1 flex-col">

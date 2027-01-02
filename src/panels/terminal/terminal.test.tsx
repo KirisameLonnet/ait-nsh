@@ -90,6 +90,12 @@ describe("a tab of one terminal", () => {
       await app.press("list arrives");
       await app.waitFor("text:panel created-real-1");
       expect(app.shows("text:closed created-real-1")).toBe(false);
+      // Once the host listed it, if it exits while unmounted (workspace switch/reconnect), remounting closes the dead tab.
+      await app.press("list with created arrives");
+      await app.press("unmount tab");
+      await app.press("remount tab");
+      await app.press("list arrives");
+      await app.waitFor("text:closed created-real-1");
     } finally {
       app.dispose();
     }

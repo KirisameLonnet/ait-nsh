@@ -59,7 +59,13 @@ import {
   type MaterialVariant,
   normalizeMaterialConfig,
 } from "./material";
-import { IS_APPLE_PLATFORM, surfaceGateThemeSurfaces } from "./surface-gate";
+import {
+  IS_APPLE_PLATFORM,
+  isAppleOs,
+  prefersOpaqueSurface,
+  type SurfacePlatformContext,
+  surfaceGateThemeSurfaces,
+} from "./surface-gate";
 import {
   DEFAULT_SYNTAX_THEME_ID,
   isSyntaxThemeId,
@@ -182,11 +188,20 @@ export const allThemePresets = computed<readonly RegisteredThemePreset[]>(() => 
   ...customPresetsSig(),
 ]);
 
+/** Whether Material palettes should use opaque window-base contrast levels instead of system glass. */
+export function useOpaqueMaterialBase(
+  os: string = platform.os,
+  ctx?: Pick<SurfacePlatformContext, "reducedTransparency" | "highContrast">,
+): boolean {
+  return !isAppleOs(os) || prefersOpaqueSurface(ctx);
+}
+
 function resolveBusEffectivePreset(
   activeId: string,
   presets: readonly RegisteredThemePreset[],
 ): RegisteredThemePreset | undefined {
   const cfg = materialConfigSig();
+  const opaqueBase = useOpaqueMaterialBase();
   if (activeId === MATERIAL_CUSTOM_THEME_ID) {
     return buildMaterialThemePreset({
       id: MATERIAL_CUSTOM_THEME_ID,
@@ -194,7 +209,7 @@ function resolveBusEffectivePreset(
       seedHex: cfg.seedHex,
       variant: cfg.variant,
       contrast: cfg.contrast,
-      opaqueBase: !IS_APPLE_PLATFORM,
+      opaqueBase,
     });
   }
   const seedPreset = findMaterialSeedPreset(activeId);
@@ -205,7 +220,7 @@ function resolveBusEffectivePreset(
       seedHex: seedPreset.seedHex,
       variant: cfg.variant,
       contrast: cfg.contrast,
-      opaqueBase: !IS_APPLE_PLATFORM,
+      opaqueBase,
     });
   }
   return resolveEffectivePreset({

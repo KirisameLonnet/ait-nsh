@@ -210,6 +210,7 @@ export function WorkspaceHoverCardBody(props: WorkspaceHoverCardBodyProps) {
                 />
               </View>
               <Text
+                testID="hover-card-workspace-pr-title"
                 class={`min-w-0 flex-1 truncate text-xs ${prToneClass(pr().state)}`}
                 style={{ fontSize: 12, lineHeight: 16 }}
               >
@@ -219,8 +220,8 @@ export function WorkspaceHoverCardBody(props: WorkspaceHoverCardBodyProps) {
             <If when={Boolean(pr().checksSummary || (pr().checksStatus && pr().checksStatus !== "none"))}>
               <Text
                 testID="hover-card-workspace-pr-checks"
-                class={`pl-5 text-xs ${checksToneClass(pr().checksStatus)}`}
-                style={{ fontSize: 11, lineHeight: 15 }}
+                class={`text-xs ${checksToneClass(pr().checksStatus)}`}
+                style={{ marginLeft: 22, fontSize: 11, lineHeight: 15 }}
               >
                 {pr().checksSummary ?? `Checks ${pr().checksStatus}`}
               </Text>

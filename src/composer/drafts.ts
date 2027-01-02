@@ -14,31 +14,40 @@ const draftTexts = new Map<string, string>();
 const draftAttachmentCounts = new Map<string, number>();
 let sequence = 0;
 
+const draftCacheKey = (draftId: string, serverId?: string) =>
+  serverId ? `${serverId}::${draftId}` : draftId;
+
 /** Records the latest unsent text of a draft tab (used by layout close rules to detect empty drafts). */
-export function setDraftText(draftId: string, text: string): void {
-  if (text.trim().length > 0) draftTexts.set(draftId, text);
-  else draftTexts.delete(draftId);
+export function setDraftText(draftId: string, text: string, serverId?: string): void {
+  const key = draftCacheKey(draftId, serverId);
+  if (text.trim().length > 0) draftTexts.set(key, text);
+  else draftTexts.delete(key);
 }
 
 /** Records the latest core attachment count of a mounted draft tab. */
-export function setDraftAttachmentCount(draftId: string, count: number): void {
-  if (count > 0) draftAttachmentCounts.set(draftId, count);
-  else draftAttachmentCounts.delete(draftId);
+export function setDraftAttachmentCount(draftId: string, count: number, serverId?: string): void {
+  const key = draftCacheKey(draftId, serverId);
+  if (count > 0) draftAttachmentCounts.set(key, count);
+  else draftAttachmentCounts.delete(key);
 }
 
 /** True when `draftId` has non-whitespace unsent text. */
-export function hasDraftText(draftId: string): boolean {
-  return (draftTexts.get(draftId)?.trim().length ?? 0) > 0;
+export function hasDraftText(draftId: string, serverId?: string): boolean {
+  return (draftTexts.get(draftCacheKey(draftId, serverId))?.trim().length ?? 0) > 0;
 }
 
 /** True when `draftId` has any attachments in its mounted composer model. */
-export function hasDraftAttachments(draftId: string): boolean {
-  return (draftAttachmentCounts.get(draftId) ?? 0) > 0;
+export function hasDraftAttachments(draftId: string, serverId?: string): boolean {
+  return (draftAttachmentCounts.get(draftCacheKey(draftId, serverId)) ?? 0) > 0;
 }
 
-export function clearDraftText(draftId: string): void {
-  draftTexts.delete(draftId);
-  draftAttachmentCounts.delete(draftId);
+export function clearDraftText(draftId: string, serverId?: string): void {
+  draftTexts.delete(draftCacheKey(draftId, serverId));
+  draftAttachmentCounts.delete(draftCacheKey(draftId, serverId));
+  if (serverId) {
+    draftTexts.delete(draftId);
+    draftAttachmentCounts.delete(draftId);
+  }
 }
 
 /** The UI's attachment behind an attachment of the core. */

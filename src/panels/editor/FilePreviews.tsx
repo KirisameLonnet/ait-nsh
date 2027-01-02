@@ -1,6 +1,6 @@
-import { computed, Image, Scroll, signal, Text, View, WebView } from "nsh";
+import { colorScheme, computed, Image, Scroll, signal, Text, View, WebView } from "nsh";
 
-import type { FileConflictState } from "@/contracts";
+import { AitStoreContext, type FileConflictState } from "@/contracts";
 import {
   Button,
   Dialog,
@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   DiffView,
+  frontMatterTableStyles,
   ImageViewer,
   TextView,
 } from "@/ui";
@@ -127,25 +128,30 @@ export function buildConflictPatch(path: string, diskText: string, localText: st
 }
 
 export function MarkdownPreview(props: { markdown: string }) {
+  const store = AitStoreContext();
   const parsed = computed(() => parseMarkdownFrontMatter(props.markdown));
+  const fmStyles = computed(() => {
+    const settings = store.settings();
+    return frontMatterTableStyles({
+      bodyFontSize: settings.bodyFontSize,
+      uiFontSize: settings.uiFontSize,
+      dark: colorScheme() === "dark",
+    });
+  });
   return (
     <Scroll class="min-h-0 flex-1" contentClass="px-6 py-5">
       <View class="w-full max-w-[760px] self-center gap-4">
         <If when={parsed().frontMatter.length > 0}>
-          <View class="overflow-hidden rounded-lg border border-border">
+          <View testID="markdown-frontmatter-table" style={fmStyles().container}>
             <Each of={parsed().frontMatter} key={(row) => row.key}>
               {(row, index) => (
-                <View class={`flex-row items-stretch ${index() > 0 ? "border-t border-border" : ""}`}>
-                  <View class="w-40 bg-muted px-3 py-2">
-                    <Text class="font-mono text-xs text-muted-foreground">
-                      {row().key}
-                    </Text>
-                  </View>
-                  <View class="min-w-0 flex-1 px-3 py-2">
-                    <Text class="text-xs text-foreground">
-                      {row().value}
-                    </Text>
-                  </View>
+                <View style={fmStyles().row(index())}>
+                  <Text style={fmStyles().keyText}>
+                    {row().key}
+                  </Text>
+                  <Text style={fmStyles().valueText}>
+                    {row().value}
+                  </Text>
                 </View>
               )}
             </Each>

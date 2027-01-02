@@ -5,6 +5,21 @@
 - Long popovers scroll within the available window space. Menu actions and compact settings
   choices wrap at large text sizes.
 
+- Session import can filter by provider and preview reasoning and task lists. Task cards keep approval
+  actions together at smaller widths.
+
+- Markdown tables use lighter headers, follow text size settings and scroll within the reading column.
+
+- Exited terminals close reliably. Canceling a pane close keeps the pane zoomed, and drafts stay
+  separate across hosts. Long conversations reuse cached history while a reply streams.
+- Popup edges follow the menu color. Apple window backgrounds honor Reduce Transparency.
+
+- Select, copy and quote text across messages, including messages outside the visible area.
+- Workspace panels show a brief reconnecting message and keep the first row visible.
+
+- File reads show the original line numbers. Short edits and writes take less space, and expanding a
+  clipped file path shows the full path. Pull request checks align with the workspace title.
+
 - New conversations show the selected provider's permission modes and send the chosen mode with the
   first message. Switching providers clears the previous permission choice.
 - The model picker gives model names and versions their own line. Thinking options wrap on smaller

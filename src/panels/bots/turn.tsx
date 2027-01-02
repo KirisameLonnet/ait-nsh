@@ -1,9 +1,8 @@
 // One exchange: the prompt, or for a wake turn what started it, then the Bot's reply.
 
 import { Text, token, View } from "nsh";
-import { TextView } from "nsh/base";
 
-import { WorkingDot } from "@/ui";
+import { TextView, WorkingDot } from "@/ui";
 
 import { ErrorText, Hint } from "./common";
 import { copy } from "./copy";

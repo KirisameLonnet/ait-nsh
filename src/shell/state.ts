@@ -61,7 +61,12 @@ const activePanelsSig = signal<Readonly<Record<string, string | null>>>({});
 const anchorSig = signal<ScopedAnchor | null>(null);
 const renameAgentSig = signal<{ id: string; title: string; serverId?: string } | null>(null);
 const renameTerminalSig = signal<{ id: string; title: string; serverId: string } | null>(null);
+export interface CloseConfirmOptions {
+  readonly closingPane?: boolean;
+}
+
 const closeConfirmSig = signal<readonly OpenWorkspacePanel[] | null>(null);
+const closeConfirmOptionsSig = signal<CloseConfirmOptions | undefined>(undefined);
 const statusItemsSig = signal<readonly StatusItemId[]>(DEFAULT_STATUS_ITEMS);
 
 const terminalFocusSig = signal(false);
@@ -112,6 +117,7 @@ export const anchorPanelId = () => anchorSig()?.panelId ?? null;
 export const renameAgent = () => renameAgentSig();
 export const renameTerminal = () => renameTerminalSig();
 export const closeConfirm = () => closeConfirmSig();
+export const closeConfirmOptions = () => closeConfirmOptionsSig();
 export const statusItems = () => statusItemsSig();
 
 export const setSidebarVisible = (visible: boolean) => sidebarVisibleSig.set(visible);
@@ -148,8 +154,13 @@ export const setRenameAgent = (
 export const setRenameTerminal = (
   terminal: { id: string; title: string; serverId: string } | null,
 ) => renameTerminalSig.set(terminal);
-export const setCloseConfirm = (panels: readonly OpenWorkspacePanel[] | null) =>
+export const setCloseConfirm = (
+  panels: readonly OpenWorkspacePanel[] | null,
+  options?: CloseConfirmOptions,
+) => {
   closeConfirmSig.set(panels);
+  closeConfirmOptionsSig.set(panels ? options : undefined);
+};
 
 export function clampSidebarWidth(width: number): number {
   if (!Number.isFinite(width)) return DEFAULT_SIDEBAR_WIDTH;

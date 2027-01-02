@@ -9,8 +9,8 @@ import {
   type PanelRenderContext,
 } from "@/contracts";
 import { FileEditor, UnavailablePreview } from "@/panels/editor";
-import { errorMessage, joinPath } from "@/panels/files";
-import { Button, Spinner } from "@/ui";
+import { formatPanelError, joinPath } from "@/panels/files";
+import { Button, Spinner, tooltipBubble } from "@/ui";
 
 export function NotebookPanel(props: { ctx: PanelRenderContext }) {
   const store = AitStoreContext();
@@ -56,7 +56,20 @@ export function NotebookPanel(props: { ctx: PanelRenderContext }) {
                 </View>
               }
             >
-              <Text class="text-center text-sm text-muted-foreground">{errorMessage(notepad.error())}</Text>
+              {() => {
+                const err = () => formatPanelError(notepad.error());
+                return (
+                  <View
+                    tooltip={err().detail ? tooltipBubble(err().detail!) : undefined}
+                    class="flex-row items-center gap-1.5"
+                  >
+                    <If when={err().isConnectionIssue}>
+                      <Spinner diameter={12} tint={token("muted-foreground")} />
+                    </If>
+                    <Text class="text-center text-sm text-muted-foreground">{err().summary}</Text>
+                  </View>
+                );
+              }}
               <Button size="sm" variant="ghost" onPress={() => notepad.refetch()}>
                 Retry
               </Button>

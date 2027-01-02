@@ -20,6 +20,8 @@ export interface OverflowTextProps {
   readonly testID?: string;
   /** Called whenever the measured natural single-line width of `text` changes. */
   readonly onNaturalWidth?: (width: number) => void;
+  /** Called whenever the text's overflow (truncated) state changes. */
+  readonly onOverflowChange?: (overflows: boolean) => void;
   readonly class?: string;
   readonly style?: TextStyle;
   /** Plays one gentle scroll pass when text overflows and `reduceMotion()` is false. Default `true`. */
@@ -125,6 +127,14 @@ export function OverflowText(props: OverflowTextProps) {
   const fadeWidth = () => props.fadeWidth ?? 18;
   const distance = () => overflowDistance(contentWidth(), containerWidth());
   const overflows = () => distance() > 1;
+  let lastNotifiedOverflow: boolean | null = null;
+  const notifyOverflow = (cw: number, boxW: number) => {
+    const next = overflowDistance(cw, boxW) > 1;
+    if (next !== lastNotifiedOverflow) {
+      lastNotifiedOverflow = next;
+      props.onOverflowChange?.(next);
+    }
+  };
   const useMask = () => props.bare === true || SUPPORTS_MASK_IMAGE;
   const fadeBg = () => String(token(props.surfaceToken ?? "card"));
   const triggerMode = () => props.trigger ?? "hover";
@@ -245,7 +255,10 @@ export function OverflowText(props: OverflowTextProps) {
       onBlur={triggerMode() === "hover" ? () => engaged.set(false) : undefined}
       onLayout={(e) => {
         const w = Math.round(e.bounds.size.width);
-        if (w > 0 && w !== containerWidth()) containerWidth.set(w);
+        if (w > 0 && w !== containerWidth()) {
+          containerWidth.set(w);
+          notifyOverflow(contentWidth(), w);
+        }
       }}
     >
       <View
@@ -272,6 +285,7 @@ export function OverflowText(props: OverflowTextProps) {
             if (w > 0 && w !== contentWidth()) {
               contentWidth.set(w);
               props.onNaturalWidth?.(w);
+              notifyOverflow(w, containerWidth());
             }
           }}
         >

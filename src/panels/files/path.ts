@@ -51,3 +51,52 @@ export function formatBytes(bytes: number): string {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+const CONNECTION_ERROR_CODES = new Set([
+  "core_connection_lost",
+  "core_offline",
+  "core_timeout",
+]);
+
+const CONNECTION_ERROR_PATTERNS: readonly RegExp[] = [
+  /daemon connection closed/i,
+  /hub session\b.*\b(?:closed|not accepted|could not be opened|redirect failed|unexpected|full)/i,
+  /\b(?:connection closed|connection lost|connection refused|socket closed|broken pipe|econnreset|econnrefused|not connected|host offline|host temporarily unreachable)\b/i,
+];
+
+/** Whether `error` represents a transient host/daemon transport disconnection. */
+export function isConnectionError(error: unknown): boolean {
+  if (typeof error === "object" && error !== null) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && CONNECTION_ERROR_CODES.has(code)) return true;
+  }
+  const msg = errorMessage(error);
+  return CONNECTION_ERROR_PATTERNS.some((pattern) => pattern.test(msg));
+}
+
+export interface HumanizedPanelError {
+  /** Short, user-facing status message (e.g. `"Reconnecting…"`). */
+  readonly summary: string;
+  /** Technical reason for hover tooltips when `summary` replaces raw transport text. */
+  readonly detail?: string;
+  readonly isConnectionIssue: boolean;
+}
+
+/**
+ * Formats an error for workspace content panels: hides raw WebSocket/Hub disconnect text
+ * behind a calm `"Reconnecting…"` message while keeping the full technical detail for tooltips.
+ */
+export function formatPanelError(error: unknown): HumanizedPanelError {
+  const raw = errorMessage(error).trim();
+  if (isConnectionError(error)) {
+    return {
+      summary: "Reconnecting…",
+      detail: raw || undefined,
+      isConnectionIssue: true,
+    };
+  }
+  return {
+    summary: raw || "Something went wrong",
+    isConnectionIssue: false,
+  };
+}

@@ -32,6 +32,7 @@ import {
   type DisclosureMotionState,
 } from "./stream-disclosure-motion";
 import { formatDurationMs } from "./ThinkingTrace";
+import { StreamSelectionContext } from "./stream-selection";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -108,6 +109,7 @@ export function TurnChangesCard(props: TurnChangesCardProps) {
   return (
     <If when={fileCount() > 0}>
       <View
+        style={{ userSelect: "none" }}
         class={
           isMobileLayout()
             ? "rounded-2xl bg-muted/35 overflow-hidden"
@@ -245,12 +247,14 @@ export interface LiveElapsedProps {
  * Live ticking elapsed timer while a turn is running.
  */
 export function LiveElapsed(props: LiveElapsedProps) {
+  const streamSelection = StreamSelectionContext();
   const nowSig = signal(Date.now());
 
   effect(() => {
     const start = props.startedAt;
     void start;
     const timer = setInterval(() => {
+      if (streamSelection?.isActive()) return;
       nowSig.set(Date.now());
     }, 250);
     cleanup(() => clearInterval(timer));
@@ -381,7 +385,7 @@ export function TurnFooter(props: TurnFooterProps) {
     <If
       when={props.streaming}
       else={
-        <View class={`flex-row items-center ${iconActionGap()}`}>
+        <View class={`flex-row items-center ${iconActionGap()}`} style={{ userSelect: "none" }}>
           <IconAction
             icon={copiedSig() ? CheckIcon : CopyIcon}
             label={copiedSig() ? "Copied" : "Copy message"}
@@ -420,7 +424,7 @@ export function TurnFooter(props: TurnFooterProps) {
         </View>
       }
     >
-      <View class={`flex-row items-center ${iconActionGap()}`}>
+      <View class={`flex-row items-center ${iconActionGap()}`} style={{ userSelect: "none" }}>
         <View class="flex-row items-center gap-2">
           <WorkingDot />
           <LiveElapsed startedAt={props.startedAt} />

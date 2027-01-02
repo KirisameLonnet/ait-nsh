@@ -23,6 +23,7 @@ const store = createMockAitStore();
 const workspace = store.workspaces()[0]!;
 const base = createMockDaemonClient();
 const closed = signal<readonly string[]>([]);
+const hidden = signal(false);
 const target = signal<string | null>(null);
 const shouldFailCreate = signal(true);
 let publish: ((items: readonly TerminalSummary[]) => void) | undefined;
@@ -68,6 +69,7 @@ const context = (panel: OpenWorkspacePanel) =>
   }) as PanelRenderContext;
 
 const currentPanel = () => {
+  if (hidden()) return null;
   const terminalId = target();
   if (terminalId == null) return null;
   return panelFor(terminalId);
@@ -105,6 +107,18 @@ mount(() => (
               open created
             </Text>
             <Text onPress={() => publish?.(scripts)}>list arrives</Text>
+            <Text
+              onPress={() =>
+                publish?.([
+                  ...scripts,
+                  { id: "created-real-1", name: "Shell", title: "Shell" },
+                ])
+              }
+            >
+              list with created arrives
+            </Text>
+            <Text onPress={() => hidden.set(true)}>unmount tab</Text>
+            <Text onPress={() => hidden.set(false)}>remount tab</Text>
             <Text>{`shown ${shown()}`}</Text>
             <Text>{`panel ${openTargetId()}`}</Text>
             <Text>{`closed ${closed().join(",")}`}</Text>

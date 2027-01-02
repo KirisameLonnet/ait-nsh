@@ -119,6 +119,36 @@ export function TaskCard(props: TaskCardProps) {
   const hostLine = () =>
     [props.task.hostLabel, props.online ? undefined : "Offline"].filter(Boolean).join(" · ");
   const hasInlineActions = () => allowed().stop || allowed().markRead;
+  const hasApprovalRow = () => allowed().approve && props.task.permissions.length > 0;
+
+  const inlineActionButtons = () => (
+    <View class="flex-row flex-wrap items-center gap-1.5">
+      <If when={allowed().stop}>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={IconStop}
+          accessibilityLabel="Stop"
+          disabled={busy()}
+          onPress={() => void props.operations.run(props.task, "stop")}
+        >
+          Stop
+        </Button>
+      </If>
+      <If when={allowed().markRead}>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={IconCheck}
+          accessibilityLabel="Mark as reviewed"
+          disabled={busy()}
+          onPress={() => void props.operations.run(props.task, "markRead")}
+        >
+          Mark as reviewed
+        </Button>
+      </If>
+    </View>
+  );
 
   return (
     <View
@@ -234,38 +264,12 @@ export function TaskCard(props: TaskCardProps) {
           port={props.port}
           serverId={props.task.serverId}
           agentId={props.task.agentId}
+          leadingActions={hasInlineActions() ? inlineActionButtons() : undefined}
           onViewSession={() => props.onOpen(props.task)}
         />
       </If>
 
-      <If when={hasInlineActions()}>
-        <View class="flex-row flex-wrap items-center gap-1.5">
-          <If when={allowed().stop}>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={IconStop}
-              accessibilityLabel="Stop"
-              disabled={busy()}
-              onPress={() => void props.operations.run(props.task, "stop")}
-            >
-              Stop
-            </Button>
-          </If>
-          <If when={allowed().markRead}>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={IconCheck}
-              accessibilityLabel="Mark as reviewed"
-              disabled={busy()}
-              onPress={() => void props.operations.run(props.task, "markRead")}
-            >
-              Mark as reviewed
-            </Button>
-          </If>
-        </View>
-      </If>
+      <If when={hasInlineActions() && !hasApprovalRow()}>{inlineActionButtons()}</If>
 
       <If when={props.operations.error(props.task.key)}>
         {(message) => <Text class="text-xs text-destructive">{message()}</Text>}

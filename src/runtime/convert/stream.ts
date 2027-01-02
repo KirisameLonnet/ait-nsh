@@ -344,30 +344,110 @@ function standaloneTurnChanges(row: TimelineRow, turnId: string): StreamItem | n
   return item;
 }
 
-export function toStreamState(snapshot: {
-  rows: readonly TimelineRow[];
-  epoch?: string | null;
-  hasOlder: boolean;
-  loadingOlder: boolean;
-  hasNewer?: boolean;
-  phase: NonNullable<AgentStreamState["phase"]>;
-  error: { message: string } | null;
-}): AgentStreamState {
-  const tail: StreamItem[] = [];
+export interface StreamSnapshotInput {
+  readonly rows: readonly TimelineRow[];
+  readonly epoch?: string | null;
+  readonly hasOlder: boolean;
+  readonly loadingOlder: boolean;
+  readonly hasNewer?: boolean;
+  readonly phase: NonNullable<AgentStreamState["phase"]>;
+  readonly error: { message: string } | null;
+}
+
+interface LastAnswer {
+  readonly lane: "tail" | "head";
+  readonly index: number;
+  readonly turnId: string;
+  readonly explicitTurnId: string;
+  readonly segmentKey: string;
+}
+
+interface PendingChanges {
+  readonly lane: "tail" | "head";
+  readonly index: number;
+  readonly row: TimelineRow;
+}
+
+interface PrefixCheckpoint {
+  readonly snapshot: StreamSnapshotInput;
+  readonly rows: readonly TimelineRow[];
+  readonly prefixCount: number;
+  readonly tail: readonly StreamItem[];
+  readonly last: LastAnswer | undefined;
+  readonly pendingChanges: PendingChanges | undefined;
+  readonly segmentKey: string;
+  readonly segmentExplicitTurnId: string;
+  readonly runningTurnIds: readonly string[];
+}
+
+function projectStreamSnapshot(
+  snapshot: StreamSnapshotInput,
+  checkpoint: PrefixCheckpoint | null,
+  reuseCheckpoint: boolean,
+): { state: AgentStreamState; checkpoint: PrefixCheckpoint } {
+  let tail: StreamItem[] = reuseCheckpoint && checkpoint ? (checkpoint.tail as StreamItem[]) : [];
+  let tailShared = reuseCheckpoint && checkpoint != null;
   const head: StreamItem[] = [];
-  let last:
-    | { list: StreamItem[]; index: number; turnId: string; explicitTurnId: string; segmentKey: string }
-    | undefined;
-  let pendingChanges: { list: StreamItem[]; index: number; row: TimelineRow } | undefined;
-  let segmentKey = "";
-  let segmentExplicitTurnId = "";
-  const runningTurnIds: string[] = [];
-  for (const row of snapshot.rows) {
+  let last: LastAnswer | undefined = reuseCheckpoint && checkpoint ? checkpoint.last : undefined;
+  let pendingChanges: PendingChanges | undefined =
+    reuseCheckpoint && checkpoint ? checkpoint.pendingChanges : undefined;
+  let segmentKey = reuseCheckpoint && checkpoint ? checkpoint.segmentKey : "";
+  let segmentExplicitTurnId =
+    reuseCheckpoint && checkpoint ? checkpoint.segmentExplicitTurnId : "";
+  let runningTurnIds: string[] =
+    reuseCheckpoint && checkpoint ? (checkpoint.runningTurnIds as string[]) : [];
+  let runningShared = reuseCheckpoint && checkpoint != null;
+
+  const mutableTail = (): StreamItem[] => {
+    if (tailShared) {
+      tail = tail.slice();
+      tailShared = false;
+    }
+    return tail;
+  };
+
+  const mutableRunning = (): string[] => {
+    if (runningShared) {
+      runningTurnIds = runningTurnIds.slice();
+      runningShared = false;
+    }
+    return runningTurnIds;
+  };
+
+  let nextCheckpoint: PrefixCheckpoint | null = null;
+  let sawHead = false;
+  const startIndex = reuseCheckpoint && checkpoint ? checkpoint.prefixCount : 0;
+
+  for (let i = startIndex; i < snapshot.rows.length; i++) {
+    const row = snapshot.rows[i]!;
+    if (!sawHead && row.lane === "head") {
+      sawHead = true;
+      nextCheckpoint = {
+        snapshot,
+        rows: snapshot.rows,
+        prefixCount: i,
+        tail,
+        last,
+        pendingChanges,
+        segmentKey,
+        segmentExplicitTurnId,
+        runningTurnIds,
+      };
+      tailShared = true;
+      runningShared = true;
+    }
+
     if (row.body.kind === "turn_footer") {
       const footerTurnId = row.turnId || segmentKey;
-      if (row.body.running && footerTurnId) runningTurnIds.push(footerTurnId);
+      if (row.body.running && footerTurnId) mutableRunning().push(footerTurnId);
       if (last && (last.turnId === footerTurnId || (!row.turnId && last.segmentKey === segmentKey))) {
-        last.list[last.index] = withFooter(last.list[last.index]!, row);
+        if (last.lane === "tail") {
+          const prev = tail[last.index]!;
+          const next = withFooter(prev, row);
+          if (next !== prev) mutableTail()[last.index] = next;
+        } else {
+          head[last.index] = withFooter(head[last.index]!, row);
+        }
       }
       continue;
     }
@@ -376,13 +456,20 @@ export function toStreamState(snapshot: {
       const sameTurn =
         !rowTurnId || !segmentExplicitTurnId || segmentExplicitTurnId === rowTurnId;
       if (last && sameTurn && (!rowTurnId || !last.explicitTurnId || last.explicitTurnId === rowTurnId)) {
-        last.list[last.index] = withChanges(last.list[last.index]!, row);
+        if (last.lane === "tail") {
+          const prev = tail[last.index]!;
+          const next = withChanges(prev, row);
+          if (next !== prev) mutableTail()[last.index] = next;
+        } else {
+          head[last.index] = withChanges(head[last.index]!, row);
+        }
       } else {
         const card = standaloneTurnChanges(row, rowTurnId || (sameTurn ? segmentKey : row.id));
         if (card) {
-          const into = row.lane === "head" ? head : tail;
+          const intoLane: "tail" | "head" = row.lane === "head" ? "head" : "tail";
+          const into = intoLane === "head" ? head : mutableTail();
           into.push(card);
-          if (sameTurn) pendingChanges = { list: into, index: into.length - 1, row };
+          if (sameTurn) pendingChanges = { lane: intoLane, index: into.length - 1, row };
         }
       }
       continue;
@@ -403,15 +490,17 @@ export function toStreamState(snapshot: {
       segmentExplicitTurnId = rowTurnId;
     }
     const item = rowTurnId ? rawItem : withTurnKey(rawItem, segmentKey);
-    const into = row.lane === "head" ? head : tail;
+    const intoLane: "tail" | "head" = row.lane === "head" ? "head" : "tail";
     if (item.kind === "assistant_message" && pendingChanges) {
       // Fold an earlier turn-changes card in the same response onto the assistant message.
-      pendingChanges.list.splice(pendingChanges.index, 1);
+      const pendingList = pendingChanges.lane === "tail" ? mutableTail() : head;
+      pendingList.splice(pendingChanges.index, 1);
       const attached = withChanges(item, pendingChanges.row);
       pendingChanges = undefined;
+      const into = intoLane === "head" ? head : mutableTail();
       into.push(attached);
       last = {
-        list: into,
+        lane: intoLane,
         index: into.length - 1,
         turnId: attached.turnId,
         explicitTurnId: rowTurnId,
@@ -419,10 +508,11 @@ export function toStreamState(snapshot: {
       };
       continue;
     }
+    const into = intoLane === "head" ? head : mutableTail();
     into.push(item);
     if (item.kind === "assistant_message") {
       last = {
-        list: into,
+        lane: intoLane,
         index: into.length - 1,
         turnId: item.turnId,
         explicitTurnId: rowTurnId,
@@ -430,17 +520,72 @@ export function toStreamState(snapshot: {
       };
     }
   }
+
+  if (!nextCheckpoint) {
+    nextCheckpoint = {
+      snapshot,
+      rows: snapshot.rows,
+      prefixCount: snapshot.rows.length,
+      tail,
+      last,
+      pendingChanges,
+      segmentKey,
+      segmentExplicitTurnId,
+      runningTurnIds,
+    };
+  }
+
   return {
-    tail,
-    head,
-    epoch: snapshot.epoch ?? null,
-    hasOlder: snapshot.hasOlder,
-    loadingOlder: snapshot.loadingOlder,
-    hasNewer: snapshot.hasNewer,
-    phase: snapshot.phase,
-    error: snapshot.error?.message,
-    runningTurnIds,
+    checkpoint: nextCheckpoint,
+    state: {
+      tail,
+      head,
+      epoch: snapshot.epoch ?? null,
+      hasOlder: snapshot.hasOlder,
+      loadingOlder: snapshot.loadingOlder,
+      hasNewer: snapshot.hasNewer,
+      phase: snapshot.phase,
+      error: snapshot.error?.message,
+      runningTurnIds,
+    },
   };
+}
+
+/**
+ * Stateful timeline-to-stream projector for a live agent: preserves the settled `tail` array
+ * reference across streaming `head` patches so downstream grouping and turn-state caches stay O(1).
+ */
+export function createStreamProjector(): (
+  snapshot: StreamSnapshotInput,
+  changedFromIndex?: number,
+) => AgentStreamState {
+  let checkpoint: PrefixCheckpoint | null = null;
+  let prevSnapshot: StreamSnapshotInput | null = null;
+
+  return (snapshot, changedFromIndex) => {
+    let reuse = false;
+    if (checkpoint && checkpoint.prefixCount <= snapshot.rows.length) {
+      if (changedFromIndex !== undefined && prevSnapshot === checkpoint.snapshot) {
+        reuse = changedFromIndex >= checkpoint.prefixCount;
+      } else {
+        reuse = true;
+        for (let i = 0; i < checkpoint.prefixCount; i++) {
+          if (snapshot.rows[i] !== checkpoint.rows[i]) {
+            reuse = false;
+            break;
+          }
+        }
+      }
+    }
+    const result = projectStreamSnapshot(snapshot, checkpoint, reuse);
+    checkpoint = result.checkpoint;
+    prevSnapshot = snapshot;
+    return result.state;
+  };
+}
+
+export function toStreamState(snapshot: StreamSnapshotInput): AgentStreamState {
+  return projectStreamSnapshot(snapshot, null, false).state;
 }
 
 const COMMAND_KEYS = ["command", "cwd", "threadId", "turnId", "itemId"];

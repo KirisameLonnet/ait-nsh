@@ -3,10 +3,11 @@
 
 import { batch, computed, effect, Scroll, signal, Text, token, View } from "nsh";
 
-import { diffRevision } from "@/panels/files";
+import { diffRevision, formatPanelError } from "@/panels/files";
 import {
   Button,
   Spinner,
+  tooltipBubble,
   Icon,
   ChevronRightIcon,
   ChevronDownIcon,
@@ -115,16 +116,33 @@ export function CommitsSection(props: {
             </If>
 
             <If when={error()}>
-              {(msg) => (
-                <View class="gap-2 px-3 py-2">
-                  <Text class="text-xs text-destructive">{msg()}</Text>
-                  <View class="flex-row">
-                    <Button size="sm" variant="ghost" onPress={() => void load()}>
-                      Retry
-                    </Button>
+              {(msg) => {
+                const err = () => formatPanelError(msg());
+                return (
+                  <View class="gap-2 px-3 py-2">
+                    <View
+                      tooltip={err().detail ? tooltipBubble(err().detail!) : undefined}
+                      class="flex-row items-center gap-1.5"
+                    >
+                      <If when={err().isConnectionIssue}>
+                        <Spinner diameter={10} tint={token("muted-foreground")} />
+                      </If>
+                      <Text
+                        class={`min-w-0 flex-1 text-xs ${
+                          err().isConnectionIssue ? "text-muted-foreground" : "text-destructive"
+                        }`}
+                      >
+                        {err().summary}
+                      </Text>
+                    </View>
+                    <View class="flex-row">
+                      <Button size="sm" variant="ghost" onPress={() => void load()}>
+                        Retry
+                      </Button>
+                    </View>
                   </View>
-                </View>
-              )}
+                );
+              }}
             </If>
 
             <If when={loaded() && !error() && workspaceCommits().length === 0}>

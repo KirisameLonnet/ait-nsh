@@ -1039,8 +1039,8 @@ export function ModelBrowser(props: ModelBrowserProps) {
               </If>
             </View>
           </Scroll>
-          <ScrollEdgeFade edge="top" floating surfaceToken="popover" active={!scrollBounds.atTop()} />
-          <ScrollEdgeFade edge="bottom" floating surfaceToken="popover" active={!scrollBounds.atBottom()} />
+          <ScrollEdgeFade edge="top" floating surfaceToken="menu" active={!scrollBounds.atTop()} />
+          <ScrollEdgeFade edge="bottom" floating surfaceToken="menu" active={!scrollBounds.atBottom()} />
         </View>
       </If>
     </View>

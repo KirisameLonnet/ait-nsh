@@ -3,11 +3,19 @@ import { describe, expect, test } from "nsh/test";
 import { applyTimeline, applyTree } from "./bind";
 import { toSchedule, toUsage } from "./convert/catalog";
 import { findTurnDiffInRows, readTurnSnapshot, snapshotDiff, toDiffResult, turnDiff } from "./convert/diff";
-import { toPermission, toStreamState, toToolDetail } from "./convert/stream";
+import { createStreamProjector, toPermission, toStreamState, toToolDetail } from "./convert/stream";
 import { toAgent, toAgentStatus, toFeatureFlags, toMetrics, toSubagent, toWorkspace } from "./convert/tree";
 import { gitRequest } from "./daemon-workspace";
 import { agentView, sampleTree } from "./testing";
-import { computeTurnStates, projectWorkGroup, turnStateFor } from "../stream/work-details";
+import {
+  computeTurnStates,
+  computeTurnStatesSplit,
+  groupStreamItemsToRows,
+  groupStreamItemsToRowsSplit,
+  latestTurnStartedAtSplit,
+  projectWorkGroup,
+  turnStateFor,
+} from "../stream/work-details";
 import type { ProcessStreamItem } from "../stream/work-details";
 
 const row = (id: string, body: unknown, lane = "tail") =>
@@ -735,5 +743,287 @@ describe("provider quotas", () => {
       refreshedBy: "gemini auth",
     });
     expect(reports[3]!.problem).toEqual({ kind: "no_quota", detail: "Provider does not expose quotas" });
+  });
+});
+
+function buildLongConversation(totalRows: number) {
+  const rows: Record<string, unknown>[] = [];
+  let seq = 1;
+  let turnIndex = 0;
+  // Build turns of 5 rows each (user, thought, tool, answer, footer) until totalRows - 2.
+  while (rows.length + 5 <= totalRows - 2) {
+    const tid = `turn-${turnIndex++}`;
+    rows.push({
+      id: `u-${seq}`,
+      lane: "tail",
+      turnId: tid,
+      seq: seq++,
+      atMs: 1000 + seq,
+      body: {
+        kind: "user_message",
+        text: `Prompt ${turnIndex}`,
+        messageId: `m-${seq}`,
+        delivery: "delivered",
+        imageCount: 0,
+        imageSources: [],
+        voiceTranscript: [],
+        author: null,
+        origin: null,
+        rewindModes: [],
+        wire: {},
+      },
+    });
+    rows.push({
+      id: `th-${seq}`,
+      lane: "tail",
+      turnId: tid,
+      seq: seq++,
+      atMs: 1000 + seq,
+      body: { kind: "thought", text: "Reasoning step", streaming: false, durationMs: 120, expanded: false },
+    });
+    rows.push({
+      id: `tc-${seq}`,
+      lane: "tail",
+      turnId: tid,
+      seq: seq++,
+      atMs: 1000 + seq,
+      body: {
+        kind: "tool_call",
+        call: {
+          callId: `c-${seq}`,
+          name: "read",
+          status: "completed",
+          summary: `Read file ${turnIndex}`,
+          detail: { type: "read", filePath: `src/file-${turnIndex}.ts` },
+          error: null,
+          expanded: false,
+        },
+      },
+    });
+    rows.push({
+      id: `a-${seq}`,
+      lane: "tail",
+      turnId: tid,
+      seq: seq++,
+      atMs: 1000 + seq,
+      body: { kind: "assistant_message", text: `Answer for turn ${turnIndex}.`, streaming: false },
+    });
+    rows.push({
+      id: `f-${seq}`,
+      lane: "tail",
+      turnId: tid,
+      seq: seq++,
+      atMs: 1000 + seq,
+      body: { kind: "turn_footer", running: false, startedAtMs: 1000, endedAtMs: 1500, outcome: "completed" },
+    });
+  }
+  const activeTid = `turn-${turnIndex}`;
+  rows.push({
+    id: `u-active`,
+    lane: "tail",
+    turnId: activeTid,
+    seq: seq++,
+    atMs: 1000 + seq,
+    body: {
+      kind: "user_message",
+      text: "Active prompt",
+      messageId: "m-active",
+      delivery: "delivered",
+      imageCount: 0,
+      imageSources: [],
+      voiceTranscript: [],
+      author: null,
+      origin: null,
+      rewindModes: [],
+      wire: {},
+    },
+  });
+  const headIndex = rows.length;
+  rows.push({
+    id: "a-streaming",
+    lane: "head",
+    turnId: activeTid,
+    seq: seq++,
+    atMs: 1000 + seq,
+    body: { kind: "assistant_message", text: "Streaming start", streaming: true },
+  });
+  rows.push({
+    id: "f-streaming",
+    lane: "head",
+    turnId: activeTid,
+    seq: seq++,
+    atMs: 1000 + seq,
+    body: { kind: "turn_footer", running: true, startedAtMs: 2000, endedAtMs: null, outcome: null },
+  });
+  return {
+    headIndex,
+    activeTid,
+    snap: snapshot(rows as never[]) as never,
+  };
+}
+
+describe("streaming performance and incremental parity", () => {
+  test("createStreamProjector preserves tail identity and matches toStreamState across streaming, settlement, footer/plugin, and prepend", () => {
+    const project = createStreamProjector();
+    const { headIndex, activeTid, snap: initial } = buildLongConversation(40);
+    let cur = initial as ReturnType<typeof snapshot>;
+
+    const first = project(cur);
+    expect(first).toEqual(toStreamState(cur));
+
+    // Streaming delta in head reuses tail reference and keeps exact parity.
+    const appendPatch = {
+      baseRevision: cur.revision,
+      revision: cur.revision + 1,
+      epoch: cur.epoch,
+      phase: "ready" as const,
+      hasOlder: false,
+      loadingOlder: false,
+      hasNewer: false,
+      error: null,
+      ops: [{ op: "append" as const, index: headIndex, id: "a-streaming", text: " more" }],
+    };
+    cur = applyTimeline(cur as never, appendPatch as never) as never;
+    const second = project(cur, headIndex);
+    expect(second.tail).toBe(first.tail);
+    expect(second).toEqual(toStreamState(cur));
+
+    // Trailing open work_group across tail -> head matches full grouping & turn states.
+    const tailThought = row("th-open", { kind: "thought", text: "thinking", streaming: false, durationMs: 10 }, "tail");
+    const headTool = row(
+      "tc-open",
+      {
+        kind: "tool_call",
+        call: { callId: "c-open", name: "shell", status: "running", summary: "ls", detail: { type: "shell", command: "ls" }, error: null, expanded: false },
+      },
+      "head",
+    );
+    const crossSnap = snapshot([tailThought, headTool]);
+    const crossState = createStreamProjector()(crossSnap);
+    expect(groupStreamItemsToRowsSplit(crossState.tail, crossState.head)).toEqual(
+      groupStreamItemsToRows([...crossState.tail, ...crossState.head]),
+    );
+    const splitStates = computeTurnStatesSplit(crossState.tail, crossState.head, {
+      agentStatus: "running",
+      runningTurnIds: crossState.runningTurnIds,
+    });
+    const fullStates = computeTurnStates([...crossState.tail, ...crossState.head], {
+      agentStatus: "running",
+      runningTurnIds: crossState.runningTurnIds,
+    });
+    expect([...splitStates.entries()]).toEqual([...fullStates.entries()]);
+    expect(splitStates.size).toBe(fullStates.size);
+
+    // Settlement: head assistant_message moves to tail and a new head starts; projector stays exact.
+    const settledRows = cur.rows.slice();
+    settledRows[headIndex] = {
+      ...(settledRows[headIndex] as Record<string, unknown>),
+      lane: "tail",
+      body: { kind: "assistant_message", text: "Streaming start more", streaming: false },
+    } as never;
+    settledRows[headIndex + 1] = {
+      ...(settledRows[headIndex + 1] as Record<string, unknown>),
+      lane: "tail",
+      body: { kind: "turn_footer", running: false, startedAtMs: 2000, endedAtMs: 2500, outcome: "completed" },
+    } as never;
+    settledRows.push({
+      id: "th-next",
+      lane: "head",
+      turnId: `${activeTid}-next`,
+      seq: 9999,
+      atMs: 3000,
+      body: { kind: "thought", text: "Next", streaming: true, durationMs: null, expanded: false },
+    } as never);
+    const settledSnap = snapshot(settledRows as never[]);
+    const third = project(settledSnap, headIndex);
+    expect(third).toEqual(toStreamState(settledSnap));
+
+    // Prepending older history invalidates prefix checkpoint cleanly.
+    const prepended = snapshot([
+      row("u-older", {
+        kind: "user_message",
+        text: "Older",
+        messageId: "m-older",
+        delivery: "delivered",
+        imageCount: 0,
+        imageSources: [],
+        voiceTranscript: [],
+        author: null,
+        origin: null,
+        rewindModes: [],
+        wire: {},
+      }),
+      ...settledRows,
+    ] as never[]);
+    const fourth = project(prepended, 0);
+    expect(fourth).toEqual(toStreamState(prepended));
+  });
+
+  test("measures per-frame streaming cost for 500-row and 2000-row conversations", () => {
+    const frames = 80;
+    for (const size of [500, 2000]) {
+      const { headIndex, activeTid, snap: initial } = buildLongConversation(size);
+      const project = createStreamProjector();
+      const tailTodoCache = new WeakMap<readonly unknown[], number>();
+      let cur = initial as ReturnType<typeof snapshot>;
+      // Warm up initial snapshot before streaming starts.
+      const base = project(cur);
+      const prevGrouped = groupStreamItemsToRowsSplit(base.tail, base.head);
+      computeTurnStatesSplit(base.tail, base.head, {
+        agentStatus: "running",
+        runningTurnIds: base.runningTurnIds,
+      });
+      latestTurnStartedAtSplit(base.tail, base.head);
+
+      let lastRowCount = 0;
+      let stableTailFrames = 0;
+      let stableSettledRowFrames = 0;
+      for (let f = 0; f < frames; f++) {
+        const patch = {
+          baseRevision: cur.revision,
+          revision: cur.revision + 1,
+          epoch: cur.epoch,
+          phase: "ready" as const,
+          hasOlder: false,
+          loadingOlder: false,
+          hasNewer: false,
+          error: null,
+          ops: [{ op: "append" as const, index: headIndex, id: "a-streaming", text: ` tok${f}` }],
+        };
+        cur = applyTimeline(cur as never, patch as never) as never;
+        const st = project(cur, headIndex);
+        if (st.tail === base.tail) stableTailFrames += 1;
+        const ts = computeTurnStatesSplit(st.tail, st.head, {
+          agentStatus: "running",
+          runningTurnIds: st.runningTurnIds,
+        });
+        const grouped = groupStreamItemsToRowsSplit(st.tail, st.head);
+        if (grouped[0] === prevGrouped[0]) stableSettledRowFrames += 1;
+        const startedAt = latestTurnStartedAtSplit(st.tail, st.head) ?? 0;
+        let todos = 0;
+        for (let i = st.head.length - 1; i >= 0; i--) {
+          const item = st.head[i];
+          if (item?.kind === "todo_list") { todos = item.items.length; break; }
+        }
+        if (todos === 0) {
+          const hit = tailTodoCache.get(st.tail);
+          if (hit !== undefined) {
+            todos = hit;
+          } else {
+            let found = 0;
+            for (let i = st.tail.length - 1; i >= 0; i--) {
+              const item = st.tail[i];
+              if (item?.kind === "todo_list") { found = item.items.length; break; }
+            }
+            tailTodoCache.set(st.tail, found);
+            todos = found;
+          }
+        }
+        lastRowCount = grouped.length + (ts.get(activeTid)?.isActive ? 1 : 0) + todos + (startedAt > 0 ? 1 : 0);
+      }
+      expect(stableTailFrames).toBe(frames);
+      expect(stableSettledRowFrames).toBe(frames);
+      expect(lastRowCount).toBeGreaterThan(0);
+    }
   });
 });

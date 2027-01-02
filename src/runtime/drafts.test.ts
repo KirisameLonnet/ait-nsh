@@ -3,6 +3,13 @@
 import type { ComposerModel } from "ait-client-core";
 import { describe, expect, test } from "nsh/test";
 
+import {
+  clearDraftText,
+  hasDraftAttachments,
+  hasDraftText,
+  setDraftAttachmentCount,
+  setDraftText,
+} from "../composer/drafts";
 import { createDraftStorage, type StoragePort } from "./client-state";
 import type { CorePort } from "./host";
 import { createInteraction } from "./interaction";
@@ -78,5 +85,39 @@ describe("composer drafts", () => {
     second.clear();
     await settled();
     expect(store.items["ait.drafts"]).toBe("{}");
+  });
+
+  test("draft text/attachment caches isolate across hosts and release after createFromDraft", async () => {
+    setDraftText("shared-draft", "host A text", "srv-a");
+    setDraftAttachmentCount("shared-draft", 1, "srv-a");
+    expect(hasDraftText("shared-draft", "srv-a")).toBe(true);
+    expect(hasDraftAttachments("shared-draft", "srv-a")).toBe(true);
+    expect(hasDraftText("shared-draft", "srv-b")).toBe(false);
+    expect(hasDraftAttachments("shared-draft", "srv-b")).toBe(false);
+    clearDraftText("shared-draft", "srv-a");
+    expect(hasDraftText("shared-draft", "srv-a")).toBe(false);
+
+    const store = memory();
+    const draftModel = {
+      ...model(),
+      async create() {
+        return { serverId: "srv-a", agentId: "ag-1" };
+      },
+    };
+    const core = {
+      host: () => ({
+        agent: () => ({ composer: () => draftModel as unknown as ComposerModel }),
+        draft: () => draftModel as unknown as ComposerModel,
+      }),
+    } as unknown as CorePort;
+    const drafts = createDraftStorage(store.storage);
+    const interaction = createInteraction(core, drafts);
+    interaction.draft("srv-a", "d-leak", { cwd: "/w", provider: "codex", model: null, modeId: null });
+    await drafts.loaded;
+    draftModel.setText("unsent");
+    expect(interaction.hasDraftContent?.("srv-a", "d-leak")).toBe(true);
+    await interaction.createFromDraft("srv-a", "d-leak", "srv-a/w1", { provider: "codex", cwd: "/w" });
+    // Even if the mock model retains text, createFromDraft must have evicted it from liveDrafts.
+    expect(interaction.hasDraftContent?.("srv-a", "d-leak")).toBe(false);
   });
 });

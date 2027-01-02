@@ -1,6 +1,12 @@
 // Independent port for read-only preview of external provider sessions before importing.
 import { context } from "nsh";
 
+export interface ImportPreviewTodoItem {
+  readonly id?: string;
+  readonly text: string;
+  readonly completed: boolean;
+}
+
 export type ImportPreviewEntry =
   | {
       readonly key: string;
@@ -12,6 +18,18 @@ export type ImportPreviewEntry =
       readonly key: string;
       readonly kind: "assistant";
       readonly text: string;
+      readonly timestamp: string;
+    }
+  | {
+      readonly key: string;
+      readonly kind: "reasoning";
+      readonly text: string;
+      readonly timestamp: string;
+    }
+  | {
+      readonly key: string;
+      readonly kind: "todo";
+      readonly items: readonly ImportPreviewTodoItem[];
       readonly timestamp: string;
     }
   | {

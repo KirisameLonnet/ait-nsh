@@ -38,6 +38,8 @@ import {
   PencilIcon,
   FileTypeIcon,
   ScrollEdgeFade,
+  Spinner,
+  tooltipBubble,
   Trash2Icon,
   Tree,
   type TreeEntry,
@@ -53,7 +55,7 @@ import {
   FolderPlusIcon,
   RefreshIcon,
 } from "./icons";
-import { baseName, dirName, errorMessage, joinPath } from "./path";
+import { baseName, dirName, formatPanelError, joinPath } from "./path";
 import { ToolAction } from "./ToolAction";
 import { bumpDiffRevision, diffRevision } from "./revision";
 import { duplicatePath, type FileSort, isValidName, sortEntries } from "./tree-model";
@@ -108,7 +110,20 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
   const showHidden = signal(false);
   const editing = signal<Edit | null>(null);
   const draftName = signal("");
-  const notice = signal("");
+  const notice = signal<{
+    readonly text: string;
+    readonly detail?: string;
+    readonly connection?: boolean;
+  } | null>(null);
+
+  const setErrorNotice = (error: unknown) => {
+    const formatted = formatPanelError(error);
+    notice.set({
+      text: formatted.summary,
+      detail: formatted.detail,
+      connection: formatted.isConnectionIssue,
+    });
+  };
 
   const entryByPath = computed(() => {
     const map = new Map<string, FileNodeEntry>();
@@ -120,9 +135,10 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     try {
       const entries = await daemon.listDirectory(workspaceId, dir);
       dirs.update((map) => ({ ...map, [dir]: entries }));
+      if (dir === "" && notice()?.connection) notice.set(null);
     } catch (error) {
-      // A remembered folder that is gone just drops out.
-      if (dir === "") notice.set(errorMessage(error));
+      // A remembered folder that is gone just drops out; existing contents stay visible.
+      if (dir === "") setErrorNotice(error);
       else expanded.update((list) => list.filter((path) => path !== dir));
     }
   };
@@ -171,6 +187,21 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     });
   });
 
+  // Reload automatically when the host reconnects after a transient disconnect.
+  const hostStatus = computed(() => {
+    const ws = workspace();
+    return ws ? store.hostSnapshot(ws.serverId)?.status : undefined;
+  });
+  let seenHostStatus: string | undefined;
+  effect(() => {
+    const status = hostStatus();
+    const prev = seenHostStatus;
+    seenHostStatus = status;
+    if (status === "online" && prev && prev !== "online") {
+      queueMicrotask(() => void reload());
+    }
+  });
+
   const items = computed(() => {
     const edit = editing();
     const build = (dir: string): TreeItem[] => {
@@ -189,11 +220,11 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
   });
 
   const attempt = async (work: () => Promise<unknown>) => {
-    notice.set("");
+    notice.set(null);
     try {
       await work();
     } catch (error) {
-      notice.set(errorMessage(error));
+      setErrorNotice(error);
     }
   };
 
@@ -274,7 +305,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
   const addToChat = (path: string) => {
     const composer = composerTarget(store, workspaceId);
     if (!composer) {
-      notice.set("Start an agent to add files to chat");
+      notice.set({ text: "Start an agent to add files to chat" });
       return;
     }
     store.addComposerAttachment(composer.composerKey, {
@@ -284,7 +315,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
       name: baseName(path),
       byteSize: entryByPath().get(path)?.size,
     });
-    notice.set(`Added ${baseName(path)} to chat`);
+    notice.set({ text: `Added ${baseName(path)} to chat` });
   };
 
   const open = (path: string, zone?: "center" | "right") =>
@@ -305,7 +336,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     try {
       opener.revealInFileManager(joinPath(ws.path, path));
     } catch (error) {
-      notice.set(errorMessage(error));
+      setErrorNotice(error);
     }
   };
 
@@ -316,7 +347,7 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
     try {
       openInTarget(opener, target.id, joinPath(ws.path, path));
     } catch (error) {
-      notice.set(errorMessage(error));
+      setErrorNotice(error);
     }
   };
 
@@ -501,6 +532,22 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
           </MenuContent>
         </Menu>
       </View>
+      <If when={notice()}>
+        {(item) => (
+          <View
+            testID="file-tree-notice"
+            tooltip={item().detail ? tooltipBubble(item().detail!) : undefined}
+            class="flex-row items-center gap-1.5 px-3 py-1"
+          >
+            <If when={item().connection}>
+              <Spinner diameter={10} tint={token("muted-foreground")} />
+            </If>
+            <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {item().text}
+            </Text>
+          </View>
+        )}
+      </If>
       {/* Its own box, so that rows stop at the header also when the list is pulled past its end. */}
       <View testID="file-tree-list" class="relative min-h-0 flex-1 overflow-hidden">
         <Tree
@@ -522,11 +569,6 @@ export function FileTreePanel(props: { ctx: PanelRenderContext }) {
         {/* The tree does not say where it is scrolled to: these fit in its own padding at rest. */}
         <ScrollEdgeFade edge="top" floating />
         <ScrollEdgeFade edge="bottom" floating />
-        <If when={notice()}>
-          <View style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 20 }}>
-            <Text class="truncate bg-background/90 px-3 py-1 text-xs text-muted-foreground">{notice()}</Text>
-          </View>
-        </If>
       </View>
     </View>
   );

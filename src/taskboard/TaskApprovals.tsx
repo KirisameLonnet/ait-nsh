@@ -1,3 +1,5 @@
+import type { JSX } from "nsh";
+
 import {
   AitStoreContext,
   type AitStorePort,
@@ -16,6 +18,7 @@ export function TaskApprovals(props: {
   readonly port: TaskBoardPort;
   readonly serverId: string;
   readonly agentId: string;
+  readonly leadingActions?: JSX.Element;
   readonly onViewSession: () => void;
 }) {
   const store = AitStoreContext();
@@ -34,7 +37,12 @@ export function TaskApprovals(props: {
   return (
     <AitStoreContext.Provider value={scopedStore}>
       <DaemonClientContext.Provider value={scopedDaemon}>
-        <PermissionQueuePanel compact agentId={props.agentId} onViewSession={props.onViewSession} />
+        <PermissionQueuePanel
+          compact
+          agentId={props.agentId}
+          leadingActions={props.leadingActions}
+          onViewSession={props.onViewSession}
+        />
       </DaemonClientContext.Provider>
     </AitStoreContext.Provider>
   );

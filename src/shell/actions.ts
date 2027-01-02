@@ -94,7 +94,10 @@ export interface ShellActions {
   selectPaneTab(index: number): void;
   /** Closes tabs; non-default pane sessions relocate to the top-left default tab bar instead of closing. */
   requestClose(panels: readonly OpenWorkspacePanel[]): void;
-  closeNow(panels: readonly OpenWorkspacePanel[]): void;
+  closeNow(
+    panels: readonly OpenWorkspacePanel[],
+    options?: { readonly closingPane?: boolean },
+  ): void;
   /** Closes an entire pane (relocating non-empty sessions when it is not the default pane). */
   closePane(anchorPanelId?: string): void;
   toggleSidebar(): void;
@@ -159,7 +162,14 @@ export function isEmptyDraftPanel(
   if (panel.target.kind !== "draft") return false;
   const draftId = panel.target.draftId;
   if (interaction?.hasDraftContent?.(panel.serverId, draftId)) return false;
-  if (hasDraftText(draftId) || hasDraftAttachments(draftId)) return false;
+  if (
+    hasDraftText(draftId, panel.serverId) ||
+    hasDraftAttachments(draftId, panel.serverId) ||
+    hasDraftText(draftId) ||
+    hasDraftAttachments(draftId)
+  ) {
+    return false;
+  }
   return store.composerAttachments(draftId, panel.serverId).length === 0;
 }
 
@@ -451,7 +461,10 @@ export function createShellActions(
   };
 
   const finalizeClosedPanel = (panel: OpenWorkspacePanel) => {
-    if (panel.target.kind === "draft") clearDraftText(panel.target.draftId);
+    if (panel.target.kind === "draft") {
+      clearDraftText(panel.target.draftId, panel.serverId);
+      interaction?.forgetDraft?.(panel.serverId, panel.target.draftId);
+    }
     const archive = isRootAgent(store, panel);
     const terminalId = endingTerminal(store, panel);
     if (terminalId !== undefined) {
@@ -515,6 +528,7 @@ export function createShellActions(
       }
 
       for (const { workspaceId, serverId, panels: scopeClosing } of byScope.values()) {
+        if (options?.closingPane === true) restoreZoomedPane(workspaceId, serverId);
         const wsPanels = store.openPanels(workspaceId, serverId);
         const sessionKey = sessionKeyResolverFor(wsPanels);
         const isEmptyDraft = isEmptyDraftResolverFor(wsPanels);
@@ -798,11 +812,10 @@ export function createShellActions(
         ? group.panels.flatMap((id) => wsPanels.find((p) => p.panelId === id) ?? [])
         : wsPanels.filter((p) => p.panelId === targetId);
       if (groupPanels.length === 0) return;
-      restoreZoomedPane(scope.workspaceId, scope.serverId);
       const closable = groupPanels.filter((p) => registry.get(p.target.kind)?.closable !== false);
       const asks = (p: OpenWorkspacePanel) =>
         isArchivingWorkingRootAgent(store, p, mode()) || endingTerminal(store, p) !== undefined;
-      if (closable.some(asks)) setCloseConfirm(closable);
+      if (closable.some(asks)) setCloseConfirm(closable, { closingPane: true });
       else closeNow(closable, { closingPane: true });
     },
     toggleSidebar() {

@@ -91,6 +91,7 @@ import {
 import { panelTitle } from "./PanelHost";
 import {
   closeConfirm,
+  closeConfirmOptions,
   renameAgent,
   renameTerminal,
   setCloseConfirm,
@@ -668,8 +669,9 @@ export function TabDialogs() {
   };
   const confirmClose = () => {
     const panels = closeConfirm();
+    const options = closeConfirmOptions();
     setCloseConfirm(null);
-    if (panels) shell.closeNow(panels);
+    if (panels) shell.closeNow(panels, options);
   };
 
   return (

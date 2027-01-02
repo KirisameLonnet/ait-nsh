@@ -256,9 +256,11 @@ export function ComposerBar(props: ComposerBarProps) {
   const field = createField(port, (action) => run(action));
   effect(() => {
     const id = own.draftId;
-    if (!isDraft() || !id) return;
-    setDraftText(id, field.text());
-    setDraftAttachmentCount(id, field.view()?.attachments.length ?? 0);
+    const view = field.view();
+    if (!isDraft() || !id || !view) return;
+    const srv = serverId() || undefined;
+    setDraftText(id, field.text(), srv);
+    setDraftAttachmentCount(id, view.attachments.length, srv);
   });
   const sending = () => field.view()?.sending === true || own.submitting === true;
   const running = () => isAgentBusy(agent()?.status);
@@ -321,6 +323,8 @@ export function ComposerBar(props: ComposerBarProps) {
     return (name && known.get(name)) || null;
   });
 
+  const tailTodoCache = new WeakMap<readonly StreamItem[], readonly TodoItem[]>();
+
   // Latest agent TODO list for the compact `k/n tasks` pill.
   const latestTodos = computed<readonly TodoItem[]>(() => {
     const id = own.agentId;
@@ -330,11 +334,19 @@ export function ComposerBar(props: ComposerBarProps) {
       const item = stream.head[i];
       if (item?.kind === "todo_list") return item.items;
     }
-    for (let i = stream.tail.length - 1; i >= 0; i -= 1) {
-      const item = stream.tail[i];
-      if (item?.kind === "todo_list") return item.items;
+    let cached = tailTodoCache.get(stream.tail);
+    if (cached === undefined) {
+      cached = [];
+      for (let i = stream.tail.length - 1; i >= 0; i -= 1) {
+        const item = stream.tail[i];
+        if (item?.kind === "todo_list") {
+          cached = item.items;
+          break;
+        }
+      }
+      tailTodoCache.set(stream.tail, cached);
     }
-    return [];
+    return cached;
   });
 
   // Inline follow-up prompt suggestion (accepted via Tab when draft is empty).

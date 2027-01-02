@@ -26,6 +26,7 @@ export interface ToolShimmerTextProps {
   readonly running: boolean;
   readonly hovered?: boolean;
   readonly expanded?: boolean;
+  readonly onSummaryOverflowChange?: (overflows: boolean) => void;
   readonly testID?: string;
 }
 
@@ -234,6 +235,7 @@ export function ToolShimmerText(props: ToolShimmerTextProps) {
           style={{ fontSize: 14, lineHeight: 20 }}
           fadeWidth={24}
           surfaceToken="background"
+          onOverflowChange={props.onSummaryOverflowChange}
         />
       </If>
 

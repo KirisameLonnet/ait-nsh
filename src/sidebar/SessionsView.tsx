@@ -552,7 +552,7 @@ export function SessionsView(props: SessionsViewProps) {
             <View class="min-w-0 flex-1 flex-row items-center gap-1">
               <View class="min-w-0 flex-1">
                 <SearchInput
-                  size="sm"
+                  size="md"
                   value={searchSig()}
                   onValueChange={(value) => searchSig.set(value)}
                   placeholder="Search history"

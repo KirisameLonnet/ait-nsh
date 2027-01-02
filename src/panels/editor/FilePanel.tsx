@@ -14,6 +14,7 @@ import {
   dirName,
   fileKindOf,
   formatBytes,
+  formatPanelError,
   FileWatchPortContext,
   isReadOnly,
   languageLabel,
@@ -31,6 +32,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Spinner,
+  tooltipBubble,
 } from "@/ui";
 
 import { createFileDocument, type UnsavedBuffer } from "./document";
@@ -208,7 +210,20 @@ export function FileEditor(props: FileEditorProps) {
       else={
         <View class="min-h-0 flex-1 items-center justify-center gap-2 p-6">
           <If when={doc.phase() === "failed"} else={<Spinner tint={token("muted-foreground")} />}>
-            <Text class="text-center text-sm text-muted-foreground">{doc.problem()}</Text>
+            {() => {
+              const err = () => formatPanelError(doc.problem());
+              return (
+                <View
+                  tooltip={err().detail ? tooltipBubble(err().detail!) : undefined}
+                  class="flex-row items-center gap-1.5"
+                >
+                  <If when={err().isConnectionIssue}>
+                    <Spinner diameter={12} tint={token("muted-foreground")} />
+                  </If>
+                  <Text class="text-center text-sm text-muted-foreground">{err().summary}</Text>
+                </View>
+              );
+            }}
             <Button size="sm" variant="ghost" onPress={() => void doc.load()}>
               Retry
             </Button>

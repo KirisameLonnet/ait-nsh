@@ -44,6 +44,37 @@ export interface ToolDetailBodyProps extends ToolDetailHandlers {
   readonly hideHeader?: boolean;
   /** Render inside an enclosing ToolCardShell without painting a second outer card layer. */
   readonly embedded?: boolean;
+  /** True when the enclosing row truncated the file path, so the embedded card reveals the full path. */
+  readonly pathTruncated?: boolean;
+}
+
+function stripTrailingNewlines(text: string): string {
+  return text.replace(/(?:\r?\n)+$/, "");
+}
+
+function countLines(text: string): number {
+  const cleaned = stripTrailingNewlines(text);
+  if (!cleaned) return 0;
+  return cleaned.split("\n").length;
+}
+
+function estimateEditRowCount(d: Extract<ToolCallDetail, { kind: "edit" }>): number {
+  const hasPair = d.oldText != null || d.newText != null;
+  if (hasPair) {
+    const oldLines = countLines(d.oldText ?? "");
+    const newLines = countLines(d.newText ?? "");
+    if (d.additions != null && d.deletions != null) {
+      return Math.max(1, oldLines + d.additions);
+    }
+    if (d.oldText === d.newText) {
+      return Math.max(1, oldLines);
+    }
+    return Math.max(1, oldLines + newLines);
+  }
+  const patchLines = stripTrailingNewlines(d.patch ?? "")
+    .split("\n")
+    .filter((line) => !line.startsWith("--- ") && !line.startsWith("+++ "));
+  return Math.max(1, patchLines.length);
 }
 
 function fileNameOf(path: string): string {
@@ -265,56 +296,65 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
 
           case "edit": {
             const hasPair = d.oldText != null || d.newText != null;
-            const editLineCount = hasPair
-              ? (d.oldText ? d.oldText.split("\n").length : 0) +
-                (d.newText ? d.newText.split("\n").length : 0)
-              : d.patch
-                ? d.patch.split("\n").length
-                : 6;
-            const editHeight = Math.min(
-              capHeight(),
-              Math.max(64, Math.min(260, editLineCount * 22 + 20)),
-            );
+            const rowHeight = Math.round(codeSize() * 1.5);
+            const editRows = estimateEditRowCount(d);
+            const editHeight = Math.min(capHeight(), editRows * rowHeight);
+            const showPath = !props.embedded || props.pathTruncated === true;
+            const hasStats = d.additions != null || d.deletions != null;
+            const showHeader = showPath || hasStats;
             return (
               <View class="gap-2" style={{ minWidth: 0 }}>
-                <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
+                <If when={showHeader}>
                   <View
-                    role="button"
-                    onPress={() => openFile(d.path)}
-                    class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
-                    style={{ cursor: "pointer" }}
+                    class={
+                      showPath
+                        ? "flex-row items-center justify-between gap-2"
+                        : "flex-row items-center gap-2"
+                    }
+                    style={{ minWidth: 0 }}
                   >
-                    <FileTypeIcon name={fileNameOf(d.path)} size={14} />
-                    <Text
-                      class="min-w-0 flex-1 text-xs font-mono text-primary"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {d.path}
-                    </Text>
-                  </View>
-                  <View class="shrink-0 flex-row items-center gap-2">
-                    <If when={d.additions != null}>
-                      <Text class="text-xs font-mono text-success">
-                        {`+${d.additions}`}
-                      </Text>
+                    <If when={showPath}>
+                      <View
+                        role="button"
+                        onPress={() => openFile(d.path)}
+                        class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
+                        style={{ cursor: "pointer" }}
+                      >
+                        <FileTypeIcon name={fileNameOf(d.path)} size={14} />
+                        <Text
+                          class="min-w-0 flex-1 text-xs font-mono text-primary"
+                          style={props.embedded ? undefined : { numberOfLines: 1 }}
+                        >
+                          {d.path}
+                        </Text>
+                      </View>
                     </If>
-                    <If when={d.deletions != null}>
-                      <Text class="text-xs font-mono text-destructive">
-                        {`-${d.deletions}`}
-                      </Text>
+                    <If when={hasStats}>
+                      <View class="shrink-0 flex-row items-center gap-2">
+                        <If when={d.additions != null}>
+                          <Text class="text-xs font-mono text-success">
+                            {`+${d.additions}`}
+                          </Text>
+                        </If>
+                        <If when={d.deletions != null}>
+                          <Text class="text-xs font-mono text-destructive">
+                            {`-${d.deletions}`}
+                          </Text>
+                        </If>
+                      </View>
                     </If>
                   </View>
-                </View>
+                </If>
                 <ReadingCanvas variant="canvas" class="overflow-hidden rounded-lg">
                   <DiffView
                     layout="unified"
                     language={inferLanguageFromPath(d.path)}
-                    oldValue={hasPair ? (d.oldText ?? "") : undefined}
-                    newValue={hasPair ? (d.newText ?? "") : undefined}
-                    patch={!hasPair ? (d.patch ?? "") : undefined}
+                    oldValue={hasPair ? stripTrailingNewlines(d.oldText ?? "") : undefined}
+                    newValue={hasPair ? stripTrailingNewlines(d.newText ?? "") : undefined}
+                    patch={!hasPair ? stripTrailingNewlines(d.patch ?? "") : undefined}
                     fontFamily={effectiveMonoFontFamily()}
                     fontSize={codeSize()}
-                    lineHeight={Math.round(codeSize() * 1.5)}
+                    lineHeight={rowHeight}
                     style={{ height: editHeight }}
                   />
                 </ReadingCanvas>
@@ -323,25 +363,37 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
           }
 
           case "write": {
-            const lineCount = Math.max(1, d.content.split("\n").length);
-            const diffHeight = Math.min(capHeight(), Math.max(96, lineCount * 20 + 24));
+            const cleanContent = stripTrailingNewlines(d.content);
+            const lineCount = Math.max(1, countLines(cleanContent));
+            const rowHeight = Math.round(codeSize() * 1.5);
+            const diffHeight = Math.min(capHeight(), lineCount * rowHeight);
+            const showPath = !props.embedded || props.pathTruncated === true;
             return (
               <View class="gap-2" style={{ minWidth: 0 }}>
-                <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
-                  <View
-                    role="button"
-                    onPress={() => openFile(d.path)}
-                    class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
-                    style={{ cursor: "pointer" }}
-                  >
-                    <FileTypeIcon name={fileNameOf(d.path)} size={14} />
-                    <Text
-                      class="min-w-0 flex-1 text-xs font-mono text-primary"
-                      style={{ numberOfLines: 1 }}
+                <View
+                  class={
+                    showPath
+                      ? "flex-row items-center justify-between gap-2"
+                      : "flex-row items-center gap-2"
+                  }
+                  style={{ minWidth: 0 }}
+                >
+                  <If when={showPath}>
+                    <View
+                      role="button"
+                      onPress={() => openFile(d.path)}
+                      class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
+                      style={{ cursor: "pointer" }}
                     >
-                      {d.path}
-                    </Text>
-                  </View>
+                      <FileTypeIcon name={fileNameOf(d.path)} size={14} />
+                      <Text
+                        class="min-w-0 flex-1 text-xs font-mono text-primary"
+                        style={props.embedded ? undefined : { numberOfLines: 1 }}
+                      >
+                        {d.path}
+                      </Text>
+                    </View>
+                  </If>
                   <Text class="shrink-0 text-xs font-mono text-success">
                     {`+${lineCount}`}
                   </Text>
@@ -351,10 +403,10 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                     layout="unified"
                     language={inferLanguageFromPath(d.path, d.language)}
                     oldValue=""
-                    newValue={d.content}
+                    newValue={cleanContent}
                     fontFamily={effectiveMonoFontFamily()}
                     fontSize={codeSize()}
-                    lineHeight={Math.round(codeSize() * 1.5)}
+                    lineHeight={rowHeight}
                     style={{ height: diffHeight }}
                   />
                 </ReadingCanvas>
@@ -369,44 +421,83 @@ export function ToolDetailBody(props: ToolDetailBodyProps) {
                   ? `L${d.lineStart}–L${d.lineEnd}`
                   : `L${d.lineStart}`
                 : null;
-            const lineCount = Math.max(1, d.content.split("\n").length);
-            const editorHeight = Math.min(capHeight(), Math.max(96, lineCount * 20 + 24));
+            const cleanContent = stripTrailingNewlines(d.content);
+            const rowHeight = Math.round(codeSize() * 1.5);
+            const maxRows = Math.max(1, Math.floor(capHeight() / rowHeight));
+            const firstLine = d.lineStart != null && d.lineStart >= 1 ? d.lineStart : 1;
+            const showPath = !props.embedded || props.pathTruncated === true;
+            const showHeader = showPath || rangeLabel != null;
             return (
               <View class="gap-2" style={{ minWidth: 0 }}>
-                <View class="flex-row items-center justify-between gap-2" style={{ minWidth: 0 }}>
+                <If when={showHeader}>
                   <View
-                    role="button"
-                    onPress={() => openFile(d.path, d.lineStart, d.lineEnd)}
-                    class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
-                    style={{ cursor: "pointer" }}
+                    class={
+                      showPath
+                        ? "flex-row items-center justify-between gap-2"
+                        : "flex-row items-center gap-2"
+                    }
+                    style={{ minWidth: 0 }}
                   >
-                    <FileTypeIcon name={fileNameOf(d.path)} size={14} />
-                    <Text
-                      class="min-w-0 flex-1 text-xs font-mono text-primary"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {d.path}
-                    </Text>
+                    <If when={showPath}>
+                      <View
+                        role="button"
+                        onPress={() => openFile(d.path, d.lineStart, d.lineEnd)}
+                        class="min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-75"
+                        style={{ cursor: "pointer" }}
+                      >
+                        <FileTypeIcon name={fileNameOf(d.path)} size={14} />
+                        <Text
+                          class="min-w-0 flex-1 text-xs font-mono text-primary"
+                          style={props.embedded ? undefined : { numberOfLines: 1 }}
+                        >
+                          {d.path}
+                        </Text>
+                      </View>
+                    </If>
+                    <If when={rangeLabel}>
+                      {(range) => (
+                        <Text class="shrink-0 text-xs font-mono text-muted-foreground">
+                          {range()}
+                        </Text>
+                      )}
+                    </If>
                   </View>
-                  <If when={rangeLabel}>
-                    {(range) => (
-                      <Text class="shrink-0 text-xs font-mono text-muted-foreground">
-                        {range()}
-                      </Text>
-                    )}
-                  </If>
-                </View>
-                <ReadingCanvas variant="canvas" class="overflow-hidden rounded-lg">
+                </If>
+                <ReadingCanvas variant="canvas" class="overflow-hidden rounded-lg py-1">
                   <Editor
-                    value={d.content}
+                    value={cleanContent}
                     language={inferLanguageFromPath(d.path, d.language)}
                     readOnly
-                    lineNumbers
+                    lineNumbers={(line) => String(firstLine + line)}
                     softWrap={false}
+                    folding={false}
+                    activeLine={false}
+                    indentGuides={false}
+                    scrollBeyondLastLine={false}
+                    minRows={1}
+                    maxRows={maxRows}
                     fontFamily={effectiveMonoFontFamily()}
                     fontSize={codeSize()}
-                    lineHeight={Math.round(codeSize() * 1.5)}
-                    style={{ height: editorHeight }}
+                    lineHeight={rowHeight}
+                    style={{
+                      backgroundColor: "transparent",
+                      borderWidth: 0,
+                      borderRadius: 0,
+                      boxShadow: "none",
+                      outlineWidth: 0,
+                    }}
+                    styles={{
+                      gutter: { backgroundColor: "transparent" },
+                      content: {
+                        backgroundColor: "transparent",
+                        borderWidth: 0,
+                        boxShadow: "none",
+                      },
+                      activeLine: { backgroundColor: "transparent" },
+                    }}
+                    classes={{
+                      activeLineNumber: "text-muted-foreground",
+                    }}
                   />
                 </ReadingCanvas>
               </View>

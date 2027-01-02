@@ -32,6 +32,9 @@ describe("workspace hover card dismissal when menus open", () => {
       expect(shown).toContain("#418 Tool rows and hover card polish");
       expect(shown).toContain("4 checks passing");
       expect(app.layout("id:hover-card-workspace-host")).not.toBeNull();
+      const prTitleBox = app.layout("id:hover-card-workspace-pr-title")!;
+      const prChecksBox = app.layout("id:hover-card-workspace-pr-checks")!;
+      expect(Math.abs(prChecksBox.x - prTitleBox.x)).toBeLessThanOrEqual(1);
 
       // 3. Opening any menu while the hover card is open immediately dismisses it and blocks re-opening.
       await app.press("Other Menu");

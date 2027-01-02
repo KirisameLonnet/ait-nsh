@@ -163,6 +163,8 @@ export interface PermissionRequestCardProps {
   readonly request: PermissionRequest;
   readonly errorMessage?: string | null;
   readonly compact?: boolean;
+  /** Optional inline actions placed on the left of the compact button row (e.g. TaskCard Stop). */
+  readonly leadingActions?: JSX.Element;
   readonly onRespond: (payload: Record<string, unknown>, option?: PermissionActionOption) => void;
   readonly onCheckStatus?: () => void;
   readonly onViewSession?: () => void;
@@ -239,11 +241,13 @@ export function PermissionRequestCard(props: PermissionRequestCardProps) {
   const headerContent = () => (
     <View class="flex-row items-center justify-between gap-3">
       <View class="min-w-0 flex-1 flex-row items-center gap-2">
-        <View
-          class={`h-2 w-2 shrink-0 rounded-full ${
-            props.request.bypassSafetyCheck ? "bg-destructive" : "bg-warning"
-          }`}
-        />
+        <If when={!props.compact || props.request.bypassSafetyCheck}>
+          <View
+            class={`h-2 w-2 shrink-0 rounded-full ${
+              props.request.bypassSafetyCheck ? "bg-destructive" : "bg-warning"
+            }`}
+          />
+        </If>
         <Text
           class="min-w-0 flex-1 text-sm font-medium text-foreground"
           style={{ numberOfLines: props.compact ? 2 : 1 }}
@@ -261,13 +265,72 @@ export function PermissionRequestCard(props: PermissionRequestCardProps) {
 
   const actionButtons = () => (
     <If
-      when={narrowCard() && splitOptions().primary != null}
+      when={props.compact}
       else={
-        <ActionBar class="gap-3 pt-1">
+        <If
+          when={narrowCard() && splitOptions().primary != null}
+          else={
+            <ActionBar class="gap-3 pt-1">
+              <Each of={orderedOptions()} key={(opt) => opt.id}>
+                {(opt) => (
+                  <Button
+                    size="md"
+                    variant={mapVariant(opt())}
+                    disabled={isLocked()}
+                    onPress={() => props.onRespond(opt().payload, opt())}
+                  >
+                    {opt().label}
+                  </Button>
+                )}
+              </Each>
+            </ActionBar>
+          }
+        >
+          <View class="gap-2.5 pt-1">
+            <If when={splitOptions().secondary.length > 0}>
+              <View class="flex-row items-center gap-2.5">
+                <Each of={splitOptions().secondary} key={(opt) => opt.id}>
+                  {(opt) => (
+                    <Button
+                      size="md"
+                      pill={isMobileLayout()}
+                      variant={mapVariant(opt())}
+                      class="flex-1"
+                      disabled={isLocked()}
+                      onPress={() => props.onRespond(opt().payload, opt())}
+                    >
+                      {opt().label}
+                    </Button>
+                  )}
+                </Each>
+              </View>
+            </If>
+            <If when={splitOptions().primary}>
+              {(primary) => (
+                <Button
+                  size="md"
+                  pill={isMobileLayout()}
+                  variant={mapVariant(primary())}
+                  class="w-full"
+                  disabled={isLocked()}
+                  onPress={() => props.onRespond(primary().payload, primary())}
+                >
+                  {primary().label}
+                </Button>
+              )}
+            </If>
+          </View>
+        </If>
+      }
+    >
+      <View class="flex-row flex-wrap items-center gap-2 pt-0.5">
+        <If when={props.leadingActions}>{(leading) => leading()}</If>
+        <View class="flex-1" />
+        <View class="flex-row flex-wrap items-center gap-1.5">
           <Each of={orderedOptions()} key={(opt) => opt.id}>
             {(opt) => (
               <Button
-                size="md"
+                size="sm"
                 variant={mapVariant(opt())}
                 disabled={isLocked()}
                 onPress={() => props.onRespond(opt().payload, opt())}
@@ -276,42 +339,7 @@ export function PermissionRequestCard(props: PermissionRequestCardProps) {
               </Button>
             )}
           </Each>
-        </ActionBar>
-      }
-    >
-      <View class="gap-2.5 pt-1">
-        <If when={splitOptions().secondary.length > 0}>
-          <View class="flex-row items-center gap-2.5">
-            <Each of={splitOptions().secondary} key={(opt) => opt.id}>
-              {(opt) => (
-                <Button
-                  size="md"
-                  pill={isMobileLayout()}
-                  variant={mapVariant(opt())}
-                  class="flex-1"
-                  disabled={isLocked()}
-                  onPress={() => props.onRespond(opt().payload, opt())}
-                >
-                  {opt().label}
-                </Button>
-              )}
-            </Each>
-          </View>
-        </If>
-        <If when={splitOptions().primary}>
-          {(primary) => (
-            <Button
-              size="md"
-              pill={isMobileLayout()}
-              variant={mapVariant(primary())}
-              class="w-full"
-              disabled={isLocked()}
-              onPress={() => props.onRespond(primary().payload, primary())}
-            >
-              {primary().label}
-            </Button>
-          )}
-        </If>
+        </View>
       </View>
     </If>
   );
@@ -422,7 +450,7 @@ export function PermissionRequestCard(props: PermissionRequestCardProps) {
               </SpringReveal>
             }
           >
-            <View class="border-t border-ait-divider pt-2.5 gap-2.5">
+            <View class="gap-2 pt-1.5">
               {headerContent()}
               {detailsBody()}
             </View>
@@ -444,6 +472,7 @@ export function PermissionRequestCard(props: PermissionRequestCardProps) {
 export interface PermissionQueuePanelProps {
   readonly agentId: string;
   readonly compact?: boolean;
+  readonly leadingActions?: JSX.Element;
   readonly onViewSession?: () => void;
   readonly renderToolDetail?: (detail: ToolCallDetail) => JSX.Element;
 }
@@ -458,10 +487,11 @@ export function PermissionQueuePanel(props: PermissionQueuePanelProps) {
     <If when={requests().length > 0}>
       <View class="gap-2.5">
         <Each of={requests()} key={(request) => request.id}>
-          {(request) => (
+          {(request, index) => (
             <PermissionRequestCard
               request={request()}
               compact={props.compact}
+              leadingActions={index() === requests().length - 1 ? props.leadingActions : undefined}
               errorMessage={actions.errorOf(request())}
               onRespond={(payload) => actions.respond(request(), payload)}
               onCheckStatus={() => actions.checkStatus(request())}

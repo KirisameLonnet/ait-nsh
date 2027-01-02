@@ -15,6 +15,7 @@ import {
 import { effectiveMonoFontFamily } from "@/theme";
 import {
   BrainIcon,
+  markdownTableStyles,
   TextView,
   Trace,
 } from "@/ui";
@@ -48,18 +49,20 @@ export {
 function computeReasoningStyles(
   bodyFontSize: number,
   uiFontSize: number,
-): TextViewStyles | undefined {
+): TextViewStyles {
   const mono = effectiveMonoFontFamily();
+  const target = reasoningTargetFontSize(bodyFontSize);
+  const tableStyles = markdownTableStyles({ bodyFontSize: target, uiFontSize });
   if (
     bodyFontSize === DEFAULT_BODY_FONT_SIZE &&
     uiFontSize === DEFAULT_UI_FONT_SIZE &&
     !mono
   ) {
-    return undefined;
+    return tableStyles;
   }
-  const target = reasoningTargetFontSize(bodyFontSize);
   const pt = compensateUiFontScale(target, uiFontSize);
   return {
+    ...tableStyles,
     root: {
       fontSize: pt,
       lineHeight: Math.round(pt * 1.5),
