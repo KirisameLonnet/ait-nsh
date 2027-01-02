@@ -1141,7 +1141,13 @@ fn user_message_extracts_image_sources_voice_transcript_and_author() {
         panic!("expected user message");
     };
     assert_eq!(image_count, 2);
-    assert_eq!(image_sources, ["/host/a.png", "https://example.com/b.png"]);
+    assert_eq!(
+        image_sources
+            .iter()
+            .map(crate::ImageSource::as_str)
+            .collect::<Vec<_>>(),
+        ["/host/a.png", "https://example.com/b.png"]
+    );
     assert_eq!(voice_transcript.len(), 3);
     assert_eq!(
         (
@@ -1185,9 +1191,9 @@ async fn optimistic_message_keeps_local_images_across_echo_and_resync() {
         let before = rig.agent.timeline().rows;
         assert_eq!(before.len(), 1);
         let row_id = before[0].id.clone();
-        let expected_local = vec![
-            "data:image/png;base64,aGk=".to_owned(),
-            "data:image/jpeg;base64,Ynll".to_owned(),
+        let expected_local: Vec<crate::ImageSource> = vec![
+            "data:image/png;base64,aGk=".into(),
+            "data:image/jpeg;base64,Ynll".into(),
         ];
         let TimelineBody::UserMessage {
             image_count,
@@ -1266,7 +1272,7 @@ fn image_only_echo_without_ids_matches_by_image_count() {
             message_id: "one".to_owned(),
             text: String::new(),
             image_count: 1,
-            image_sources: vec!["data:image/png;base64,MQ==".to_owned()],
+            image_sources: vec!["data:image/png;base64,MQ==".into()],
             at_ms: 0.0,
             delivery: DeliveryState::Sending,
         },
@@ -1275,8 +1281,8 @@ fn image_only_echo_without_ids_matches_by_image_count() {
             text: String::new(),
             image_count: 2,
             image_sources: vec![
-                "data:image/png;base64,MQ==".to_owned(),
-                "data:image/png;base64,Mg==".to_owned(),
+                "data:image/png;base64,MQ==".into(),
+                "data:image/png;base64,Mg==".into(),
             ],
             at_ms: 1.0,
             delivery: DeliveryState::Sending,

@@ -134,13 +134,21 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
         void create();
         return;
       }
-      selected.set(targetId !== undefined && ids.includes(targetId) ? targetId : ids[ids.length - 1]);
+      if (isDock || targetId === undefined) selected.set(ids[ids.length - 1]);
+      // A tab kept from before its terminal ended never takes over another one.
+      else if (ids.includes(targetId)) selected.set(targetId);
+      else props.ctx.closeSelf();
       return;
     }
     const slot = `${workspaceId}|${targetId}`;
     const made = created.get(slot);
-    if (made !== undefined || !mayCreate()) {
-      selected.set(made !== undefined && ids.includes(made) ? made : ids[ids.length - 1]);
+    if (made !== undefined) {
+      if (ids.includes(made)) selected.set(made);
+      else props.ctx.closeSelf();
+      return;
+    }
+    if (!mayCreate()) {
+      selected.set(ids[ids.length - 1]);
       return;
     }
     const profile = store.terminalProfiles(serverId).find((one) => one.id === request.profileId);
@@ -170,9 +178,10 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     else {
       const current = untracked(() => selected());
       const ended = current !== undefined && known.has(current) && !ids.includes(current);
-      // A tab is one terminal: it goes with it. The dock moves on to the next one.
-      if (ended && !isDock && targetId !== undefined) props.ctx.closeSelf();
-      else selected.set(selectionAfter(current, previous, ids, known));
+      // The dock moves on to the next terminal. A tab is one terminal: it goes with it, and takes
+      // no other when it has none yet (its own is being made, or could not be).
+      if (isDock || targetId === undefined) selected.set(selectionAfter(current, previous, ids, known));
+      else if (ended) props.ctx.closeSelf();
     }
   };
 

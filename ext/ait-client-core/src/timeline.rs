@@ -1,4 +1,10 @@
-use nsh_core::{JsonValue, prelude::*};
+use std::sync::Arc;
+
+use nsh_core::{
+    JsonValue,
+    element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes},
+    prelude::*,
+};
 
 use crate::CoreError;
 
@@ -144,6 +150,45 @@ pub struct VoiceTranscriptEntry {
     pub text: String,
 }
 
+/// Where a picture of a message is. Shared: a `data:` preview is megabytes, and every flush copies
+/// and compares the rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageSource(Arc<str>);
+
+impl ImageSource {
+    /// The URL, `data:` URI or host path.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for ImageSource {
+    fn from(source: &str) -> Self {
+        Self(source.into())
+    }
+}
+
+impl From<String> for ImageSource {
+    fn from(source: String) -> Self {
+        Self(source.into())
+    }
+}
+
+impl JsValue for ImageSource {
+    fn ts_type(types: &mut TsTypes) -> String {
+        String::ts_type(types)
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        String::from_js(value).map(Self::from)
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Ok(JsOwned::new(host, host.new_string(&self.0)?))
+    }
+}
+
 /// What a row shows.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 #[prop(tag = "kind")]
@@ -161,7 +206,7 @@ pub enum TimelineBody {
         /// How many images it carries.
         image_count: u32,
         /// Provider image URLs, `data:` URIs, or host paths resolved through the connected daemon.
-        image_sources: Vec<String>,
+        image_sources: Vec<ImageSource>,
         /// Spoken turns captured in a voice handoff, if any.
         voice_transcript: Vec<VoiceTranscriptEntry>,
         /// Verified sender of this message, when reported by the host.

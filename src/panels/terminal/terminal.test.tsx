@@ -54,6 +54,40 @@ describe("terminal panel", () => {
   });
 });
 
+describe("a tab of one terminal", () => {
+  const tab = () => open("terminal-tab.fixture.tsx", OPEN);
+
+  test("closes when its terminal is gone, and never shows another one", async () => {
+    const app = await tab();
+    await app.press("open ended");
+    // Until the list arrives it is still that terminal's, so closing it asks.
+    await app.waitFor("text:shown ended");
+    await app.press("list arrives");
+    await app.waitFor("text:closed ended");
+    expect(app.shows("text:shown script")).toBe(false);
+    app.dispose();
+  });
+
+  test("shows its own terminal once listed", async () => {
+    const app = await tab();
+    await app.press("open script");
+    await app.press("list arrives");
+    await app.waitFor("text:shown script");
+    expect(app.shows("text:closed script")).toBe(false);
+    app.dispose();
+  });
+
+  test("whose shell could not start takes over no other", async () => {
+    const app = await tab();
+    await app.press("open new");
+    await app.press("list arrives");
+    await app.waitFor("No shell");
+    await app.press("list arrives");
+    expect(app.shows("text:shown none")).toBe(true);
+    app.dispose();
+  });
+});
+
 describe("mermaid block", () => {
   const drawing = "label:Mermaid diagram";
 

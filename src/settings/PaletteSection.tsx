@@ -547,8 +547,7 @@ export function PaletteSection(props: PaletteSectionProps) {
   const activePaletteSummary = computed(() => {
     const id = activeThemeId();
     if (id === SYSTEM_THEME_ID) {
-      const v = MATERIAL_VARIANTS.find((item) => item.id === materialVariant())?.label ?? "";
-      return `System · ${v}`;
+      return "System accent";
     }
     if (id === MATERIAL_CUSTOM_THEME_ID) {
       const v = MATERIAL_VARIANTS.find((item) => item.id === materialVariant())?.label ?? "";

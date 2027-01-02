@@ -152,19 +152,6 @@ function resolveBusEffectivePreset(
   presets: readonly RegisteredThemePreset[],
 ): RegisteredThemePreset | undefined {
   const cfg = materialConfigSig();
-  if (activeId === SYSTEM_THEME_ID) {
-    const accent = normalizeAccentHex(accentColor());
-    if (accent) {
-      return buildMaterialThemePreset({
-        id: SYSTEM_THEME_ID,
-        label: "System",
-        seedHex: accent,
-        variant: cfg.variant,
-        contrast: cfg.contrast,
-      });
-    }
-    return builtinPresetsSig()[0];
-  }
   if (activeId === MATERIAL_CUSTOM_THEME_ID) {
     return buildMaterialThemePreset({
       id: MATERIAL_CUSTOM_THEME_ID,
@@ -442,7 +429,13 @@ export function applyCustomMaterialSeed(
 }
 
 function isDynamicThemeActive(id: string): boolean {
-  return id === SYSTEM_THEME_ID || isMaterialThemeId(id);
+  return isMaterialThemeId(id);
+}
+
+/** Styling the system theme, which keeps its greys, starts a palette of its own from the accent. */
+function systemSeed(options?: { readonly activateIfStatic?: boolean }): { readonly seedHex?: string } {
+  const accent = options?.activateIfStatic && activeThemeIdSig() === SYSTEM_THEME_ID ? systemThemeSwatch() : null;
+  return accent ? { seedHex: accent } : {};
 }
 
 /** Updates the Material You style variant and immediately repaints when a dynamic theme is active. */
@@ -452,16 +445,14 @@ export function setMaterialVariant(
 ): boolean {
   const nextVariant = isMaterialVariant(variant) ? variant : DEFAULT_MATERIAL_VARIANT;
   const persist = options?.persist ?? true;
-  materialConfigSig.update((prev) => ({ ...prev, variant: nextVariant }));
+  materialConfigSig.update((prev) => ({ ...prev, ...systemSeed(options), variant: nextVariant }));
   if (persist) persistMaterialConfig();
 
   const curId = activeThemeIdSig();
   const targetId = isDynamicThemeActive(curId)
     ? curId
     : options?.activateIfStatic
-      ? isSystemThemeAvailable()
-        ? SYSTEM_THEME_ID
-        : MATERIAL_CUSTOM_THEME_ID
+      ? MATERIAL_CUSTOM_THEME_ID
       : null;
   if (!targetId) return true;
   const effective = resolveBusEffectivePreset(targetId, allThemePresets());
@@ -475,16 +466,14 @@ export function setMaterialContrast(
 ): boolean {
   const nextContrast = isMaterialContrast(contrast) ? contrast : DEFAULT_MATERIAL_CONTRAST;
   const persist = options?.persist ?? true;
-  materialConfigSig.update((prev) => ({ ...prev, contrast: nextContrast }));
+  materialConfigSig.update((prev) => ({ ...prev, ...systemSeed(options), contrast: nextContrast }));
   if (persist) persistMaterialConfig();
 
   const curId = activeThemeIdSig();
   const targetId = isDynamicThemeActive(curId)
     ? curId
     : options?.activateIfStatic
-      ? isSystemThemeAvailable()
-        ? SYSTEM_THEME_ID
-        : MATERIAL_CUSTOM_THEME_ID
+      ? MATERIAL_CUSTOM_THEME_ID
       : null;
   if (!targetId) return true;
   const effective = resolveBusEffectivePreset(targetId, allThemePresets());

@@ -127,6 +127,17 @@ describe("the state of the sync", () => {
   });
 });
 
+test("a sync state that can no longer be read stops saying Online", async () => {
+  const app = await open("host-sync.fixture.tsx", { width: 700, height: 400, platform: "linux", clock: {} });
+  await app.waitFor("text:Online");
+  await app.press("reads fail");
+  await app.wait(10_000); // virtual time
+  expect(app.shows("text:Online")).toBe(true);
+  await app.wait(15_000); // virtual time
+  expect(app.shows("text:Unknown")).toBe(true);
+  expect(app.shows("text:status unavailable")).toBe(true);
+});
+
 describe("Online Service sync of a host", () => {
   const publication = (phase: string) => ({
     serverId: "srv",

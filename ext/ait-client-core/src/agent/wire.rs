@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use crate::time::parse_rfc3339_ms;
 use crate::{
-    CompactionStatus, CorePreferences, DeliveryState, RewindMode, TimelineBody, TimelineLane,
-    TimelineOp, TimelineRow, TodoItemView, TodoStatus, ToolCallView, ToolDetailLevel,
+    CompactionStatus, CorePreferences, DeliveryState, ImageSource, RewindMode, TimelineBody,
+    TimelineLane, TimelineOp, TimelineRow, TodoItemView, TodoStatus, ToolCallView, ToolDetailLevel,
     ToolGroupSummary, ToolStatus, TurnOutcome, VoiceTranscriptEntry,
 };
 
@@ -41,13 +41,13 @@ pub(super) struct Optimistic {
     pub(super) message_id: String,
     pub(super) text: String,
     pub(super) image_count: u32,
-    pub(super) image_sources: Vec<String>,
+    pub(super) image_sources: Vec<ImageSource>,
     pub(super) at_ms: f64,
     pub(super) delivery: DeliveryState,
 }
 
 /// Converts inline `{ data, mimeType }` image entries into `data:` URIs for immediate preview.
-pub(super) fn inline_image_data_uris(images: &[Value]) -> Vec<String> {
+pub(super) fn inline_image_data_uris(images: &[Value]) -> Vec<ImageSource> {
     images
         .iter()
         .filter_map(|image| {
@@ -61,7 +61,7 @@ pub(super) fn inline_image_data_uris(images: &[Value]) -> Vec<String> {
             } else {
                 "image/png"
             };
-            Some(format!("data:{mime};base64,{data}"))
+            Some(format!("data:{mime};base64,{data}").into())
         })
         .collect()
 }
@@ -149,7 +149,7 @@ fn todo_entry(task: &Value) -> Option<TodoItemView> {
     })
 }
 
-fn parse_image_sources(item: &Value) -> Vec<String> {
+fn parse_image_sources(item: &Value) -> Vec<ImageSource> {
     item.get("imageSources")
         .and_then(Value::as_array)
         .map(|sources| {
@@ -158,7 +158,7 @@ fn parse_image_sources(item: &Value) -> Vec<String> {
                 .filter_map(Value::as_str)
                 .map(str::trim)
                 .filter(|source| !source.is_empty())
-                .map(str::to_owned)
+                .map(ImageSource::from)
                 .collect()
         })
         .unwrap_or_default()
@@ -429,7 +429,10 @@ fn preserve_user_images(old: &TimelineBody, next: &mut TimelineBody) {
         return;
     };
     let keep_old = !old_sources.is_empty()
-        && (next_sources.is_empty() || old_sources.iter().all(|source| is_local_data_uri(source)));
+        && (next_sources.is_empty()
+            || old_sources
+                .iter()
+                .all(|source| is_local_data_uri(source.as_str())));
     if keep_old {
         next_sources.clone_from(old_sources);
         *next_count = u32::try_from(next_sources.len()).unwrap_or(u32::MAX);

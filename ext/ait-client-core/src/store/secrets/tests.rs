@@ -80,7 +80,10 @@ fn keyring_service_defaults_to_official_app_id() {
         "dev.ait.client"
     );
     assert_eq!(
-        keyring_service_for(None, Some(Path::new("/Users/u/Library/Application Support/default"))),
+        keyring_service_for(
+            None,
+            Some(Path::new("/Users/u/Library/Application Support/default"))
+        ),
         "dev.ait.client"
     );
     assert_eq!(

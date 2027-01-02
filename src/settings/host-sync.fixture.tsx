@@ -13,8 +13,10 @@ initThemeBus(BUILTIN_THEME_PRESETS);
 const online = signal(true);
 let relay = true;
 let phase = "connected";
+let readable = true;
 
 const request = async (_: string, method: string): Promise<Publication> => {
+  if (!readable) throw new Error("status unavailable");
   if (method === "publication.stop.request") phase = "disconnected";
   return {
     serverId: "srv",
@@ -39,6 +41,7 @@ mount(() => (
         <Text onPress={() => void (relay = true)}>relay returns</Text>
         <Text onPress={() => online.set(false)}>host drops</Text>
         <Text onPress={() => online.set(true)}>host returns</Text>
+        <Text onPress={() => void (readable = false)}>reads fail</Text>
         <HostSync serverId="srv" name="Box" online={online()} />
       </View>
     </HostRequestContext.Provider>

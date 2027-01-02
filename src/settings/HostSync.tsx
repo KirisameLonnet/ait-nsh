@@ -69,11 +69,13 @@ export function HostSync(props: { readonly serverId: string; readonly name: stri
     () => publication()?.hub.status.online === true,
     () => `${props.serverId} ${enabled()}`,
   );
+  const reads = steadyLink(() => unread() == null, () => props.serverId);
   const status = () => {
     const known = publication();
     if (!props.online && (known == null || host() === "down")) return "Host disconnected";
     if (known == null) return "Checking…";
     if (!known.management?.autonomous) return "Update the host";
+    if (reads() === "down") return "Unknown";
     if (!enabled()) return "Offline";
     if (sync() === "up") return "Online";
     return sync() === "down" ? "Not connected. Retrying…" : "Connecting…";
@@ -81,7 +83,7 @@ export function HostSync(props: { readonly serverId: string; readonly name: stri
   // An error shows with the state it explains, not while a short drop is being made up for.
   const problem = () => {
     if (failure() != null) return failure();
-    if (publication() == null) return unread();
+    if (publication() == null || reads() === "down") return unread();
     return sync() === "up" ? null : (publication()?.hub.status.error ?? null);
   };
   const toggle = async () => {

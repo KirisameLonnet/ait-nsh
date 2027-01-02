@@ -26,7 +26,7 @@ import {
   GRAYSCALE_CONTRAST_TARGETS,
   parseThemeColor,
 } from "./grayscale-hierarchy";
-import { decodeImageBytes } from "./image-decode";
+import { decodeImageBytes, encodeUncompressedPng } from "./image-decode";
 import {
   buildMaterialThemeJson,
   createMaterialScheme,
@@ -339,5 +339,50 @@ describe("Material You image extraction, HCT helpers, defaults, and storage fall
 
     // Restore default state cleanly.
     expect(applyThemeById("ait-quiet-default")).toBe(true);
+  });
+});
+
+describe("files that lie about their size", () => {
+  const fails = async (bytes: Uint8Array) => {
+    try {
+      await decodeImageBytes(bytes);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+
+  test("a tiny JPEG of 65535 x 65535 is refused at once", async () => {
+    const counts = [1, ...new Array<number>(15).fill(0)];
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8,
+      0xff, 0xc4, 0, 20, 0x00, ...counts, 0,
+      0xff, 0xc4, 0, 20, 0x10, ...counts, 0,
+      0xff, 0xc0, 0, 11, 8, 0xff, 0xff, 0xff, 0xff, 1, 1, 0x11, 0,
+      0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0,
+    ]);
+    const start = Date.now();
+    expect(await fails(jpeg)).toBe(true);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
+  test("a BMP without its pixels is refused", async () => {
+    const bmp = new Uint8Array(54);
+    const view = new DataView(bmp.buffer);
+    bmp.set([0x42, 0x4d]);
+    view.setUint32(10, 54, true);
+    view.setInt32(18, 4000, true);
+    view.setInt32(22, 4000, true);
+    view.setUint16(28, 24, true);
+    expect(await fails(bmp)).toBe(true);
+  });
+
+  test("a PNG with more data than its dimensions is refused", async () => {
+    const png = encodeUncompressedPng(64, 64, new Uint8Array(64 * 64 * 4));
+    expect(await fails(png)).toBe(false);
+    // The header now says 1 x 1.
+    png[19] = 1;
+    png[23] = 1;
+    expect(await fails(png)).toBe(true);
   });
 });

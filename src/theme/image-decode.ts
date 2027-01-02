@@ -11,6 +11,8 @@ export interface DecodedImage {
 
 const MAX_DECODE_DIM = 8192;
 const MAX_DECODE_PIXELS = 32_000_000;
+/** A JPEG is read at an eighth of its size, so a camera's picture may be larger. */
+const MAX_JPEG_PIXELS = 120_000_000;
 
 function readU16BE(data: Uint8Array, offset: number): number {
   return (data[offset]! << 8) | data[offset + 1]!;
@@ -112,7 +114,7 @@ const FIXED_LIT_TABLE = (() => {
 
 const FIXED_DIST_TABLE = buildHuffman(new Array<number>(32).fill(5));
 
-function inflateZlib(src: Uint8Array, expectedSize?: number): Uint8Array {
+function inflateZlib(src: Uint8Array, expectedSize: number): Uint8Array {
   if (src.length < 6) throw new Error("Truncated zlib stream");
   const cmf = src[0]!;
   const flg = src[1]!;
@@ -158,15 +160,11 @@ function inflateZlib(src: Uint8Array, expectedSize?: number): Uint8Array {
     throw new Error("Invalid Huffman code in deflate stream");
   };
 
-  let out = new Uint8Array(expectedSize && expectedSize > 0 ? expectedSize : 4096);
+  const out = new Uint8Array(expectedSize);
   let outLen = 0;
+  // A few bytes can inflate to gigabytes: never past what the header asked for.
   const ensureOut = (extra: number) => {
-    if (outLen + extra <= out.length) return;
-    let nextLen = out.length * 2;
-    while (nextLen < outLen + extra) nextLen *= 2;
-    const grown = new Uint8Array(nextLen);
-    grown.set(out.subarray(0, outLen));
-    out = grown;
+    if (outLen + extra > out.length) throw new Error("PNG data exceeds its dimensions");
   };
 
   let isFinal = 0;
@@ -461,8 +459,10 @@ function decodeBmp(bytes: Uint8Array): DecodedImage {
   if (compression !== 0 || (bpp !== 24 && bpp !== 32)) {
     throw new Error("Only uncompressed 24/32-bit BMP is supported");
   }
+  if (width * height > MAX_DECODE_PIXELS) throw new Error("BMP image exceeds maximum pixel budget");
 
   const rowStride = Math.floor((bpp * width + 31) / 32) * 4;
+  if (pixelOffset + rowStride * height > bytes.length) throw new Error("Truncated BMP image data");
   const rgba = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     const srcRow = topDown ? y : height - 1 - y;
@@ -600,6 +600,10 @@ function decodeBaselineJpegDcThumbnail(bytes: Uint8Array): DecodedImage {
       if (width <= 0 || height <= 0 || scanComps.length === 0) {
         throw new Error("Invalid JPEG scan header");
       }
+      if (width * height > MAX_JPEG_PIXELS) throw new Error("JPEG image exceeds maximum pixel budget");
+      if (components.some((c) => c.h < 1 || c.h > 4 || c.v < 1 || c.v > 4)) {
+        throw new Error("Invalid JPEG sampling");
+      }
 
       const maxH = Math.max(...components.map((c) => c.h));
       const maxV = Math.max(...components.map((c) => c.v));
@@ -612,7 +616,7 @@ function decodeBaselineJpegDcThumbnail(bytes: Uint8Array): DecodedImage {
       let bitCnt = 0;
       const nextBit = (): number => {
         if (bitCnt === 0) {
-          if (sPos >= bytes.length) return 0;
+          if (sPos >= bytes.length) throw new Error("Truncated JPEG image data");
           let b = bytes[sPos++]!;
           if (b === 0xff) {
             const next = bytes[sPos] ?? 0;

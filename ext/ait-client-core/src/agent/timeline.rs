@@ -16,8 +16,8 @@ use super::wire::{
 use super::{AgentRuntime, outcome_unknown};
 use crate::time;
 use crate::{
-    AgentStatus, CoreError, RewindMode, TimelineBody, TimelineHit, TimelineHits, TimelinePatch,
-    TimelinePhase, TimelineRow, TimelineSnapshot, TurnOutcome,
+    AgentStatus, CoreError, ImageSource, RewindMode, TimelineBody, TimelineHit, TimelineHits,
+    TimelinePatch, TimelinePhase, TimelineRow, TimelineSnapshot, TurnOutcome,
 };
 
 const FRAME_BATCH: Duration = Duration::from_millis(16);
@@ -72,7 +72,7 @@ pub(super) struct Timeline {
     pub(super) outbox: Vec<Optimistic>,
     /// Local `data:` image previews remembered across echo and tail resync so sent images never
     /// flicker back to a remote RPC load.
-    local_images: HashMap<String, Vec<String>>,
+    local_images: HashMap<String, Vec<ImageSource>>,
     expanded: HashMap<String, bool>,
     epoch: Option<String>,
     start: Option<u64>,

@@ -146,7 +146,10 @@ mod native_keyring {
 
         /// Creates a backend bound to `service` over an explicit credential store (used in tests).
         #[must_use]
-        pub(crate) fn with_store(service: String, store: Option<Arc<CredentialStore>>) -> Arc<Self> {
+        pub(crate) fn with_store(
+            service: String,
+            store: Option<Arc<CredentialStore>>,
+        ) -> Arc<Self> {
             Arc::new(Self {
                 service,
                 store,

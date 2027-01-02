@@ -56,7 +56,9 @@ export function shownTerminal(panel: OpenWorkspacePanel): ShownTerminal | undefi
   readersVersion();
   const targetId = panel.target.terminalId;
   const read = readers.get(keyOf(panel.serverId, panel.workspaceId, targetId));
-  if (read) return read();
+  const shown = read?.();
+  if (shown) return shown;
+  // Not listed yet: a tab of a terminal is still that terminal's.
   if (targetId === "main" || newTerminalRequest(targetId)) return undefined;
   return { id: targetId, title: "" };
 }
