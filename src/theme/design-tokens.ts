@@ -40,6 +40,8 @@ export interface FormFactorTokens {
   readonly dialogRadius: number;
   /** Composer floating container corner radius (pt). */
   readonly composerRadius: number;
+  /** From the message box to the sides of its pane (points). */
+  readonly composerInset: number;
   /** Composer text field minimum height (pt). */
   readonly composerMinInputHeight: number;
   /** User message bubble geometry (pt). */
@@ -86,6 +88,7 @@ export const MOBILE_TOKENS: FormFactorTokens = Object.freeze({
   sheetPaddingX: 20,
   dialogRadius: 20,
   composerRadius: 24,
+  composerInset: 16,
   composerMinInputHeight: 48,
   bubbleRadius: 20,
   bubblePaddingX: 16,
@@ -125,7 +128,10 @@ export const DESKTOP_TOKENS: FormFactorTokens = Object.freeze({
   sheetTopRadius: 16,
   sheetPaddingX: 16,
   dialogRadius: 16,
-  composerRadius: 14,
+  // The message box sits `composerInset` inside its pane on three sides, and its corners share their
+  // centers with the pane's: 12 + 8 = `windowPaneRadius`. Change one and the others follow.
+  composerRadius: 12,
+  composerInset: 8,
   composerMinInputHeight: 44,
   bubbleRadius: 12,
   bubblePaddingX: 16,
@@ -140,7 +146,7 @@ export const DESKTOP_TOKENS: FormFactorTokens = Object.freeze({
   inputHeight: Object.freeze({ sm: 28, md: 28, lg: 36 }),
   inputRadius: 8,
   windowPaneGap: 8,
-  windowPaneRadius: 12,
+  windowPaneRadius: 20,
 });
 
 export interface SpringPhysics {

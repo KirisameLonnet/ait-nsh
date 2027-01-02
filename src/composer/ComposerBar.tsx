@@ -19,7 +19,7 @@ import { Input as MessageInput } from "nsh/base";
 
 import type { ComposerAttachment, ComposerPort, DraftAgentConfig, StreamItem } from "@/contracts";
 import { AitStoreContext, DaemonClientContext, InteractionContext } from "@/contracts";
-import { isMobileLayout } from "@/theme";
+import { DESKTOP_TOKENS, isMobileLayout } from "@/theme";
 import {
   Button,
   Dialog,
@@ -668,7 +668,8 @@ export function ComposerBar(props: ComposerBarProps) {
 
       <FloatingChrome
         chromeRole="composer"
-        class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 rounded-2xl p-2"}
+        class={isMobileLayout() ? "gap-1.5 rounded-3xl p-1.5" : "gap-1.5 p-2"}
+        style={isMobileLayout() ? undefined : { borderRadius: DESKTOP_TOKENS.composerRadius }}
       >
         <If
           when={dictating()}

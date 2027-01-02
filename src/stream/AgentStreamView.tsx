@@ -34,7 +34,7 @@ import {
   type WorkspaceTabTarget,
 } from "@/contracts";
 import { setImportSessionTarget } from "@/sidebar";
-import { COMPACT_BUBBLE, compactHeaderInset } from "@/theme";
+import { COMPACT_BUBBLE, compactHeaderInset, DESKTOP_TOKENS } from "@/theme";
 import {
   AIT_SPRING_SNAPPY,
   Badge,
@@ -1225,7 +1225,7 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     const box = composerBoxSig();
     return scrollEdgeInset(bottomHeightSig(), box > 0 ? box + trayPadding() : 0, cards);
   };
-  const trayPadding = () => (isCompact() ? safeArea().bottom + 12 : 12);
+  const trayPadding = () => (isCompact() ? safeArea().bottom + 12 : DESKTOP_TOKENS.composerInset);
 
   const hasBottomTray = () =>
     isArchived() ||
@@ -1245,8 +1245,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
             left: 0,
             right: 0,
             bottom: 0,
-            paddingHorizontal: isCompact() ? 16 : 20,
-            paddingBottom: isCompact() ? safeArea().bottom + 12 : 12,
+            paddingHorizontal: isCompact() ? 16 : DESKTOP_TOKENS.composerInset,
+            paddingBottom: trayPadding(),
             zIndex: 20,
             pointerEvents: "box-none",
           }}
@@ -1412,7 +1412,7 @@ export function DraftStreamView(props: DraftStreamViewProps) {
       class={
         horizontalSizeClass() === "compact"
           ? "flex-1 flex-col justify-between px-4 pb-4"
-          : "flex-1 flex-col justify-between p-6"
+          : "flex-1 flex-col justify-between p-2"
       }
       style={horizontalSizeClass() === "compact" ? { paddingTop: compactHeaderInset() + 8 } : undefined}
     >

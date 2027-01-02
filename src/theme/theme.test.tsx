@@ -403,7 +403,8 @@ describe("dual-form-factor design tokens", () => {
     expect(DESKTOP_TOKENS.buttonHeight.md).toBe(28);
     expect(DESKTOP_TOKENS.listRowMinHeight).toBe(32);
     expect(DESKTOP_TOKENS.toolbarGap).toBe(4);
-    expect(DESKTOP_TOKENS.composerRadius).toBe(14);
+    // Concentric corners: the message box inside its pane.
+    expect(DESKTOP_TOKENS.composerRadius + DESKTOP_TOKENS.composerInset).toBe(DESKTOP_TOKENS.windowPaneRadius);
     expect(DESKTOP_TOKENS.dialogRadius).toBe(16);
 
     // Hit-slop padding reaches minimum target for compact visual controls.
