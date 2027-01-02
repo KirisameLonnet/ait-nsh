@@ -11,6 +11,26 @@ function readState(app: Awaited<ReturnType<typeof open>>): StateReadout {
   return JSON.parse(app.texts("id:motion-state")[0] ?? '{"scrollY":0,"mounts":{}}') as StateReadout;
 }
 
+type App = Awaited<ReturnType<typeof open>>;
+type Node = ReturnType<App["layoutTree"]>[number];
+
+/** Selectors skip what is hidden from assistive tools, as a closing sidebar is at once; the tree has it. */
+function boxOf(app: App, testID: string) {
+  const find = (node: Node): Node | undefined => {
+    if (node.testID === testID) return node;
+    for (const child of node.children ?? []) {
+      const hit = find(child);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  for (const root of app.layoutTree()) {
+    const hit = find(root);
+    if (hit) return { ...hit.frame, hidden: hit.hidden };
+  }
+  return undefined;
+}
+
 describe("Group 1 shell transitions (virtual clock, zero shipped scaffolding)", () => {
   test("Item 1: left sidebar open/close animates, reverses mid-flight, keeps fixed top-left nav, syncs quota, preserves scroll/mounts, and matches reduced-motion resting layout", async () => {
     const app = await open(ENTRY, { width: 1440, height: 900, platform: "linux", clock: {} });
@@ -30,9 +50,9 @@ describe("Group 1 shell transitions (virtual clock, zero shipped scaffolding)", 
       expect(app.count("id:desktop-top-nav")).toBe(1);
       expect(app.count("label:Toggle sidebar")).toBe(1);
       const toggleOpen = app.layout("label:Toggle sidebar")!;
-      const sidebarOpen = app.layout("id:desktop-sidebar-slot")!;
+      const sidebarOpen = boxOf(app, "desktop-sidebar-slot")!;
       expect(sidebarOpen.width).toBeGreaterThan(200);
-      expect(app.layout("id:statusbar-quota-motion")!.width).toBe(0);
+      expect(app.layout("id:statusbar-quota-motion")?.width ?? 0).toBe(0);
 
       // Pause clock and trigger sidebar close.
       app.clock!.pause();
@@ -41,23 +61,23 @@ describe("Group 1 shell transitions (virtual clock, zero shipped scaffolding)", 
       // Mid-flight at 64ms: sidebar close animation is still in progress (not hidden yet),
       // while reduced motion hides it immediately.
       await app.clock!.runFor(64);
-      expect(app.layout("id:desktop-sidebar-slot")!.hidden).toBe(false);
+      expect(boxOf(app, "desktop-sidebar-slot")!.hidden).toBe(false);
       expect(app.count("id:desktop-top-nav")).toBe(1);
       expect(app.count("label:Toggle sidebar")).toBe(1);
 
       // Mid-flight reversal: re-opening cancels pending hide timer and restores full sidebar cleanly.
       await app.press("label:Toggle sidebar");
       await app.clock!.runFor(450);
-      expect(app.layout("id:desktop-sidebar-slot")!.hidden).toBe(false);
-      expect(app.layout("id:desktop-sidebar-slot")!.width).toBe(sidebarOpen.width);
+      expect(boxOf(app, "desktop-sidebar-slot")!.hidden).toBe(false);
+      expect(boxOf(app, "desktop-sidebar-slot")!.width).toBe(sidebarOpen.width);
       expect(readState(app).mounts[centerKey]).toBe(1);
       expect(readState(app).scrollY).toBe(200);
 
       // Full close: settles to hidden width 0, quota visible, exact resting layout equal to reduced motion.
       await app.press("label:Toggle sidebar");
       await app.clock!.runFor(450);
-      expect(app.layout("id:desktop-sidebar-slot")!.width).toBe(0);
-      expect(app.layout("id:desktop-sidebar-slot")!.hidden).toBe(true);
+      expect(boxOf(app, "desktop-sidebar-slot")!.width).toBe(0);
+      expect(boxOf(app, "desktop-sidebar-slot")!.hidden).toBe(true);
       expect(app.layout("id:statusbar-quota-motion")!.width).toBeGreaterThan(20);
       expect(app.viewStyle("id:statusbar-quota-motion")!.opacity).toBeCloseTo(1, 2);
 
@@ -70,9 +90,9 @@ describe("Group 1 shell transitions (virtual clock, zero shipped scaffolding)", 
       // Reduced motion hides immediately at t=0 and matches normal settled layout pixel-for-pixel.
       reduced.clock!.pause();
       await reduced.press("label:Toggle sidebar");
-      expect(reduced.layout("id:desktop-sidebar-slot")!.hidden).toBe(true);
+      expect(boxOf(reduced, "desktop-sidebar-slot")!.hidden).toBe(true);
       await reduced.clock!.runFor(150);
-      expect(app.layout("id:desktop-sidebar-slot")).toEqual(reduced.layout("id:desktop-sidebar-slot"));
+      expect(boxOf(app, "desktop-sidebar-slot")).toEqual(boxOf(reduced, "desktop-sidebar-slot"));
       expect(app.layout("id:desktop-detail-slot")).toEqual(reduced.layout("id:desktop-detail-slot"));
       expect(app.layout("id:desktop-top-nav")).toEqual(reduced.layout("id:desktop-top-nav"));
       expect(app.layout("id:desktop-tabbar-prefix-spacer")).toEqual(reduced.layout("id:desktop-tabbar-prefix-spacer"));
@@ -80,10 +100,10 @@ describe("Group 1 shell transitions (virtual clock, zero shipped scaffolding)", 
       // Dragging the resize handle tracks 1:1 with zero animation delay.
       app.clock!.resume();
       await app.press("label:Toggle sidebar");
-      await app.waitUntil(() => (app.layout("id:desktop-sidebar-slot")?.width ?? 0) > 200);
-      const beforeDrag = app.layout("id:desktop-sidebar-slot")!.width;
+      await app.waitUntil(() => (boxOf(app, "desktop-sidebar-slot")?.width ?? 0) > 200);
+      const beforeDrag = boxOf(app, "desktop-sidebar-slot")!.width;
       await app.drag("id:desktop-sidebar-resize-handle", { x: 40, y: 0 });
-      expect(app.layout("id:desktop-sidebar-slot")!.width).toBeGreaterThan(beforeDrag + 20);
+      expect(boxOf(app, "desktop-sidebar-slot")!.width).toBeGreaterThan(beforeDrag + 20);
     } finally {
       app.dispose();
       reduced.dispose();
