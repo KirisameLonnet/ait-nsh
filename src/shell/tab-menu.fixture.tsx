@@ -11,6 +11,7 @@ import {
   type OpenWorkspacePanel,
   PanelRegistryContext,
 } from "@/contracts";
+import { registerShownTerminal } from "@/panels/terminal";
 import { WorkspaceMenuItems } from "@/sidebar/WorkspaceRow";
 import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 import { Menu, MenuContent, MenuTrigger } from "@/ui";
@@ -45,6 +46,18 @@ const terminalPanel: OpenWorkspacePanel = {
   zone: "center",
   target: { kind: "terminal", terminalId: "term987654321" },
 };
+const requestedPanel: OpenWorkspacePanel = {
+  panelId: "panel-requested",
+  serverId,
+  workspaceId,
+  zone: "center",
+  target: { kind: "terminal", terminalId: "zsh-1798800000000" },
+};
+const pendingPanel: OpenWorkspacePanel = { ...requestedPanel, target: { kind: "terminal", terminalId: "main" } };
+registerShownTerminal(
+  { serverId, workspaceId, targetId: "zsh-1798800000000" },
+  () => ({ id: "realterm42", title: "zsh" }),
+);
 const filePanel: OpenWorkspacePanel = {
   panelId: "panel-file",
   serverId,
@@ -72,7 +85,7 @@ function FixtureBody() {
   useShellCommands(commands, shell);
   return (
     <View class="flex-1 gap-4 bg-background p-6">
-      <View class="flex-row items-center gap-3">
+      <View class="flex-row flex-wrap items-center gap-3">
         <Menu>
           <MenuTrigger variant="secondary" size="sm">
             Open Agent Menu
@@ -87,6 +100,22 @@ function FixtureBody() {
           </MenuTrigger>
           <MenuContent>
             <TabMenuItems panel={terminalPanel} siblings={siblings} />
+          </MenuContent>
+        </Menu>
+        <Menu>
+          <MenuTrigger variant="secondary" size="sm">
+            Open Requested Terminal Menu
+          </MenuTrigger>
+          <MenuContent>
+            <TabMenuItems panel={requestedPanel} siblings={siblings} />
+          </MenuContent>
+        </Menu>
+        <Menu>
+          <MenuTrigger variant="secondary" size="sm">
+            Open Pending Terminal Menu
+          </MenuTrigger>
+          <MenuContent>
+            <TabMenuItems panel={pendingPanel} siblings={siblings} />
           </MenuContent>
         </Menu>
         <Menu>

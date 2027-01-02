@@ -3,7 +3,7 @@
 
 import { computed, openUrl, signal, Text, token, View } from "nsh";
 
-import type { WorkspacePrBadge } from "@/contracts";
+import type { GitActionKind, WorkspacePrBadge } from "@/contracts";
 import {
   autoMergeLabel,
   createGitActionController,
@@ -17,6 +17,8 @@ import {
   ArrowUpIcon,
   Button,
   CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   CloseIcon,
   ExternalLinkIcon,
   GitBranchIcon,
@@ -56,6 +58,7 @@ function prStateLabel(pr: WorkspacePrBadge): string {
 
 export function StatusBarGit(props: StatusBarGitProps) {
   const open = signal(false);
+  const more = signal(false);
   const ctrl = createGitActionController(() => props.workspaceId);
 
   const workspace = ctrl.workspace;
@@ -91,12 +94,25 @@ export function StatusBarGit(props: StatusBarGitProps) {
     return branch ? `Git status: ${branch}` : "Git status";
   });
 
+  // Only what the branch calls for now; everything else waits under "More".
+  const isDue = (action: GitActionKind) =>
+    (action === "push" && ahead() > 0) || (action === "pull" && behind() > 0);
+  const dueActions = computed(() => model().secondary.filter(isDue));
+  const otherActions = computed(() => model().secondary.filter((action) => !isDue(action)));
+  const hasMore = computed(() => ctrl.git != null && model().hostOnline && !model().readOnly);
+
   const currentMergeMethod = () => selectedMergeMethod(props.workspaceId);
 
   return (
     <If when={hasVisibleTriggerPart()}>
       <View class="min-w-0 shrink flex-row items-center">
-        <Popover open={open()} onOpenChange={(next) => open.set(next)}>
+        <Popover
+          open={open()}
+          onOpenChange={(next) => {
+            if (next) more.set(false);
+            open.set(next);
+          }}
+        >
           <PopoverTrigger>
             <View
               role="button"
@@ -358,106 +374,139 @@ export function StatusBarGit(props: StatusBarGitProps) {
                   }}
                 />
 
-                <If when={model().secondary.length > 0 || model().canAutoMerge}>
-                  <View class="mt-1 gap-0.5">
-                    <Each of={model().secondary} key={(action) => action}>
-                      {(action) => (
-                        <CardActionRow
-                          label={GIT_ACTION_LABELS[action()]}
-                          disabled={ctrl.locked()}
-                          onPress={() => {
-                            open.set(false);
-                            ctrl.start(action());
-                          }}
-                        />
-                      )}
-                    </Each>
-
-                    <If when={model().canAutoMerge}>
-                      <CardActionRow
-                        label={autoMergeLabel(currentMergeMethod())}
-                        disabled={ctrl.locked()}
-                        onPress={() => {
-                          open.set(false);
-                          ctrl.runAutoMerge(true, currentMergeMethod());
-                        }}
-                      />
-                    </If>
-                  </View>
-                </If>
-
-                <If when={ctrl.git && model().hostOnline}>
-                  <View class="mt-1 gap-0.5">
-                    <If when={ctrl.may("checkout.branch.switch.request")}>
-                      <CardActionRow
-                        label="Switch branch…"
-                        disabled={ctrl.locked()}
-                        onPress={() => {
-                          open.set(false);
-                          ctrl.openSwitchBranch();
-                        }}
-                      />
-                    </If>
-                    <If when={ctrl.may("checkout.set_base.request")}>
-                      <CardActionRow
-                        label="Base branch…"
-                        disabled={ctrl.locked()}
-                        onPress={() => {
-                          open.set(false);
-                          ctrl.openBaseBranch();
-                        }}
-                      />
-                    </If>
-                    <If when={ctrl.may("checkout.rename_branch.request")}>
-                      <CardActionRow
-                        label="Rename branch…"
-                        disabled={ctrl.locked()}
-                        onPress={() => {
-                          open.set(false);
-                          ctrl.openRenameBranch();
-                        }}
-                      />
-                    </If>
-                    <If when={ctrl.may("checkout.stash.save.request")}>
-                      <CardActionRow
-                        label="Stashes…"
-                        disabled={ctrl.locked()}
-                        onPress={() => {
-                          open.set(false);
-                          ctrl.openStash();
-                        }}
-                      />
-                    </If>
-                    <If when={ctrl.may("checkout.merge_from_base.request")}>
-                      <CardActionRow
-                        label="Merge from base"
-                        disabled={ctrl.locked()}
-                        onPress={() => {
-                          open.set(false);
-                          ctrl.runMergeFromBase();
-                        }}
-                      />
-                    </If>
+                <Each of={dueActions()} key={(action) => action}>
+                  {(action) => (
                     <CardActionRow
-                      label="Refresh status"
-                      disabled={ctrl.busy()}
-                      onPress={() => void ctrl.checkStatus()}
-                    />
-                  </View>
-                </If>
-
-                <If when={model().canReset}>
-                  <View class="mt-1">
-                    <CardActionRow
-                      label={GIT_ACTION_LABELS.reset_workspace}
-                      destructive
+                      label={GIT_ACTION_LABELS[action()]}
                       disabled={ctrl.locked()}
                       onPress={() => {
                         open.set(false);
-                        ctrl.start("reset_workspace");
+                        ctrl.start(action());
                       }}
                     />
+                  )}
+                </Each>
+
+                <If when={hasMore()}>
+                  <View
+                    role="button"
+                    accessibilityLabel="More Git actions"
+                    onPress={() => more.update((shown) => !shown)}
+                    class="min-h-[28px] flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-ait-hover active:bg-foreground/12"
+                  >
+                    <Text class="min-w-0 flex-1 text-xs text-muted-foreground">More</Text>
+                    <Icon
+                      icon={more() ? ChevronUpIcon : ChevronDownIcon}
+                      size={12}
+                      tint={token("muted-foreground")}
+                    />
                   </View>
+                </If>
+
+                <If when={more()}>
+                  <>
+                    <If when={otherActions().length > 0 || model().canAutoMerge}>
+                      <View class="mt-1 gap-0.5">
+                        <Each of={otherActions()} key={(action) => action}>
+                          {(action) => (
+                            <CardActionRow
+                              label={GIT_ACTION_LABELS[action()]}
+                              disabled={ctrl.locked()}
+                              onPress={() => {
+                                open.set(false);
+                                ctrl.start(action());
+                              }}
+                            />
+                          )}
+                        </Each>
+
+                        <If when={model().canAutoMerge}>
+                          <CardActionRow
+                            label={autoMergeLabel(currentMergeMethod())}
+                            disabled={ctrl.locked()}
+                            onPress={() => {
+                              open.set(false);
+                              ctrl.runAutoMerge(true, currentMergeMethod());
+                            }}
+                          />
+                        </If>
+                      </View>
+                    </If>
+
+                    <If when={ctrl.git && model().hostOnline}>
+                      <View class="mt-1 gap-0.5">
+                        <If when={ctrl.may("checkout.branch.switch.request")}>
+                          <CardActionRow
+                            label="Switch branch…"
+                            disabled={ctrl.locked()}
+                            onPress={() => {
+                              open.set(false);
+                              ctrl.openSwitchBranch();
+                            }}
+                          />
+                        </If>
+                        <If when={ctrl.may("checkout.set_base.request")}>
+                          <CardActionRow
+                            label="Base branch…"
+                            disabled={ctrl.locked()}
+                            onPress={() => {
+                              open.set(false);
+                              ctrl.openBaseBranch();
+                            }}
+                          />
+                        </If>
+                        <If when={ctrl.may("checkout.rename_branch.request")}>
+                          <CardActionRow
+                            label="Rename branch…"
+                            disabled={ctrl.locked()}
+                            onPress={() => {
+                              open.set(false);
+                              ctrl.openRenameBranch();
+                            }}
+                          />
+                        </If>
+                        <If when={ctrl.may("checkout.stash.save.request")}>
+                          <CardActionRow
+                            label="Stashes…"
+                            disabled={ctrl.locked()}
+                            onPress={() => {
+                              open.set(false);
+                              ctrl.openStash();
+                            }}
+                          />
+                        </If>
+                        <If when={ctrl.may("checkout.merge_from_base.request")}>
+                          <CardActionRow
+                            label="Merge from base"
+                            disabled={ctrl.locked()}
+                            onPress={() => {
+                              open.set(false);
+                              ctrl.runMergeFromBase();
+                            }}
+                          />
+                        </If>
+                        <CardActionRow
+                          label="Refresh status"
+                          disabled={ctrl.busy()}
+                          onPress={() => void ctrl.checkStatus()}
+                        />
+                      </View>
+                    </If>
+
+                    <If when={model().canReset}>
+                      <View class="mt-1">
+                        <CardActionRow
+                          label={GIT_ACTION_LABELS.reset_workspace}
+                          destructive
+                          disabled={ctrl.locked()}
+                          onPress={() => {
+                            open.set(false);
+                            ctrl.start("reset_workspace");
+                          }}
+                        />
+                      </View>
+                    </If>
+                  </>
                 </If>
               </View>
             </View>

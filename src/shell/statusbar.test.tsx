@@ -36,6 +36,14 @@ describe("status bar workspace actions", () => {
       expect(app.texts()).toContain("Commit");
       expect(app.texts()).toContain("#164 Status bar actions");
       expect(app.shows("label:Open pull request #164")).toBe(true);
+      // Two commits wait for a push; what the branch does not call for stays under "More".
+      expect(app.texts()).toContain("Push");
+      for (const folded of ["Pull", "Rebase", "Stashes…", "Reset workspace"]) {
+        expect(app.texts()).not.toContain(folded);
+      }
+      await app.press("label:More Git actions");
+      await app.waitFor("text:Reset workspace");
+      expect(app.texts()).toContain("Rebase");
       await app.press("label:View changes");
       await app.waitUntil(() => app.texts("label:log").join("\n").includes("openTarget:changes_tree"));
 

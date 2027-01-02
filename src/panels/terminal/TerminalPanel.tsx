@@ -3,6 +3,7 @@
 
 import type { AitTerminalRef } from "ait-heavy-render";
 import {
+  cleanup,
   Clipboard,
   computed,
   effect,
@@ -45,6 +46,7 @@ import { KeyBar } from "./KeyBar";
 import { linksIn, newTerminalRequest, selectionAfter } from "./logic";
 import { TerminalRenamePortContext } from "./rename-port";
 import { RenameTerminalDialog } from "./RenameTerminalDialog";
+import { registerShownTerminal, titleOfTerminal } from "./shown-terminal";
 import { TerminalScreen } from "./TerminalScreen";
 
 /** The terminal each "New terminal" target became, so that showing its panel again adds none. */
@@ -152,7 +154,14 @@ export function TerminalPanel(props: { ctx: PanelRenderContext }) {
     return untracked(() => terminals.watch(onList, (message) => failure.set(message)));
   });
 
-  const label = (one: TerminalSummary) => renamedTitles()[one.id] || one.title || one.name;
+  const label = (one: TerminalSummary) => titleOfTerminal(one, renamedTitles()[one.id]);
+
+  cleanup(
+    registerShownTerminal({ serverId: props.ctx.serverId, workspaceId, targetId }, () => {
+      const one = list()?.find((item) => item.id === selected());
+      return one ? { id: one.id, title: label(one) } : undefined;
+    }),
+  );
 
   const submitRename = async (nextTitle: string) => {
     const targetTerm = renaming();

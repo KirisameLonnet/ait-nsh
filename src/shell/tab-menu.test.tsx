@@ -63,6 +63,17 @@ describe("tab context menu and pane overflow menu parity", () => {
       expect(app.texts()).not.toContain("Reload agent");
       await app.keyboard.press("escape");
 
+      // A tab that asked for a new terminal acts on the one it got, and offers nothing before that.
+      await app.press("Open Requested Terminal Menu");
+      await app.waitFor("Copy terminal id");
+      expect(app.texts()).toContain("realter");
+      await app.keyboard.press("escape");
+      await app.press("Open Pending Terminal Menu");
+      await app.waitFor("Close other tabs");
+      expect(app.texts()).not.toContain("Copy terminal id");
+      expect(app.texts()).not.toContain("Rename");
+      await app.keyboard.press("escape");
+
       // 3. File tab: Copy path + Copy relative path + close actions (no Rename / Reload).
       await app.press("Open File Menu");
       await app.waitFor("Copy relative path");
