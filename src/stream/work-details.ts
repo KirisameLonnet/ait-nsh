@@ -27,6 +27,9 @@ import {
   type WorkDetailLevel,
 } from "@/contracts";
 
+import { describeToolCallRow } from "./tools/registry";
+import { stripShellBoilerplate } from "./tools/summary";
+
 export {
   DEFAULT_WORK_DETAIL_LEVEL,
   effectiveAutoExpandReasoning,
@@ -240,8 +243,10 @@ export function formatToolTitle(item: ToolCallStreamItem, dense: boolean): strin
 export function formatActiveToolDetail(item: ToolCallStreamItem): string {
   const d = item.detail;
   switch (d.kind) {
-    case "shell":
-      return d.command.trim() ? `Running ${truncateText(d.command, 80)}` : "Running command";
+    case "shell": {
+      const text = d.description?.trim() || stripShellBoilerplate(d.command);
+      return text ? `Running ${truncateText(text, 80)}` : "Running command";
+    }
     case "edit":
       return d.path ? `Editing ${basenameOf(d.path)}` : "Editing file";
     case "write":
@@ -258,9 +263,11 @@ export function formatActiveToolDetail(item: ToolCallStreamItem): string {
       return d.step ? truncateText(d.step, 64) : "Setting up worktree";
     case "plain_text":
       return d.label || item.summary || item.toolName;
-    case "unknown":
+    case "unknown": {
       if (isQuestionTool(item)) return "Waiting for answer";
-      return item.summary?.trim() || d.rawName || item.toolName;
+      const model = describeToolCallRow(item);
+      return model.summary ? `${model.displayName} ${truncateText(model.summary, 64)}` : model.displayName;
+    }
   }
 }
 
