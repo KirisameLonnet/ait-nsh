@@ -413,9 +413,6 @@ export function TurnFooter(props: TurnFooterProps) {
         <View class="flex-row items-center gap-2">
           <WorkingDot />
           <LiveElapsed startedAt={props.startedAt} />
-          <If when={props.waitingApproval}>
-            <View class="h-1.5 w-1.5 rounded-full bg-primary" />
-          </If>
         </View>
         {forkMenu("Fork running turn")}
       </View>

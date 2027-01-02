@@ -23,7 +23,6 @@ import {
   TraceLine,
   TraceTitle,
   TriangleAlertIcon,
-  WorkingDot,
   type TraceStatus,
 } from "@/ui";
 
@@ -263,9 +262,6 @@ export function WorkGroup(props: WorkGroupProps) {
             status={thought().streaming ? "running" : undefined}
             style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
           >
-            <If when={thought().streaming}>
-              <WorkingDot />
-            </If>
             <TraceTitle
               class="text-sm text-muted-foreground"
               style={{ fontSize: 14, lineHeight: 20 }}
@@ -330,9 +326,6 @@ export function WorkGroup(props: WorkGroupProps) {
                     status={mapTraceStatus(tool().status)}
                     style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
                   >
-                    <If when={tool().status === "running"}>
-                      <WorkingDot />
-                    </If>
                     <If when={tool().status === "error"}>
                       <TraceIcon icon={TriangleAlertIcon} />
                     </If>
@@ -394,9 +387,6 @@ export function WorkGroup(props: WorkGroupProps) {
           accessibilityLabel={`Inspect ${compactLabelTitle()}${tool().status === "running" ? ", running" : ""}`}
           onPress={() => sheet.open(title(), tool().detail, meta() || undefined)}
         >
-          <If when={tool().status === "running"}>
-            <WorkingDot />
-          </If>
           <If when={tool().status === "error"}>
             <TraceIcon icon={TriangleAlertIcon} />
           </If>
@@ -465,9 +455,6 @@ export function WorkGroup(props: WorkGroupProps) {
                               status={projection().status === "error" ? undefined : projection().status}
                               style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
                             >
-                              <If when={projection().status === "running"}>
-                                <WorkingDot />
-                              </If>
                               <OverflowText
                                 text={combinedHeaderText()}
                                 align="start"
@@ -561,9 +548,6 @@ export function WorkGroup(props: WorkGroupProps) {
                       status={projection().status}
                       style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
                     >
-                      <If when={isAnyThoughtStreaming()}>
-                        <WorkingDot />
-                      </If>
                       <TraceTitle
                         class="text-sm text-muted-foreground"
                         style={{ fontSize: 14, lineHeight: 20 }}
@@ -684,9 +668,6 @@ export function ThinkingGroup(props: ThinkingGroupProps) {
                 status={isStreaming() ? "running" : undefined}
                 style={{ minHeight: 28, paddingVertical: 4, flexShrink: 1 }}
               >
-                <If when={isStreaming()}>
-                  <WorkingDot />
-                </If>
                 <TraceTitle
                   class="text-sm text-muted-foreground"
                   style={{ fontSize: 14, lineHeight: 20 }}

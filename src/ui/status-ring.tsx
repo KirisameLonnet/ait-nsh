@@ -136,17 +136,17 @@ export function AgentStatusIcon(props: {
 const BREATH_MS = 2400;
 
 /**
- * A ball in the accent color that breathes: the agent is thinking, writing or running a tool. It
- * stands wherever a turn shows that it is still going.
+ * A ball in the accent color that breathes: the agent is thinking, writing or running a tool. A
+ * conversation has one, under its last line; single steps do not carry their own.
  */
 export function WorkingDot(props: { size?: number }) {
-  const size = () => props.size ?? 14;
-  const ball = () => Math.round(size() * 0.6);
+  const size = () => props.size ?? 16;
+  const ball = () => Math.round(size() * 0.8);
   const breath = createMotion();
   effect(() => {
     if (still()) return;
     breath.play({
-      keyframes: { scale: [0.72, 1], opacity: [0.45, 1] },
+      keyframes: { scale: [0.4, 1], opacity: [0.35, 1] },
       duration: BREATH_MS / 2,
       easing: "easeInOut",
       direction: "alternate",

@@ -115,6 +115,25 @@ describe("Work details interactive stream behavior", () => {
     }
   });
 
+  test("a running conversation has one sign of work, under everything else in it", async () => {
+    const app = await open("./work-details.fixture.tsx", OPEN);
+    try {
+      // Waiting for the person is not work.
+      await app.waitFor("text:Allow once");
+      expect(app.layout("label:Working")).toBeNull();
+      await app.press("Toggle Perm");
+      await app.waitFor("id:stream-working");
+      expect(app.layout("label:Working >> nth=1")).toBeNull();
+      const line = app.layout("id:stream-working")!;
+      for (const text of app.texts().filter((one) => one.startsWith("Ran ") || one.startsWith("Thought"))) {
+        const box = app.layout(`text:${text}`);
+        if (box) expect(box.y + box.height).toBeLessThanOrEqual(line.y);
+      }
+    } finally {
+      app.dispose();
+    }
+  });
+
   test("keeps reading position anchored when switching modes while scrolled up", async () => {
     const app = await open("./work-details.fixture.tsx", {
       width: 960,
@@ -127,7 +146,8 @@ describe("Work details interactive stream behavior", () => {
       await app.waitFor("Completed auth refactor cleanly.");
 
       // Scroll up into middle history so earlier turns (0..4) are off-screen above the viewport.
-      await app.wheel(LIST, { x: 0, y: -1140 });
+      // A prompt has to be the first row on screen: that is the one the list holds in place.
+      await app.wheel(LIST, { x: 0, y: -1168 });
       await app.waitUntil(() => app.shows("text:History prompt 6"));
       const listTop = app.layout(LIST)!.y;
       // Pick the top-most visible user prompt (an item whose own height never changes) so any

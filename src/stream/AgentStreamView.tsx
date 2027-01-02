@@ -77,6 +77,7 @@ import {
   XIcon,
 } from "@/ui";
 
+import { TurnFooter } from "./TurnChangesFooter";
 import {
   findSearchRanges,
   groupStreamItemsToRows,
@@ -308,6 +309,15 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     return [...s.tail, ...s.head];
   });
 
+  /** At work, and not waiting for the person. */
+  const working = () => agent()?.status === "running" && pendingPerms().length === 0;
+  const turnStartedAt = computed(() => {
+    const items = allItems();
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i]!.kind === "user_message") return items[i]!.createdAt;
+    }
+    return items[0]?.createdAt ?? Date.now();
+  });
   const turnStates = computed(() =>
     computeTurnStates(allItems(), {
       agentStatus: agent()?.status,
@@ -997,6 +1007,23 @@ export function AgentStreamView(props: AgentStreamViewProps) {
                 }}
                 renderMermaidSvg={props.renderMermaidSvg}
               />
+              {/* The conversation's one sign of work, always under the last thing in it. */}
+              <If when={working() && index() === rows().length - 1}>
+                <View
+                  testID="stream-working"
+                  class="w-full self-center pt-3"
+                  style={{ maxWidth: store.settings().readingMaxWidth || 820 }}
+                >
+                  <TurnFooter
+                    agentId={props.agentId}
+                    turnId={row().turnId}
+                    markdown=""
+                    streaming
+                    startedAt={turnStartedAt()}
+                    onOpenTarget={openTarget}
+                  />
+                </View>
+              </If>
             </View>
           )}
         </List>
