@@ -1,5 +1,5 @@
-// Virtual-clock motion test fixture for Group 1 desktop shell transitions:
-// tracks panel mount counts, scroll offset preservation, and live native AnimatedValue probes.
+// Virtual-clock motion test fixture for Group 1 desktop shell transitions.
+// Uses zero shipped test scaffolding: only tracks mount counts and scroll offset inside test panels.
 
 import type { ScrollRef } from "nsh";
 import { mount, Scroll, signal, Text, View } from "nsh";
@@ -20,12 +20,10 @@ import { BUILTIN_THEME_PRESETS, initThemeBus } from "@/theme";
 
 import { AppShell } from "./AppShell";
 import { registerAllPanels } from "./register-panels";
-import { getShellMotionProbe, setWindowChromeOverride } from "./shell-motion";
 import { getDockLayout, resetDockLayoutMemory, setDockLayout } from "./state";
 
 initThemeBus(BUILTIN_THEME_PRESETS);
 resetDockLayoutMemory();
-setWindowChromeOverride({ mode: "normal", titleBar: { height: 44, left: 78, right: 0 } });
 
 const HOST_ID = "host-local";
 const WKS_ID = "wks-foundation";
@@ -60,7 +58,6 @@ function noteMount(key: string) {
   mountCounts.update((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
 }
 
-// Lightweight stateful panels that record mount counts and preserve scroll position.
 panels.register({
   kind: "agent",
   defaultZone: "center",
@@ -70,9 +67,7 @@ panels.register({
     noteMount(`agent:${ctx.panelId}`);
     return (
       <Scroll
-        ref={(node) => {
-          centerScrollRef = node;
-        }}
+        ref={(node) => { centerScrollRef = node; }}
         testID="motion-center-scroll"
         class="flex-1 bg-background"
         onScroll={(event) => centerScrollY.set(Math.round(event.offset.y))}
@@ -121,29 +116,6 @@ panels.register({
 
 store.selectWorkspace(HOST_ID, WKS_ID);
 
-const probeText = signal("{}");
-const probeSeq = signal(0);
-
-async function sampleProbe() {
-  const probe = getShellMotionProbe();
-  const read = async (v: { getValue(): Promise<number> } | null) =>
-    v ? Number((await v.getValue()).toFixed(4)) : null;
-  const payload = {
-    seq: probeSeq() + 1,
-    sidebar: await read(probe.sidebarProgress),
-    quota: await read(probe.quotaOpacity),
-    rightDock: await read(probe.rightDockProgress),
-    bottomDock: await read(probe.bottomDockProgress),
-    paneZoom: await read(probe.paneZoomProgress),
-    paneOther: await read(probe.paneOtherOpacity),
-    fullscreen: await read(probe.windowFullscreenProgress),
-    scrollY: centerScrollY(),
-    mounts: mountCounts(),
-  };
-  probeSeq.set(payload.seq);
-  probeText.set(JSON.stringify(payload));
-}
-
 function toggleBottomDock() {
   const layout = getDockLayout(WKS_ID, HOST_ID);
   if (!layout?.bottom) {
@@ -154,9 +126,7 @@ function toggleBottomDock() {
     return;
   }
   const open = !(layout.bottom.open ?? true);
-  setDockLayout(WKS_ID, { ...layout, bottom: { ...layout.bottom, open } }, HOST_ID, {
-    userEdit: true,
-  });
+  setDockLayout(WKS_ID, { ...layout, bottom: { ...layout.bottom, open } }, HOST_ID, { userEdit: true });
 }
 
 mount(() => (
@@ -171,12 +141,9 @@ mount(() => (
                   <AppShell />
                 </View>
                 <View class="h-5 shrink-0 flex-row items-center gap-2 px-2">
-                  <Text testID="motion-probe" class="text-[9px] text-muted-foreground">
-                    {probeText()}
+                  <Text testID="motion-state" class="text-[9px] text-muted-foreground">
+                    {JSON.stringify({ scrollY: centerScrollY(), mounts: mountCounts() })}
                   </Text>
-                  <View role="button" accessibilityLabel="sample-probe" onPress={() => void sampleProbe()}>
-                    <Text class="text-[9px]">Probe</Text>
-                  </View>
                   <View role="button" accessibilityLabel="toggle-bottom-dock" onPress={toggleBottomDock}>
                     <Text class="text-[9px]">Bottom</Text>
                   </View>
@@ -189,30 +156,6 @@ mount(() => (
                     }}
                   >
                     <Text class="text-[9px]">Scroll</Text>
-                  </View>
-                  <View
-                    role="button"
-                    accessibilityLabel="fullscreen-on"
-                    onPress={() =>
-                      setWindowChromeOverride({
-                        mode: "fullScreen",
-                        titleBar: { height: 0, left: 0, right: 0 },
-                      })
-                    }
-                  >
-                    <Text class="text-[9px]">FS+</Text>
-                  </View>
-                  <View
-                    role="button"
-                    accessibilityLabel="fullscreen-off"
-                    onPress={() =>
-                      setWindowChromeOverride({
-                        mode: "normal",
-                        titleBar: { height: 44, left: 78, right: 0 },
-                      })
-                    }
-                  >
-                    <Text class="text-[9px]">FS-</Text>
                   </View>
                 </View>
               </View>

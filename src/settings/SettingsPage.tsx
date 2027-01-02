@@ -370,7 +370,7 @@ export function SettingsNav(props: { readonly titleBar?: () => JSX.Element }) {
 }
 
 /** The chosen section. Escape goes back, unless a text field or an overlay takes it first. */
-export function SettingsPage(props?: { readonly paneCornerStyle?: import("nsh").ViewStyle }) {
+export function SettingsPage() {
   const store = AitStoreContext();
   const selection = computed(() => selectionOf(store));
   // A section starts at its top; another Host is the same section with other values.
@@ -385,12 +385,10 @@ export function SettingsPage(props?: { readonly paneCornerStyle?: import("nsh").
   return (
     <ReadingCanvas
       class="relative min-h-0 flex-1 overflow-hidden"
-      style={
-        props?.paneCornerStyle ?? {
-          borderRadius: DESKTOP_TOKENS.windowPaneRadius,
-          ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
-        }
-      }
+      style={{
+        borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+        ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+      }}
     >
       <Each of={[key()]} key={(one) => one}>
         {() => {

@@ -39,7 +39,7 @@ import { useShell } from "./actions";
 import { hostMonitorHistoryFor } from "./host-monitor-model";
 import { HostMonitor } from "./HostMonitor";
 import { displayedPanels } from "./dock-layout";
-import { StatusBarQuotaMotion } from "./shell-motion";
+import { StatusBarQuotaMotion } from "./sidebar-motion";
 import { getDockLayout, setDockLayout, sidebarVisible } from "./state";
 import { StatusBarContext } from "./StatusBarContext";
 import { StatusBarGit } from "./StatusBarGit";

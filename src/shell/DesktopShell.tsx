@@ -1,7 +1,7 @@
 // Desktop: resizable sidebar, a WM-style `DockArea` where every panel kind can live, tab, and split
 // freely in center / right / bottom (strictly isolated per (serverId, workspaceId)), and status bar.
 
-import type { JSX, ViewRef } from "nsh";
+import type { JSX, ViewRef, ViewStyle } from "nsh";
 import { batch, cleanup, computed, effect, signal, Text, untracked, View, windowSize } from "nsh";
 import {
   TitleBar,
@@ -9,6 +9,7 @@ import {
   type DockAreaRef,
   type DockNode,
 } from "nsh/base";
+import { titleBar } from "nsh/desktop";
 
 import { hostScopedKey, type OpenWorkspacePanel, type PanelHostZone } from "@/contracts";
 import { OpenInEditorButton } from "@/desktop/OpenInEditorButton";
@@ -77,7 +78,15 @@ import {
   regionOfPanel,
   tabGroups,
 } from "./dock-layout";
+import { RightEmptyDockMotion, useDockMotion } from "./dock-motion";
 import { PanelHost, panelTitle } from "./PanelHost";
+import { createPaneZoomMotion, PaneZoomBackdrop } from "./pane-zoom-motion";
+import {
+  DesktopSidebarSplit,
+  DesktopTopNav,
+  TabBarPrefixSpacer,
+  useTitleBarInsetMotion,
+} from "./sidebar-motion";
 import {
   anchorPanelIdFor,
   getDockLayout,
@@ -88,24 +97,26 @@ import {
   restoreDockLayout,
   setDockLayout,
   setRightDockMeta,
-  setSidebarVisible,
   setSidebarWidth,
   sidebarVisible,
   sidebarWidth,
 } from "./state";
 import { StatusBar } from "./StatusBar";
-import { NewTabMenu, TabBarOverflowMenu, TabMenuItems } from "./TabMenu";
-import { Breadcrumb, pagePath } from "./Breadcrumb";
 import {
-  createPaneZoomMotion,
-  DesktopSidebarSplit,
-  DesktopTopNav,
-  DockMotionFrame,
-  PaneZoomBackdrop,
-  RightEmptyDockMotion,
-  TabBarPrefixSpacer,
-  useWindowChromeMotion,
-} from "./shell-motion";
+  allocateHeaderPrefixBudget,
+  computePaneTopCorners,
+  computePrefixTitleBarPaddingLeft,
+  computeTabStripMask,
+  isPaneNarrowForEditorButton,
+  isPaneNarrowForInlineMaximize,
+  MIN_ACTIVE_TAB_VISIBLE_WIDTH,
+  STRIP_PATH_MAX_WIDTH,
+  type PaneTopCorners,
+  type TabEdgeFade,
+} from "./tab-bar-layout";
+import { NewTabMenu, TabBarOverflowMenu, TabMenuItems } from "./TabMenu";
+import { TabOverflowPicker } from "./TabOverflowPicker";
+import { Breadcrumb, pagePath } from "./Breadcrumb";
 import { TitleBarChrome } from "./TitleBarChrome";
 
 interface WorkspaceScope {
@@ -114,11 +125,39 @@ interface WorkspaceScope {
   readonly workspaceId: string;
 }
 
-export function DesktopShell() {
+interface CollapsedPrefixBudget {
+  readonly path: readonly string[];
+  readonly pathMaxWidth: number;
+  readonly reservedPrefixWidth: number;
+}
+
+export interface StripGeometrySnapshot {
+  readonly groups: readonly {
+    readonly key: string;
+    readonly hasMoreLeft: boolean;
+    readonly hasMoreRight: boolean;
+    readonly fadedLeftIds: readonly string[];
+    readonly fadedRightIds: readonly string[];
+    readonly activeId?: string;
+    readonly corners?: PaneTopCorners;
+  }[];
+}
+
+const stripGeometrySnapshots = signal<ReadonlyMap<string, StripGeometrySnapshot>>(new Map());
+
+/** Read-only snapshot of the latest measured strip fades & pane corners for a workspace (used by tests). */
+export function getStripGeometrySnapshot(
+  workspaceId: string,
+  serverId?: string,
+): StripGeometrySnapshot | undefined {
+  return stripGeometrySnapshots().get(serverId ? hostScopedKey(serverId, workspaceId) : workspaceId);
+}
+
+export function DesktopShell(props?: { readonly backdropStyle?: ViewStyle }) {
   const shell = useShell();
   const { store } = shell;
   let rootRef: ViewRef | undefined;
-  const windowChrome = useWindowChromeMotion(() => rootRef);
+  useTitleBarInsetMotion(() => rootRef);
   const focus = () => store.settings().focusMode;
   // Settings is a page: its directory takes the sidebar's place and the workspace waits behind it,
   // hidden but mounted, so coming back finds the same tab at the same scroll position.
@@ -181,30 +220,30 @@ export function DesktopShell() {
     />
   );
 
-  const breadcrumb = () => (
-    <Breadcrumb
-      path={pagePath(shell)}
-      maxWidth={sidebarShown() || settingsOpen() ? undefined : STRIP_PATH_WIDTH}
-    />
-  );
-
   // With tabs on screen the strip is the window's top row; other pages keep a titled header.
   const tabbed = () => !newWorkspaceOpen() && !appPanel(store) && workspaceScopes().length > 0;
-
-  const paneGap = () => windowChrome.metrics().outerPaneGap;
+  const paneGap = DESKTOP_TOKENS.windowPaneGap;
   const closedNavWidth = signal(0);
-  const closedNavMaxWidth = computed(
-    () =>
-      Math.max(0, windowChrome.metrics().trafficLightsLeft - paneGap()) +
-      8 +
-      28 +
-      4 +
-      STRIP_PATH_WIDTH +
-      16,
-  );
+  const collapsedBudget = signal<CollapsedPrefixBudget | null>(null);
+  const activeNavPath = computed(() => {
+    if (sidebarShown() || settingsOpen() || !tabbed()) return pagePath(shell);
+    return collapsedBudget()?.path ?? pagePath(shell);
+  });
+  const activeNavPathMaxWidth = computed(() => {
+    if (sidebarShown() || settingsOpen() || !tabbed()) return undefined;
+    return collapsedBudget()?.pathMaxWidth ?? STRIP_PATH_WIDTH;
+  });
   const closedPrefixWidth = computed(() => {
     const measured = closedNavWidth();
-    return measured > 0 ? measured : Math.min(resolvedSidebarIdeal(), closedNavMaxWidth());
+    const raw =
+      measured > 0
+        ? measured
+        : Math.min(
+            resolvedSidebarIdeal(),
+            collapsedBudget()?.reservedPrefixWidth ??
+              titleBar().left + SIDEBAR_TOGGLE_PREFIX_WIDTH + STRIP_PATH_WIDTH,
+          );
+    return Math.max(0, raw - paneGap);
   });
 
   return (
@@ -216,6 +255,7 @@ export function DesktopShell() {
       }}
       chromeRole="window-backdrop"
       class="relative min-h-0 flex-1"
+      style={props?.backdropStyle}
     >
       <DesktopSidebarSplit
         open={settingsOpen() || sidebarShown()}
@@ -239,10 +279,7 @@ export function DesktopShell() {
                 titleBar={() => (
                   <TitleBarChrome
                     class="border-b-0 bg-transparent"
-                    style={{
-                      backgroundColor: "transparent",
-                      height: windowChrome.metrics().topBarHeight,
-                    }}
+                    style={{ backgroundColor: "transparent" }}
                   />
                 )}
               />
@@ -252,10 +289,7 @@ export function DesktopShell() {
                 titleBar={() => (
                   <TitleBarChrome
                     class="border-b-0 bg-transparent"
-                    style={{
-                      backgroundColor: "transparent",
-                      height: windowChrome.metrics().topBarHeight,
-                    }}
+                    style={{ backgroundColor: "transparent" }}
                   />
                 )}
               />
@@ -270,20 +304,14 @@ export function DesktopShell() {
                 <If when={!tabbed()}>
                   <TitleBarChrome
                     class="border-b-0 bg-transparent"
-                    style={{
-                      backgroundColor: "transparent",
-                      height: windowChrome.metrics().topBarHeight,
-                    }}
+                    style={{ backgroundColor: "transparent" }}
                   />
                 </If>
               }
             >
               <TitleBarChrome
                 class="border-b-0 bg-transparent"
-                style={{
-                  backgroundColor: "transparent",
-                  height: windowChrome.metrics().topBarHeight,
-                }}
+                style={{ backgroundColor: "transparent" }}
               />
             </If>
 
@@ -291,12 +319,12 @@ export function DesktopShell() {
               <View
                 class="min-h-0 flex-1"
                 style={{
-                  paddingRight: paneGap(),
-                  paddingBottom: paneGap(),
-                  paddingLeft: sidebarShown() ? 0 : paneGap(),
+                  paddingRight: paneGap,
+                  paddingBottom: paneGap,
+                  paddingLeft: sidebarShown() ? 0 : paneGap,
                 }}
               >
-                <SettingsPage paneCornerStyle={windowChrome.paneCornerStyle()} />
+                <SettingsPage />
               </View>
             </If>
 
@@ -311,9 +339,9 @@ export function DesktopShell() {
               <View
                 class="min-h-0 flex-1"
                 style={{
-                  paddingRight: paneGap(),
-                  paddingLeft: sidebarShown() ? 0 : paneGap(),
-                  paddingBottom: focus() ? paneGap() : 0,
+                  paddingRight: paneGap,
+                  paddingLeft: sidebarShown() ? 0 : paneGap,
+                  paddingBottom: focus() ? paneGap : 0,
                   backgroundColor: "transparent",
                 }}
               >
@@ -323,10 +351,7 @@ export function DesktopShell() {
                     <If
                       when={appPanel(store)}
                       else={
-                        <If
-                          when={workspaceScopes().length > 0}
-                          else={<NoWorkspace paneCornerStyle={windowChrome.paneCornerStyle()} />}
-                        >
+                        <If when={workspaceScopes().length > 0} else={<NoWorkspace />}>
                           <Each of={workspaceScopes()} key={(scope) => scope.key}>
                             {(scope) => (
                               <DockWorkspace
@@ -334,12 +359,19 @@ export function DesktopShell() {
                                 workspaceId={scope().workspaceId}
                                 sidebarCollapsed={!sidebarShown()}
                                 closedPrefixWidth={closedPrefixWidth()}
+                                onPrefixBudgetChange={(next) => {
+                                  const prev = untracked(collapsedBudget);
+                                  if (
+                                    prev?.pathMaxWidth === next?.pathMaxWidth &&
+                                    prev?.reservedPrefixWidth === next?.reservedPrefixWidth &&
+                                    prev?.path.join("/") === next?.path.join("/")
+                                  ) {
+                                    return;
+                                  }
+                                  collapsedBudget.set(next);
+                                }}
                                 explorerOpen={explorerOpenDesktop() && canExplorerDockFit(detailWidth())}
                                 detailWidth={detailWidth()}
-                                paneGap={paneGap()}
-                                paneRadius={windowChrome.metrics().paneRadius}
-                                captionRight={windowChrome.metrics().captionRight}
-                                paneCornerStyle={windowChrome.paneCornerStyle()}
                               />
                             )}
                           </Each>
@@ -348,7 +380,10 @@ export function DesktopShell() {
                     >
                       <View
                         class="min-h-0 flex-1 overflow-hidden bg-background"
-                        style={windowChrome.paneCornerStyle()}
+                        style={{
+                          borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+                          ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+                        }}
                       >
                         <AppPanel />
                       </View>
@@ -357,7 +392,10 @@ export function DesktopShell() {
                 >
                   <View
                     class="min-h-0 flex-1 overflow-hidden bg-background"
-                    style={windowChrome.paneCornerStyle()}
+                    style={{
+                      borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+                      ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+                    }}
                   >
                     <NewWorkspacePage />
                   </View>
@@ -371,23 +409,32 @@ export function DesktopShell() {
         }
       />
 
-      {/* Unified top-left sidebar toggle + breadcrumb: single mounted element across open/closed. */}
+      {/* Single mounted top-left toggle + breadcrumb at exact resting (x, y) across open/closed. */}
       <DesktopTopNav
         sidebarShown={sidebarShown()}
         sidebarWidth={resolvedSidebarIdeal()}
-        tabbed={tabbed()}
         settingsOpen={settingsOpen()}
-        topBarHeight={windowChrome.metrics().topBarHeight}
-        paneGap={paneGap()}
-        trafficLightsLeft={windowChrome.metrics().trafficLightsLeft}
-        closedMaxWidth={closedNavMaxWidth()}
+        paddingRight={
+          sidebarShown() || settingsOpen() || !tabbed()
+            ? 12
+            : activeNavPath().length > 0
+              ? 8
+              : 4
+        }
+        maxWidth={
+          !sidebarShown() && !settingsOpen() && tabbed()
+            ? collapsedBudget()?.reservedPrefixWidth
+            : undefined
+        }
         onClosedWidthMeasure={(w) => {
           if (untracked(closedNavWidth) !== w) closedNavWidth.set(w);
         }}
         leading={
           <>
             <If when={!settingsOpen()}>{sidebarToggle()}</If>
-            {breadcrumb()}
+            <If when={activeNavPath().length > 0}>
+              <Breadcrumb path={activeNavPath()} maxWidth={activeNavPathMaxWidth()} />
+            </If>
           </>
         }
       />
@@ -395,16 +442,14 @@ export function DesktopShell() {
   );
 }
 
-export function NoWorkspace(props?: { readonly paneCornerStyle?: import("nsh").ViewStyle }) {
+export function NoWorkspace() {
   return (
     <View
       class="min-h-0 flex-1 overflow-hidden bg-background"
-      style={
-        props?.paneCornerStyle ?? {
-          borderRadius: DESKTOP_TOKENS.windowPaneRadius,
-          ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
-        }
-      }
+      style={{
+        borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+        ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+      }}
     >
       <HomeScreen />
     </View>
@@ -419,15 +464,19 @@ function topGroups(node: DockNode): Extract<DockNode, { type: "tabs" }>[] {
 }
 
 /** Minimal padding/spacer reserve in a tab bar besides its measured `+` button and end tools. */
-const STRIP_RESERVE = 10;
+const STRIP_RESERVE = 16;
 /** Default `+` button width before layout measurement. */
 const NEW_TAB_WIDTH = 24;
+/** Width of the overflow "All tabs" picker trigger + gap when shown to the left of `+`. */
+const ALL_TABS_PICKER_WIDTH = 26;
+/** Width of the sidebar-toggle button + prefix padding when the sidebar is collapsed. */
+const SIDEBAR_TOGGLE_PREFIX_WIDTH = 44;
 /** Default end-tools width before layout measurement. */
 const TOOLS_WIDTH = 76;
 /** The most a hidden sidebar's tab bar gives to the path before its tabs. */
-const STRIP_PATH_WIDTH = 208;
+const STRIP_PATH_WIDTH = STRIP_PATH_MAX_WIDTH;
 
-/** What the active tab shrinks to before the strip scrolls. */
+/** What the active tab shrinks to in the legacy `computeTabWidth` helper. */
 const ACTIVE_TAB_FLOOR = 96;
 
 export interface NaturalTabSizingSpec {
@@ -441,7 +490,8 @@ export interface NaturalTabSizingSpec {
  * - While all tabs fit (`sum(wanted) <= availableWidth`), every tab gets its exact natural content
  *   width (capped at `TAB_MAX_WIDTH`) with zero truncation.
  * - Only when they cannot all fit do tabs shrink together proportionally toward their floors
- *   (`ACTIVE_TAB_FLOOR` / `TAB_MIN_WIDTH`, never growing a short tab past its natural width).
+ *   (`MIN_ACTIVE_TAB_VISIBLE_WIDTH` = 120pt for active, `TAB_MIN_WIDTH` = 72pt for inactive,
+ *   never growing a short tab past its natural width).
  */
 export function computeNaturalTabWidths(
   tabs: readonly NaturalTabSizingSpec[],
@@ -454,7 +504,7 @@ export function computeNaturalTabWidths(
   if (totalWanted <= room) return wanted;
 
   const floors = tabs.map((t, i) =>
-    Math.min(wanted[i]!, t.active ? ACTIVE_TAB_FLOOR : TAB_MIN_WIDTH),
+    Math.min(wanted[i]!, t.active ? MIN_ACTIVE_TAB_VISIBLE_WIDTH : TAB_MIN_WIDTH),
   );
   const totalFloor = floors.reduce((a, b) => a + b, 0);
   if (room <= totalFloor) return floors;
@@ -508,8 +558,6 @@ function RightEmptyDock(props: {
   serverId: string;
   workspaceId: string;
   width: number;
-  paneGap: number;
-  paneCornerStyle: import("nsh").ViewStyle;
 }) {
   const shell = useShell();
   const kinds = () => defaultRightKindsForWorkspace(shell.store, props.workspaceId, props.serverId);
@@ -529,26 +577,32 @@ function RightEmptyDock(props: {
       class="min-h-0 shrink-0 flex-col bg-transparent"
       style={{
         width: props.width,
-        marginLeft: props.paneGap,
+        marginLeft: DESKTOP_TOKENS.windowPaneGap,
       }}
     >
-      <TitleBar class="relative h-10 items-center gap-1 pr-1 pl-1">
+      <TitleBar class="relative h-11 items-end gap-1 pr-1 pl-1">
         <View class="h-[32px] self-end items-center justify-center">
           <NewTabMenu zone="right" />
         </View>
         <View class="h-full min-w-4 flex-1" />
-        <IconButton
-          size="md"
-          icon={IconPanelRight}
-          variant="secondary"
-          accessibilityLabel="Toggle explorer"
-          tooltip={tooltipBubble("Explorer")}
-          onPress={shell.toggleExplorer}
-        />
+        <View class="h-[32px] shrink-0 self-end flex-row items-center">
+          <IconButton
+            size="sm"
+            class="h-6 w-6 min-w-0 p-0"
+            icon={IconPanelRight}
+            variant="secondary"
+            accessibilityLabel="Toggle explorer"
+            tooltip={tooltipBubble("Explorer")}
+            onPress={shell.toggleExplorer}
+          />
+        </View>
       </TitleBar>
       <View
         class="min-h-0 flex-1 items-center justify-center gap-3 overflow-hidden bg-background px-5"
-        style={props.paneCornerStyle}
+        style={{
+          borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+          ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+        }}
       >
         <Text class="text-xs text-muted-foreground">No side tabs open</Text>
         <View class="w-full max-w-[200px] gap-1.5">
@@ -577,15 +631,11 @@ function RightEmptyDock(props: {
 function DockWorkspace(props: {
   serverId: string;
   workspaceId: string;
-  /** True while the sidebar is hidden: the leftmost tab bar reserves space for `DesktopTopNav`. */
   sidebarCollapsed: boolean;
   closedPrefixWidth: number;
+  onPrefixBudgetChange?: (budget: CollapsedPrefixBudget | null) => void;
   explorerOpen: boolean;
   detailWidth: number;
-  paneGap: number;
-  paneRadius: number;
-  captionRight: number;
-  paneCornerStyle: import("nsh").ViewStyle;
 }) {
   const shell = useShell();
   const { store } = shell;
@@ -637,7 +687,6 @@ function DockWorkspace(props: {
   });
 
   const dockWidth = signal(0);
-  const dockHeight = signal(0);
   const zoomedGroup = zoom.zoomedGroup;
   const effectiveDetailWidth = () => (dockWidth() > 0 ? dockWidth() : props.detailWidth);
 
@@ -646,6 +695,7 @@ function DockWorkspace(props: {
     const base = store.settings().focusMode ? closeDocks(saved) : saved;
     return applyViewportConstraintsToDockLayout(base, effectiveDetailWidth());
   });
+  const dockMotion = useDockMotion(layout);
   const rightMeta = () => getRightDockMeta(workspaceId, serverId);
   const hasRightPanels = computed(() => {
     const right = layout().right;
@@ -678,8 +728,8 @@ function DockWorkspace(props: {
         : 0;
     return center + right + bottom;
   });
-  const togglePaneMaximized = (group: number, activePanelId?: string) => {
-    zoom.toggle(group, activePanelId);
+  const togglePaneMaximized = (group: number) => {
+    zoom.toggle(group);
   };
   cleanup(
     registerPaneZoomRestore(
@@ -783,394 +833,749 @@ function DockWorkspace(props: {
     return found;
   });
   const edgeGap = (panelId: string) =>
-    insetPanels().has(panelId) ? DESKTOP_TOKENS.windowPaneGap : 0;
+    zoomedGroup() == null && insetPanels().has(panelId) ? DESKTOP_TOKENS.windowPaneGap : 0;
   const holds = (group: { panels: string[] } | undefined, panelId: string) =>
     group?.panels.includes(panelId) ?? false;
   const inTopRow = (panelId: string) => topRow().some((group) => holds(group, panelId));
   const leftmost = (panelId: string) => holds(topRow()[0], panelId);
   const rightmostCenter = (panelId: string) => holds(topGroups(layout().center).at(-1), panelId);
   const rightmost = (panelId: string) => !rightEmptyShown() && holds(topRow().at(-1), panelId);
+  const isTopRowPane = (panelId: string, groupId?: number) =>
+    (groupId != null && zoomedGroup() === groupId) || inTopRow(panelId);
+  const isLeftmostPane = (panelId: string, groupId?: number) =>
+    (groupId != null && zoomedGroup() === groupId) || leftmost(panelId);
+  const hasPrefixFor = (panelId: string, groupId?: number) =>
+    props.sidebarCollapsed && isLeftmostPane(panelId, groupId);
+  const isFlushLeftTab = (panelId: string, groupId?: number) =>
+    groupOf(panelId)?.panels[0] === panelId && !hasPrefixFor(panelId, groupId);
 
   // Every group shares the exact same natural-width-first tab sizing: natural content width while
   // everything fits, shrinking together only when the strip runs out of space.
   const widths = signal<ReadonlyMap<string, number>>(new Map());
   const tools = signal<ReadonlyMap<string, number>>(new Map());
   const addButtons = signal<ReadonlyMap<string, number>>(new Map());
+  const prefixWidths = signal<ReadonlyMap<string, number>>(new Map());
   const naturalTextWidths = signal<ReadonlyMap<string, number>>(new Map());
+  const tabEdgeFades = signal<ReadonlyMap<string, TabEdgeFade>>(new Map());
+  const paneCorners = signal<ReadonlyMap<string, PaneTopCorners>>(new Map());
+  const tabRefs = new Map<string, ViewRef>();
+  const paneRefs = new Map<string, ViewRef>();
+  const prefixRefs = new Map<string, ViewRef>();
+  const toolbarRefs = new Map<string, ViewRef>();
+  let fadeMeasureScheduled = false;
+  let momentumRaf = 0;
+  let disposed = false;
+  let lastTabPositionsKey = "";
+  let idleFrames = 0;
+  cleanup(() => {
+    disposed = true;
+  });
+
   const groupMeasureKey = (panelId: string) => groupOf(panelId)?.panels[0] ?? panelId;
-  const availableStripWidth = (panelId: string) => {
+  const paneWidthOf = (panelId: string): number | undefined => {
     const group = groupOf(panelId);
     const shown = group?.panels[group.activeIndex ?? 0];
-    const width = shown ? widths().get(shown) : undefined;
-    if (!group || !width) return null;
-    const gKey = group.panels[0] ?? panelId;
-    const reserve =
-      STRIP_RESERVE +
-      (tools().get(gKey) ?? TOOLS_WIDTH) +
-      (addButtons().get(gKey) ?? NEW_TAB_WIDTH) +
-      (rightmost(panelId) ? props.captionRight : 0) +
-      (leftmost(panelId) && props.sidebarCollapsed ? props.closedPrefixWidth : 0);
-    // Neighbours share the room of their feet.
-    const shared = (group.panels.length - 1) * FOOT;
-    return { group, room: Math.max(TAB_MIN_WIDTH, width - reserve + shared) };
+    const measured = shown ? widths().get(shown) : undefined;
+    if (measured != null && measured > 0) return measured;
+    const total = effectiveDetailWidth();
+    if (total <= 0) return undefined;
+    return visiblePaneCount() <= 1 ? Math.max(0, total - DESKTOP_TOKENS.windowPaneGap * 2) : undefined;
   };
-  const naturalTabWidthFor = (id: string, first: boolean, active: boolean) => {
+  const naturalTabWidthFor = (id: string, flushLeft: boolean, active: boolean) => {
     const entry = byId(id);
     const closable = entry ? shell.registry.get(entry.target.kind)?.closable !== false : true;
     const measured = naturalTextWidths().get(id);
     const textWidth = measured ?? estimateTabTitleWidth(entry ? panelTitle(shell, entry) : "");
-    return Math.min(TAB_MAX_WIDTH, chromeTabChromeWidth(first, active, closable) + textWidth);
+    return Math.min(TAB_MAX_WIDTH, chromeTabChromeWidth(flushLeft, active, closable) + textWidth);
   };
-  const tabWidth = (panelId: string, active: boolean) => {
-    const info = availableStripWidth(panelId);
-    if (!info) {
-      const group = groupOf(panelId);
-      return naturalTabWidthFor(panelId, group?.panels[0] === panelId, active);
+  const headerPrefixBudgetFor = (panelId: string, groupId?: number) => {
+    const group = groupOf(panelId);
+    const showPrefix = hasPrefixFor(panelId, groupId);
+    const chrome = titleBar();
+    const gKey = group?.panels[0] ?? panelId;
+    const paneWidth = paneWidthOf(panelId) ?? 0;
+    const shownId = group?.panels[group.activeIndex ?? 0] ?? panelId;
+    const activeNatural = naturalTabWidthFor(
+      shownId,
+      isFlushLeftTab(shownId, groupId),
+      true,
+    );
+    const toolbarFixed =
+      STRIP_RESERVE +
+      (tools().get(gKey) ?? TOOLS_WIDTH) +
+      (addButtons().get(gKey) ?? NEW_TAB_WIDTH);
+    return allocateHeaderPrefixBudget({
+      paneWidth,
+      fullPath: pagePath(shell),
+      showPrefix,
+      trafficLightsLeft: showPrefix ? chrome.left : 0,
+      trafficLightsRight: rightmost(panelId) ? chrome.right : 0,
+      sidebarToggleWidth: SIDEBAR_TOGGLE_PREFIX_WIDTH,
+      toolbarWidth: toolbarFixed,
+      activeTabNaturalWidth: activeNatural,
+    });
+  };
+  // Keep unified `DesktopTopNav` synced with the leftmost pane's responsive prefix budget.
+  effect(() => {
+    if (!props.sidebarCollapsed) {
+      untracked(() => props.onPrefixBudgetChange?.(null));
+      return;
     }
-    const { group, room } = info;
+    const leftmostPanel = topRow()[0]?.panels[0];
+    if (!leftmostPanel) {
+      untracked(() => props.onPrefixBudgetChange?.(null));
+      return;
+    }
+    const b = headerPrefixBudgetFor(leftmostPanel, zoomedGroup() ?? undefined);
+    untracked(() =>
+      props.onPrefixBudgetChange?.({
+        path: b.path,
+        pathMaxWidth: b.pathMaxWidth,
+        reservedPrefixWidth: b.reservedPrefixWidth,
+      }),
+    );
+  });
+  const groupStripInfo = (panelId: string, groupId?: number) => {
+    const group = groupOf(panelId);
+    const width = paneWidthOf(panelId);
+    if (!group || !width) return null;
+    const chrome = titleBar();
+    const gKey = group.panels[0] ?? panelId;
+    const showPrefix = hasPrefixFor(panelId, groupId);
+    const budget = headerPrefixBudgetFor(panelId, groupId);
+    const measuredPrefix = prefixWidths().get(gKey);
+    // Reserve the actual measured prefix width once laid out so the tab strip never spills under `+`.
+    const prefixReserve = showPrefix
+      ? measuredPrefix != null && measuredPrefix > 0
+        ? measuredPrefix
+        : budget.reservedPrefixWidth
+      : 0;
+    const baseToolbarReserve =
+      STRIP_RESERVE +
+      (tools().get(gKey) ?? TOOLS_WIDTH) +
+      (addButtons().get(gKey) ?? NEW_TAB_WIDTH) +
+      (rightmost(panelId) ? chrome.right : 0);
+    // Neighbours share the room of their feet.
+    const shared = (group.panels.length - 1) * FOOT;
+    const roomWithoutPicker = Math.max(
+      MIN_ACTIVE_TAB_VISIBLE_WIDTH,
+      width - baseToolbarReserve - prefixReserve + shared,
+    );
     const specs: NaturalTabSizingSpec[] = group.panels.map((id, i) => ({
       id,
-      naturalWidth: naturalTabWidthFor(id, i === 0, id === panelId ? active : i === (group.activeIndex ?? 0)),
+      naturalWidth: naturalTabWidthFor(id, i === 0 && !showPrefix, i === (group.activeIndex ?? 0)),
+      active: i === (group.activeIndex ?? 0),
+    }));
+    // The strip truly overflows (and scrolls) only once tabs hit their minimum widths.
+    const totalFloor = specs.reduce((acc, s) => {
+      const wanted = Math.min(TAB_MAX_WIDTH, Math.max(1, Math.ceil(s.naturalWidth)));
+      return acc + Math.min(wanted, s.active ? MIN_ACTIVE_TAB_VISIBLE_WIDTH : TAB_MIN_WIDTH);
+    }, 0);
+    const overflowing = totalFloor > roomWithoutPicker;
+    const room = overflowing
+      ? Math.max(MIN_ACTIVE_TAB_VISIBLE_WIDTH, roomWithoutPicker - ALL_TABS_PICKER_WIDTH)
+      : roomWithoutPicker;
+    return { group, specs, room, overflowing, showPrefix };
+  };
+  const isGroupOverflowing = (panelId: string, groupId?: number) =>
+    groupStripInfo(panelId, groupId)?.overflowing ?? false;
+  const tabWidth = (panelId: string, active: boolean, groupId?: number) => {
+    const info = groupStripInfo(panelId, groupId);
+    if (!info) {
+      return naturalTabWidthFor(panelId, isFlushLeftTab(panelId, groupId), active);
+    }
+    const { group, room, showPrefix } = info;
+    const specs: NaturalTabSizingSpec[] = group.panels.map((id, i) => ({
+      id,
+      naturalWidth: naturalTabWidthFor(
+        id,
+        i === 0 && !showPrefix,
+        id === panelId ? active : i === (group.activeIndex ?? 0),
+      ),
       active: id === panelId ? active : i === (group.activeIndex ?? 0),
     }));
     const idx = group.panels.indexOf(panelId);
     if (idx < 0) return naturalTabWidthFor(panelId, false, active);
     return computeNaturalTabWidths(specs, room)[idx] ?? TAB_MIN_WIDTH;
   };
+  const measureStripGeometry = async (): Promise<string> => {
+    if (disposed) return "";
+    const groups = tabGroups(untracked(layout));
+    const positionParts: string[] = [];
+    const results = await Promise.all(
+      groups.map(async (group) => {
+        const gKey = group.panels[0];
+        if (!gKey) return null;
+        const pRef = prefixRefs.get(gKey);
+        const tRef = toolbarRefs.get(gKey);
+        if (!pRef || !tRef) return null;
+        const activeId = group.panels[group.activeIndex ?? 0];
+        const paneRef = activeId ? paneRefs.get(activeId) : undefined;
+        const [pRect, tRect, paneRect, tabRects] = await Promise.all([
+          pRef.measure(),
+          tRef.measure(),
+          paneRef ? paneRef.measure() : Promise.resolve(null),
+          Promise.all(
+            group.panels.map(async (id) => {
+              const ref = tabRefs.get(id);
+              const rect = ref ? await ref.measure() : null;
+              return { id, rect };
+            }),
+          ),
+        ]);
+        if (!pRect || !tRect) return null;
+        const stripLeft = pRect.pagePosition.x + pRect.bounds.size.width;
+        const stripRight = tRect.pagePosition.x;
+        const measuredTabs = tabRects.filter((item): item is { id: string; rect: NonNullable<typeof item.rect> } => item.rect != null);
+        if (measuredTabs.length === 0) return null;
+
+        let minLeft = Number.POSITIVE_INFINITY;
+        let maxRight = Number.NEGATIVE_INFINITY;
+        for (const { id, rect } of measuredTabs) {
+          const left = rect.pagePosition.x;
+          const right = left + rect.bounds.size.width;
+          if (left < minLeft) minLeft = left;
+          if (right > maxRight) maxRight = right;
+          positionParts.push(`${id}:${Math.round(left * 2)},${Math.round(right * 2)}`);
+        }
+        const hasMoreLeft = minLeft < stripLeft - 1;
+        const hasMoreRight = maxRight > stripRight + 1;
+
+        const fades: (readonly [string, TabEdgeFade])[] = measuredTabs.map(({ id, rect }) => [
+          id,
+          computeTabStripMask({
+            tabLeft: rect.pagePosition.x,
+            tabWidth: rect.bounds.size.width,
+            stripLeft,
+            stripRight,
+            hasMoreLeft,
+            hasMoreRight,
+            active: id === activeId,
+          }),
+        ]);
+
+        let cornersEntry: readonly [string, PaneTopCorners] | null = null;
+        if (activeId && paneRect && paneRect.bounds.size.width > 0) {
+          const activeEntry = measuredTabs.find((m) => m.id === activeId);
+          if (activeEntry) {
+            const paneLeft = paneRect.pagePosition.x;
+            const paneRight = paneLeft + paneRect.bounds.size.width;
+            cornersEntry = [
+              activeId,
+              computePaneTopCorners({
+                paneLeft,
+                paneRight,
+                activeTabLeft: activeEntry.rect.pagePosition.x,
+                activeTabRight: activeEntry.rect.pagePosition.x + activeEntry.rect.bounds.size.width,
+                stripLeft,
+                stripRight,
+                cornerRadius: DESKTOP_TOKENS.windowPaneRadius,
+              }),
+            ];
+          }
+        }
+        return {
+          gKey,
+          fades,
+          cornersEntry,
+          snapshot: {
+            key: gKey,
+            hasMoreLeft,
+            hasMoreRight,
+            fadedLeftIds: fades.filter(([, f]) => f.fadeLeft).map(([id]) => id),
+            fadedRightIds: fades.filter(([, f]) => f.fadeRight).map(([id]) => id),
+            activeId,
+            corners: cornersEntry?.[1],
+          },
+        };
+      }),
+    );
+
+    if (disposed) return "";
+    const nextFades = new Map<string, TabEdgeFade>();
+    const nextCorners = new Map<string, PaneTopCorners>();
+    const nextGroups: StripGeometrySnapshot["groups"][number][] = [];
+    for (const res of results) {
+      if (!res) continue;
+      nextGroups.push(res.snapshot);
+      for (const [id, fade] of res.fades) {
+        if (fade.maskImage) nextFades.set(id, fade);
+      }
+      if (res.cornersEntry) {
+        nextCorners.set(res.cornersEntry[0], res.cornersEntry[1]);
+      }
+    }
+    const snapKey = hostScopedKey(serverId, workspaceId);
+    const prevSnap = untracked(stripGeometrySnapshots).get(snapKey);
+    const nextSnap: StripGeometrySnapshot = { groups: nextGroups };
+    if (JSON.stringify(prevSnap) !== JSON.stringify(nextSnap)) {
+      stripGeometrySnapshots.set(new Map(untracked(stripGeometrySnapshots)).set(snapKey, nextSnap));
+    }
+
+    const prevFades = untracked(tabEdgeFades);
+    let fadesSame = prevFades.size === nextFades.size;
+    if (fadesSame) {
+      for (const [id, f] of nextFades) {
+        const p = prevFades.get(id);
+        if (!p || p.maskImage !== f.maskImage || p.fadeLeft !== f.fadeLeft || p.fadeRight !== f.fadeRight) {
+          fadesSame = false;
+          break;
+        }
+      }
+    }
+    if (!fadesSame) tabEdgeFades.set(nextFades);
+
+    const prevCorners = untracked(paneCorners);
+    let cornersSame = prevCorners.size === nextCorners.size;
+    if (cornersSame) {
+      for (const [id, c] of nextCorners) {
+        const p = prevCorners.get(id);
+        if (!p || p.squareLeft !== c.squareLeft || p.squareRight !== c.squareRight) {
+          cornersSame = false;
+          break;
+        }
+      }
+    }
+    if (!cornersSame) paneCorners.set(nextCorners);
+
+    return positionParts.join("|");
+  };
+  const scheduleStripGeometryRefresh = (trackMomentum = false) => {
+    if (disposed) return;
+    if (trackMomentum && typeof requestAnimationFrame === "function") {
+      idleFrames = 0;
+      const runFrame = () => {
+        momentumRaf = 0;
+        if (disposed) return;
+        void measureStripGeometry().then((posKey) => {
+          if (disposed) return;
+          if (posKey && posKey !== lastTabPositionsKey) {
+            lastTabPositionsKey = posKey;
+            idleFrames = 0;
+          } else {
+            idleFrames += 1;
+          }
+          if (idleFrames < 8 && momentumRaf === 0) {
+            momentumRaf = requestAnimationFrame(runFrame);
+          }
+        });
+      };
+      if (momentumRaf === 0) momentumRaf = requestAnimationFrame(runFrame);
+    }
+    if (fadeMeasureScheduled) return;
+    fadeMeasureScheduled = true;
+    queueMicrotask(() => {
+      fadeMeasureScheduled = false;
+      void measureStripGeometry().then((posKey) => {
+        if (posKey) lastTabPositionsKey = posKey;
+      });
+    });
+  };
+  const revealTab = (panelId: string) => {
+    tabRefs.get(panelId)?.reveal({ horizontal: "nearest", animated: false });
+    scheduleStripGeometryRefresh(true);
+  };
+  effect(() => {
+    layout();
+    widths();
+    prefixWidths();
+    naturalTextWidths();
+    zoomedGroup();
+    props.sidebarCollapsed;
+    store.activePanelId(workspaceId, serverId);
+    untracked(() => scheduleStripGeometryRefresh(true));
+  });
   const gitWorkspace = () => isWorkspaceGit(store, workspaceId, serverId);
+  const dockSlideFor = (panelId: string) => {
+    const region = regionOf(panelId);
+    return dockMotion.slideStyleFor(region === "right" || region === "bottom" ? region : "center");
+  };
 
   return (
     <View
       class="relative min-h-0 flex-1 flex-row"
+      onWheel={() => scheduleStripGeometryRefresh(true)}
       onLayout={(event) => {
         const w = Math.round(event.bounds.size.width);
-        const h = Math.round(event.bounds.size.height);
         if (w > 0) dockWidth.set(w);
-        if (h > 0) dockHeight.set(h);
-        zoom.setAreaSize({ width: w, height: h });
       }}
     >
-      <DockMotionFrame
-        layout={layout()}
-        containerWidth={dockWidth()}
-        containerHeight={dockHeight()}
-        onContainerMeasure={(size) => zoom.setAreaSize(size)}
+      <View
+        testID="desktop-dock-motion-clip"
+        class="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+        onLayout={(event) =>
+          dockMotion.onClipLayout({
+            width: Math.round(event.bounds.size.width),
+            height: Math.round(event.bounds.size.height),
+          })
+        }
       >
-        {(dockMotion) => {
-          const slideStyleFor = (panelId: string) => {
-            const region = regionOf(panelId);
-            if (region === "right") {
-              return { transform: [{ translateX: dockMotion.rightEnterSlideX }] };
-            }
-            if (region === "bottom") {
-              return { transform: [{ translateY: dockMotion.bottomEnterSlideY }] };
-            }
-            return undefined;
+        <View
+          ref={dockMotion.setInnerRef}
+          testID="desktop-dock-motion-inner"
+          class="relative min-h-0 min-w-0 flex-row"
+          style={dockMotion.innerStyle()}
+        >
+          <PaneZoomBackdrop visible={zoom.backdropVisible()} opacity={zoom.backdropOpacity} />
+      <DockArea
+        ref={(node) => {
+          area = node;
+          zoom.setAreaRef(node);
+        }}
+        class="min-h-0 min-w-0 flex-1 bg-transparent"
+        style={{ backgroundColor: "transparent" }}
+        compact={false}
+        layout={dockMotion.effectiveLayout()}
+        onLayoutChange={(event) => onLayoutChange(event.layout)}
+        onZoomChange={(event) => {
+          if (event.panel == null) zoom.syncExternalUnzoom();
+          scheduleStripGeometryRefresh(true);
+        }}
+        panels={panels().map((p) => ({
+          id: p.panelId,
+          closable: shell.registry.get(p.target.kind)?.closable !== false,
+        }))}
+        // Transparent chrome over the unified window backdrop; active tab fuses into its solid panel.
+        tabBarClass="items-end gap-0 border-b-0 bg-transparent"
+        tabBarStyle={{ backgroundColor: "transparent", borderBottomWidth: 0 }}
+        tabClass="shrink-0 -ml-1.5 first:ml-0"
+        groupClass="bg-transparent"
+        groupStyle={zoom.groupStyle()}
+        dockClass="bg-transparent"
+        dockStyle={{ backgroundColor: "transparent" }}
+        contentClass="bg-transparent"
+        contentStyle={{ backgroundColor: "transparent" }}
+        // Dividers are pure gaps showing the window backdrop; hover shows the native resize cursor.
+        handleClass="bg-transparent"
+        handleStyle={{ backgroundColor: "transparent" }}
+        handleThumbClass="bg-transparent"
+        handleThumbStyle={{ opacity: 0 }}
+        renderPanel={(panel) => {
+          const corners = () => {
+            const measured = paneCorners().get(panel.id);
+            if (measured) return measured;
+            return {
+              squareLeft: isFlushLeftTab(panel.id, zoomedGroup() ?? undefined),
+              squareRight: false,
+            };
           };
           return (
-            <View class="relative min-h-0 min-w-0 flex-1">
-              <PaneZoomBackdrop
-                items={zoom.backdropItems()}
-                opacity={zoom.otherOpacity}
-                paneRadius={props.paneRadius}
-              />
-              <DockArea
-                ref={(node) => {
-                  area = node;
-                  zoom.setAreaRef(node);
-                }}
-                class="min-h-0 min-w-0 flex-1 bg-transparent"
-                style={{ backgroundColor: "transparent" }}
-                compact={false}
-                layout={dockMotion.effectiveLayout()}
-                onLayoutChange={(event) => onLayoutChange(event.layout)}
-                onZoomChange={(event) => {
-                  if (event.panel == null) zoom.syncExternalUnzoom();
-                }}
-                panels={panels().map((p) => ({
-                  id: p.panelId,
-                  closable: shell.registry.get(p.target.kind)?.closable !== false,
-                }))}
-                // Transparent chrome over the unified window backdrop; active tab fuses into its solid panel.
-                tabBarClass="h-10 items-end gap-0 border-b-0 bg-transparent"
-                tabBarStyle={{ backgroundColor: "transparent", borderBottomWidth: 0 }}
-                tabClass="shrink-0 -ml-1.5 first:ml-0"
-                groupClass="bg-transparent"
-                groupStyle={zoom.groupStyle()}
-                dockClass="bg-transparent"
-                dockStyle={{ backgroundColor: "transparent" }}
-                contentClass="bg-transparent"
-                contentStyle={{ backgroundColor: "transparent" }}
-                // Dividers are pure gaps showing the window backdrop; hover shows the native resize cursor.
-                handleClass="bg-transparent"
-                handleStyle={{ backgroundColor: "transparent" }}
-                handleThumbClass="bg-transparent"
-                handleThumbStyle={{ opacity: 0 }}
-                renderPanel={(panel) => {
-                  const isFirstTab = () => groupOf(panel.id)?.panels[0] === panel.id;
-                  const isRightRegion = () => regionOf(panel.id) === "right";
-                  return (
-                    <View
-                      ref={(node) => zoom.registerPanelRef(panel.id, node)}
-                      class="min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
-                      style={[
-                        props.paneCornerStyle,
-                        {
-                          marginLeft: edgeGap(panel.id),
-                          marginBottom: isRightRegion() ? dockMotion.rightPanelBottomGuard() : 0,
-                          borderTopLeftRadius: isFirstTab() ? 0 : props.paneRadius,
-                        },
-                        slideStyleFor(panel.id) ?? null,
-                      ]}
-                      onTouchStartCapture={() => focusPanel(panel.id)}
-                      onLayout={(event) => {
-                        zoom.notePanelLayout(panel.id, null, event.bounds, edgeGap(panel.id));
-                        const width = Math.round(event.bounds.size.width);
-                        if (width > 0 && untracked(widths).get(panel.id) !== width) {
-                          widths.set(new Map(untracked(widths)).set(panel.id, width));
-                        }
-                      }}
-                    >
-                      <PanelHost panel={byId(panel.id)} />
-                    </View>
-                  );
-                }}
-                renderDragPreview={(tab) => {
-                  const entry = byId(tab.panel);
-                  return <DockDragPreview title={entry ? panelTitle(shell, entry) : ""} />;
-                }}
-                renderTab={(tab) => (
-                  <If when={byId(tab.panel)}>
-                    {(entry) => (
-                      <View style={slideStyleFor(tab.panel)}>
-                        <ContextMenu>
-                          <ContextMenuTrigger
-                            focusable={false}
-                            onTouchStartCapture={() => {
-                              if (tab.active) focusPanel(tab.panel);
-                            }}
-                          >
-                            <ChromeTab
-                              panel={entry()}
-                              active={tab.active}
-                              width={tabWidth(tab.panel, tab.active)}
-                              first={groupOf(tab.panel)?.panels[0] === tab.panel}
-                              onNaturalTextWidth={(w) => {
-                                if (untracked(naturalTextWidths).get(tab.panel) !== w) {
-                                  naturalTextWidths.set(
-                                    new Map(untracked(naturalTextWidths)).set(tab.panel, w),
-                                  );
-                                }
-                              }}
-                              onClose={
-                                // `tab.closable` is false for a lone tab, but closing goes through the store.
-                                shell.registry.get(entry().target.kind)?.closable !== false
-                                  ? () => shell.requestClose([entry()])
-                                  : undefined
-                              }
-                            />
-                          </ContextMenuTrigger>
-                          <ContextMenuContent>
-                            <TabMenuItems
-                              panel={entry()}
-                              siblings={siblings(tab.panel)}
-                              region={regionOf(tab.panel)}
-                            />
-                          </ContextMenuContent>
-                        </ContextMenu>
-                      </View>
-                    )}
-                  </If>
-                )}
-                renderTabBarPrefix={(tab) => (
-                  <TabBarPrefixSpacer
-                    active={leftmost(tab.panel) && props.sidebarCollapsed}
-                    width={props.closedPrefixWidth}
-                    edgeGap={edgeGap(tab.panel)}
-                  />
-                )}
-                renderToolbar={(tab) => {
-                  zoom.notePanelGroup(tab.panel, tab.group);
-                  const filePathOf = (panel: OpenWorkspacePanel | undefined) =>
-                    panel?.target.kind === "file" ? panel.target.path : undefined;
-                  const buttons = () => (
-                    <>
-                      <View
-                        class="h-[32px] shrink-0 self-end items-center justify-center"
-                        onLayout={(event) => {
-                          const width = Math.ceil(event.bounds.size.width);
-                          const gKey = groupMeasureKey(tab.panel);
-                          if (width > 0 && untracked(addButtons).get(gKey) !== width) {
-                            addButtons.set(new Map(untracked(addButtons)).set(gKey, width));
-                          }
-                        }}
-                      >
-                        <NewTabMenu anchorPanelId={tab.panel} />
-                      </View>
-                      <View class="h-full min-w-1 flex-1" />
-                      <View
-                        class="shrink-0 flex-row items-center gap-0.5"
-                        onLayout={(event) => {
-                          const width = Math.ceil(event.bounds.size.width);
-                          const gKey = groupMeasureKey(tab.panel);
-                          if (untracked(tools).get(gKey) === width) return;
-                          tools.set(new Map(untracked(tools)).set(gKey, width));
-                        }}
-                      >
-                        <If
-                          when={store.settings().focusMode}
-                          else={
-                            <>
-                              <If when={visiblePaneCount() > 1 || zoomedGroup() === tab.group}>
-                                <IconButton
-                                  size="sm"
-                                  class="h-6 w-6 min-w-0 p-0"
-                                  icon={zoomedGroup() === tab.group ? MinimizeIcon : MaximizeIcon}
-                                  variant={zoomedGroup() === tab.group ? "secondary" : "ghost"}
-                                  accessibilityLabel={
-                                    zoomedGroup() === tab.group ? "Restore pane" : "Maximize pane"
-                                  }
-                                  tooltip={tooltipBubble(
-                                    zoomedGroup() === tab.group ? "Restore pane" : "Maximize pane",
-                                  )}
-                                  onPress={() => togglePaneMaximized(tab.group, tab.panel)}
-                                />
-                              </If>
-                              <TabBarOverflowMenu
-                                agentId={
-                                  byId(tab.panel)?.target.kind === "agent"
-                                    ? (byId(tab.panel)!.target as { kind: "agent"; agentId: string }).agentId
-                                    : undefined
-                                }
-                                onSplitRight={() => shell.splitPane("right", tab.panel)}
-                                onSplitDown={() => shell.splitPane("down", tab.panel)}
-                              />
-                            </>
-                          }
-                        >
-                          <IconButton
-                            size="sm"
-                            class="h-6 w-6 min-w-0 p-0"
-                            icon={CloseIcon}
-                            accessibilityLabel="Exit focus mode"
-                            tooltip={tooltipBubble("Exit focus mode")}
-                            onPress={shell.toggleFocusMode}
-                          />
-                        </If>
-                        <If when={rightmostCenter(tab.panel)}>
-                          <OpenInEditorButton filePath={filePathOf(byId(tab.panel))} />
-                        </If>
-                        <If when={rightmost(tab.panel)}>
-                          <IconButton
-                            size="sm"
-                            class="h-6 w-6 min-w-0 p-0"
-                            icon={IconPanelRight}
-                            variant={props.explorerOpen ? "secondary" : "ghost"}
-                            accessibilityLabel="Toggle explorer"
-                            tooltip={tooltipBubble("Explorer")}
-                            onPress={shell.toggleExplorer}
-                          />
-                        </If>
-                      </View>
-                    </>
-                  );
-                  // A bar in the window's top row drags the window and keeps clear of its buttons.
-                  return (
-                    <If
-                      when={inTopRow(tab.panel)}
-                      else={
-                        <View
-                          class="relative h-10 flex-row items-center gap-0.5 pr-1 pl-0.5"
-                          style={slideStyleFor(tab.panel)}
-                        >
-                          {buttons()}
-                        </View>
-                      }
-                    >
-                      <TitleBar
-                        class="relative h-10 items-center gap-0.5 pr-1 pl-0.5"
-                        style={slideStyleFor(tab.panel)}
-                      >
-                        {buttons()}
-                      </TitleBar>
-                    </If>
-                  );
-                }}
-                renderEmpty={() => (
-                  <View class="min-h-0 flex-1 flex-col bg-transparent">
-                    <TitleBar class="relative h-10 items-center gap-1 pr-1 pl-2">
-                      <View class="flex-1" />
-                      <OpenInEditorButton />
-                      <If when={!rightOpen() && !rightEmptyShown()}>
-                        <IconButton
-                          size="md"
-                          icon={IconPanelRight}
-                          variant={props.explorerOpen ? "secondary" : "ghost"}
-                          accessibilityLabel="Toggle explorer"
-                          tooltip={tooltipBubble("Explorer")}
-                          onPress={shell.toggleExplorer}
-                        />
-                      </If>
-                    </TitleBar>
-                    <View
-                      testID="center-dock-empty"
-                      class="min-h-0 flex-1 items-center justify-center gap-3 overflow-hidden bg-background px-6"
-                      style={props.paneCornerStyle}
-                    >
-                      <Text class="text-sm text-muted-foreground">No open tabs.</Text>
-                      <View class="flex-row flex-wrap items-center justify-center gap-2">
-                        <Button
-                          size="md"
-                          variant="secondary"
-                          icon={SquarePenIcon}
-                          onPress={() => shell.newDraft(undefined, "center")}
-                        >
-                          New agent
-                        </Button>
-                        <Button
-                          size="md"
-                          variant="ghost"
-                          icon={SquareTerminalIcon}
-                          onPress={() =>
-                            shell.open({ kind: "terminal", terminalId: `${Date.now()}` }, "center")
-                          }
-                        >
-                          Terminal
-                        </Button>
-                        <Button
-                          size="md"
-                          variant="ghost"
-                          icon={FilesIcon}
-                          onPress={() => shell.open({ kind: "files" }, "center")}
-                        >
-                          Files
-                        </Button>
-                        <If when={gitWorkspace()}>
-                          <Button
-                            size="md"
-                            variant="ghost"
-                            icon={FileDiffIcon}
-                            onPress={() => shell.open({ kind: "changes_tree" }, "center")}
-                          >
-                            Changes
-                          </Button>
-                        </If>
-                      </View>
-                    </View>
-                  </View>
-                )}
-              />
+            <View
+              testID={`dock-pane-${panel.id}`}
+              ref={(node) => {
+                paneRefs.set(panel.id, node);
+              }}
+              class="min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+              style={[
+                {
+                  marginLeft: edgeGap(panel.id),
+                  marginBottom: regionOf(panel.id) === "right" ? dockMotion.rightBottomGuard() : 0,
+                  borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+                  borderTopLeftRadius: corners().squareLeft ? 0 : DESKTOP_TOKENS.windowPaneRadius,
+                  borderTopRightRadius: corners().squareRight ? 0 : DESKTOP_TOKENS.windowPaneRadius,
+                  ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+                },
+                dockSlideFor(panel.id) ?? null,
+              ]}
+              onTouchStartCapture={() => focusPanel(panel.id)}
+              onLayout={(event) => {
+                const width = Math.round(event.bounds.size.width);
+                if (width > 0 && untracked(widths).get(panel.id) !== width) {
+                  widths.set(new Map(untracked(widths)).set(panel.id, width));
+                }
+                scheduleStripGeometryRefresh(false);
+              }}
+            >
+              <PanelHost panel={byId(panel.id)} />
             </View>
           );
         }}
-      </DockMotionFrame>
-      <RightEmptyDockMotion open={rightEmptyShown()} width={rightEmptyWidth()} paneGap={props.paneGap}>
+        renderDragPreview={(tab) => {
+          const entry = byId(tab.panel);
+          return <DockDragPreview title={entry ? panelTitle(shell, entry) : ""} />;
+        }}
+        renderTab={(tab) => (
+          <If when={byId(tab.panel)}>
+            {(entry) => (
+              <View style={dockSlideFor(tab.panel)}>
+                <ContextMenu>
+                  <ContextMenuTrigger
+                    focusable={false}
+                    onTouchStartCapture={() => {
+                      if (tab.active) focusPanel(tab.panel);
+                    }}
+                  >
+                    <ChromeTab
+                      panel={entry()}
+                      active={tab.active}
+                      width={tabWidth(tab.panel, tab.active, tab.group)}
+                      first={isFlushLeftTab(tab.panel, tab.group)}
+                      edgeFade={tabEdgeFades().get(tab.panel)}
+                      tabRef={(node) => {
+                        tabRefs.set(tab.panel, node);
+                      }}
+                      onActiveReveal={() => scheduleStripGeometryRefresh(true)}
+                      onNaturalTextWidth={(w) => {
+                        if (untracked(naturalTextWidths).get(tab.panel) !== w) {
+                          naturalTextWidths.set(new Map(untracked(naturalTextWidths)).set(tab.panel, w));
+                        }
+                      }}
+                      onClose={
+                        // `tab.closable` is false for a lone tab, but closing goes through the store.
+                        shell.registry.get(entry().target.kind)?.closable !== false
+                          ? () => shell.requestClose([entry()])
+                          : undefined
+                      }
+                    />
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <TabMenuItems
+                      panel={entry()}
+                      siblings={siblings(tab.panel)}
+                      region={regionOf(tab.panel)}
+                    />
+                  </ContextMenuContent>
+                </ContextMenu>
+              </View>
+            )}
+          </If>
+        )}
+        renderTabBarPrefix={(tab) => (
+          <TabBarPrefixSpacer
+            active={hasPrefixFor(tab.panel, tab.group)}
+            width={props.closedPrefixWidth}
+            edgeGap={edgeGap(tab.panel)}
+            isTop={isTopRowPane(tab.panel, tab.group)}
+            prefixRef={(node) => prefixRefs.set(groupMeasureKey(tab.panel), node)}
+            onLayoutWidth={(width) => {
+              const gKey = groupMeasureKey(tab.panel);
+              if (untracked(prefixWidths).get(gKey) !== width) {
+                prefixWidths.set(new Map(untracked(prefixWidths)).set(gKey, width));
+              }
+              scheduleStripGeometryRefresh(false);
+            }}
+          />
+        )}
+        renderToolbar={(tab) => {
+          const filePathOf = (panel: OpenWorkspacePanel | undefined) =>
+            panel?.target.kind === "file" ? panel.target.path : undefined;
+          const isTop = () => isTopRowPane(tab.panel, tab.group);
+          const canMaximize = () => visiblePaneCount() > 1 || zoomedGroup() === tab.group;
+          const foldMaximizeIntoMenu = () =>
+            canMaximize() && isPaneNarrowForInlineMaximize(paneWidthOf(tab.panel));
+          const showEditorButton = () =>
+            rightmostCenter(tab.panel) && !isPaneNarrowForEditorButton(paneWidthOf(tab.panel));
+          const buttons = () => (
+            <>
+              <View
+                ref={(node) => {
+                  toolbarRefs.set(groupMeasureKey(tab.panel), node);
+                }}
+                class="h-[32px] shrink-0 self-end flex-row items-center gap-0.5"
+              >
+                <If when={isGroupOverflowing(tab.panel, tab.group)}>
+                  <TabOverflowPicker
+                    panels={siblings(tab.panel)}
+                    activePanelId={tab.panel}
+                    onSelectPanel={(panel) => {
+                      shell.selectPanel(panel);
+                      revealTab(panel.panelId);
+                    }}
+                  />
+                </If>
+                <View
+                  class="shrink-0"
+                  onLayout={(event) => {
+                    const width = Math.ceil(event.bounds.size.width);
+                    const gKey = groupMeasureKey(tab.panel);
+                    if (width > 0 && untracked(addButtons).get(gKey) !== width) {
+                      addButtons.set(new Map(untracked(addButtons)).set(gKey, width));
+                    }
+                  }}
+                >
+                  <NewTabMenu anchorPanelId={tab.panel} />
+                </View>
+              </View>
+              <View class="h-full min-w-1 flex-1" />
+              <View
+                class="h-[32px] shrink-0 self-end flex-row items-center gap-0.5"
+                onLayout={(event) => {
+                  const width = Math.ceil(event.bounds.size.width);
+                  const gKey = groupMeasureKey(tab.panel);
+                  if (untracked(tools).get(gKey) === width) return;
+                  tools.set(new Map(untracked(tools)).set(gKey, width));
+                }}
+              >
+                <If
+                  when={store.settings().focusMode}
+                  else={
+                    <>
+                      <If when={canMaximize() && !foldMaximizeIntoMenu()}>
+                        <IconButton
+                          size="sm"
+                          class="h-6 w-6 min-w-0 p-0"
+                          icon={zoomedGroup() === tab.group ? MinimizeIcon : MaximizeIcon}
+                          variant={zoomedGroup() === tab.group ? "secondary" : "ghost"}
+                          accessibilityLabel={
+                            zoomedGroup() === tab.group ? "Restore pane" : "Maximize pane"
+                          }
+                          tooltip={tooltipBubble(
+                            zoomedGroup() === tab.group ? "Restore pane" : "Maximize pane",
+                          )}
+                          onPress={() => togglePaneMaximized(tab.group)}
+                        />
+                      </If>
+                      <TabBarOverflowMenu
+                        agentId={
+                          byId(tab.panel)?.target.kind === "agent"
+                            ? (byId(tab.panel)!.target as { kind: "agent"; agentId: string }).agentId
+                            : undefined
+                        }
+                        maximizeAction={
+                          foldMaximizeIntoMenu()
+                            ? {
+                                zoomed: zoomedGroup() === tab.group,
+                                onToggle: () => togglePaneMaximized(tab.group),
+                              }
+                            : undefined
+                        }
+                        onSplitRight={() => shell.splitPane("right", tab.panel)}
+                        onSplitDown={() => shell.splitPane("down", tab.panel)}
+                      />
+                    </>
+                  }
+                >
+                  <IconButton
+                    size="sm"
+                    class="h-6 w-6 min-w-0 p-0"
+                    icon={CloseIcon}
+                    accessibilityLabel="Exit focus mode"
+                    tooltip={tooltipBubble("Exit focus mode")}
+                    onPress={shell.toggleFocusMode}
+                  />
+                </If>
+                <If when={showEditorButton()}>
+                  <OpenInEditorButton filePath={filePathOf(byId(tab.panel))} />
+                </If>
+                <If when={rightmost(tab.panel)}>
+                  <IconButton
+                    size="sm"
+                    class="h-6 w-6 min-w-0 p-0"
+                    icon={IconPanelRight}
+                    variant={props.explorerOpen ? "secondary" : "ghost"}
+                    accessibilityLabel="Toggle explorer"
+                    tooltip={tooltipBubble("Explorer")}
+                    onPress={shell.toggleExplorer}
+                  />
+                </If>
+              </View>
+            </>
+          );
+          // A bar in the window's top row drags the window and keeps clear of its buttons.
+          return (
+            <If
+              when={isTop()}
+              else={
+                <View
+                  class="relative h-10 flex-row items-end gap-0.5 pr-1 pl-0.5"
+                  style={dockSlideFor(tab.panel)}
+                >
+                  {buttons()}
+                </View>
+              }
+            >
+              <TitleBar
+                class="relative h-11 items-end gap-0.5 pr-1 pl-0.5"
+                style={dockSlideFor(tab.panel)}
+              >
+                {buttons()}
+              </TitleBar>
+            </If>
+          );
+        }}
+        renderEmpty={() => (
+          <View class="min-h-0 flex-1 flex-col bg-transparent">
+            <TitleBar
+              class="relative h-11 items-center pr-1"
+              style={{
+                height: 44,
+                paddingLeft: props.sidebarCollapsed
+                  ? computePrefixTitleBarPaddingLeft(titleBar().left, DESKTOP_TOKENS.windowPaneGap)
+                  : 8,
+              }}
+            >
+              <View class="flex-1" />
+              <View class="h-[32px] shrink-0 self-end flex-row items-center gap-0.5">
+                <OpenInEditorButton />
+                <If when={!rightOpen() && !rightEmptyShown()}>
+                  <IconButton
+                    size="sm"
+                    class="h-6 w-6 min-w-0 p-0"
+                    icon={IconPanelRight}
+                    variant={props.explorerOpen ? "secondary" : "ghost"}
+                    accessibilityLabel="Toggle explorer"
+                    tooltip={tooltipBubble("Explorer")}
+                    onPress={shell.toggleExplorer}
+                  />
+                </If>
+              </View>
+            </TitleBar>
+            <View
+              testID="center-dock-empty"
+              class="min-h-0 flex-1 items-center justify-center gap-3 overflow-hidden bg-background px-6"
+              style={{
+                borderRadius: DESKTOP_TOKENS.windowPaneRadius,
+                ...(IS_APPLE_PLATFORM ? { borderCurve: "continuous" } : {}),
+              }}
+            >
+              <Text class="text-sm text-muted-foreground">No open tabs.</Text>
+              <View class="flex-row flex-wrap items-center justify-center gap-2">
+                <Button
+                  size="md"
+                  variant="secondary"
+                  icon={SquarePenIcon}
+                  onPress={() => shell.newDraft(undefined, "center")}
+                >
+                  New agent
+                </Button>
+                <Button
+                  size="md"
+                  variant="ghost"
+                  icon={SquareTerminalIcon}
+                  onPress={() => shell.open({ kind: "terminal", terminalId: `${Date.now()}` }, "center")}
+                >
+                  Terminal
+                </Button>
+                <Button
+                  size="md"
+                  variant="ghost"
+                  icon={FilesIcon}
+                  onPress={() => shell.open({ kind: "files" }, "center")}
+                >
+                  Files
+                </Button>
+                <If when={gitWorkspace()}>
+                  <Button
+                    size="md"
+                    variant="ghost"
+                    icon={FileDiffIcon}
+                    onPress={() => shell.open({ kind: "changes_tree" }, "center")}
+                  >
+                    Changes
+                  </Button>
+                </If>
+              </View>
+            </View>
+          </View>
+        )}
+      />
+        </View>
+      </View>
+      <RightEmptyDockMotion open={rightEmptyShown()} width={rightEmptyWidth()}>
         <RightEmptyDock
           serverId={serverId}
           workspaceId={workspaceId}
           width={rightEmptyWidth()}
-          paneGap={props.paneGap}
-          paneCornerStyle={props.paneCornerStyle}
         />
       </RightEmptyDockMotion>
     </View>

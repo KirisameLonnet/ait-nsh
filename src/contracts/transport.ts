@@ -6,6 +6,7 @@ import type {
   AgentFeatureValues,
   AgentHistoryPage,
   AgentModeId,
+  AgentTimelinePromptIndex,
   ComposerAttachment,
   DiffFileSummary,
   DiffMode,
@@ -174,6 +175,13 @@ export interface DaemonClientPort {
   cancelAgent(agentId: string, opts?: { keepQueue?: boolean }): Promise<void>;
   rewindAgent(agentId: string, turnId: string, scope: RewindScope): Promise<void>;
   loadOlderStream(agentId: string): Promise<void>;
+  /** Lists the daemon's complete user-prompt index for an agent's timeline. */
+  listAgentTimelinePrompts?(agentId: string): Promise<AgentTimelinePromptIndex>;
+  /** Fetches the projected window around a prompt sequence and returns the target row id. */
+  jumpToTimelinePrompt?(
+    agentId: string,
+    target: { readonly epoch: string; readonly seq: number },
+  ): Promise<string | null>;
   /** Exports the persisted timeline (not only the loaded window) as one document. */
   exportTimeline(
     agentId: string,

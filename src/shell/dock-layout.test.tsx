@@ -38,7 +38,16 @@ import {
   tabGroups,
 } from "./dock-layout";
 import { computeNaturalTabWidths } from "./DesktopShell";
+import { chromeTabChromeWidth, TAB_PADDING_LEFT, TAB_PADDING_RIGHT } from "./ChromeTab";
 import { resolveStatusBarDensity } from "./StatusBar";
+import {
+  allocateHeaderPrefixBudget,
+  computePaneTopCorners,
+  computePrefixTitleBarPaddingLeft,
+  computeTabEdgeFade,
+  computeTabStripMask,
+  isPaneNarrowForInlineMaximize,
+} from "./tab-bar-layout";
 
 const center = (panelId: string) => ({ panelId, zone: "center" as const });
 const right = (panelId: string) => ({ panelId, zone: "right" as const });
@@ -587,13 +596,248 @@ describe("default tab bar, session close relocation, and same-bar deduplication"
     expect(computeNaturalTabWidths(three, 320)).toEqual([110, 72, 112]);
     // Exact fit: still no truncation.
     expect(computeNaturalTabWidths(three, 294)).toEqual([110, 72, 112]);
-    // Tighter than natural sum (265 < 294): tabs shrink together proportionally without growing short tabs.
-    const shrunk = computeNaturalTabWidths(three, 265);
-    expect(shrunk.reduce((a, b) => a + b, 0)).toBe(265);
-    expect(shrunk[0]!).toBeLessThan(110);
+    // Tighter than natural sum (265 < 294): longer tabs shrink without shrinking active below 120 or growing short tabs.
+    const longActive = [
+      { id: "agent", naturalWidth: 180, active: true },
+      { id: "files", naturalWidth: 72, active: false },
+      { id: "pr", naturalWidth: 120, active: false },
+    ];
+    const shrunk = computeNaturalTabWidths(longActive, 310);
+    expect(shrunk.reduce((a, b) => a + b, 0)).toBe(310);
+    expect(shrunk[0]!).toBeGreaterThanOrEqual(120);
+    expect(shrunk[0]!).toBeLessThan(180);
     expect(shrunk[1]!).toBe(72); // already at TAB_MIN_WIDTH / natural width
-    expect(shrunk[2]!).toBeLessThan(112);
-    // Extremely tight: clamps at floors (ACTIVE_TAB_FLOOR=96, TAB_MIN_WIDTH=72).
-    expect(computeNaturalTabWidths(three, 150)).toEqual([96, 72, 72]);
+    expect(shrunk[2]!).toBeLessThan(120);
+    // Extremely tight: clamps at floors (MIN_ACTIVE_TAB_VISIBLE_WIDTH=120, TAB_MIN_WIDTH=72).
+    expect(computeNaturalTabWidths(longActive, 150)).toEqual([120, 72, 72]);
+  });
+
+  test("allocateHeaderPrefixBudget prioritizes tab bar (>=120pt), yields path progressively, and computeTabEdgeFade masks only clipped edges", () => {
+    const fullPath = ["ait", "Ait NSH 重构总控指挥室"];
+
+    // 900pt macOS: full path with full 208pt budget.
+    const wide = allocateHeaderPrefixBudget({
+      paneWidth: 884,
+      fullPath,
+      showPrefix: true,
+      trafficLightsLeft: 78,
+      trafficLightsRight: 0,
+      sidebarToggleWidth: 44,
+      toolbarWidth: 86,
+      activeTabNaturalWidth: 180,
+    });
+    expect(wide.mode).toBe("full");
+    expect(wide.path).toEqual(fullPath);
+    expect(wide.pathMaxWidth).toBe(208);
+
+    // Mid-narrow: workspace name only before hiding completely.
+    const workspaceOnly = allocateHeaderPrefixBudget({
+      paneWidth: 470,
+      fullPath,
+      showPrefix: true,
+      trafficLightsLeft: 78,
+      trafficLightsRight: 0,
+      sidebarToggleWidth: 44,
+      toolbarWidth: 86,
+      activeTabNaturalWidth: 180,
+    });
+    expect(workspaceOnly.mode).toBe("workspace");
+    expect(workspaceOnly.path).toEqual(["Ait NSH 重构总控指挥室"]);
+    expect(workspaceOnly.pathMaxWidth).toBeGreaterThanOrEqual(72);
+
+    // 440pt macOS (paneWidth 424, traffic lights 78): path hides completely so active tab keeps >= 120pt.
+    const narrowMac = allocateHeaderPrefixBudget({
+      paneWidth: 424,
+      fullPath,
+      showPrefix: true,
+      trafficLightsLeft: 78,
+      trafficLightsRight: 0,
+      sidebarToggleWidth: 44,
+      toolbarWidth: 86,
+      activeTabNaturalWidth: 180,
+    });
+    expect(narrowMac.mode).toBe("hidden");
+    expect(narrowMac.path).toEqual([]);
+    expect(424 - narrowMac.reservedPrefixWidth - 86).toBeGreaterThanOrEqual(120);
+
+    // Narrow pane (<360pt) folds inline Maximize into overflow menu.
+    expect(isPaneNarrowForInlineMaximize(359)).toBe(true);
+    expect(isPaneNarrowForInlineMaximize(360)).toBe(false);
+
+    // Horizontal edge fade: unclipped tab has no mask; right-clipped fades only on right; left-clipped fades only on left.
+    expect(computeTabEdgeFade(100, 140, 80, 400).maskImage).toBeNull();
+    const rightClipped = computeTabEdgeFade(350, 100, 80, 400);
+    expect(rightClipped.fadeLeft).toBe(false);
+    expect(rightClipped.fadeRight).toBe(true);
+    expect(rightClipped.maskImage).toContain("transparent 50%");
+    expect(rightClipped.maskImage).not.toContain("calc(");
+
+    const leftClipped = computeTabEdgeFade(40, 100, 80, 400);
+    expect(leftClipped.fadeLeft).toBe(true);
+    expect(leftClipped.fadeRight).toBe(false);
+    expect(leftClipped.maskImage).toContain("transparent 40%");
+    expect(leftClipped.maskImage).not.toContain("calc(");
+  });
+
+  test("computeTabStripMask fades both scrolled ends by opacity and never fades an end already at its bound", () => {
+    // At left end with overflow on right only: first tab at stripLeft has NO left fade; right-end tab fades right.
+    expect(
+      computeTabStripMask({
+        tabLeft: 100,
+        tabWidth: 120,
+        stripLeft: 100,
+        stripRight: 300,
+        hasMoreLeft: false,
+        hasMoreRight: true,
+      }),
+    ).toEqual({ maskImage: null, fadeLeft: false, fadeRight: false });
+
+    const rightEnd = computeTabStripMask({
+      tabLeft: 260,
+      tabWidth: 100,
+      stripLeft: 100,
+      stripRight: 300,
+      hasMoreLeft: false,
+      hasMoreRight: true,
+    });
+    expect(rightEnd.fadeLeft).toBe(false);
+    expect(rightEnd.fadeRight).toBe(true);
+    expect(rightEnd.maskImage).toContain("transparent");
+
+    // Scrolled in the middle (more on BOTH sides): left tab fades left even when flush at stripLeft, right tab fades right, middle tab untouched.
+    const leftEdgeFlush = computeTabStripMask({
+      tabLeft: 100,
+      tabWidth: 100,
+      stripLeft: 100,
+      stripRight: 400,
+      hasMoreLeft: true,
+      hasMoreRight: true,
+    });
+    expect(leftEdgeFlush.fadeLeft).toBe(true);
+    expect(leftEdgeFlush.fadeRight).toBe(false);
+    expect(leftEdgeFlush.maskImage).toMatch(/^linear-gradient\(to right, transparent 0%/);
+
+    const middleClear = computeTabStripMask({
+      tabLeft: 180,
+      tabWidth: 100,
+      stripLeft: 100,
+      stripRight: 400,
+      hasMoreLeft: true,
+      hasMoreRight: true,
+    });
+    expect(middleClear.maskImage).toBeNull();
+
+    // An unclipped active tab scrolled flush to stripLeft stays solid (no fade bleed over pane corner),
+    // while a clipped active tab scrolled partially past stripLeft still fades smoothly.
+    expect(
+      computeTabStripMask({
+        tabLeft: 100,
+        tabWidth: 120,
+        stripLeft: 100,
+        stripRight: 400,
+        hasMoreLeft: true,
+        hasMoreRight: true,
+        active: true,
+      }),
+    ).toEqual({ maskImage: null, fadeLeft: false, fadeRight: false });
+    const clippedActive = computeTabStripMask({
+      tabLeft: 80,
+      tabWidth: 120,
+      stripLeft: 100,
+      stripRight: 400,
+      hasMoreLeft: true,
+      hasMoreRight: true,
+      active: true,
+    });
+    expect(clippedActive.fadeLeft).toBe(true);
+    expect(clippedActive.fadeRight).toBe(false);
+
+    // At right end (scrolled all the way right): NO right fade, only left fade!
+    const atRightEnd = computeTabStripMask({
+      tabLeft: 280,
+      tabWidth: 120,
+      stripLeft: 100,
+      stripRight: 400,
+      hasMoreLeft: true,
+      hasMoreRight: false,
+    });
+    expect(atRightEnd.fadeLeft).toBe(false);
+    expect(atRightEnd.fadeRight).toBe(false);
+    expect(atRightEnd.maskImage).toBeNull();
+  });
+
+  test("computePaneTopCorners squares corners strictly by geometry within cornerRadius, and prefix padding keeps toggle x fixed", () => {
+    // First tab flush at paneLeft -> squareLeft=true, squareRight=false.
+    expect(
+      computePaneTopCorners({
+        paneLeft: 100,
+        paneRight: 500,
+        activeTabLeft: 100,
+        activeTabRight: 240,
+        stripLeft: 100,
+        stripRight: 420,
+        cornerRadius: 12,
+      }),
+    ).toEqual({ squareLeft: true, squareRight: false });
+
+    // First tab shifted right by collapsed-sidebar prefix -> rounded top-left corner!
+    expect(
+      computePaneTopCorners({
+        paneLeft: 8,
+        paneRight: 432,
+        activeTabLeft: 160,
+        activeTabRight: 300,
+        stripLeft: 160,
+        stripRight: 340,
+        cornerRadius: 12,
+      }),
+    ).toEqual({ squareLeft: false, squareRight: false });
+
+    // Second tab scrolled to within 12pt of paneLeft (even partially past stripLeft) -> squareLeft=true!
+    expect(
+      computePaneTopCorners({
+        paneLeft: 100,
+        paneRight: 500,
+        activeTabLeft: 96,
+        activeTabRight: 220,
+        stripLeft: 100,
+        stripRight: 420,
+        cornerRadius: 12,
+      }),
+    ).toEqual({ squareLeft: true, squareRight: false });
+    expect(
+      computePaneTopCorners({
+        paneLeft: 100,
+        paneRight: 500,
+        activeTabLeft: 108,
+        activeTabRight: 228,
+        stripLeft: 100,
+        stripRight: 420,
+        cornerRadius: 12,
+      }),
+    ).toEqual({ squareLeft: true, squareRight: false });
+
+    // Selected tab right edge within 12pt of paneRight -> squareRight=true!
+    expect(
+      computePaneTopCorners({
+        paneLeft: 100,
+        paneRight: 300,
+        activeTabLeft: 160,
+        activeTabRight: 294,
+        stripLeft: 100,
+        stripRight: 300,
+        cornerRadius: 12,
+      }),
+    ).toEqual({ squareLeft: false, squareRight: true });
+
+    // Prefix padding keeps toggle at chromeLeft + 12 whether chromeLeft is 0 (Linux) or 78 (macOS).
+    expect(8 + computePrefixTitleBarPaddingLeft(0, 8, 12)).toBe(12);
+    expect(78 + computePrefixTitleBarPaddingLeft(78, 8, 12)).toBe(90);
+
+    // ChromeTab chrome width stays in step with TAB_PADDING_LEFT + TAB_PADDING_RIGHT.
+    expect(TAB_PADDING_LEFT).toBeGreaterThanOrEqual(10);
+    expect(TAB_PADDING_LEFT + TAB_PADDING_RIGHT).toBe(20);
+    expect(chromeTabChromeWidth(true, true, true)).toBe(6 + 20 + 18 + 20 + 2);
+    expect(chromeTabChromeWidth(false, true, true)).toBe(12 + 20 + 18 + 20 + 2);
   });
 });

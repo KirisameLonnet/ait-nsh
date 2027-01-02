@@ -60,7 +60,6 @@ import {
   OverflowText,
   PencilIcon,
   ReadingCanvas,
-  menuEdgeMask,
   ScrollEdgeFade,
   scrollEdgeInset,
   Sheet,
@@ -92,6 +91,7 @@ import {
   turnStateFor,
 } from "./work-details";
 import { registerAgentStreamController } from "./stream-actions";
+import { ChatOutlineRail, ChatOutlineSheet, createChatOutline } from "./chat-outline";
 import { TimelineExport } from "./TimelineExport";
 import { ToolDetailBody } from "./ToolDetailViews";
 import { QuotaResumeCard } from "./QuotaResumeCard";
@@ -123,10 +123,12 @@ interface SearchHit {
   readonly matchIndexInRow: number;
 }
 
-interface OutlineEntry {
-  readonly rowId: string;
-  readonly turnIndex: number;
-  readonly label: string;
+function rowReadingSeq(row: TimelineRow, items: readonly StreamItem[]): number | null {
+  const firstItem = row.kind === "item" ? row.item : row.items[0];
+  if (!firstItem) return null;
+  if (firstItem.seq !== undefined) return firstItem.seq;
+  const idx = items.indexOf(firstItem);
+  return idx >= 0 ? idx + 1 : null;
 }
 
 function rowSearchText(row: TimelineRow): string {
@@ -271,10 +273,8 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const rawHitIndexSig = signal(0);
   let findInputRef: InputRef | undefined;
 
-  // Faint edge turn outline rail (hover-expand on desktop, sheet on mobile) + /btw + export
+  // Mobile turn outline sheet + /btw + export
   const outlineOpenSig = signal(false);
-  const outlineHoverSig = signal(false);
-  const activeOutlineRowIdSig = signal<string | null>(null);
   const btwOpenSig = signal<boolean | null>(null);
   const exportOpenSig = signal(false);
 
@@ -285,11 +285,9 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   const loadingOlderLocalSig = signal(false);
 
   const isCompact = computed(() => horizontalSizeClass() === "compact");
-  const canShowOutlineRail = computed(
-    () => platform.desktop && !isCompact() && store.settings().chatOutlineEnabled !== false,
+  const outlineEnabled = computed(() =>
+    isCompact() ? outlineOpenSig() : store.settings().chatOutlineEnabled !== false,
   );
-  const outlineDesktopBounds = createScrollEdgeBounds();
-  const outlineSheetBounds = createScrollEdgeBounds();
 
   // Preserves manual expand/collapse choices across work-detail mode switches in O(1) per row.
   const expansionStore = createWorkDetailExpansionStore();
@@ -355,24 +353,6 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     const hits = searchHits();
     if (hits.length === 0) return null;
     return hits[activeHitIndex()] ?? null;
-  });
-
-  // Outline entries derived from user prompts
-  const outlineEntries = computed<readonly OutlineEntry[]>(() => {
-    const out: OutlineEntry[] = [];
-    let turn = 0;
-    for (const row of rows()) {
-      if (row.kind === "item" && row.item.kind === "user_message") {
-        turn++;
-        const firstLine =
-          row.item.text.trim().split("\n")[0] ||
-          (row.item.imageSources?.length ? "Image" : "Message");
-        const label =
-          firstLine.length > 44 ? `${firstLine.slice(0, 44)}…` : firstLine;
-        out.push({ rowId: row.id, turnIndex: turn, label });
-      }
-    }
-    return out;
   });
 
   const btwVisible = computed(() => {
@@ -490,11 +470,13 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     goToEnd("jumpToBottom");
   }
 
-  /** Leaves the end for one row. */
-  function showRow(rowId: string, viewPosition: number) {
+  /** Leaves the end for one row. Returns true when the row is currently mounted in the list. */
+  function showRow(rowId: string, viewPosition: number): boolean {
+    const index = untracked(rows).findIndex((row) => row.id === rowId);
+    if (index < 0) return false;
     if (follow) apply(follow.release());
-    const index = rows().findIndex((row) => row.id === rowId);
-    if (index >= 0) listRef?.scrollToIndex({ index, viewPosition, animated: true });
+    listRef?.scrollToIndex({ index, viewPosition, animated: true });
+    return true;
   }
 
   const retryingSig = signal(false);
@@ -606,11 +588,36 @@ export function AgentStreamView(props: AgentStreamViewProps) {
     openTarget,
   };
 
-  function jumpToOutlineEntry(rowId: string) {
-    activeOutlineRowIdSig.set(rowId);
-    showRow(rowId, 0);
-    if (isCompact()) outlineOpenSig.set(false);
-  }
+  const scopedDaemon = () => {
+    const sid = serverId();
+    return sid && sid !== store.activeServerId() ? daemon.forServer(sid) : daemon;
+  };
+  const supportsChatOutline = computed(
+    () => store.hostSnapshot(serverId())?.features.agentTimelinePromptIndex === true,
+  );
+  const chatOutline = createChatOutline({
+    agentId: () => props.agentId,
+    serverId,
+    timelineEpoch: () => stream().epoch ?? null,
+    tail: () => stream().tail,
+    head: () => stream().head,
+    enabled: outlineEnabled,
+    supportsPromptIndex: supportsChatOutline,
+    listPrompts: (id) => {
+      const client = scopedDaemon();
+      if (!client.listAgentTimelinePrompts) {
+        return Promise.reject(Object.assign(new Error("Prompt index unsupported"), { code: "core_unsupported" }));
+      }
+      return client.listAgentTimelinePrompts(id);
+    },
+    loadPromptWindow: (target) => {
+      const client = scopedDaemon();
+      if (!client.jumpToTimelinePrompt) return Promise.resolve(null);
+      return client.jumpToTimelinePrompt(props.agentId, target);
+    },
+    scrollToRow: (rowId) => showRow(rowId, 0),
+    onJumpError: () => toast.error("Couldn't load agent history"),
+  });
 
   function renderFloatingFindBar() {
     return (
@@ -690,198 +697,23 @@ export function AgentStreamView(props: AgentStreamViewProps) {
   }
 
   function renderOutlineOverlay() {
-    const desktopExpanded = () => outlineHoverSig() || outlineOpenSig();
-    const showDesktopRail = () =>
-      canShowOutlineRail() && (outlineEntries().length >= 2 || outlineOpenSig());
-    const effectiveActiveRowId = () =>
-      activeOutlineRowIdSig() ?? outlineEntries()[outlineEntries().length - 1]?.rowId ?? null;
-
     return (
       <>
-        {/* Desktop: faint edge tick rail that expands smoothly on pointer hover (or explicit toggle). */}
-        <If when={showDesktopRail()}>
-          <View
-            style={{
-              position: "absolute",
-              top: 12,
-              bottom: hasBottomTray() ? bottomHeightSig() + 20 : 12,
-              left: 8,
-              justifyContent: "center",
-              alignItems: "flex-start",
-              zIndex: 18,
-              pointerEvents: "box-none",
-            }}
-          >
-            <View
-              onMouseEnter={() => outlineHoverSig.set(true)}
-              onMouseLeave={() => outlineHoverSig.set(false)}
-              class="flex-row-reverse items-center gap-2"
-            >
-              <If when={desktopExpanded()}>
-                <SpringReveal from="left" distance={6} spring={AIT_SPRING_SNAPPY}>
-                  <FloatingChrome
-                    chromeRole="popover"
-                    class="rounded-xl p-1.5"
-                    style={{ width: 224, maxHeight: 360 }}
-                  >
-                    <View class="flex-row items-center justify-between px-2 py-1">
-                      <Text class="text-xs font-medium text-muted-foreground">Turns</Text>
-                      <If when={outlineOpenSig()}>
-                        <IconButton
-                          size="sm"
-                          variant="ghost"
-                          icon={XIcon}
-                          accessibilityLabel="Close turn outline"
-                          onPress={() => outlineOpenSig.set(false)}
-                        />
-                      </If>
-                    </View>
-                    <View class="relative overflow-hidden">
-                      <Scroll
-                        style={{ ...menuEdgeMask(outlineDesktopBounds), maxHeight: 312 }}
-                        contentStyle={{ gap: 2, paddingVertical: 4 }}
-                        onScroll={outlineDesktopBounds.onScroll}
-                        onLayout={outlineDesktopBounds.onLayout}
-                      >
-                        <If
-                          when={outlineEntries().length > 0}
-                          else={
-                            <Text class="px-2 py-2 text-xs text-muted-foreground">
-                              No turns yet
-                            </Text>
-                          }
-                        >
-                          <Each of={outlineEntries()} key={(e) => e.rowId}>
-                            {(entry) => (
-                              <View
-                                role="button"
-                                onPress={() => jumpToOutlineEntry(entry().rowId)}
-                                class={`rounded-lg px-2 py-1.5 hover:bg-ait-hover active:opacity-80 ${
-                                  effectiveActiveRowId() === entry().rowId ? "bg-ait-selected" : ""
-                                }`}
-                              >
-                                <OverflowText
-                                  text={`${entry().turnIndex}. ${entry().label}`}
-                                  align="start"
-                                  trigger="hover"
-                                  class="text-xs text-foreground"
-                                  fadeWidth={14}
-                                  surfaceToken={effectiveActiveRowId() === entry().rowId ? "ait-selected" : "popover"}
-                                />
-                              </View>
-                            )}
-                          </Each>
-                        </If>
-                      </Scroll>
-                      <ScrollEdgeFade
-                        edge="top"
-                        floating
-                        surfaceToken="popover"
-                        active={!outlineDesktopBounds.atTop()}
-                      />
-                      <ScrollEdgeFade
-                        edge="bottom"
-                        floating
-                        surfaceToken="popover"
-                        active={!outlineDesktopBounds.atBottom()}
-                      />
-                    </View>
-                  </FloatingChrome>
-                </SpringReveal>
-              </If>
-
-              {/* Resting faint edge ticks */}
-              <View
-                role="tablist"
-                accessibilityLabel="Turn outline"
-                class={`items-start gap-1.5 py-2 pr-2 pl-0.5 ${desktopExpanded() ? "opacity-100" : "opacity-45"}`}
-              >
-                <Each of={outlineEntries()} key={(e) => e.rowId}>
-                  {(entry) => {
-                    const active = () => effectiveActiveRowId() === entry().rowId;
-                    return (
-                      <View
-                        role="button"
-                        hitSlop={4}
-                        accessibilityLabel={`${entry().turnIndex}. ${entry().label}`}
-                        onPress={() => jumpToOutlineEntry(entry().rowId)}
-                        class="py-0.5"
-                      >
-                        <View
-                          class={`rounded-full ${
-                            active() ? "bg-foreground" : "bg-muted-foreground"
-                          }`}
-                          style={{
-                            width: active() ? 18 : 10,
-                            height: active() ? 3 : 2,
-                          }}
-                        />
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
-            </View>
-          </View>
+        <If when={!isCompact() && store.settings().chatOutlineEnabled !== false}>
+          <ChatOutlineRail
+            prompts={chatOutline.prompts}
+            activePrompt={chatOutline.activePrompt}
+            onJumpToPrompt={chatOutline.jumpToPrompt}
+          />
         </If>
-
-        {/* Mobile / compact: bottom sheet opened from `⋯` menu */}
         <If when={isCompact()}>
-          <Sheet open={outlineOpenSig()} onOpenChange={(open) => outlineOpenSig.set(open)}>
-            <SheetContent side="bottom">
-              <SheetHeader>
-                <SheetTitle>Turns</SheetTitle>
-              </SheetHeader>
-              <View class="relative pb-2">
-                <Scroll
-                  style={{ ...menuEdgeMask(outlineSheetBounds), maxHeight: 360 }}
-                  contentStyle={{ gap: 4, paddingVertical: 4 }}
-                  onScroll={outlineSheetBounds.onScroll}
-                  onLayout={outlineSheetBounds.onLayout}
-                >
-                  <If
-                    when={outlineEntries().length > 0}
-                    else={
-                      <Text class="py-4 text-sm text-muted-foreground">No turns yet</Text>
-                    }
-                  >
-                    <Each of={outlineEntries()} key={(e) => e.rowId}>
-                      {(entry) => (
-                        <View
-                          role="button"
-                          onPress={() => jumpToOutlineEntry(entry().rowId)}
-                          class={`min-h-[44px] justify-center rounded-xl px-3.5 py-2.5 active:bg-ait-hover ${
-                            effectiveActiveRowId() === entry().rowId ? "bg-ait-selected" : ""
-                          }`}
-                        >
-                          <OverflowText
-                            text={`${entry().turnIndex}. ${entry().label}`}
-                            align="start"
-                            trigger="hover"
-                            class="text-sm text-foreground"
-                            fadeWidth={16}
-                            surfaceToken={effectiveActiveRowId() === entry().rowId ? "ait-selected" : "popover"}
-                          />
-                        </View>
-                      )}
-                    </Each>
-                  </If>
-                </Scroll>
-                <ScrollEdgeFade
-                  edge="top"
-                  floating
-                  surfaceToken="popover"
-                  active={!outlineSheetBounds.atTop()}
-                />
-                <ScrollEdgeFade
-                  edge="bottom"
-                  floating
-                  surfaceToken="popover"
-                  active={!outlineSheetBounds.atBottom()}
-                />
-              </View>
-            </SheetContent>
-          </Sheet>
+          <ChatOutlineSheet
+            open={() => outlineOpenSig()}
+            onOpenChange={(open) => outlineOpenSig.set(open)}
+            prompts={chatOutline.prompts}
+            activePrompt={chatOutline.activePrompt}
+            onJumpToPrompt={chatOutline.jumpToPrompt}
+          />
         </If>
       </>
     );
@@ -975,6 +807,14 @@ export function AgentStreamView(props: AgentStreamViewProps) {
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           onScroll={handleScroll}
+          onViewableItemsChange={(info) => {
+            if (info.viewableItems.length === 0) return;
+            let top = info.viewableItems[0]!;
+            for (let i = 1; i < info.viewableItems.length; i += 1) {
+              if (info.viewableItems[i]!.index < top.index) top = info.viewableItems[i]!;
+            }
+            chatOutline.reportReadingPosition(rowReadingSeq(top.item, untracked(allItems)));
+          }}
           onContentSizeChange={(e) => resized({ content: e.size.height })}
           onLayout={(e) => resized({ viewport: e.bounds.size.height })}
           scrollbarInset={{

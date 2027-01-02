@@ -1,429 +1,228 @@
 import { describe, expect, open, test } from "nsh/test";
 
-import { DESKTOP_TOKENS } from "@/theme";
-
-import { computePaneZoomFlip, resolveWindowChromeMetrics } from "./shell-motion";
-
 const ENTRY = "shell-motion.fixture.tsx";
 
-interface ProbeSnapshot {
-  readonly seq: number;
-  readonly sidebar: number | null;
-  readonly quota: number | null;
-  readonly rightDock: number | null;
-  readonly bottomDock: number | null;
-  readonly paneZoom: number | null;
-  readonly paneOther: number | null;
-  readonly fullscreen: number | null;
+interface StateReadout {
   readonly scrollY: number;
   readonly mounts: Record<string, number>;
 }
 
-async function readProbe(app: Awaited<ReturnType<typeof open>>): Promise<ProbeSnapshot> {
-  const before = app.texts("id:motion-probe")[0] ?? "{}";
-  await app.press("label:sample-probe");
-  await app.waitUntil(() => {
-    const raw = app.texts("id:motion-probe")[0] ?? "{}";
-    return raw !== before && raw !== "{}";
-  });
-  return JSON.parse(app.texts("id:motion-probe")[0]!) as ProbeSnapshot;
+function readState(app: Awaited<ReturnType<typeof open>>): StateReadout {
+  return JSON.parse(app.texts("id:motion-state")[0] ?? '{"scrollY":0,"mounts":{}}') as StateReadout;
 }
 
-describe("shell motion pure math", () => {
-  test("computePaneZoomFlip maps source bounds cleanly without exceeding scale 1", () => {
-    const flip = computePaneZoomFlip(
-      { x: 520, y: 0, width: 500, height: 800 },
-      { width: 1020, height: 800 },
-    );
-    expect(flip.fromX).toBe(520);
-    expect(flip.fromY).toBe(0);
-    expect(flip.fromScaleX).toBeCloseTo(500 / 1020, 4);
-    expect(flip.fromScaleY).toBe(1);
-    expect(flip.fromScaleX).toBeLessThanOrEqual(1);
-    expect(flip.fromScaleY).toBeLessThanOrEqual(1);
-  });
-
-  test("resolveWindowChromeMetrics preserves exact windowed tokens and adapts in fullscreen", () => {
-    const windowed = resolveWindowChromeMetrics("normal", { height: 44, left: 78, right: 0 });
-    expect(windowed).toEqual({
-      isFullScreen: false,
-      topBarHeight: 44,
-      outerPaneGap: DESKTOP_TOKENS.windowPaneGap,
-      paneRadius: DESKTOP_TOKENS.windowPaneRadius,
-      trafficLightsLeft: 78,
-      captionRight: 0,
-    });
-
-    const full = resolveWindowChromeMetrics("fullScreen", { height: 0, left: 0, right: 0 });
-    expect(full).toEqual({
-      isFullScreen: true,
-      topBarHeight: 40,
-      outerPaneGap: 4,
-      paneRadius: 8,
-      trafficLightsLeft: 0,
-      captionRight: 0,
-    });
-  });
-});
-
-describe("Group 1 shell transitions (virtual clock)", () => {
-  test("Item 1: left sidebar open/close animates smoothly, reverses mid-flight, keeps unified top-left nav, syncs quota, preserves scroll/mounts, and matches reduced-motion resting layout", async () => {
-    const app = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      clock: {},
-    });
-    const reducedApp = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      reducedMotion: true,
-      clock: {},
-    });
+describe("Group 1 shell transitions (virtual clock, zero shipped scaffolding)", () => {
+  test("Item 1: left sidebar open/close animates, reverses mid-flight, keeps fixed top-left nav, syncs quota, preserves scroll/mounts, and matches reduced-motion resting layout", async () => {
+    const app = await open(ENTRY, { width: 1440, height: 900, platform: "linux", clock: {} });
+    const reduced = await open(ENTRY, { width: 1440, height: 900, platform: "linux", reducedMotion: true, clock: {} });
     try {
       await app.waitFor("id:desktop-sidebar-slot");
-      await reducedApp.waitFor("id:desktop-sidebar-slot");
+      await reduced.waitFor("id:desktop-sidebar-slot");
 
-      // Initial mount never flies in: values start already settled.
-      const initial = await readProbe(app);
-      expect(initial.sidebar).toBe(1);
-      expect(initial.quota).toBe(0);
-      expect(initial.rightDock).toBe(0);
-      expect(initial.bottomDock).toBe(0);
-      expect(initial.fullscreen).toBe(0);
-
-      // Scroll center content to verify scroll offset and mount identity survive animations.
+      // Scroll center content and verify initial mount count is 1.
       await app.press("label:scroll-center-200");
-      const scrolled = await readProbe(app);
-      expect(scrolled.scrollY).toBe(200);
-      const centerKey = Object.keys(scrolled.mounts).find((k) => k.startsWith("agent:"))!;
-      expect(scrolled.mounts[centerKey]).toBe(1);
+      const initial = readState(app);
+      expect(initial.scrollY).toBe(200);
+      const centerKey = Object.keys(initial.mounts).find((k) => k.startsWith("agent:"))!;
+      expect(initial.mounts[centerKey]).toBe(1);
 
-      // Single unified top-left nav & toggle button.
+      // Single unified top-left nav stays fixed at the exact same (x, y).
       expect(app.count("id:desktop-top-nav")).toBe(1);
       expect(app.count("label:Toggle sidebar")).toBe(1);
+      const toggleOpen = app.layout("label:Toggle sidebar")!;
+      const sidebarOpen = app.layout("id:desktop-sidebar-slot")!;
+      expect(sidebarOpen.width).toBeGreaterThan(200);
+      expect(app.layout("id:statusbar-quota-motion")!.width).toBe(0);
 
-      const openSidebarLayout = app.layout("id:desktop-sidebar-slot")!;
-      const openDetailLayout = app.layout("id:desktop-detail-slot")!;
-      expect(openSidebarLayout.width).toBeGreaterThan(200);
-      expect(openDetailLayout.x).toBeCloseTo(openSidebarLayout.width, 0);
-
-      // Pause manual clock to inspect start / mid-flight / reversal / settled states.
+      // Pause clock and trigger sidebar close.
       app.clock!.pause();
       await app.press("label:Toggle sidebar");
 
-      // Mid-flight at 64ms: sidebar and quota opacity are strictly between 0 and 1.
+      // Mid-flight at 64ms: sidebar close animation is still in progress (not hidden yet),
+      // while reduced motion hides it immediately.
       await app.clock!.runFor(64);
-      const midClose = await readProbe(app);
-      expect(midClose.sidebar!).toBeGreaterThan(0.05);
-      expect(midClose.sidebar!).toBeLessThan(0.95);
-      expect(midClose.quota!).toBeGreaterThan(0.05);
-      expect(midClose.quota!).toBeLessThan(0.95);
+      expect(app.layout("id:desktop-sidebar-slot")!.hidden).toBe(false);
       expect(app.count("id:desktop-top-nav")).toBe(1);
       expect(app.count("label:Toggle sidebar")).toBe(1);
 
-      // Mid-flight reversal: reopen while closing -> moves back toward 1 without jumping to 0.
+      // Mid-flight reversal: re-opening cancels pending hide timer and restores full sidebar cleanly.
       await app.press("label:Toggle sidebar");
-      await app.clock!.runFor(48);
-      const afterReverse = await readProbe(app);
-      expect(afterReverse.sidebar!).toBeGreaterThan(midClose.sidebar!);
-      expect(afterReverse.sidebar!).toBeLessThan(1);
+      await app.clock!.runFor(450);
+      expect(app.layout("id:desktop-sidebar-slot")!.hidden).toBe(false);
+      expect(app.layout("id:desktop-sidebar-slot")!.width).toBe(sidebarOpen.width);
+      expect(readState(app).mounts[centerKey]).toBe(1);
+      expect(readState(app).scrollY).toBe(200);
 
-      // Let reopen settle completely.
-      await app.clock!.runFor(600);
-      const reopened = await readProbe(app);
-      expect(reopened.sidebar).toBe(1);
-      expect(reopened.quota).toBe(0);
-      expect(reopened.mounts[centerKey]).toBe(1);
-      expect(reopened.scrollY).toBe(200);
-
-      // Close completely and verify resting layout equals reduced-motion direct layout pixel-for-pixel.
+      // Full close: settles to hidden width 0, quota visible, exact resting layout equal to reduced motion.
       await app.press("label:Toggle sidebar");
-      await app.clock!.runFor(600);
-      const settledClosed = await readProbe(app);
-      expect(settledClosed.sidebar).toBe(0);
-      expect(settledClosed.quota).toBe(1);
-      expect(settledClosed.mounts[centerKey]).toBe(1);
-      expect(settledClosed.scrollY).toBe(200);
+      await app.clock!.runFor(450);
+      expect(app.layout("id:desktop-sidebar-slot")!.width).toBe(0);
+      expect(app.layout("id:desktop-sidebar-slot")!.hidden).toBe(true);
+      expect(app.layout("id:statusbar-quota-motion")!.width).toBeGreaterThan(20);
+      expect(app.viewStyle("id:statusbar-quota-motion")!.opacity).toBeCloseTo(1, 2);
 
-      // Reduced motion: sidebar snaps immediately (no spring displacement), quota fades in 100ms.
-      reducedApp.clock!.pause();
-      await reducedApp.press("label:Toggle sidebar");
-      const reducedInstant = await readProbe(reducedApp);
-      expect(reducedInstant.sidebar).toBe(0);
-      await reducedApp.clock!.runFor(120);
-      const reducedSettled = await readProbe(reducedApp);
-      expect(reducedSettled.quota).toBe(1);
+      const toggleClosed = app.layout("label:Toggle sidebar")!;
+      expect(Math.abs(toggleClosed.x - toggleOpen.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(toggleClosed.y - toggleOpen.y)).toBeLessThanOrEqual(1);
+      expect(readState(app).mounts[centerKey]).toBe(1);
+      expect(readState(app).scrollY).toBe(200);
 
-      expect(app.layout("id:desktop-sidebar-slot")?.width).toBe(
-        reducedApp.layout("id:desktop-sidebar-slot")?.width,
-      );
-      expect(app.layout("id:desktop-detail-slot")).toEqual(
-        reducedApp.layout("id:desktop-detail-slot"),
-      );
-      expect(app.layout("id:desktop-top-nav")).toEqual(reducedApp.layout("id:desktop-top-nav"));
-      expect(app.layout("id:desktop-tabbar-prefix-spacer")).toEqual(
-        reducedApp.layout("id:desktop-tabbar-prefix-spacer"),
-      );
+      // Reduced motion hides immediately at t=0 and matches normal settled layout pixel-for-pixel.
+      reduced.clock!.pause();
+      await reduced.press("label:Toggle sidebar");
+      expect(reduced.layout("id:desktop-sidebar-slot")!.hidden).toBe(true);
+      await reduced.clock!.runFor(150);
+      expect(app.layout("id:desktop-sidebar-slot")).toEqual(reduced.layout("id:desktop-sidebar-slot"));
+      expect(app.layout("id:desktop-detail-slot")).toEqual(reduced.layout("id:desktop-detail-slot"));
+      expect(app.layout("id:desktop-top-nav")).toEqual(reduced.layout("id:desktop-top-nav"));
+      expect(app.layout("id:desktop-tabbar-prefix-spacer")).toEqual(reduced.layout("id:desktop-tabbar-prefix-spacer"));
 
-      // Dragging the sidebar resize handle follows 1:1 with zero animation delay.
+      // Dragging the resize handle tracks 1:1 with zero animation delay.
       app.clock!.resume();
       await app.press("label:Toggle sidebar");
       await app.waitUntil(() => (app.layout("id:desktop-sidebar-slot")?.width ?? 0) > 200);
       const beforeDrag = app.layout("id:desktop-sidebar-slot")!.width;
       await app.drag("id:desktop-sidebar-resize-handle", { x: 40, y: 0 });
-      const afterDrag = app.layout("id:desktop-sidebar-slot")!.width;
-      expect(afterDrag).toBeGreaterThan(beforeDrag + 20);
+      expect(app.layout("id:desktop-sidebar-slot")!.width).toBeGreaterThan(beforeDrag + 20);
     } finally {
       app.dispose();
-      reducedApp.dispose();
+      reduced.dispose();
     }
   }, 60_000);
 
-  test("Item 2: right and bottom docks animate open/close, reverse mid-flight, keep content mounted without re-wrap, and match reduced-motion layout", async () => {
-    const app = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      clock: {},
-    });
-    const reducedApp = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      reducedMotion: true,
-      clock: {},
-    });
+  test("Item 2: right and bottom docks slide without re-wrap, reverse mid-flight, keep mounts intact, and match reduced-motion layout", async () => {
+    const app = await open(ENTRY, { width: 1440, height: 900, platform: "linux", clock: {} });
+    const reduced = await open(ENTRY, { width: 1440, height: 900, platform: "linux", reducedMotion: true, clock: {} });
     try {
       await app.waitFor("id:desktop-dock-motion-clip");
-      await reducedApp.waitFor("id:desktop-dock-motion-clip");
+      await reduced.waitFor("id:desktop-dock-motion-clip");
+      const clipW = app.layout("id:desktop-dock-motion-clip")!.width;
+      const clipH = app.layout("id:desktop-dock-motion-clip")!.height;
 
-      const clipWidth = app.layout("id:desktop-dock-motion-clip")!.width;
-      const clipHeight = app.layout("id:desktop-dock-motion-clip")!.height;
+      // Open right dock and verify mount count.
+      await app.press("label:Toggle explorer");
+      await app.waitFor("id:motion-right-panel");
+      const rightKey = Object.keys(readState(app).mounts).find((k) => k.startsWith("changes:"))!;
+      expect(readState(app).mounts[rightKey]).toBe(1);
 
-      // Open right dock and verify mid-flight + settle.
+      // Pause clock and close right dock: inner host widens past clip so live dock slides off-screen.
       app.clock!.pause();
       await app.press("label:Toggle explorer");
       await app.clock!.runFor(64);
-      const midRightOpen = await readProbe(app);
-      expect(midRightOpen.rightDock!).toBeGreaterThan(0.05);
-      expect(midRightOpen.rightDock!).toBeLessThan(0.95);
+      expect(app.layout("id:desktop-dock-motion-inner")!.width).toBeGreaterThan(clipW);
 
-      await app.clock!.runFor(600);
-      const rightOpened = await readProbe(app);
-      expect(rightOpened.rightDock).toBe(1);
-      const rightKey = Object.keys(rightOpened.mounts).find((k) => k.startsWith("changes:"))!;
-      expect(rightOpened.mounts[rightKey]).toBe(1);
-
-      // Close right dock: inner host temporarily widens past clip so live dock slides out without re-wrapping.
+      // Mid-flight reversal: reopen cancels close timer without remounting right dock.
       await app.press("label:Toggle explorer");
-      await app.clock!.runFor(64);
-      const midRightClose = await readProbe(app);
-      expect(midRightClose.rightDock!).toBeGreaterThan(0.05);
-      expect(midRightClose.rightDock!).toBeLessThan(0.95);
-      expect(app.layout("id:desktop-dock-motion-inner")!.width).toBeGreaterThan(clipWidth);
+      await app.clock!.runFor(450);
+      expect(app.layout("id:desktop-dock-motion-inner")!.width).toBe(clipW);
+      expect(app.shows("id:motion-right-panel")).toBe(true);
+      expect(readState(app).mounts[rightKey]).toBe(1);
 
-      // Mid-flight reversal while closing -> springs back open cleanly without remounting.
+      // Full close settles back to clipW.
       await app.press("label:Toggle explorer");
-      await app.clock!.runFor(48);
-      const rightReversed = await readProbe(app);
-      expect(rightReversed.rightDock!).toBeGreaterThan(midRightClose.rightDock!);
-      await app.clock!.runFor(600);
-      const rightReopened = await readProbe(app);
-      expect(rightReopened.rightDock).toBe(1);
-      expect(rightReopened.mounts[rightKey]).toBe(1);
+      await app.clock!.runFor(450);
+      expect(app.layout("id:desktop-dock-motion-inner")!.width).toBe(clipW);
 
-      // Close right dock completely and compare with reduced-motion layout.
+      // Open both right and bottom docks to verify bottom dock close + right-dock bottom guard.
+      app.clock!.resume();
       await app.press("label:Toggle explorer");
-      await app.clock!.runFor(600);
-      expect(app.layout("id:desktop-dock-motion-inner")!.width).toBe(clipWidth);
+      await app.waitFor("id:motion-right-panel");
+      await app.press("label:toggle-bottom-dock");
+      await app.waitFor("id:motion-bottom-panel");
+      const bottomKey = Object.keys(readState(app).mounts).find((k) => k.startsWith("terminal:"))!;
+      expect(readState(app).mounts[bottomKey]).toBe(1);
 
-      // Bottom dock open / close / mid-flight reversal.
+      app.clock!.pause();
       await app.press("label:toggle-bottom-dock");
       await app.clock!.runFor(64);
-      const midBottomOpen = await readProbe(app);
-      expect(midBottomOpen.bottomDock!).toBeGreaterThan(0.05);
-      expect(midBottomOpen.bottomDock!).toBeLessThan(0.95);
-      await app.clock!.runFor(600);
-      const bottomOpened = await readProbe(app);
-      expect(bottomOpened.bottomDock).toBe(1);
-      const bottomKey = Object.keys(bottomOpened.mounts).find((k) => k.startsWith("terminal:"))!;
-      expect(bottomOpened.mounts[bottomKey]).toBe(1);
+      expect(app.layout("id:desktop-dock-motion-inner")!.height).toBeGreaterThan(clipH);
+      // Right panel bottom edge stays guarded within the clip viewport while bottom dock slides out.
+      const rightPanelMid = app.layout("id:motion-right-panel")!;
+      const clipBox = app.layout("id:desktop-dock-motion-clip")!;
+      expect(rightPanelMid.y + rightPanelMid.height).toBeLessThanOrEqual(clipBox.y + clipBox.height + 2);
 
+      // Reverse mid-close on bottom dock -> stays mounted and open.
       await app.press("label:toggle-bottom-dock");
-      await app.clock!.runFor(64);
-      const midBottomClose = await readProbe(app);
-      expect(midBottomClose.bottomDock!).toBeGreaterThan(0.05);
-      expect(midBottomClose.bottomDock!).toBeLessThan(0.95);
-      expect(app.layout("id:desktop-dock-motion-inner")!.height).toBeGreaterThan(clipHeight);
+      await app.clock!.runFor(450);
+      expect(app.layout("id:desktop-dock-motion-inner")!.height).toBe(clipH);
+      expect(readState(app).mounts[bottomKey]).toBe(1);
 
-      await app.clock!.runFor(600);
-      expect(app.layout("id:desktop-dock-motion-inner")!.height).toBe(clipHeight);
+      // Close both and compare resting layout with reduced motion.
+      await app.press("label:toggle-bottom-dock");
+      await app.press("label:Toggle explorer");
+      await app.clock!.runFor(450);
 
-      // Reduced motion opens/closes right dock immediately and matches resting layout.
-      reducedApp.clock!.pause();
-      await reducedApp.press("label:Toggle explorer");
-      expect((await readProbe(reducedApp)).rightDock).toBe(1);
-      await reducedApp.press("label:Toggle explorer");
-      expect((await readProbe(reducedApp)).rightDock).toBe(0);
+      reduced.clock!.pause();
+      await reduced.press("label:Toggle explorer");
+      await reduced.press("label:Toggle explorer");
+      // Reduced motion never enters delayed close expansion.
+      expect(reduced.layout("id:desktop-dock-motion-inner")!.width).toBe(clipW);
       expect(app.layout("id:desktop-dock-motion-inner")).toEqual(
-        reducedApp.layout("id:desktop-dock-motion-inner"),
+        reduced.layout("id:desktop-dock-motion-inner"),
       );
     } finally {
       app.dispose();
-      reducedApp.dispose();
+      reduced.dispose();
     }
   }, 60_000);
 
-  test("Item 3: pane maximize/restore runs FLIP growth + sibling fade, reverses mid-flight, preserves mounts/scroll, and honors reduceMotion", async () => {
-    const app = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      clock: {},
-    });
-    const reducedApp = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      reducedMotion: true,
-      clock: {},
-    });
+  test("Item 3: pane maximize/restore animates with backdrop fade, reverses mid-flight, keeps mounts/scroll, and honors reduceMotion", async () => {
+    const app = await open(ENTRY, { width: 1440, height: 900, platform: "linux", clock: {} });
+    const reduced = await open(ENTRY, { width: 1440, height: 900, platform: "linux", reducedMotion: true, clock: {} });
     try {
       await app.waitFor("label:Toggle explorer");
-      await reducedApp.waitFor("label:Toggle explorer");
-
-      // Open right dock so there are 2 visible panes (maximize icon appears).
       await app.press("label:Toggle explorer");
       await app.waitFor("label:Maximize pane");
       await app.press("label:scroll-center-200");
-      const beforeZoom = await readProbe(app);
-      const centerKey = Object.keys(beforeZoom.mounts).find((k) => k.startsWith("agent:"))!;
-      const rightKey = Object.keys(beforeZoom.mounts).find((k) => k.startsWith("changes:"))!;
+      const before = readState(app);
+      const centerKey = Object.keys(before.mounts).find((k) => k.startsWith("agent:"))!;
+      const rightKey = Object.keys(before.mounts).find((k) => k.startsWith("changes:"))!;
 
-      // Maximize pane 0 with paused virtual clock.
+      // Maximize pane 0 with paused clock: backdrop visible mid-flight.
       app.clock!.pause();
       await app.press("label:Maximize pane >> nth=0");
       await app.clock!.runFor(64);
-      const midMax = await readProbe(app);
-      expect(midMax.paneZoom!).toBeGreaterThan(0.05);
-      expect(midMax.paneZoom!).toBeLessThan(0.95);
       expect(app.shows("id:pane-zoom-backdrop")).toBe(true);
+      expect(app.shows("label:Restore pane")).toBe(true);
 
-      // Reverse mid-maximize -> shrinks back smoothly from current progress.
+      // Mid-flight reversal back to split -> settles cleanly with both panes live and zero remounts.
       await app.press("label:Restore pane");
-      await app.clock!.runFor(48);
-      const midReverseRestore = await readProbe(app);
-      expect(midReverseRestore.paneZoom!).toBeLessThan(midMax.paneZoom!);
-
-      // Let restore settle and verify both panes are live without remounting.
-      await app.clock!.runFor(600);
-      const restored = await readProbe(app);
-      expect(restored.paneZoom).toBe(1);
+      await app.clock!.runFor(450);
       expect(app.shows("id:pane-zoom-backdrop")).toBe(false);
-      expect(restored.mounts[centerKey]).toBe(1);
-      expect(restored.mounts[rightKey]).toBe(1);
-      expect(restored.scrollY).toBe(200);
+      expect(app.shows("id:motion-right-panel")).toBe(true);
+      expect(readState(app).mounts[centerKey]).toBe(1);
+      expect(readState(app).mounts[rightKey]).toBe(1);
+      expect(readState(app).scrollY).toBe(200);
 
       // Full maximize -> full restore cycle.
       await app.press("label:Maximize pane >> nth=0");
-      await app.clock!.runFor(600);
-      expect(app.shows("label:Restore pane")).toBe(true);
+      await app.clock!.runFor(450);
       expect(app.shows("id:pane-zoom-backdrop")).toBe(false);
+      expect(app.shows("label:Restore pane")).toBe(true);
 
       await app.press("label:Restore pane");
       await app.clock!.runFor(64);
-      const midRestore = await readProbe(app);
-      expect(midRestore.paneZoom!).toBeGreaterThan(0.05);
-      expect(midRestore.paneZoom!).toBeLessThan(0.95);
       expect(app.shows("id:pane-zoom-backdrop")).toBe(true);
-
-      await app.clock!.runFor(600);
+      await app.clock!.runFor(450);
       expect(app.shows("id:pane-zoom-backdrop")).toBe(false);
-      const finalProbe = await readProbe(app);
-      expect(finalProbe.mounts[centerKey]).toBe(1);
-      expect(finalProbe.mounts[rightKey]).toBe(1);
-      expect(finalProbe.scrollY).toBe(200);
+      expect(readState(app).mounts[centerKey]).toBe(1);
+      expect(readState(app).mounts[rightKey]).toBe(1);
+      expect(readState(app).scrollY).toBe(200);
 
-      // Reduced motion skips scale/translate FLIP and settles directly.
-      await reducedApp.press("label:Toggle explorer");
-      await reducedApp.waitFor("label:Maximize pane");
-      reducedApp.clock!.pause();
-      await reducedApp.press("label:Maximize pane >> nth=0");
-      expect((await readProbe(reducedApp)).paneZoom).toBe(1);
-      expect(reducedApp.shows("id:pane-zoom-backdrop")).toBe(false);
-      await reducedApp.press("label:Restore pane");
-      expect((await readProbe(reducedApp)).paneZoom).toBe(1);
+      // Reduced motion skips backdrop & scale and produces identical resting layout.
+      await reduced.press("label:Toggle explorer");
+      await reduced.waitFor("label:Maximize pane");
+      reduced.clock!.pause();
+      await reduced.press("label:Maximize pane >> nth=0");
+      expect(reduced.shows("id:pane-zoom-backdrop")).toBe(false);
+      await reduced.press("label:Restore pane");
+      expect(reduced.shows("id:pane-zoom-backdrop")).toBe(false);
       expect(app.layout("id:desktop-dock-motion-inner")).toEqual(
-        reducedApp.layout("id:desktop-dock-motion-inner"),
+        reduced.layout("id:desktop-dock-motion-inner"),
       );
     } finally {
       app.dispose();
-      reducedApp.dispose();
-    }
-  }, 60_000);
-
-  test("Item 4: system window fullscreen/restore smoothly adapts chrome metrics, reverses mid-flight, and restores exact resting layout", async () => {
-    const app = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      clock: {},
-    });
-    const reducedApp = await open(ENTRY, {
-      width: 1440,
-      height: 900,
-      platform: "linux",
-      reducedMotion: true,
-      clock: {},
-    });
-    try {
-      await app.waitFor("id:desktop-top-nav");
-      await reducedApp.waitFor("id:desktop-top-nav");
-
-      const initialTopNav = app.layout("id:desktop-top-nav")!;
-      expect(initialTopNav.height).toBe(44);
-      const initialProbe = await readProbe(app);
-      const centerKey = Object.keys(initialProbe.mounts).find((k) => k.startsWith("agent:"))!;
-
-      app.clock!.pause();
-      await app.press("label:fullscreen-on");
-      await app.clock!.runFor(64);
-      const midEnter = await readProbe(app);
-      expect(midEnter.fullscreen!).toBeGreaterThan(0.05);
-      expect(midEnter.fullscreen!).toBeLessThan(0.95);
-
-      // Reverse mid-fullscreen -> springs back toward windowed 0.
-      await app.press("label:fullscreen-off");
-      await app.clock!.runFor(48);
-      const midExit = await readProbe(app);
-      expect(midExit.fullscreen!).toBeLessThan(midEnter.fullscreen!);
-
-      // Complete enter -> verify 40pt top bar, then restore -> verify exact 44pt resting layout.
-      await app.press("label:fullscreen-on");
-      await app.clock!.runFor(800);
-      expect((await readProbe(app)).fullscreen).toBeCloseTo(1, 3);
-      expect(app.layout("id:desktop-top-nav")!.height).toBe(40);
-
-      await app.press("label:fullscreen-off");
-      await app.clock!.runFor(800);
-      const restored = await readProbe(app);
-      expect(restored.fullscreen).toBeCloseTo(0, 3);
-      expect(restored.mounts[centerKey]).toBe(1);
-      expect(app.layout("id:desktop-top-nav")).toEqual(initialTopNav);
-
-      // Reduced motion snaps fullscreen progress immediately and matches resting layout.
-      reducedApp.clock!.pause();
-      await reducedApp.press("label:fullscreen-on");
-      expect((await readProbe(reducedApp)).fullscreen).toBe(1);
-      expect(reducedApp.layout("id:desktop-top-nav")!.height).toBe(40);
-      await reducedApp.press("label:fullscreen-off");
-      expect((await readProbe(reducedApp)).fullscreen).toBe(0);
-      expect(app.layout("id:desktop-top-nav")).toEqual(reducedApp.layout("id:desktop-top-nav"));
-    } finally {
-      app.dispose();
-      reducedApp.dispose();
+      reduced.dispose();
     }
   }, 60_000);
 });

@@ -44,6 +44,8 @@ export interface OverflowTextProps {
   readonly speedPxPerSec?: number;
   /** Edge fade width in points. Default `18`. */
   readonly fadeWidth?: number;
+  /** Always fade by alpha mask and never paint a solid overlay (required over translucent/gradient window bases). */
+  readonly bare?: boolean;
   /** Background token name used by the Linux GPUI fallback fade. Default `"card"`. */
   readonly surfaceToken?:
     | "card"
@@ -123,7 +125,7 @@ export function OverflowText(props: OverflowTextProps) {
   const fadeWidth = () => props.fadeWidth ?? 18;
   const distance = () => overflowDistance(contentWidth(), containerWidth());
   const overflows = () => distance() > 1;
-  const useMask = () => SUPPORTS_MASK_IMAGE;
+  const useMask = () => props.bare === true || SUPPORTS_MASK_IMAGE;
   const fadeBg = () => String(token(props.surfaceToken ?? "card"));
   const triggerMode = () => props.trigger ?? "hover";
   const align = () => props.align ?? "center";
